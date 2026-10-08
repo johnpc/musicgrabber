@@ -243,7 +243,23 @@ def test_fetch_album_release_survives_a_4xx_without_pretending_it_worked(monkeyp
     metadata = _import_metadata_or_skip()
     _patch_httpx(monkeypatch, metadata, [_FakeResp(404, {})])
 
-    assert metadata.fetch_album_release("rel-mbid") == {"year": "", "tracks": []}
+    release = metadata.fetch_album_release("rel-mbid")
+    assert (release["year"], release["tracks"], release["release_group_mbid"]) == ("", [], None)
+
+
+def test_fetch_album_release_names_the_album_behind_the_pressing(monkeypatch):
+    """The release group is the album, every pressing included: a 2016 vinyl
+    reissue of The Dark Side of the Moon still belongs to 1973's group."""
+    metadata = _import_metadata_or_skip()
+    body = _release_body("2016-06-03")
+    body["release-group"] = {"id": "rg-dsotm", "first-release-date": "1973-03-01"}
+    _patch_httpx(monkeypatch, metadata, [_FakeResp(200, body)])
+
+    release = metadata.fetch_album_release("rel-mbid")
+
+    assert release["year"] == "2016"
+    assert release["release_group_mbid"] == "rg-dsotm"
+    assert release["first_release_year"] == "1973"
 
 
 def test_fetch_album_tracks_still_hands_back_a_plain_list(monkeypatch):

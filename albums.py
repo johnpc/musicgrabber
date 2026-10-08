@@ -24,7 +24,7 @@ from pathlib import Path
 
 from constants import AUDIO_EXTENSIONS
 from db import db_conn
-from downloads import album_folder_name, rebuild_album_m3u
+from downloads import album_folder_name, is_other_album, rebuild_album_m3u
 from metadata import fetch_album_release
 from settings import get_albums_dir, get_setting_bool
 from utils import clean_title, sanitize_filename, sanitize_playlist_name, set_file_permissions
@@ -95,8 +95,15 @@ def _matching_album_dirs(
     artist: str,
     album_title: str,
     user_id: str | None = None,
+    release_group_mbid: str | None = None,
 ) -> list[Path]:
-    """Equivalent existing album folders, confined to configured Albums."""
+    """Equivalent existing album folders, confined to configured Albums.
+
+    Names decide which folders are candidates; a folder's .albuminfo, when it
+    has one, then has the final say. "Weezer (1994)" and "Weezer (2001)" are the
+    same name once the brackets go, and two different albums. A folder with no
+    sidecar (Lidarr's, a hand-made one) is matched on its name alone, as before.
+    """
     albums_root = get_albums_dir(user_id=user_id)
     if not albums_root.exists():
         return []
@@ -126,7 +133,7 @@ def _matching_album_dirs(
                 and _folder_names_equivalent(album_title, candidate.name, album=True)
             ):
                 matches.append(candidate)
-    return matches
+    return [m for m in matches if not is_other_album(m, release_group_mbid)]
 
 
 def _album_file_matches_track(file_path: Path, artist: str, title: str) -> bool:
@@ -263,16 +270,28 @@ def album_track_numbers(tracks: list[dict]) -> list[int]:
 
 def album_track_status(
     artist: str, album_title: str, tracks: list[dict], user_id: str | None = None, year: str | None = None,
+    release_group_mbid: str | None = None, first_release_year: str | None = None,
 ) -> dict:
     """Return existing/missing status for tracklist against the target album directory.
 
     year names a brand-new folder when album_folder_year is on. An existing one
-    is reused either way: folder matching ignores brackets, "(2004)" included.
+    is reused either way: folder matching ignores brackets, "(2004)" included,
+    unless its .albuminfo says it holds a different album (release_group_mbid).
+    When a different album already has the plain name, this one gets its year
+    (first_release_year, else the pressing's) so the two never share a folder.
     """
-    target_dir = get_albums_dir(user_id=user_id) / sanitize_filename(artist) / album_folder_name(
-        album_title, year, user_id=user_id
+    artist_root = get_albums_dir(user_id=user_id) / sanitize_filename(artist)
+    target_dir = artist_root / album_folder_name(album_title, year, user_id=user_id)
+    matched_dirs = _matching_album_dirs(
+        artist, album_title, user_id=user_id, release_group_mbid=release_group_mbid,
     )
-    matched_dirs = _matching_album_dirs(artist, album_title, user_id=user_id)
+    disambiguating_year = first_release_year or year
+    if (
+        target_dir not in matched_dirs
+        and is_other_album(target_dir, release_group_mbid)
+        and disambiguating_year
+    ):
+        target_dir = artist_root / f"{sanitize_filename(album_title)} ({disambiguating_year})"
     # Continue an equivalent existing folder rather than creating e.g.
     # "Lost Souls" beside "Lost Souls EP" and splitting the record in two.
     album_dir = target_dir if target_dir in matched_dirs or not matched_dirs else matched_dirs[0]
@@ -454,7 +473,11 @@ def queue_album_download(
     if not tracks:
         raise AlbumTracklistUnavailable("Could not fetch tracklist from MusicBrainz")
 
-    status = album_track_status(artist, album_title, tracks, user_id=user_id, year=album_year)
+    status = album_track_status(
+        artist, album_title, tracks, user_id=user_id, year=album_year,
+        release_group_mbid=release.get("release_group_mbid"),
+        first_release_year=release.get("first_release_year"),
+    )
     album_dir = status["album_dir"]
     missing_tracks = status["missing_tracks"]
     album_dir.mkdir(parents=True, exist_ok=True)
@@ -470,6 +493,9 @@ def queue_album_download(
                     "artist": artist,
                     "album": album_title,
                     "release_mbid": release_mbid,
+                    # The album itself, any pressing: what tells this folder
+                    # apart from another album that happens to share its name.
+                    "release_group_mbid": release.get("release_group_mbid"),
                     "year": album_year,
                 }, indent=2))
             Path(tmp_path).rename(albuminfo_path)

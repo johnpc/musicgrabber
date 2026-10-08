@@ -53,7 +53,12 @@ def repair_library(monkeypatch, tmp_path):
     import settings
     monkeypatch.setattr(settings, "TRASH_ROOT", tmp_path / "trash")
     monkeypatch.setattr(albums, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
+    monkeypatch.setattr(app, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
     monkeypatch.setattr(app, "fetch_album_tracks", lambda mbid: TRACKS)
+    # The sidecar above predates release groups; nobody here should be asking
+    # the real MusicBrainz which album it holds.
+    import downloads
+    monkeypatch.setattr(downloads, "release_group_of", lambda mbid: None)
     import library_index
     monkeypatch.setattr(library_index, "move_file", lambda *args, **kwargs: None)
     selection = {"artist": "Various Artists", "album_title": "Record", "release_mbid": RELEASE, "track_index": 2}
@@ -164,6 +169,8 @@ def test_queue_retry_retains_repair_disc_context(repair_library, monkeypatch):
 def test_existing_folder_uses_stored_pressing_in_track_list(repair_library, monkeypatch):
     _, _ = repair_library
     calls = []
+    monkeypatch.setattr(app, "fetch_album_release",
+                        lambda mbid: (calls.append(mbid) or {"year": "2026", "tracks": TRACKS}))
     monkeypatch.setattr(app, "fetch_album_tracks", lambda mbid: (calls.append(mbid) or TRACKS))
     result = app.albums_missing_tracks(OTHER_RELEASE, "Various Artists", "Record", REQUEST)
     assert result["release_mbid"] == RELEASE
@@ -291,7 +298,7 @@ def test_trashing_only_audio_keeps_existing_m3u_without_stale_entry(repair_libra
 def test_track_status_musicbrainz_outage_is_a_retryable_error(repair_library, monkeypatch):
     def unavailable(mbid):
         raise metadata.MusicBrainzUnavailable("offline")
-    monkeypatch.setattr(app, "fetch_album_tracks", unavailable)
+    monkeypatch.setattr(app, "fetch_album_release", unavailable)
     with pytest.raises(HTTPException) as error:
         app.albums_missing_tracks(RELEASE, "Various Artists", "Record", REQUEST)
     assert error.value.status_code == 503

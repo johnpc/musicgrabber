@@ -477,6 +477,7 @@ def lookup_musicbrainz(artist: str, title: str) -> Optional[dict]:
             release = max(recording["releases"],
                           key=lambda rel: _release_score_for(rel, artist))
             metadata["release_mbid"] = release.get("id")
+            metadata["release_group_mbid"] = (release.get("release-group") or {}).get("id")
             metadata["album"] = release.get("title")
             metadata["date"] = release.get("date")
 
@@ -534,6 +535,7 @@ def _build_musicbrainz_guess_for_release(
 
     release_id = release.get("id")
     metadata["release_mbid"] = release_id
+    metadata["release_group_mbid"] = (release.get("release-group") or {}).get("id")
     metadata["album"] = release.get("title") or ""
     release_artist = "".join(
         (ac.get("name") or ac.get("artist", {}).get("name", "")) + (ac.get("joinphrase") or "")
@@ -1044,6 +1046,7 @@ def _lookup_musicbrainz_by_id(recording_id: str, expected_artist: str = "") -> O
             )
         else:
             result["release_mbid"] = release.get("id")
+            result["release_group_mbid"] = rg_for_context.get("id")
 
             date_str = release.get("date", "")
             if date_str:
@@ -2511,22 +2514,27 @@ def fetch_album_release(release_mbid: str) -> dict:
     Raises MusicBrainzUnavailable when MB is unreachable after retries.
     """
     headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
-    params = {"inc": "recordings+isrcs+artist-credits", "fmt": "json"}
+    params = {"inc": "recordings+isrcs+artist-credits+release-groups", "fmt": "json"}
+    empty = {"year": "", "tracks": [], "release_group_mbid": None, "first_release_year": ""}
     response = _mb_get_with_retry(
         f"https://musicbrainz.org/ws/2/release/{release_mbid}",
         params=params, headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
     )
     if response.status_code != 200:
         print(f"MusicBrainz tracklist fetch failed for {release_mbid}: HTTP {response.status_code}")
-        return {"year": "", "tracks": []}
+        return empty
     try:
         data = response.json()
     except Exception as e:
         print(f"MusicBrainz tracklist parse error for {release_mbid}: {e}")
-        return {"year": "", "tracks": []}
+        return empty
     # MB dates come as "1973", "1973-05" or "1973-05-25"; we only ever want the front.
     year_match = re.match(r"(\d{4})", data.get("date") or "")
     year = year_match.group(1) if year_match else ""
+    # The release group is the album itself, every pressing of it included, so
+    # it is what tells "Weezer (1994)" from "Weezer (2001)" when the names agree.
+    group = data.get("release-group") or {}
+    group_year_match = re.match(r"(\d{4})", group.get("first-release-date") or "")
     release_credit = data.get("artist-credit") or []
     tracks: list[dict] = []
     media = data.get("media", [])
@@ -2564,7 +2572,43 @@ def fetch_album_release(release_mbid: str) -> dict:
                     "disc_total": len(media),
                     "track_total": len(medium.get("tracks", [])),
                 })
-    return {"year": year, "tracks": tracks}
+    return {
+        "year": year,
+        "tracks": tracks,
+        "release_group_mbid": group.get("id") or None,
+        "first_release_year": group_year_match.group(1) if group_year_match else "",
+    }
+
+
+_RELEASE_GROUP_CACHE: dict[str, str] = {}
+
+
+def release_group_of(release_mbid: str) -> str | None:
+    """The release group MBID a release belongs to, or None when MusicBrainz cannot say.
+
+    Answers are cached for the life of the process (a release never changes
+    group); failures are not, so a MusicBrainz wobble is not remembered as
+    "this release has no album".
+    """
+    release_mbid = (release_mbid or "").strip()
+    if not release_mbid:
+        return None
+    if release_mbid in _RELEASE_GROUP_CACHE:
+        return _RELEASE_GROUP_CACHE[release_mbid]
+    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    try:
+        response = _mb_get_with_retry(
+            f"https://musicbrainz.org/ws/2/release/{release_mbid}",
+            params={"inc": "release-groups", "fmt": "json"},
+            headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
+        )
+        group_id = ((response.json() or {}).get("release-group") or {}).get("id") if response.status_code == 200 else None
+    except Exception as exc:
+        print(f"MusicBrainz release-group lookup failed for {release_mbid}: {exc}")
+        return None
+    if group_id:
+        _RELEASE_GROUP_CACHE[release_mbid] = group_id
+    return group_id or None
 
 
 def fetch_album_tracks(release_mbid: str) -> list[dict]:

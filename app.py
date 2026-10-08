@@ -134,7 +134,7 @@ from audio_provenance import (
     start_audit_scan,
 )
 from metadata import (
-    search_artist_mbid, fetch_artist_albums, fetch_album_tracks, resolve_album_release,
+    search_artist_mbid, fetch_artist_albums, fetch_album_tracks, fetch_album_release, resolve_album_release,
     apply_metadata_to_file, guess_musicbrainz_tags, MusicBrainzUnavailable,
     parse_musicbrainz_release_url, fetch_release_summary, search_release_groups,
 )
@@ -6652,14 +6652,22 @@ def albums_missing_tracks(release_mbid: str, artist: str, album_title: str, requ
         raise HTTPException(status_code=400, detail="artist and album_title are required")
 
     try:
-        tracks = fetch_album_tracks(release_mbid.strip())
+        release = fetch_album_release(release_mbid.strip())
     except MusicBrainzUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"MusicBrainz unreachable: {exc}. Try again in a moment.")
+    tracks = release["tracks"]
     if not tracks:
         raise HTTPException(status_code=404, detail="No tracks found for this release")
 
     user_id = getattr(request.state, "user_id", None)
-    status = album_track_status(artist, album_title, tracks, user_id=user_id)
+    # The album's identity, so a folder holding a different album with the same
+    # name (Weezer's Blue and Green) is not reported as this one, half-finished.
+    identity = {
+        "year": release.get("year"),
+        "release_group_mbid": release.get("release_group_mbid"),
+        "first_release_year": release.get("first_release_year"),
+    }
+    status = album_track_status(artist, album_title, tracks, user_id=user_id, **identity)
     # Existing albums belong to the pressing recorded when they were queued,
     # which may differ from today's representative release in the artist browser.
     info_path = status["album_dir"] / ".albuminfo"
@@ -6677,7 +6685,7 @@ def albums_missing_tracks(release_mbid: str, artist: str, album_title: str, requ
             if not tracks:
                 raise HTTPException(status_code=404, detail="No tracks found for the album's stored release")
             release_mbid = stored_release
-            status = album_track_status(artist, album_title, tracks, user_id=user_id)
+            status = album_track_status(artist, album_title, tracks, user_id=user_id, **identity)
     return {
         "release_mbid": release_mbid,
         "artist": artist,

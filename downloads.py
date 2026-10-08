@@ -12,6 +12,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 import unicodedata
@@ -46,7 +47,7 @@ from metadata import (
     lookup_metadata, lookup_musicbrainz_by_isrc, fetch_lyrics, save_lyrics_file,
     apply_metadata_to_file, read_existing_track_number, verify_recording,
     apply_replaygain_tags, read_replaygain_tags, read_artist_title,
-    parse_reject_keywords, title_has_version_annotation,
+    parse_reject_keywords, title_has_version_annotation, release_group_of,
 )
 from notifications import failure_notices_held, send_notification
 from settings import get_setting, get_setting_bool, get_setting_int, get_singles_dir, get_download_dir, get_playlists_dir, get_albums_dir, resolve_custom_subdir
@@ -286,23 +287,70 @@ def album_folder_name(album: str, year: str | None, user_id: str | None = None) 
     return name
 
 
-def existing_album_folder(artist_dir: Path, album: str) -> Path | None:
+def album_folder_identity(folder: Path) -> str | None:
+    """The release group (the album, any pressing) a folder holds, or None if unknown.
+
+    Read from the .albuminfo sidecar album downloads leave behind. Sidecars from
+    before v4.4.0 only name the pressing, so the group is looked up once and
+    written back. Folders we never wrote (Lidarr's, hand-made ones) have no
+    sidecar and no identity, and get matched by name as they always were.
+    """
+    info_path = folder / ".albuminfo"
+    if info_path.is_symlink() or not info_path.is_file():
+        return None
+    try:
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    group = (info.get("release_group_mbid") or "").strip()
+    if group:
+        return group
+    group = release_group_of(info.get("release_mbid") or "")
+    if not group:
+        return None
+    info["release_group_mbid"] = group
+    try:
+        tmp_fd, tmp_path = tempfile.mkstemp(dir=folder, suffix=".albuminfo.tmp")
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(info, ensure_ascii=False, indent=2))
+        Path(tmp_path).replace(info_path)
+        set_file_permissions(info_path)
+    except OSError as exc:
+        # Unwritable is fine; we just ask MusicBrainz again next time.
+        print(f"Could not record the release group in {info_path}: {exc}")
+    return group
+
+
+def is_other_album(folder: Path, release_group_mbid: str | None) -> bool:
+    """True when the folder demonstrably holds a different album from this one.
+
+    Unknown on either side is not a difference: no identity means falling back
+    to the name match, which is what kept Lidarr's folders reusable.
+    """
+    if not release_group_mbid:
+        return False
+    identity = album_folder_identity(folder)
+    return bool(identity and identity != release_group_mbid)
+
+
+def existing_album_folder(artist_dir: Path, album: str,
+                          release_group_mbid: str | None = None) -> Path | None:
     """An album folder already in artist_dir, with or without a "(Year)" on the end.
 
     Plain name first, then any year, so switching the setting either way keeps
     using the folder you already have rather than starting a twin beside it.
+    A folder whose sidecar says it holds a different album with the same name
+    (Weezer's Blue and Green albums are both just "Weezer") is passed over.
     """
     name = sanitize_filename(album)
     plain = artist_dir / name
-    if plain.is_dir():
-        return plain
     if not artist_dir.is_dir():
         return None
     with_year = re.compile(rf"^{re.escape(name)} \(\d{{4}}\)$")
-    return next(
-        (d for d in sorted(artist_dir.iterdir()) if d.is_dir() and with_year.match(d.name)),
-        None,
-    )
+    candidates = ([plain] if plain.is_dir() else []) + [
+        d for d in sorted(artist_dir.iterdir()) if d.is_dir() and with_year.match(d.name)
+    ]
+    return next((d for d in candidates if not is_other_album(d, release_group_mbid)), None)
 
 
 def _derive_names_from_override_dir(override_dir: str | None) -> tuple[str | None, str | None]:
@@ -2673,9 +2721,14 @@ def _auto_route_to_album(
 
     album_artist = (mb_metadata.get("album_artist") or artist or "").strip()
     artist_dir = get_albums_dir(user_id=user_id) / sanitize_filename(album_artist)
-    album_dir = existing_album_folder(artist_dir, album) or artist_dir / album_folder_name(
+    group = mb_metadata.get("release_group_mbid")
+    album_dir = existing_album_folder(artist_dir, album, group) or artist_dir / album_folder_name(
         album, mb_metadata.get("year"), user_id=user_id
     )
+    if is_other_album(album_dir, group) and mb_metadata.get("year"):
+        # The plain name already belongs to a different album with the same
+        # title; this one gets its year rather than moving in with it.
+        album_dir = artist_dir / f"{sanitize_filename(album)} ({mb_metadata['year']})"
 
     if audio_file.parent == album_dir:
         return audio_file, True

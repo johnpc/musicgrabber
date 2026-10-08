@@ -148,3 +148,111 @@ def test_a_multi_disc_vinyl_release_lists_rather_than_crashing(monkeypatch, tmp_
     status = albums.album_track_status("Pink Floyd", "The Wall", tracks)
 
     assert [t["title"] for t in status["missing_tracks"]] == ["In the Flesh?", "Hey You"]
+
+
+# ---------------------------------------------------------------------------
+# Identity: the .albuminfo sidecar has the final say over folder names
+# ---------------------------------------------------------------------------
+
+BLUE, GREEN = "rg-weezer-1994", "rg-weezer-2001"
+
+
+def _sidecar(folder: Path, **info):
+    import json
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".albuminfo").write_text(json.dumps(info), encoding="utf-8")
+
+
+def _no_musicbrainz(monkeypatch, answers=None):
+    import downloads
+    monkeypatch.setattr(downloads, "release_group_of", lambda mbid: (answers or {}).get(mbid))
+    monkeypatch.setattr(downloads, "set_file_permissions", lambda *a, **k: None)
+
+
+def test_a_different_album_with_the_same_name_gets_its_own_folder(monkeypatch, tmp_path):
+    """Weezer's Blue and Green albums are both just "Weezer"."""
+    root = _album_root(monkeypatch, tmp_path)
+    _no_musicbrainz(monkeypatch)
+    blue = root / "Weezer" / "Weezer"
+    _sidecar(blue, release_mbid="rel-blue", release_group_mbid=BLUE)
+    (blue / "01 - Buddy Holly.flac").write_bytes(b"audio")
+
+    status = albums.album_track_status(
+        "Weezer", "Weezer", [{"position": "1", "title": "Buddy Holly"}],
+        year="2001", release_group_mbid=GREEN, first_release_year="2001",
+    )
+
+    assert status["album_dir"] == root / "Weezer" / "Weezer (2001)"
+    assert status["existing_tracks"] == []  # Blue's Buddy Holly is not Green's
+
+
+def test_the_same_album_is_reused_whatever_the_pressing(monkeypatch, tmp_path):
+    root = _album_root(monkeypatch, tmp_path)
+    _no_musicbrainz(monkeypatch)
+    folder = root / "Radiohead" / "OK Computer (1997)"
+    _sidecar(folder, release_mbid="rel-1997", release_group_mbid="rg-okc")
+
+    status = albums.album_track_status(
+        "Radiohead", "OK Computer", [{"position": "1", "title": "Airbag"}],
+        year="2016", release_group_mbid="rg-okc", first_release_year="1997",
+    )
+
+    assert status["album_dir"] == folder
+
+
+def test_a_folder_without_a_sidecar_is_still_matched_by_name(monkeypatch, tmp_path):
+    """Lidarr's folders, and hand-made ones, have no identity to consult."""
+    root = _album_root(monkeypatch, tmp_path)
+    _no_musicbrainz(monkeypatch)
+    lidarr = root / "Radiohead" / "OK Computer (1997)"
+    lidarr.mkdir(parents=True)
+
+    status = albums.album_track_status(
+        "Radiohead", "OK Computer", [{"position": "1", "title": "Airbag"}],
+        year="2016", release_group_mbid="rg-okc",
+    )
+
+    assert status["album_dir"] == lidarr
+
+
+def test_an_old_sidecar_learns_its_album_once_and_remembers(monkeypatch, tmp_path):
+    import json
+    import downloads
+
+    root = _album_root(monkeypatch, tmp_path)
+    asked = []
+    monkeypatch.setattr(downloads, "release_group_of", lambda mbid: asked.append(mbid) or BLUE)
+    monkeypatch.setattr(downloads, "set_file_permissions", lambda *a, **k: None)
+    blue = root / "Weezer" / "Weezer"
+    _sidecar(blue, artist="Weezer", album="Weezer", release_mbid="rel-blue", year="1994")
+
+    assert downloads.album_folder_identity(blue) == BLUE
+    assert downloads.album_folder_identity(blue) == BLUE
+    assert asked == ["rel-blue"]
+    info = json.loads((blue / ".albuminfo").read_text(encoding="utf-8"))
+    assert info["release_group_mbid"] == BLUE
+    assert info["year"] == "1994"  # everything else left as it was
+
+
+def test_unknown_identity_is_not_treated_as_a_different_album(monkeypatch, tmp_path):
+    """MusicBrainz down, or a sidecar naming nothing: fall back to the name."""
+    import downloads
+
+    _no_musicbrainz(monkeypatch)
+    folder = tmp_path / "Weezer"
+    _sidecar(folder, release_mbid="rel-unknown")
+
+    assert downloads.is_other_album(folder, GREEN) is False
+    assert downloads.is_other_album(folder, None) is False
+
+
+def test_auto_routing_passes_over_a_different_album_of_the_same_name(monkeypatch, tmp_path):
+    import downloads
+
+    _no_musicbrainz(monkeypatch)
+    artist_dir = tmp_path / "Weezer"
+    _sidecar(artist_dir / "Weezer", release_group_mbid=BLUE)
+
+    assert downloads.existing_album_folder(artist_dir, "Weezer", GREEN) is None
+    assert downloads.existing_album_folder(artist_dir, "Weezer", BLUE) == artist_dir / "Weezer"
+    assert downloads.existing_album_folder(artist_dir, "Weezer") == artist_dir / "Weezer"
