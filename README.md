@@ -24,7 +24,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 ## Features
 
 - **Multi-source search:** the Tracks tab searches YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome, and optional Soulseek in parallel; relevance-ranked results include source badges and score explanations, plus a separate audio-quality tier where the provider declares one. Ranking is the right song first and quality second: the right title by the wrong artist (a cover, a tribute, or a namesake such as "Nirvana (UK)"), a named mix, or a medley is pushed below the real recording however lossless it is, unless your search asks for that version. Soulseek results also show the peer's current queue depth and use it as a bounded ranking penalty, so an idle peer wins an otherwise equal contest without a busy peer disappearing altogether. The single-song search collapses when you leave Tracks, keeping the other workspaces focused on their own jobs
-- **Live search progress:** results stream in as each source answers, with live status for completed, slow, parked, or unavailable sources; repeated timeouts automatically bench an unhealthy source until a background probe clears it. yt-dlp searches and metadata lookups share a bounded retry policy for throttling, timeouts, gateway failures, and reduced format manifests, while genuinely private/deleted media fails immediately
+- **Live search progress:** results stream in as each source answers, with live status for completed, slow, parked, or unavailable sources; repeated timeouts automatically bench an unhealthy source until a background probe clears it, and a failed download re-checks its source before benching it, so one missing track never parks a whole provider. Each source is self-contained: one that breaks outright, or fails to load at all, drops out of play and the rest carry on searching and downloading. yt-dlp searches and metadata lookups share a bounded retry policy for throttling, timeouts, gateway failures, and reduced format manifests, while genuinely private/deleted media fails immediately
 - **Monochrome source:** searches Deezer metadata, keeps only results Monochrome's own tracks API actually stocks (matched by ISRC), and downloads the FLAC from it, with a Deezer ISRC rescue as the fallback. If Deezer is down, the tracks API is searched directly. Monochrome downloads are 16-bit/44.1kHz FLAC. No account or API key is required. Enabled by default and configurable in Search Sources
 - **JioSaavn source:** India's biggest streaming service, asked directly, with no account, token or proxy. Most tracks are 320 kbps AAC (saved as `.m4a`), a few only 160, and results say which before you download. Superb for Bollywood, Punjabi and other Indian music, and decent for Western music too. JioSaavn filters search by country, so MusicGrabber's searches present an Indian address to see the full catalogue; downloads come straight off its CDN, which does not filter. If JioSaavn stops honouring that, the source's health check goes red. Enabled by default and configurable in Search Sources
 - **Watched playlists:** monitor Spotify, YouTube (including Mixes), Amazon Music, Apple Music, SoundCloud, Tidal, Beatport, Monochrome, and ListenBrainz playlists; auto-downloads new tracks and grabs the best match available. Per-playlist sync mode: Append (M3U grows as tracks arrive) or Mirror (M3U stays in sync with the upstream; removed tracks drop out). Each card shows live refresh state and stage. "Missing" button shows tracks that never made it; Retry and Search buttons to fix them, or From Library to point one at a file you already own. M3U updates immediately as each track finishes
@@ -455,6 +455,36 @@ nix run github:rrvsh/musicgrabber-nix
 ```
 
 It is unofficial, so issues with the packaging belong over there, and it is pinned to a specific release, which may lag behind the Docker images. It currently leaves SeleniumBase out, so Amazon Music album naming is unavailable. It listens on `127.0.0.1:8080` by default; see its README for the state and music paths.
+
+### Option F: Proxmox VE (unverified)
+
+> **Not tested.** This section was written from Proxmox's documented Docker routes, not
+> from an install anyone here has run. It needs confirmation; if you run MusicGrabber this
+> way, please say how it went in a GitLab issue so this note can go.
+
+Proxmox does not run Docker on the host itself, so MusicGrabber goes inside a guest:
+
+- **A VM (simplest).** Create a Debian or Ubuntu VM, install Docker in it, then follow
+  [Option A](#option-a-using-docker-hub-recommended). Mount your music share inside the VM
+  (NFS or SMB) and point the `/music` volume at it.
+- **An LXC container.** Create a Debian container, enable **Options > Features > Nesting**
+  (unprivileged containers usually want **keyctl** too), install Docker inside it, then
+  follow Option A. To use storage from the Proxmox host, add a bind mount to
+  `/etc/pve/lxc/<id>.conf`, for example `mp0: /mnt/music,mp=/mnt/music`. In an
+  unprivileged container, host UIDs are shifted (container root is host UID 100000), so
+  set `PUID`/`PGID` to match the owner of the files as the container sees them, or the
+  downloads will land somewhere MusicGrabber cannot write.
+
+### Option G: ZimaOS (unverified)
+
+> **Not tested.** Written from ZimaOS's custom-app route, not from a real install. It needs
+> confirmation; reports welcome in a GitLab issue.
+
+ZimaOS installs Docker Compose apps directly. In the App Store, choose the custom install
+option and import the `docker-compose.yml` from [Option A](#option-a-using-docker-hub-recommended),
+changing the volumes to ZimaOS's own folders, for example
+`/DATA/Media/Music:/music` and `/DATA/AppData/music-grabber:/data`. Keep `shm_size: '2gb'`,
+which large Spotify playlists need.
 
 ## Configuration
 
@@ -1343,7 +1373,6 @@ music.yourdomain.com {
 | `POST` | `/api/settings/test/spotify-cookies` | Test Spotify cookie validity |
 | `POST` | `/api/settings/test/apprise` | Test Apprise notification URL |
 | `POST` | `/api/settings/test/email` | Send a test email with SMTP settings |
-| `POST` | `/api/settings/test/monochrome` | Run the full Monochrome download diagnostic end to end (searches, resolves every leg, downloads and probes a real track, then deletes it) and report each step pass/warn/skip/fail |
 | `GET` | `/api/settings/youtube-cookies/status` | Get cookie upload status |
 | `GET` | `/api/settings/maintenance` | Preview database maintenance (orphan imports, Queue history counts, indexed paths) without changing anything (admin only) |
 | `POST` | `/api/settings/maintenance` | Run a confirmed maintenance action: purge orphan imports, clear selected Queue history states, or reconcile/rebuild the path index (admin only) |
@@ -1352,7 +1381,8 @@ music.yourdomain.com {
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/sources` | List available search sources (for source selector UI) |
+| `GET` | `/api/sources` | List available search sources for the source selector, with each one's badge, colour, whether it can preview, and which download pipeline (`direct`, `ytdlp` or `slskd`) carries it |
+| `POST` | `/api/sources/{source_id}/diagnostic` | Run a source's full download diagnostic end to end and report each step pass/warn/skip/fail (admin only). Monochrome is the source that has one: it searches, resolves every leg, downloads and probes a real track, then deletes it. Replaces `/api/settings/test/monochrome` |
 | `GET` | `/api/sources/health` | Get current source health, including whether Monochrome's tracks API can serve a download, plus the static `build` token open tabs compare against to notice a redeploy |
 | `POST` | `/api/sources/health/recheck` | Start an admin-only background re-check of every source |
 | `POST` | `/api/search` | Search sources (`{"query": "...", "limit": 15, "source": "all/youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/soulseek"}`); results expose `relevance_score` for ordering and `quality_tier` for declared audio quality |

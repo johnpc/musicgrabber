@@ -3792,18 +3792,6 @@ h1 {
     color: var(--error);
 }
 
-.bulk-services-row {
-    margin-top: var(--space-1-5);
-    display: flex;
-    align-items: center;
-    gap: var(--space-1-5);
-}
-
-.bulk-services-hint {
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
 /* Small circular info badge */
 .info-badge {
     width: 16px;
@@ -3928,6 +3916,15 @@ h1 {
     color: var(--text-secondary);
     font-size: 12px;
     line-height: 1.5;
+}
+
+.album-search-note summary {
+    cursor: pointer;
+    color: var(--text-primary);
+}
+
+.album-search-note p {
+    margin: var(--space-2) 0 0;
 }
 
 .album-artist-btn {

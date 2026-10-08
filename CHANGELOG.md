@@ -4,6 +4,21 @@
 
 The big rehoming: every source moves into a place of its own, so losing one stops being an eleven-file emergency.
 
+### Added
+- **"Which links work?"** beside the Bulk Import and Watched URL boxes: a tap-to-open note listing every album and playlist link MusicGrabber understands, and pointing growing playlists at Watched, where the best-quality incremental fetching lives. Prompted by the v4.3.0 Reddit thread asking for things that already worked. The old hint was assembled by JavaScript from a list that had stopped at six services and still claimed YouTube, Amazon, Beatport and Monochrome album links were not supported, some while after they were.
+- **Proxmox and ZimaOS install notes**: asked for on the v4.3.0 Reddit thread. The README now covers Docker in a Proxmox VM or LXC container (nesting, bind mounts, and the UID shift that catches out unprivileged containers) and ZimaOS's custom compose app. Both are clearly marked as untested and awaiting confirmation, because publishing an appliance recipe nobody has run is how you end up writing a troubleshooting section for it.
+
+### Changed
+- **Every source has a home of its own**: Monochrome moved house three times in under a year, and following it each time touched eleven to thirteen modules, because knowledge of every source had leaked into search, downloads, health checks, upgrades, the API routes and the frontend. Each source now lives in one module under `sources/` and describes itself in one place: how it searches, how it proves it is alive, which URLs are its own, how it previews and downloads, what quality it promises, and the optional tricks (pinning a recording by ISRC, resolving a whole album, the Settings download diagnostic). Everything else asks the registry and never names a source. A source that fails to load, or is deleted outright, is set aside with a log line saying why, and the rest carry on searching and downloading; tried for real by deleting Monochrome from a running build. A new test fails the build if a source reaches into the rest of the app, or the app reaches past the registry, so the leak cannot quietly come back.
+- **Deezer gets one front door**: four modules each kept a private Deezer client with its own timeout, headers and opinion of what an error looks like. `deezer.py` now makes every call, for Monochrome, metadata, cover art and discovery alike. Deezer is a lookup, never a source, which is the line Monochrome had been blurring. `DEEZER_API_URL` now moves all four rather than just Monochrome.
+- **A failed download re-checks its source before benching it, whichever source it was**: Monochrome learned this the hard way (one obscure track missing looks exactly like the whole service being down), but the lesson only applied to Monochrome. Every direct source now gets the same treatment: a failed download re-runs that source's own health check, and the source is only parked if the check agrees.
+- **Album-at-once resolution asks every source that can do it**: rather than hard-coding "Soulseek folder, then Monochrome, then an MP3 folder", each album-capable source is asked in turn and the first complete lossless answer wins; otherwise lossless beats lossy and more tracks beat fewer. Same outcome as before, without either source being named.
+- **For anyone reading the code**: `youtube.py` is now `ytdlp.py`, the yt-dlp toolkit that playlists, long-form splitting, album links and both yt-dlp sources use, with result scoring moved out to `scoring.py`. YouTube and SoundCloud search live with their sources. `include_soulseek` is now `include_slow`, since it means "sources too slow for the interactive search", whoever those are.
+- **API**: `POST /api/settings/test/monochrome` is now `POST /api/sources/{source_id}/diagnostic`, and `GET /api/sources` says which download pipeline carries each source.
+
+### Fixed
+- **Monochrome downloads with no MusicBrainz match were labelled `youtube_guessed`**: they now say `monochrome_guessed`, which is at least the right guess.
+
 ## v4.3.1 (2026-10-08)
 
 Housekeeping. The backlog's to-do list, cleared in one sitting, which has never happened before and may never happen again.

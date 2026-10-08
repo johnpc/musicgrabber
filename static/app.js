@@ -436,8 +436,6 @@
         const fileUpload = document.getElementById('fileUpload');
         const fileName = document.getElementById('fileName');
         const spotifyUrlInput = document.getElementById('spotifyUrlInput');
-        const playlistServicesHint = document.getElementById('playlistServicesHint');
-        const playlistServicesTooltip = document.getElementById('playlistServicesTooltip');
         const fetchSpotifyBtn = document.getElementById('fetchSpotifyBtn');
         const spotifyError = document.getElementById('spotifyError');
         const albumMatchPanel = document.getElementById('albumMatchPanel');
@@ -1007,20 +1005,6 @@
         }
 
         const versionLabel = document.getElementById('versionLabel');
-        const PLAYLIST_SERVICES = ["Spotify", "YouTube", "Apple Music", "Amazon Music", "SoundCloud", "ListenBrainz"];
-
-        function renderPlaylistServicesText() {
-            const text = PLAYLIST_SERVICES.join(", ");
-            if (playlistServicesHint) {
-                playlistServicesHint.textContent = `Supported services: ${text}`;
-            }
-            if (playlistServicesTooltip) {
-                playlistServicesTooltip.title = `Supported services: ${text}`;
-            }
-        }
-
-        renderPlaylistServicesText();
-
         // Dismiss the pure-HTML boot panel from index.html. Called from initApp's
         // finally block, so it goes whether we land on the app, the login screen,
         // or a config fetch that fell over.

@@ -285,14 +285,13 @@
                     <div id="spotifyError" style="display: none;" class="form-error"></div>
                     <div id="albumMatchPanel" style="display: none;" class="album-match-panel"></div>
                     <div id="longformSplitPanel" style="display: none;" class="album-existing-warning longform-split-panel"></div>
-                    <div class="bulk-services-row">
-                        <span id="playlistServicesHint" class="bulk-services-hint">Supported services: Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, ListenBrainz, MusicBrainz (release URLs and Spotify/Apple Music album URLs download as proper albums). No URL? Type an artist and album name (e.g. "Portishead - Dummy") or just an album name to search MusicBrainz.</span>
-                        <span
-                            id="playlistServicesTooltip"
-                            title="Supported services: Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, ListenBrainz, MusicBrainz (release URLs and Spotify/Apple Music album URLs download as proper albums). No URL? Type an artist and album name (e.g. Portishead - Dummy) or just an album name to search MusicBrainz. YouTube, Amazon, Beatport and Monochrome album URLs aren't supported yet, only playlists."
-                            class="info-badge"
-                        >i</span>
-                    </div>
+                    <details class="album-search-note url-types-note">
+                        <summary>Which links work?</summary>
+                        <p><strong>Albums</strong>, downloaded as proper albums: MusicBrainz releases, and album links from Spotify, Apple Music, YouTube Music, Tidal, Amazon Music, Beatport and Monochrome.</p>
+                        <p><strong>Playlists</strong>: Spotify playlists and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, ListenBrainz playlists, and Beatport Top 100, genre and DJ charts.</p>
+                        <p><strong>No link?</strong> Type an artist and album (e.g. "Portishead - Dummy") or just an album name to search MusicBrainz.</p>
+                        <p>For a playlist that keeps growing, add it in Watched instead: it fetches new tracks on its own, in the best quality the sources can find.</p>
+                    </details>
                     <div class="bulk-services-note">
                         Large Spotify playlists may take a few seconds to load. YouTube playlists are unlimited.
                     </div>
@@ -566,14 +565,19 @@
             <div id="watchedPlaylistsPanel" class="watched-mode-panel" data-mode="playlists">
             <div class="watched-add-panel">
                 <p class="watched-panel-text">
-                    Add a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, or ListenBrainz playlist to automatically download new tracks when they're added.
+                    Add a playlist to automatically download new tracks when they're added.
                 </p>
+                <details class="album-search-note url-types-note">
+                    <summary>Which links work?</summary>
+                    <p>Spotify playlists and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, ListenBrainz playlists or a ListenBrainz username, and Beatport Top 100, genre and DJ charts. Spotify and Apple Music album links can be watched too.</p>
+                    <p>A ListenBrainz username follows its "Created for You" playlists; the button below sets that up for you.</p>
+                </details>
                 <p id="watchedScheduleInfo" class="watched-schedule-info"></p>
                 <div class="watched-url-row input-action">
                     <input
                         type="text"
                         id="watchedUrlInput"
-                        placeholder="Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, or ListenBrainz playlist URL"
+                        placeholder="Playlist URL (Spotify, YouTube, Apple Music, Tidal, ListenBrainz and more)"
                         class="panel-text-input"
                     >
                     <button

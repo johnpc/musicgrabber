@@ -9,7 +9,15 @@
 const RELEASE_NOTES = {
     "4.4.0": {
         title: "What's New in v4.4.0",
-        sections: []
+        sections: [
+            {
+                heading: "One source down, the rest carry on",
+                items: [
+                    "Free music sources come and go (Monochrome has moved house three times this year). Each one now keeps to itself, so when one breaks, or vanishes entirely, it simply drops out of the Sources strip and everything else keeps searching and downloading.",
+                    "One stubborn track no longer gets a whole source benched for everyone. A failed download checks whether its source is really down before parking it, for every source rather than just Monochrome.",
+                ]
+            },
+        ]
     },
     "4.3.1": {
         title: "What's New in v4.3.1",
