@@ -103,4 +103,5 @@ SOURCE = Source(
     retry_empty_after=SLSKD_EMPTY_RETRY_DELAY,
     resolve_album=_resolve_album,
     identified_by="slskd",
+    unknown_quality_rank=70,
 )

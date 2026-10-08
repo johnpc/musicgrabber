@@ -127,4 +127,5 @@ SOURCE = Source(
     max_per_search=SEARCH_MAX_PER_SOURCE_SOUNDCLOUD,
     preview=_preview,
     normalise_loudness=True,
+    unknown_quality_rank=60,
 )

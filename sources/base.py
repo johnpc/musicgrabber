@@ -57,6 +57,10 @@ class Source:
     estimate_tier: Callable[[dict], tuple[int, bool]]
     # Merge cap in a multi-source search, so one prolific source cannot flood it.
     max_per_search: int
+    # Where its results rank in automatic picks when they declare no quality.
+    # Unknown bitrate is not promoted to lossless merely because the provider is
+    # capable of it; direct MP3 sites still precede opaque streaming formats.
+    unknown_quality_rank: int = 0
     # Human-readable hosts for the "that URL is not ours" refusal.
     expected_hosts: str = "the source's own hosts"
     identified_by: str = "url"

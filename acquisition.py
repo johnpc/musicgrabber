@@ -13,6 +13,7 @@ import sqlite3
 import uuid
 from sqlite3 import Connection
 
+import sources
 from constants import FALLBACK_MATCH_CONFIDENCE_FLOOR
 from db import db_conn
 from matching import compute_match_confidence
@@ -320,24 +321,13 @@ def acquisition_context_for_job(job_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-_UNKNOWN_SOURCE_RANK = {
-    # Unknown bitrate is not promoted to lossless merely because the provider is
-    # capable of it. Direct MP3 sites still precede opaque streaming formats.
-    "freemp3cloud": 90,
-    "jiosaavn": 85,
-    "zvu4no": 80,
-    "soulseek": 70,
-    "soundcloud": 60,
-    "youtube": 50,
-    "monochrome": 40,
-}
-
-
 def automatic_candidate_sort_key(candidate: dict, priority_source: str | None = None) -> tuple:
     """Sort an eligible result from best known quality towards worst lossy."""
     source = (candidate.get("source") or "youtube").strip().lower()
     tier = int(candidate.get("quality_tier") or quality_tier_of_result(candidate) or 0)
-    quality_rank = tier * 100 if tier else _UNKNOWN_SOURCE_RANK.get(source, 0)
+    registered = sources.get(source)
+    # Each source says where its undeclared results rank (unknown_quality_rank).
+    quality_rank = tier * 100 if tier else (registered.unknown_quality_rank if registered else 0)
     preferred = int(bool(priority_source) and source == priority_source.strip().lower())
     return (
         quality_rank,

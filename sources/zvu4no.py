@@ -173,4 +173,5 @@ SOURCE = Source(
     download=_download,
     preview=stream_url_preview,
     normalise_loudness=True,
+    unknown_quality_rank=80,
 )

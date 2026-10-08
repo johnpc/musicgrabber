@@ -249,4 +249,5 @@ SOURCE = Source(
     preview=stream_url_preview,
     download_ext=".m4a",
     normalise_loudness=True,
+    unknown_quality_rank=85,
 )

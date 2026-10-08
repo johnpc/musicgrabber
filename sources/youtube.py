@@ -153,4 +153,5 @@ SOURCE = Source(
     preview=_preview,
     normalise_loudness=True,
     identified_by="video_id",
+    unknown_quality_rank=50,
 )

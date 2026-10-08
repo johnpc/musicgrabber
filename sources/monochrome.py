@@ -1071,4 +1071,5 @@ SOURCE = Source(
     resolve_album=resolve_album_tracks,
     diagnostic=run_download_diagnostic,
     download_ext=".flac",
+    unknown_quality_rank=40,
 )
