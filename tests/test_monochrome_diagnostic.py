@@ -27,10 +27,16 @@ def _statuses(report):
     return {step["name"]: step["status"] for step in report["steps"]}
 
 
+def _verify(path):
+    """Core's own audio check, as the diagnostic route hands it over."""
+    import downloads
+    return downloads.verify_downloaded_audio(path)
+
+
 @pytest.fixture
 def happy_monochrome(monkeypatch, tmp_path):
     """Stub every external leg so the diagnostic can run offline and pass."""
-    import monochrome
+    from sources import monochrome
 
     monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
     monkeypatch.setattr(
@@ -66,7 +72,7 @@ def happy_monochrome(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_diagnostic_passes_when_every_leg_behaves(happy_monochrome):
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is True
     assert report["hint"] == ""
     statuses = _statuses(report)
@@ -83,7 +89,7 @@ def test_diagnostic_cleans_up_its_temp_file(happy_monochrome, monkeypatch):
         output_path.write_bytes(b"x" * 4096)
 
     monkeypatch.setattr(happy_monochrome, "download_monochrome_track", capture)
-    happy_monochrome.run_download_diagnostic()
+    happy_monochrome.run_download_diagnostic(_verify)
     assert downloaded, "diagnostic never attempted a download"
     assert not downloaded[0].exists(), "diagnostic left its test download behind"
 
@@ -103,7 +109,7 @@ def test_diagnostic_reports_the_leg_that_failed(happy_monochrome, monkeypatch):
         raise RuntimeError("Monochrome: no stream available for ISRC GBAYE9200070")
 
     monkeypatch.setattr(happy_monochrome, "_resolve_monochrome_stream_url", resolve_with_dead_legs)
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
 
     assert report["success"] is False
     statuses = _statuses(report)
@@ -125,7 +131,7 @@ def test_diagnostic_points_at_the_address_override_when_tracks_api_is_down(happy
         return ""
 
     monkeypatch.setattr(happy_monochrome, "_resolve_monochrome_stream_url", resolve_nothing)
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is False
     assert _statuses(report)["Tracks API reachable"] == "fail"
     assert "MONOCHROME_TRACKS_API_URL" in report["hint"]
@@ -143,13 +149,13 @@ def test_a_network_timeout_is_blamed_on_the_network(happy_monochrome, monkeypatc
         return ""
 
     monkeypatch.setattr(happy_monochrome, "_resolve_monochrome_stream_url", resolve_no_network)
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert "DNS" in report["hint"]
 
 
 def test_diagnostic_fails_loudly_when_the_bytes_are_not_audio(happy_monochrome, monkeypatch):
     monkeypatch.setattr("downloads._validate_audio_integrity", lambda p: (False, "No audio stream found", 0.0))
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is False
     assert _statuses(report)["Audio verified"] == "fail"
 
@@ -159,21 +165,21 @@ def test_diagnostic_survives_a_download_that_explodes(happy_monochrome, monkeypa
         raise RuntimeError("Monochrome: download truncated for tidal/12345: got 10 of 4096 bytes")
 
     monkeypatch.setattr(happy_monochrome, "download_monochrome_track", boom)
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is False
     assert _statuses(report)["Audio downloaded"] == "fail"
 
 
 def test_diagnostic_warns_when_monochrome_is_switched_off(happy_monochrome, monkeypatch):
     monkeypatch.setattr(happy_monochrome, "monochrome_enabled", lambda: False)
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is True  # the download path still works, it's just hidden from search
     assert _statuses(report)["Monochrome source"] == "warn"
 
 
 def test_diagnostic_fails_cleanly_when_search_finds_nothing(happy_monochrome, monkeypatch):
     monkeypatch.setattr(happy_monochrome, "search_monochrome", lambda q, limit: [])
-    report = happy_monochrome.run_download_diagnostic()
+    report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is False
     assert _statuses(report)["Test track found"] == "fail"
 
@@ -182,7 +188,7 @@ def test_diagnostic_refuses_to_run_twice_at_once(happy_monochrome, monkeypatch):
     """Second caller gets told to wait rather than pulling a second FLAC."""
     happy_monochrome._diagnostic_lock.acquire()
     try:
-        report = happy_monochrome.run_download_diagnostic()
+        report = happy_monochrome.run_download_diagnostic(_verify)
     finally:
         happy_monochrome._diagnostic_lock.release()
     assert report["success"] is False
@@ -195,7 +201,7 @@ def test_diagnostic_refuses_to_run_twice_at_once(happy_monochrome, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_resolver_records_each_leg_it_tries(monkeypatch):
-    import monochrome
+    from sources import monochrome
 
     monkeypatch.setattr(
         "monochrome_tracks.resolve_stream_url",
@@ -219,7 +225,7 @@ def test_resolver_records_each_leg_it_tries(monkeypatch):
 def test_resolver_trace_is_optional():
     """Everyday callers pass no trace and must not notice it exists."""
     import inspect
-    import monochrome
+    from sources import monochrome
 
     sig = inspect.signature(monochrome._resolve_monochrome_stream_url)
     assert sig.parameters["trace"].default is None

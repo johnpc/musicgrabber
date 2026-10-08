@@ -10,18 +10,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import constants
 import downloads
 import search
+from source_fakes import like
 
 
 def test_explicit_disabled_source_does_not_expand_to_all(monkeypatch):
     """A saved source that is later disabled must yield no search legs."""
-    monkeypatch.setattr(search, "_enabled_sources", lambda include_soulseek=False: {
-        "youtube": {"label": "YouTube"},
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: {
+        "youtube": like("youtube"),
     })
     monkeypatch.setattr(search.servicecheck, "refresh_sources_async", lambda sources: None)
     monkeypatch.setattr(search.servicecheck, "is_source_available", lambda source: True)
 
     events = list(search._search_all_events(
-        "Artist - Track", 10, sources=["monochrome"], include_soulseek=True
+        "Artist - Track", 10, sources=["monochrome"], include_slow=True
     ))
 
     assert events == [
@@ -31,8 +32,8 @@ def test_explicit_disabled_source_does_not_expand_to_all(monkeypatch):
 
 
 def test_automated_cache_key_keeps_empty_allowlist_distinct(monkeypatch):
-    monkeypatch.setattr(search, "_enabled_sources", lambda include_soulseek=False: {
-        "youtube": {"label": "YouTube"},
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: {
+        "youtube": like("youtube"),
     })
     monkeypatch.setattr(search.servicecheck, "is_source_available", lambda source: True)
 
@@ -48,7 +49,7 @@ def test_alternate_search_rejects_source_outside_allowlist(monkeypatch):
     calls = []
     waits = []
 
-    def fake_search_all(query, limit, sources=None, include_soulseek=False,
+    def fake_search_all(query, limit, sources=None, include_slow=False,
                         slot_wait=0.0, status_out=None,
                         return_all_source_results=False):
         calls.append(sources)

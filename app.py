@@ -25,7 +25,6 @@ import httpx
 from constants import (
     VERSION, MUSIC_DIR, DB_PATH, COOKIES_FILE, ROOT_PATH,
     TIMEOUT_YTDLP_INFO,
-    TIMEOUT_YTDLP_PREVIEW,
     TIMEOUT_SLSKD_SEARCH,
     WATCHED_PLAYLIST_CHECK_HOURS,
     SEARCH_LOG_RETENTION_DAYS,
@@ -46,7 +45,7 @@ from settings import (
     get_albums_dir, migrate_trash_to_per_user,
     SETTINGS_SCHEMA, SENSITIVE_SETTINGS, USER_SETTINGS_KEYS, _get_typed_setting, _is_env_override,
 )
-from source_urls import is_valid_source_url, validate_source_url
+from source_urls import validate_source_url
 from models import (
     SearchRequest, DownloadRequest, PlaylistFetchRequest, AlbumTrackRepairRequest,
     AsyncBulkImportRequest, WatchedPlaylistRequest, WatchedPlaylistUpdate,
@@ -70,19 +69,21 @@ from auth import (
     clear_failed_login, create_download_token, create_stream_token, is_login_allowed,
     password_hash_for_timing, record_failed_login,
 )
-from youtube import (
+from ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
-    _ytdlp_base_args, _is_ytdlp_403, parse_duration,
-    get_cookies_expiry, _parse_query_artist_title,
+    _is_ytdlp_403,
+    get_cookies_expiry, youtube_watch_url,
 )
+from scoring import parse_duration, _parse_query_artist_title
 from search import (
     search_source, search_all, _search_all_events, get_available_sources,
-    clear_automated_search_cache, SOURCE_REGISTRY, project_search_result,
+    clear_automated_search_cache, project_search_result,
     SourceSearchBusy,
 )
 from library_scans import snapshots, scan_playlists, scan_storage
 import servicecheck
-from slskd import slskd_enabled, search_slskd
+import sources
+from slskd import slskd_enabled, slskd_handle, search_slskd
 from downloads import (
     process_acquisition_cycle, process_download, process_playlist_download,
     process_slskd_download,
@@ -90,7 +91,7 @@ from downloads import (
     trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
     jellyfin_auth_headers,
     check_navidrome_duplicate, check_lidarr_duplicate,
-    get_job_source_allowlist,
+    get_job_source_allowlist, verify_downloaded_audio,
 )
 from acquisition import (
     acquisition_candidate_summary,
@@ -156,9 +157,31 @@ from longform_split import (
     detect_longform_candidate, validate_segments, create_longform_split, cancel_longform_split,
 )
 
-URL_BASED_SOURCES = {"soundcloud", "zvu4no", "freemp3cloud", "jiosaavn", "monochrome"}
-DIRECT_PREVIEW_SOURCES = {"zvu4no", "freemp3cloud", "jiosaavn"}
-MONOCHROME_PREVIEW_SOURCES = {"monochrome"}
+def _job_source_url(source_id: str, *, video_id: str | None = None, source_url: str | None = None,
+                    slskd_username: str | None = None, slskd_filename: str | None = None,
+                    what: str = "download") -> str:
+    """Check a requested job against how its source identifies results.
+
+    Returns the source_url the job should record. Raises ValueError with a
+    message fit for a 400. The caller picks both the source and the URL, so the
+    two agreeing is something we check, not something we assume.
+    """
+    registered = sources.get(source_id)
+    if registered is None:
+        # A retired source (MP3Phoenix, most recently) can still turn up from a
+        # browser tab opened before the upgrade.
+        raise ValueError(f"Unknown source: {source_id}")
+    if registered.identified_by == "video_id":
+        if not video_id or not is_valid_youtube_id(video_id):
+            raise ValueError("Invalid YouTube video ID")
+        return youtube_watch_url(video_id)
+    if registered.identified_by == "slskd":
+        if not (slskd_username and slskd_filename):
+            raise ValueError(f"{registered.label} {what} requires username and filename")
+        return slskd_handle(slskd_username, slskd_filename)
+    if not source_url:
+        raise ValueError(f"{registered.label} {what} requires source_url")
+    return validate_source_url(source_id, source_url)
 
 
 def _request_root_path(request: Request | None = None) -> str:
@@ -1374,23 +1397,23 @@ def test_lidarr_connection(http_request: Request, body: TestLidarrRequest = None
         return {"success": False, "message": "Connection failed  -  check server logs for details"}
 
 
-@app.post("/api/settings/test/monochrome")
-def test_monochrome_downloads(http_request: Request):
-    """Run the full Monochrome download diagnostic and report it step by step.
+@app.post("/api/sources/{source_id}/diagnostic")
+def run_source_diagnostic(source_id: str, http_request: Request):
+    """Run a source's full download diagnostic and report it step by step.
 
-    Deliberately end-to-end: it searches, resolves through every leg, downloads
-    a real track to a temp file, probes the bytes, then bins the lot. Slow, but
-    the only way to answer "does Monochrome actually work here?" honestly.
+    Deliberately end-to-end (Monochrome's searches, resolves through every leg,
+    downloads a real track to a temp file, probes the bytes, then bins the lot).
+    Slow, but the only way to answer "does this actually work here?" honestly.
 
     Tests the SAVED settings, not whatever is currently typed into the form, so
-    save before testing. The hifi-api URL and fallback toggles are read deep
-    inside the resolution ladder; smuggling unsaved values down there would mean
-    threading overrides through a dozen call sites for very little gain.
+    save before testing.
     """
     if not http_request.state.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
-    from monochrome import run_download_diagnostic
-    return run_download_diagnostic()
+    registered = sources.get(source_id)
+    if registered is None or registered.diagnostic is None:
+        raise HTTPException(status_code=404, detail=f"No download diagnostic for {source_id}")
+    return registered.diagnostic(verify_downloaded_audio)
 
 
 @app.post("/api/settings/test/youtube-cookies")
@@ -1951,7 +1974,7 @@ def accept_mismatch(mismatch_id: int, http_request: Request):
                 _pl_name = pl_row["name"]
                 _use_pl_dir = True
 
-    if job.get("source") == "soulseek" and job.get("slskd_username") and job.get("slskd_filename"):
+    if sources.pipeline_of(job.get("source")) == "slskd" and job.get("slskd_username") and job.get("slskd_filename"):
         spawn_daemon_thread(
             process_slskd_download,
             job_id,
@@ -2049,87 +2072,25 @@ def get_score_rationale(job_id: str, http_request: Request):
 def get_preview_url(http_request: Request, video_id: str, source: str = "youtube",
                     url: str = None, artist: str = "", title: str = ""):
     """Get a streamable audio URL for preview playback."""
+    registered = sources.get(source)
+    if registered is None or registered.preview is None:
+        raise HTTPException(status_code=400, detail=f"Preview not supported for source: {source}")
     try:
-        # Direct MP3 sources: the source_url is already streamable  -  hand it
-        # straight to the browser, no yt-dlp round-trip needed.
-        if source in DIRECT_PREVIEW_SOURCES:
-            if not url:
-                raise HTTPException(status_code=400, detail=f"{source.capitalize()} preview requires url parameter")
-            return {"url": url, "video_id": video_id}
-
-        if source in MONOCHROME_PREVIEW_SOURCES:
-            if not url:
-                raise HTTPException(status_code=400, detail="Monochrome preview requires url parameter")
-            from monochrome import get_monochrome_preview_url
-            from urllib.parse import urlparse as _urlparse, parse_qs as _parse_qs
-            _parsed = _urlparse(url)
-            if _parsed.scheme != "monochrome" or not _parsed.netloc:
-                raise HTTPException(status_code=400, detail="Invalid Monochrome source URL")
-            if not (_parse_qs(_parsed.query).get("isrc") or [""])[0]:
-                raise HTTPException(status_code=400, detail="Monochrome source URL missing ISRC")
-            cdn_url = get_monochrome_preview_url(
-                url,
-                artist_hint=artist,
-                title_hint=title,
-            )
-            return {"url": cdn_url, "video_id": video_id}
-
-        if source == "youtube":
-            if not is_valid_youtube_id(video_id):
-                raise HTTPException(status_code=400, detail="Invalid YouTube video ID")
-            target_url = f"https://www.youtube.com/watch?v={video_id}"
-            base_args = _ytdlp_base_args()
-        elif source in URL_BASED_SOURCES:
-            if not url:
-                raise HTTPException(status_code=400, detail=f"{source.capitalize()} preview requires url parameter")
-            # Same trust boundary as /api/download: preview fetches from inside
-            # the container too, so it gets the same doorman.
-            try:
-                validate_source_url(source, url)
-            except ValueError as e:
-                raise HTTPException(status_code=400, detail=str(e))
-            target_url = url
-            base_args = []  # No cookies needed for URL-based non-YouTube sources
-        else:
-            raise HTTPException(status_code=400, detail=f"Preview not supported for source: {source}")
-
-        # SoundCloud returns HLS (.m3u8) for bestaudio which browsers can't
-        # play natively  -  prefer the direct HTTP MP3 stream for previews.
-        # Format IDs vary by track: older ones use http_mp3_1_0, newer ones
-        # use http_mp3_standard. Both resolve to a direct .mp3 on cf-media.sndcdn.com.
-        if source == "soundcloud":
-            fmt = "http_mp3_1_0/http_mp3_standard/bestaudio[protocol=http]/best"
-        else:
-            fmt = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
-
-        cmd = [
-            "yt-dlp",
-            *base_args,
-            "-f", fmt,
-            "-g",  # Get URL only, don't download
-            "--no-warnings",
-            target_url,
-        ]
-
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_YTDLP_PREVIEW)
-
-        if result.returncode != 0:
-            raise HTTPException(status_code=500, detail="Failed to get preview URL")
-
-        audio_url = result.stdout.strip()
-
-        if not audio_url:
-            raise HTTPException(status_code=404, detail="No audio stream found")
-
-        return {"url": audio_url, "video_id": video_id}
-
-    except HTTPException:
-        raise
+        audio_url = registered.preview(video_id, url or "", artist, title)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except (KeyError, IndexError) as e:
+        # LookupErrors too, but these are bugs, not "nothing to play".
+        print(f"preview error: {e!r}")
+        raise HTTPException(status_code=500, detail="Failed to get preview URL")
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e) or "No audio stream found")
     except subprocess.TimeoutExpired:
         raise HTTPException(status_code=504, detail="Preview request timed out")
     except Exception as e:
         print(f"preview error: {e}")
         raise HTTPException(status_code=500, detail="Failed to get preview URL")
+    return {"url": audio_url, "video_id": video_id}
 
 
 @app.get("/api/sources")
@@ -2156,6 +2117,14 @@ def recheck_sources_health(http_request: Request):
     return {"status": "checking"}
 
 
+def _parked_enabled_sources() -> list[dict]:
+    """Switched-on sources currently parked as unhealthy, so the UI can explain the gaps."""
+    return [
+        u for u in servicecheck.unavailable_sources()
+        if (registered := sources.get(u["id"])) is not None and registered.enabled()
+    ]
+
+
 @app.post("/api/search")
 def search(request: SearchRequest, http_request: Request):
     """Search for music across configured sources."""
@@ -2164,10 +2133,10 @@ def search(request: SearchRequest, http_request: Request):
         album_suggestion = None
         if source == "all":
             raw_results, album_suggestion = search_all(
-                request.query, request.limit, include_soulseek=False,
+                request.query, request.limit, include_slow=False,
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
             )
-        elif source in SOURCE_REGISTRY:
+        elif sources.get(source) is not None:
             raw_results = search_source(source, request.query, request.limit)
         else:
             raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
@@ -2187,13 +2156,7 @@ def search(request: SearchRequest, http_request: Request):
             print(f"search log error: {log_error}")
 
         # Surface any enabled-but-parked sources so the UI can explain the gaps.
-        parked = [
-            u for u in servicecheck.unavailable_sources()
-            if get_setting_bool(
-                f"source_{u['id']}_enabled",
-                SOURCE_REGISTRY.get(u["id"], {}).get("default_enabled", True),
-            )
-        ]
+        parked = _parked_enabled_sources()
         resp = {
             "results": final_results,
             "slskd_enabled": slskd_enabled(),
@@ -2239,12 +2202,12 @@ def search_stream(request: SearchRequest, http_request: Request):
     slskd fetch-and-merge dance.
     """
     source = request.source
-    if source != "all" and source not in SOURCE_REGISTRY:
+    if source != "all" and sources.get(source) is None:
         raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
 
     # "all" gets the availability filter (park dead sources); an explicit single
     # source is honoured even if parked, mirroring the old single-source search.
-    sources = None if source == "all" else [source]
+    requested_sources = None if source == "all" else [source]
     enforce_availability = source == "all"
     user_id = getattr(http_request.state, "user_id", None)
 
@@ -2253,8 +2216,8 @@ def search_stream(request: SearchRequest, http_request: Request):
             for ev in _search_all_events(
                 request.query,
                 request.limit,
-                sources=sources,
-                include_soulseek=True,
+                sources=requested_sources,
+                include_slow=True,
                 enforce_availability=enforce_availability,
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
             ):
@@ -2268,13 +2231,7 @@ def search_stream(request: SearchRequest, http_request: Request):
                         search_token = _log_search(request.query, 0, source=source, user_id=user_id)
                     except Exception as log_error:
                         print(f"search log error: {log_error}")
-                    parked = [
-                        u for u in servicecheck.unavailable_sources()
-                        if get_setting_bool(
-                            f"source_{u['id']}_enabled",
-                            SOURCE_REGISTRY.get(u["id"], {}).get("default_enabled", True),
-                        )
-                    ]
+                    parked = _parked_enabled_sources()
                     ev = {
                         **ev,
                         "search_token": search_token,
@@ -2441,38 +2398,22 @@ def download(body: DownloadRequest, http_request: Request):
                 raise HTTPException(status_code=409, detail="A copy of this album track is present; use Search replacement again before downloading")
         # Determine source type
         source = body.source or "youtube"
-        if source == "soulseek" and not (body.slskd_username and body.slskd_filename):
+        if sources.pipeline_of(source) == "slskd" and not (body.slskd_username and body.slskd_filename):
             source = "youtube"  # Fallback if slskd fields missing
 
-        # A retired source (MP3Phoenix, most recently) can still turn up from a
-        # browser tab opened before the upgrade. Without this it fell through to
-        # the YouTube path and failed with a baffling "truncated YouTube ID".
-        if source not in SOURCE_REGISTRY:
-            raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
-
-        # Validate based on source
-        if source == "youtube":
-            if not body.video_id or not is_valid_youtube_id(body.video_id):
-                raise HTTPException(status_code=400, detail="Invalid YouTube video ID")
-        elif source in URL_BASED_SOURCES:
-            if not body.source_url:
-                raise HTTPException(status_code=400, detail=f"{source.capitalize()} download requires source_url")
-            # The caller picks both the source and the URL, so the two agreeing is
-            # something we check, not something we assume.
-            try:
-                validate_source_url(source, body.source_url)
-            except ValueError as e:
-                raise HTTPException(status_code=400, detail=str(e))
-
-        # Build source URL for tracking
-        if source == "soulseek":
-            source_url = f"soulseek://{body.slskd_username}/{body.slskd_filename}" if body.slskd_username else None
-        elif source in URL_BASED_SOURCES:
-            source_url = body.source_url
-        elif body.download_type == "playlist":
-            source_url = f"https://www.youtube.com/playlist?list={body.video_id}" if body.video_id else None
-        else:
-            source_url = f"https://www.youtube.com/watch?v={body.video_id}" if body.video_id else None
+        # Validate against how the source identifies its results, and work out
+        # the URL to record. A retired source (MP3Phoenix, most recently) can
+        # still turn up from a browser tab opened before the upgrade; that is a
+        # 400, not a fall through to YouTube and a baffling "truncated YouTube ID".
+        try:
+            source_url = _job_source_url(
+                source, video_id=body.video_id, source_url=body.source_url,
+                slskd_username=body.slskd_username, slskd_filename=body.slskd_filename,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if body.download_type == "playlist" and sources.get(source).identified_by == "video_id":
+            source_url = f"https://www.youtube.com/playlist?list={body.video_id}"
 
         album_release_mbid = (body.album_release_mbid or "").strip() or None
         album_artist = (body.album_artist or "").strip() or None
@@ -3141,7 +3082,7 @@ def retry_job(job_id: str, http_request: Request):
     if job["download_type"] == "playlist":
         spawn_daemon_thread(process_playlist_download, job_id, job["video_id"], job["playlist_name"], convert_audio, True,
                             user_id=user_id)
-    elif job.get("source") == "soulseek" and job.get("slskd_username") and job.get("slskd_filename"):
+    elif sources.pipeline_of(job.get("source")) == "slskd" and job.get("slskd_username") and job.get("slskd_filename"):
         spawn_daemon_thread(
             process_slskd_download,
             job_id,
@@ -3233,17 +3174,20 @@ def _rescue_context(job_id: str, user_id: str | None, is_admin: bool) -> tuple[d
 
 
 def _candidate_can_download(candidate: dict) -> bool:
-    source = (candidate.get("source") or "youtube").strip().lower()
-    if source == "youtube":
-        return bool(candidate.get("video_id") and is_valid_youtube_id(candidate["video_id"]))
-    if source == "soulseek":
-        return bool(candidate.get("slskd_username") and candidate.get("slskd_filename"))
-    if source in URL_BASED_SOURCES:
-        # Rescue candidates are replayed automatically later, well away from any
-        # human, so a bogus URL that slipped into storage must not get a second
-        # chance at being fetched.
-        return is_valid_source_url(source, candidate.get("source_url"))
-    return False
+    # Rescue candidates are replayed automatically later, well away from any
+    # human, so a bogus URL that slipped into storage must not get a second
+    # chance at being fetched, and a retired source's candidate gets none at all.
+    try:
+        _job_source_url(
+            (candidate.get("source") or "youtube").strip().lower(),
+            video_id=candidate.get("video_id"),
+            source_url=candidate.get("source_url"),
+            slskd_username=candidate.get("slskd_username"),
+            slskd_filename=candidate.get("slskd_filename"),
+        )
+    except ValueError:
+        return False
+    return True
 
 
 def _rescue_candidates_for_target(target_id: str, allowed_sources: set[str] | None) -> list[dict]:
@@ -3297,19 +3241,14 @@ def _search_rescue_candidates(job: dict, slot_wait: float) -> list[dict]:
     allowed = parse_allowed_sources(job.get("allowed_sources"))
     raw: list[dict] = []
     isrc = (job.get("target_isrc") or "").strip()
-    if isrc and (allowed is None or "monochrome" in allowed):
-        try:
-            from monochrome import resolve_by_isrc
-            exact = resolve_by_isrc(isrc, artist, title)
-            if exact:
-                raw.append(exact)
-        except Exception as exc:
-            print(f"Rescue ISRC lookup failed for {artist} - {title}: {exc}")
+    exact = sources.resolve_isrc(isrc, artist, title, allowed)
+    if exact:
+        raw.append(exact)
     searched, _ = search_all(
         f"{artist} - {title}".strip(" -"),
         limit=12,
         sources=sorted(allowed) if allowed is not None else None,
-        include_soulseek=True,
+        include_slow=True,
         slot_wait=slot_wait,
         return_all_source_results=True,
     )
@@ -3336,10 +3275,15 @@ def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = No
     source = (candidate.get("source") or job.get("source") or "youtube").strip().lower()
     video_id = candidate.get("video_id") or ""
     source_url = candidate.get("source_url")
-    if source == "youtube" and video_id and not source_url:
-        source_url = f"https://www.youtube.com/watch?v={video_id}"
-    if source == "soulseek" and not source_url and candidate.get("slskd_username"):
-        source_url = f"soulseek://{candidate['slskd_username']}/{candidate.get('slskd_filename') or ''}"
+    if not source_url:
+        try:
+            source_url = _job_source_url(
+                source, video_id=video_id,
+                slskd_username=candidate.get("slskd_username"),
+                slskd_filename=candidate.get("slskd_filename"),
+            )
+        except ValueError:
+            source_url = None
 
     with db_conn() as conn:
         # BEGIN IMMEDIATE takes the write lock before we look, so the "is one
@@ -5432,12 +5376,12 @@ def get_watched_playlist_track_candidates(
         raise HTTPException(status_code=404, detail="Watched playlist not found")
 
     preferred_sources = playlist["preferred_sources"] or "all"
-    sources = None if preferred_sources == "all" else [s.strip() for s in preferred_sources.split(",") if s.strip()]
+    allowed = None if preferred_sources == "all" else [s.strip() for s in preferred_sources.split(",") if s.strip()]
     query = f"{artist} - {title}".strip(" -")
     fetch_limit = max(1, min(limit, 10))
     # Someone is waiting on this list in the UI, so queue briefly rather than
     # making them stare at a spinner while a bulk import finishes its turn.
-    results, _ = search_all(query, limit=fetch_limit, sources=sources, include_soulseek=True,
+    results, _ = search_all(query, limit=fetch_limit, sources=allowed, include_slow=True,
                             slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE)
 
     return {
@@ -5461,21 +5405,14 @@ def queue_watched_playlist_track_candidate(
     if not artist or not title:
         raise HTTPException(status_code=400, detail="artist and title are required")
 
-    if source == "youtube":
-        if not request.video_id or not is_valid_youtube_id(request.video_id):
-            raise HTTPException(status_code=400, detail="Invalid YouTube video ID")
-    elif source in URL_BASED_SOURCES:
-        if not request.source_url:
-            raise HTTPException(status_code=400, detail=f"{source.capitalize()} candidate requires source_url")
-        try:
-            validate_source_url(source, request.source_url)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-    elif source == "soulseek":
-        if not (request.slskd_username and request.slskd_filename):
-            raise HTTPException(status_code=400, detail="Soulseek candidate requires username and filename")
-    else:
-        raise HTTPException(status_code=400, detail=f"Unsupported source: {source}")
+    try:
+        source_url = _job_source_url(
+            source, video_id=request.video_id, source_url=request.source_url,
+            slskd_username=request.slskd_username, slskd_filename=request.slskd_filename,
+            what="candidate",
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
@@ -5499,12 +5436,6 @@ def queue_watched_playlist_track_candidate(
             raise HTTPException(status_code=404, detail="Watched playlist track not found")
 
         job_id = str(uuid.uuid4())[:8]
-        if source == "soulseek":
-            source_url = f"soulseek://{request.slskd_username}/{request.slskd_filename}"
-        elif source in URL_BASED_SOURCES:
-            source_url = request.source_url
-        else:
-            source_url = f"https://www.youtube.com/watch?v={request.video_id}"
 
         target_id = ensure_acquisition_target(
             owner_type="watched_playlist",

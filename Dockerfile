@@ -93,6 +93,7 @@ WORKDIR /app
 
 # Copy application files
 COPY *.py /app/
+COPY sources /app/sources/
 COPY static /app/static/
 COPY entrypoint.sh /app/
 

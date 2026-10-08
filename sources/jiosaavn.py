@@ -26,14 +26,18 @@ import base64
 import html
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 from Crypto.Cipher import DES
 from Crypto.Util.Padding import unpad
 
-from constants import TIMEOUT_JIOSAAVN_DOWNLOAD, TIMEOUT_JIOSAAVN_SEARCH
-from youtube import score_search_result_with_breakdown, parse_duration
+from constants import (
+    SEARCH_MAX_PER_SOURCE_JIOSAAVN, TIER_LOSSY_320,
+    TIMEOUT_JIOSAAVN_DOWNLOAD, TIMEOUT_JIOSAAVN_SEARCH,
+    kbps_to_tier,
+)
+from scoring import score_search_result_with_breakdown, parse_duration
+from sources.base import Source, declared_kbps, hosts, stream_url_preview
 
 _API_URL = "https://www.jiosaavn.com/api.php"
 _HEADERS = {
@@ -49,10 +53,8 @@ _SEARCH_FETCH = 20
 _RE_REPEATED_ANNOTATION = re.compile(r"(\s*[(\[][^()\[\]]+[)\]])\1+")
 
 
-def is_jiosaavn_url(url: str | None) -> bool:
-    """Does this URL point at JioSaavn's audio CDN?"""
-    hostname = (urlsplit(url).hostname or "").lower() if url else ""
-    return hostname == "saavncdn.com" or hostname.endswith(".saavncdn.com")
+# Search runs on jiosaavn.com; the AAC files come off aac.saavncdn.com.
+is_jiosaavn_url = hosts("saavncdn.com")
 
 
 def _api(call: str, timeout: float = TIMEOUT_JIOSAAVN_SEARCH, **params) -> dict:
@@ -219,3 +221,32 @@ def download_jiosaavn_track(download_url: str, output_path: Path) -> None:
     if expected_size > 0 and actual_size < expected_size:
         output_path.unlink(missing_ok=True)
         raise RuntimeError(f"JioSaavn download truncated: got {actual_size} of {expected_size} bytes")
+
+
+def _estimate_tier(result: dict) -> tuple[int, bool]:
+    """It declares AAC 320kbps or 160kbps up front; believed, not verified."""
+    kbps = declared_kbps(result.get("quality") or "")
+    return (kbps_to_tier(kbps) if kbps else TIER_LOSSY_320), False
+
+
+def _download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> None:
+    download_jiosaavn_track(source_url, output_path)
+
+
+SOURCE = Source(
+    id="jiosaavn",
+    label="JioSaavn",
+    badge="JS",
+    colour="#2bc5b4",
+    pipeline="direct",
+    search=search_jiosaavn,
+    health=check_health,
+    owns_url=is_jiosaavn_url,
+    expected_hosts="saavncdn.com",
+    estimate_tier=_estimate_tier,
+    max_per_search=SEARCH_MAX_PER_SOURCE_JIOSAAVN,
+    download=_download,
+    preview=stream_url_preview,
+    download_ext=".m4a",
+    normalise_loudness=True,
+)

@@ -42,7 +42,7 @@ from utils import (
     check_duplicate, sanitize_playlist_name,
 )
 from downloads import check_navidrome_duplicate, check_lidarr_duplicate, _tag_track_comment
-from youtube import (
+from ytdlp import (
     _ytdlp_base_args,
     classify_ytdlp_failure,
     is_personalised_youtube_playlist,

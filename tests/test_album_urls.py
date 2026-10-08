@@ -282,7 +282,7 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
     """The playlist title is the album; the first entry's uploader is the artist,
     with YouTube's "- Topic" plumbing stripped off."""
     album_urls = _import_album_urls_or_skip()
-    import youtube
+    import ytdlp
 
     class _Result:
         returncode = 0
@@ -291,8 +291,8 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
             "entries": [{"title": "Airbag", "uploader": "Radiohead - Topic"}],
         })
 
-    monkeypatch.setattr(youtube, "_ytdlp_base_args", lambda *a, **kw: [])
-    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", lambda *a, **kw: (_Result(), False))
+    monkeypatch.setattr(ytdlp, "_ytdlp_base_args", lambda *a, **kw: [])
+    monkeypatch.setattr(ytdlp, "run_ytdlp_with_retries", lambda *a, **kw: (_Result(), False))
 
     parsed = album_urls._parse_youtube_album("OLAK5uy_abc")
     assert parsed == {"service": "youtube", "id": "OLAK5uy_abc",
@@ -301,10 +301,10 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
 
 def test_youtube_album_lookup_failure_still_recognises_the_url(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import youtube
+    import ytdlp
 
-    monkeypatch.setattr(youtube, "_ytdlp_base_args", lambda *a, **kw: [])
-    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", lambda *a, **kw: (None, True))
+    monkeypatch.setattr(ytdlp, "_ytdlp_base_args", lambda *a, **kw: [])
+    monkeypatch.setattr(ytdlp, "run_ytdlp_with_retries", lambda *a, **kw: (None, True))
 
     parsed = album_urls._parse_youtube_album("OLAK5uy_abc")
     assert parsed == {"service": "youtube", "id": "OLAK5uy_abc", "artist": None, "album": None}

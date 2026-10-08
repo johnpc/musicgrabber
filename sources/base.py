@@ -1,0 +1,180 @@
+"""
+MusicGrabber - What a source is
+
+A source delivers audio. Everything core needs to know about one lives in its
+Source, so search, preview, download, health checks and upgrade ranking can all
+work without ever naming it. Monochrome has moved house three times in a year;
+the next move should be an edit to sources/monochrome.py and nothing else.
+
+Rules, enforced by tests/test_source_layering.py:
+
+- A module in sources/ may import toolkit and lookup modules (ytdlp, slskd,
+  scoring, matching, deezer, monochrome_tracks, settings, constants, utils).
+  It never imports core (downloads, search, app, servicecheck, ...) and never
+  another source.
+- Core reaches sources only through the registry in sources/__init__.py.
+"""
+
+from dataclasses import dataclass
+from typing import Callable
+from urllib.parse import urlsplit
+
+import httpx
+
+from constants import SERVICECHECK_TIMEOUT
+from settings import get_setting_bool
+
+# How the bytes arrive. The pipelines themselves live in downloads.py, because
+# everything after the bytes land (integrity, metadata, tagging, filing) is
+# shared; a source only says which one carries it.
+#   direct  the source's download() puts the audio at a path
+#   ytdlp   yt-dlp fetches it (YouTube, SoundCloud)
+#   slskd   queued, transferred and collected through slskd
+PIPELINES = ("direct", "ytdlp", "slskd")
+
+# What identifies one of its results when the browser asks for a download or a
+# preview:
+#   url       the result's source_url, checked against owns_url
+#   video_id  a YouTube video ID, which the yt-dlp pipeline turns into a URL
+#   slskd     a peer's username and file path (and its size)
+IDENTITIES = ("url", "video_id", "slskd")
+
+
+@dataclass(frozen=True)
+class Source:
+    id: str
+    label: str
+    badge: str
+    colour: str
+    pipeline: str
+    # (query, limit) -> list of result dicts, newest-shape as project_search_result expects.
+    search: Callable[[str, int], list[dict]]
+    # () -> (healthy, reason). The cheapest check that proves it can deliver.
+    health: Callable[[], tuple[bool, str]]
+    # (source_url) -> bool. The trust boundary: does this URL really belong here?
+    owns_url: Callable[[str], bool]
+    # (result) -> (tier, verified). Quality before download, for upgrades.
+    estimate_tier: Callable[[dict], tuple[int, bool]]
+    # Merge cap in a multi-source search, so one prolific source cannot flood it.
+    max_per_search: int
+    # Human-readable hosts for the "that URL is not ours" refusal.
+    expected_hosts: str = "the source's own hosts"
+    identified_by: str = "url"
+    default_enabled: bool = True
+    # Quick enough for the interactive all-sources search. Soulseek is not:
+    # a network-wide peer search takes tens of seconds.
+    quick: bool = True
+    # When this source is the only one searching and comes back empty, wait this
+    # many seconds and ask once more. 0 never retries.
+    retry_empty_after: float = 0.0
+    # direct pipeline: (source_url, output_path, artist, title) -> None, raising on failure.
+    download: Callable | None = None
+    # direct pipeline: the extension the downloaded bytes arrive as.
+    download_ext: str = ".mp3"
+    # Its volume is a lottery (uploads range from whisper to jet engine), so the
+    # opt-in loudness normalisation applies. Proper masters and rips are never
+    # rewritten.
+    normalise_loudness: bool = False
+    # (video_id, source_url, artist, title) -> a URL the browser can play.
+    # Raises ValueError for a bad request, LookupError for "nothing to play".
+    preview: Callable | None = None
+    # Optional capabilities, each None when the source cannot do it.
+    # (source_url) -> the ISRC baked into it, for exact MusicBrainz lookups.
+    isrc_of: Callable[[str], str] | None = None
+    # (isrc, artist, title) -> a result pinned to that exact recording, or None.
+    resolve_isrc: Callable | None = None
+    # (artist, album_title, titles) -> {index: result} for the tracks it can pin.
+    resolve_album: Callable | None = None
+    # () -> the Settings "does this actually download" report.
+    diagnostic: Callable[..., dict] | None = None
+
+    def __post_init__(self):
+        if self.pipeline not in PIPELINES:
+            raise ValueError(f"{self.id}: unknown pipeline {self.pipeline!r}")
+        if self.pipeline == "direct" and self.download is None:
+            raise ValueError(f"{self.id}: a direct source needs a download function")
+        if self.identified_by not in IDENTITIES:
+            raise ValueError(f"{self.id}: unknown identity {self.identified_by!r}")
+
+    def enabled(self, user_id: str | None = None) -> bool:
+        return get_setting_bool(f"source_{self.id}_enabled", self.default_enabled, user_id=user_id)
+
+    @property
+    def metadata_label(self) -> str:
+        """Metadata source label when AcoustID and MusicBrainz both draw a blank."""
+        return f"{self.id}_guessed"
+
+
+# ---------------------------------------------------------------------------
+# Helpers sources share, so each one does not grow its own
+# ---------------------------------------------------------------------------
+
+def _host_matches(hostname: str, allowed: tuple[str, ...]) -> bool:
+    """Exact host or a subdomain of it, and nothing that merely looks similar."""
+    hostname = (hostname or "").lower().rstrip(".")
+    return any(hostname == host or hostname.endswith(f".{host}") for host in allowed)
+
+
+def hosts(*allowed: str) -> Callable[[str], bool]:
+    """An owns_url for http(s) URLs on these hosts or their subdomains.
+
+    Substring tests like `"soundcloud.com" in url` are not a boundary;
+    `https://soundcloud.com.evil.tld/` and `http://10.0.0.5/?q=soundcloud.com`
+    both sail straight through one. Hostname suffix matching is the point.
+    """
+    def owns(url: str) -> bool:
+        parts = urlsplit((url or "").strip())
+        if parts.scheme not in ("http", "https"):
+            return False
+        try:
+            hostname = parts.hostname
+        except ValueError:
+            # Malformed authority (a bracketed IPv6 literal that isn't one, say).
+            return False
+        return _host_matches(hostname or "", allowed)
+    return owns
+
+
+def scheme(name: str) -> Callable[[str], bool]:
+    """An owns_url for a private handle such as monochrome://<id>?isrc=...
+
+    Nothing with one of these is ever handed to a fetcher as-is; the source
+    turns it into a real stream server-side.
+    """
+    prefix = f"{name}://"
+    return lambda url: (url or "").strip().startswith(prefix)
+
+
+def http_alive(url: str, method: str = "GET") -> tuple[bool, str]:
+    """A health check for sources that only need their site to answer.
+
+    Any non-5xx means the host is up and serving; a 4xx still proves that.
+    """
+    try:
+        resp = httpx.request(
+            method, url,
+            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0"},
+            timeout=SERVICECHECK_TIMEOUT,
+            follow_redirects=True,
+        )
+        if resp.status_code < 500:
+            return True, ""
+        return False, f"HTTP {resp.status_code}"
+    except Exception as exc:
+        return False, f"unreachable ({exc})"
+
+
+def declared_kbps(quality: str) -> int | None:
+    """The digits in a quality label such as "320kbps" or "AAC 160kbps", if any."""
+    digits = "".join(ch for ch in (quality or "") if ch.isdigit())
+    return int(digits) if digits else None
+
+
+def stream_url_preview(video_id: str, source_url: str, artist: str = "", title: str = "") -> str:
+    """Preview for sources whose result URL is already a playable stream.
+
+    The browser fetches it, not the server, so there is nothing to resolve.
+    """
+    if not source_url:
+        raise ValueError("Preview requires the result's url")
+    return source_url

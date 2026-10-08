@@ -2267,7 +2267,7 @@ def _stale_job_monitor():
             cleanup_expired_stream_tokens()
             # While we're here, evict any expired YouTube cookies so they don't
             # silently rot in settings causing mysterious 403s
-            from youtube import clear_expired_cookies
+            from ytdlp import clear_expired_cookies
             clear_expired_cookies()
         except Exception as e:
             print(f"Stale job monitor error: {e}")

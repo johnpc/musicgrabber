@@ -17,6 +17,7 @@ from constants import (
     BULK_IMPORT_SEARCH_DELAY,
     BULK_IMPORT_SEARCH_RETRY_DELAY,
     BULK_IMPORT_SEARCH_RETRY_MAX_DELAY,
+    TIER_LOSSLESS,
 )
 from db import db_conn, upsert_album_track_lock
 from downloads import process_acquisition_cycle, create_bulk_playlist
@@ -28,7 +29,8 @@ from acquisition import (
     rank_automatic_candidates,
 )
 from notifications import send_notification
-from search import search_all_cached, log_ranked_results
+import sources
+from search import search_all_cached, log_ranked_results, quality_tier_of_result
 from settings import get_setting_int
 from utils import hash_track, spawn_daemon_thread
 
@@ -240,7 +242,7 @@ def _candidate_channel_matches_expected_artist(candidate: dict, expected_artist:
     # A Soulseek "channel" is whoever happens to be sharing the file, and
     # "xX_flacgoblin_Xx" is rarely Radiohead. The artist read out of their
     # folder path is the honest equivalent.
-    if candidate.get("source") == "soulseek":
+    if sources.pipeline_of(candidate.get("source")) == "slskd":
         channel = candidate.get("artist", "")
     else:
         channel = candidate.get("channel", "")
@@ -429,20 +431,27 @@ def _resolve_album_up_front(
     free-text query to separate them. Matching the album as a whole settles that
     once, and spares us N chances of catching a provider mid-wobble.
 
-    In order: one Soulseek peer's complete lossless folder, which keeps the
-    whole album to one rip; otherwise whatever Monochrome can pin; and only if
-    Monochrome pinned nothing, a complete MP3 320 folder. A folder is all or
-    nothing, so an album never ends up half one peer's rip and half another's.
+    Every source that can resolve an album (its resolve_album) is asked in
+    registry order. The first complete, lossless answer wins outright, which in
+    practice is one Soulseek peer's FLAC folder: the whole album as one rip.
+    Otherwise lossless beats lossy and more tracks beat fewer, so Monochrome's
+    pins (lossless, perhaps partial) come before a complete MP3 320 folder,
+    which is only taken when nothing lossless matched at all. A Soulseek folder
+    is all or nothing, so an album never ends up half one peer's rip and half
+    another's.
 
     Returns {bulk_import_tracks.id: result} for whatever matched. Anything absent
     takes the ordinary per-track route, so a complete miss costs only the lookup.
     """
     # A strict source selection must apply before this shortcut as well as
     # during the ordinary search.
-    def _allowed(source: str) -> bool:
-        return allowed_sources is None or source in allowed_sources
-
-    if not (_allowed("soulseek") or _allowed("monochrome")):
+    resolvers = [
+        source for source in sources.SOURCES.values()
+        if source.resolve_album
+        and (allowed_sources is None or source.id in allowed_sources)
+        and source.enabled()
+    ]
+    if not resolvers:
         return {}
 
     try:
@@ -466,26 +475,23 @@ def _resolve_album_up_front(
 
     titles = [r[2] or "" for r in rows]
 
-    folder = None
-    if _allowed("soulseek"):
-        try:
-            from slskd import resolve_album_folder
-            folder = resolve_album_folder(artist, album_title, titles)
-        except Exception as exc:
-            print(f"Bulk import {import_id}: Soulseek album folder search failed: {exc}")
-    folder_results, folder_lossless = folder or ({}, False)
-
+    best_rank = None
     resolved: dict[int, dict] = {}
-    if folder_lossless:
-        resolved = folder_results
-    elif _allowed("monochrome"):
+    for source in resolvers:
         try:
-            from monochrome import resolve_album_tracks
-            resolved = resolve_album_tracks(artist, album_title, titles)
+            found = source.resolve_album(artist, album_title, titles) or {}
         except Exception as exc:
-            print(f"Bulk import {import_id}: album resolution failed: {exc}")
-    if not resolved:
-        resolved = folder_results
+            print(f"Bulk import {import_id}: {source.label} album resolution failed: {exc}")
+            continue
+        if not found:
+            continue
+        lossless = all(quality_tier_of_result(r) == TIER_LOSSLESS for r in found.values())
+        if lossless and len(found) == len(titles):
+            resolved = found
+            break  # one complete lossless rip; nobody else need be asked
+        rank = (lossless, len(found))
+        if best_rank is None or rank > best_rank:
+            best_rank, resolved = rank, found
 
     return {rows[idx][0]: result for idx, result in resolved.items()}
 
@@ -721,21 +727,14 @@ def process_bulk_import_worker(import_id: str):
                 best_match = album_picks.get(track_id)
 
                 # Layer 1: ISRC-first. If the Albums tab handed us an ISRC for this
-                # track, ask Monochrome for that exact studio recording. A hit pins
-                # one recording, so a live take cannot sneak through; we then bypass
+                # track, ask the sources that can pin a recording by ISRC
+                # (Monochrome) for that exact studio recording. A hit pins one
+                # recording, so a live take cannot sneak through; we then bypass
                 # the free-text search and its filters entirely. A miss (or no ISRC)
                 # leaves best_match None and the normal free-text leg runs below.
                 isrc = (track.get("isrc") or "").strip()
-                if (
-                    not best_match
-                    and isrc
-                    and (
-                        preferred_sources_list is None
-                        or "monochrome" in preferred_sources_list
-                    )
-                ):
-                    from monochrome import resolve_by_isrc
-                    best_match = resolve_by_isrc(isrc, artist, song)
+                if not best_match and isrc:
+                    best_match = sources.resolve_isrc(isrc, artist, song, preferred_sources_list)
 
                 if best_match:
                     # Precise pick: the decision log only needs the query for context.
@@ -754,7 +753,7 @@ def process_bulk_import_worker(import_id: str):
                             search_query,
                             limit=10,
                             sources=preferred_sources_list,
-                            include_soulseek=True,
+                            include_slow=True,
                             status_out=search_status,
                             return_all_source_results=True,
                         )
@@ -915,7 +914,7 @@ def process_bulk_import_worker(import_id: str):
                 job_id = str(uuid.uuid4())[:8]
 
                 with db_conn() as conn:
-                    if source == "soulseek":
+                    if sources.pipeline_of(source) == "slskd":
                         conn.execute(
                             """INSERT INTO jobs
                                (id, video_id, title, artist, status, download_type, playlist_name, source,

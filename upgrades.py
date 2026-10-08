@@ -28,6 +28,7 @@ import re
 from pathlib import Path
 
 import library_index
+import sources
 from audio_probe import probe_file
 from constants import (
     UPGRADE_SCAN_INTERVAL_HOURS,
@@ -536,30 +537,14 @@ def get_candidates(user_id: str | None = None, below_only: bool = True,
 def _estimate_result_tier(result: dict) -> tuple[int, bool]:
     """Best-effort (tier, verified) for a search result before downloading.
 
-    verified == we know the quality up front (Monochrome). slskd and the lossy web
-    sources are estimates, confirmed only by the Phase 2b download-and-compare.
+    Each source says what it can about its own quality: verified when it knows
+    up front (Monochrome), an estimate otherwise, confirmed only by the Phase 2b
+    download-and-compare. A source we no longer know gets a cautious guess.
     """
-    source = (result.get("source") or "").lower()
-    quality = result.get("quality") or ""
-    q = quality.upper()
-    if source == "monochrome":
-        if "LOSSLESS" in q:  # HI_RES_LOSSLESS or LOSSLESS
-            return TIER_LOSSLESS, True
-        return TIER_LOSSY_320, True  # HIGH
-    if source == "soulseek":
-        if any(t in q for t in ("FLAC", "WAV", "ALAC")):
-            return TIER_LOSSLESS, False
-        digits = "".join(ch for ch in quality if ch.isdigit())
-        if digits:
-            return _kbps_to_tier(int(digits)), False
+    registered = sources.get(result.get("source"))
+    if registered is None:
         return TIER_LOSSY_320, False
-    if source in ("youtube", "soundcloud"):
-        return TIER_LOSSY_192, False  # lossy, rarely an upgrade; estimate low
-    if source in ("freemp3cloud", "jiosaavn"):
-        # Both declare a bitrate up front: FreeMp3Cloud 320 or 128, JioSaavn 320 or 160.
-        digits = "".join(ch for ch in quality if ch.isdigit())
-        return (_kbps_to_tier(int(digits)) if digits else TIER_LOSSY_320), False
-    return TIER_LOSSY_320, False  # zvu4no etc, estimate, unverified
+    return registered.estimate_tier(result)
 
 
 def _candidate_public(row, user_id: str | None = None) -> dict:
@@ -610,8 +595,10 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
     try:
         from search import search_all
         from matching import compute_match_confidence
-        include_sk = get_setting_bool("source_soulseek_enabled", False, user_id=user_id)
-        results, _ = search_all(query, 8, include_soulseek=include_sk,
+        # The sources this user has switched on, slow ones (Soulseek) included:
+        # an upgrade search is background work and can wait for them.
+        allowed = [sid for sid, source in sources.SOURCES.items() if source.enabled(user_id=user_id)]
+        results, _ = search_all(query, 8, sources=allowed, include_slow=True,
                                 slot_wait=SEARCH_SLOT_WAIT_AUTOMATED)
     except Exception as e:
         print(f"Upgrade search failed for candidate {candidate_id}: {e}")
@@ -811,7 +798,7 @@ def _download_candidate_to_staging(user_id: str | None, row, staging_dir: Path) 
         conn.commit()
 
     try:
-        if source == "soulseek":
+        if sources.pipeline_of(source) == "slskd":
             process_slskd_download(
                 job_id, row["found_slskd_username"], row["found_slskd_filename"],
                 artist, title, convert, user_id=user_id,

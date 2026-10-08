@@ -52,7 +52,7 @@ PYTEST="$VENV/bin/pytest"
 PYFLAKES="$VENV/bin/pyflakes"
 
 echo "Running undefined-name/static analysis..."
-"$PYFLAKES" "$SCRIPT_DIR"/../*.py
+"$PYFLAKES" "$SCRIPT_DIR"/../*.py "$SCRIPT_DIR"/../sources/*.py
 
 if [[ "$1" == "--slow" || "$1" == "--all" ]]; then
     shift  # consume our flag so it doesn't reach pytest, which has no idea what --slow means

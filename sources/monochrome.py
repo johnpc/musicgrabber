@@ -30,10 +30,14 @@ from urllib.parse import urlencode, urlparse, parse_qs
 import httpx
 
 import deezer
-from constants import TIMEOUT_MONOCHROME_DOWNLOAD
+from constants import (
+    SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSLESS, TIER_LOSSY_320,
+    TIMEOUT_MONOCHROME_DOWNLOAD,
+)
 from matching import compute_match_confidence
 from settings import get_setting_bool
-from youtube import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
+from scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
+from sources.base import Source, scheme
 
 # ISRC: two-letter country, three alphanumeric registrant, two-digit year,
 # five-digit designation. Twelve characters, no punctuation, no exceptions,
@@ -883,13 +887,17 @@ def _diagnostic_hint(failure_text: str) -> str:
     return ""
 
 
-def run_download_diagnostic(query: str = "") -> dict:
+def run_download_diagnostic(verify_audio, query: str = "") -> dict:
     """Prove (or disprove) that Monochrome can put a real FLAC on disk.
 
     Walks the whole path an ordinary download takes: tracks API reachability,
     search, the full stream-resolution ladder, a genuine download to a temp
     file, and an ffprobe of the bytes that arrived. The file is deleted
     afterwards, so this costs bandwidth and a minute of patience, nothing else.
+
+    *verify_audio* is core's own check, (path) -> (ok, detail), handed in so
+    the verdict on the bytes is exactly the one a real download would get,
+    without a source reaching back into the download pipeline for it.
 
     Returns a dict of {success, message, hint, elapsed, steps[]} where each step
     is {name, status: ok|warn|fail|skip, detail}.
@@ -997,14 +1005,11 @@ def run_download_diagnostic(query: str = "") -> dict:
             f"{size_mb:.1f} MB in {time.monotonic() - download_started:.1f}s")
 
         # ---- 6. Is it real audio, or a very confident 404 page -------------
-        from downloads import _validate_audio_integrity, probe_audio_quality
-        ok, reason, duration = _validate_audio_integrity(target)
+        ok, detail = verify_audio(target)
         if not ok:
-            add("Audio verified", "fail", reason)
+            add("Audio verified", "fail", detail)
             return finish(False, "Monochrome downloaded a file, but it is not usable audio.")
-        quality_label, _bitrate = probe_audio_quality(target)
-        add("Audio verified", "ok",
-            f"{quality_label or 'audio'}, {int(duration // 60)}m {int(duration % 60):02d}s")
+        add("Audio verified", "ok", detail)
 
         return finish(True, "Monochrome downloads are working.")
     except Exception as exc:
@@ -1016,3 +1021,54 @@ def run_download_diagnostic(query: str = "") -> dict:
         if temp_dir:
             shutil.rmtree(temp_dir, ignore_errors=True)
         _diagnostic_lock.release()
+
+
+def _isrc_of(source_url: str) -> str:
+    """The ISRC baked into a monochrome:// handle, for an exact MusicBrainz lookup."""
+    try:
+        return ((parse_qs(urlparse(source_url or "").query).get("isrc") or [""])[0]).strip()
+    except Exception:
+        return ""
+
+
+def _preview(video_id: str, source_url: str, artist: str = "", title: str = "") -> str:
+    parsed = urlparse(source_url or "")
+    if parsed.scheme != "monochrome" or not parsed.netloc:
+        raise ValueError("Invalid Monochrome source URL")
+    if not _isrc_of(source_url):
+        raise ValueError("Monochrome source URL missing ISRC")
+    return get_monochrome_preview_url(source_url, artist_hint=artist, title_hint=title)
+
+
+def _download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> None:
+    # The hints feed the Deezer ISRC rescue when Tidal's ISRC is junk.
+    download_monochrome_track(source_url, output_path, artist_hint=artist, title_hint=title)
+
+
+def _estimate_tier(result: dict) -> tuple[int, bool]:
+    """Monochrome says what it is serving, so this one is verified up front."""
+    if "LOSSLESS" in (result.get("quality") or "").upper():  # HI_RES_LOSSLESS or LOSSLESS
+        return TIER_LOSSLESS, True
+    return TIER_LOSSY_320, True  # HIGH
+
+
+SOURCE = Source(
+    id="monochrome",
+    label="Monochrome",
+    badge="MONO",
+    colour="#0f766e",
+    pipeline="direct",
+    search=search_monochrome,
+    health=download_leg_healthy,
+    owns_url=scheme("monochrome"),
+    expected_hosts="a monochrome:// handle",
+    estimate_tier=_estimate_tier,
+    max_per_search=SEARCH_MAX_PER_SOURCE_MONOCHROME,
+    download=_download,
+    preview=_preview,
+    isrc_of=_isrc_of,
+    resolve_isrc=resolve_by_isrc,
+    resolve_album=resolve_album_tracks,
+    diagnostic=run_download_diagnostic,
+    download_ext=".flac",
+)

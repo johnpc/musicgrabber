@@ -74,14 +74,24 @@ class TestSourceUrlValidation:
             assert is_valid_source_url("youtube", url) is True, url
         assert is_valid_source_url("youtube", "https://youtube.com.evil.tld/watch") is False
 
-    def test_the_worker_guard_allows_every_provider_it_dispatches_to(self):
-        """The refusal must list the same providers the dispatch above detects."""
-        body = (Path(__file__).resolve().parent.parent / "downloads.py").read_text(encoding="utf-8")
-        guard = body[body.index("if is_url_source and not ("):]
-        guard = guard[:guard.index("):")]
-        for flag in ("is_soundcloud", "is_zvu4no", "is_freemp3cloud",
-                     "is_jiosaavn", "is_monochrome", "is_youtube_url"):
-            assert flag in guard, f"{flag} missing from the refusal guard"
+    def test_the_worker_guard_trusts_each_sources_own_ownership(self):
+        """The download worker refuses any URL no registered source owns, and
+        every provider it dispatches to recognises its own result URLs."""
+        import sources
+        owned = {
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ": "youtube",
+            "https://soundcloud.com/artist/track": "soundcloud",
+            "https://data.zvu4it.org/download-track/x.mp3": "zvu4no",
+            "https://cdn5.meln.top/x.mp3": "freemp3cloud",
+            "https://aac.saavncdn.com/568/x_320.mp4": "jiosaavn",
+            "monochrome://12345?isrc=GBAYE9200070": "monochrome",
+            "soulseek://peer/Music/x.flac": "soulseek",
+        }
+        for url, source_id in owned.items():
+            assert sources.owner_of(url).id == source_id, url
+        for hostile in ("http://127.0.0.1:8080/api/jobs", "https://soundcloud.com.evil.tld/x",
+                        "http://10.0.0.5/?q=soundcloud.com", "file:///etc/passwd"):
+            assert sources.owner_of(hostile) is None, hostile
 
     def test_validate_raises_with_a_useful_message(self):
         from source_urls import validate_source_url
@@ -89,15 +99,14 @@ class TestSourceUrlValidation:
             validate_source_url("soundcloud", "http://127.0.0.1/")
         assert "soundcloud" in str(excinfo.value)
 
-    def test_every_url_backed_source_has_an_allowlist(self):
-        """A new URL source must not arrive without hosts, or it fails open."""
-        from source_urls import SOURCE_URL_HOSTS
-        # Read the set out of app.py rather than importing it; importing app
-        # boots the whole application, which wants /music and a database.
-        declared = _app_source().split("URL_BASED_SOURCES = {", 1)[1].split("}", 1)[0]
-        sources = {chunk.strip().strip('"\'') for chunk in declared.split(",") if chunk.strip()}
-        # Monochrome is the exception: it uses a private scheme, not a fetchable host.
-        assert (sources - {"monochrome"}) <= set(SOURCE_URL_HOSTS)
+    def test_every_url_identified_source_fails_closed(self):
+        """A URL-identified source must refuse what is not its own, or it fails open."""
+        import sources
+        url_sources = [s for s in sources.SOURCES.values() if s.identified_by == "url"]
+        assert url_sources
+        for source in url_sources:
+            assert not source.owns_url("http://127.0.0.1/"), source.id
+            assert not source.owns_url(""), source.id
 
 
 # ---------------------------------------------------------------------------

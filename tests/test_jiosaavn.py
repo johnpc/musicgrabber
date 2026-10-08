@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from Crypto.Cipher import DES
 from Crypto.Util.Padding import pad
 
-import jiosaavn
+from sources import jiosaavn
 
 # A real encrypted_media_url as JioSaavn served it on 2026-10-02 (Kesariya).
 REAL_ENCRYPTED = "ID2ieOjCrwfgWvL5sXl4B1ImC5QfbsDyryhkSYK5IH2E7FCO52VR6yhNbcEbes5iCcja4+W8xhE0SwtCJToN4Bw7tS9a8Gtq"

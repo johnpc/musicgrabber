@@ -31,7 +31,7 @@ from db import db_conn
 from metadata import apply_metadata_to_file
 from settings import get_albums_dir
 from utils import sanitize_filename, cap_filename_stem, set_file_permissions
-from youtube import _ytdlp_base_args, run_ytdlp_with_retries
+from ytdlp import _ytdlp_base_args, run_ytdlp_with_retries
 
 
 # "Artist - Title" splitter, same shape as the one bulk-import lines are parsed

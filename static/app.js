@@ -1371,10 +1371,12 @@
                     // Build preview URL with source params
                     const previewSource = (result && result.source) || 'youtube';
                     const params = new URLSearchParams({ source: previewSource });
-                    if ((previewSource === 'soundcloud' || previewSource === 'zvu4no' || previewSource === 'freemp3cloud' || previewSource === 'jiosaavn' || previewSource === 'monochrome') && result.source_url) {
+                    // Hand over everything the result knows; each source takes what it
+                    // needs (Monochrome resolves by artist and title, YouTube by ID alone).
+                    if (result && result.source_url) {
                         params.set('url', result.source_url);
                     }
-                    if (previewSource === 'monochrome' && result) {
+                    if (result) {
                         params.set('artist', result.channel || result.artist || '');
                         params.set('title', result.title || '');
                     }
@@ -2977,10 +2979,12 @@
                     source: top.source || 'youtube'
                 };
                 if (top.artist || top.channel) payload.artist = top.artist || top.channel;
-                if ((top.source === 'soundcloud' || top.source === 'zvu4no' || top.source === 'freemp3cloud' || top.source === 'jiosaavn' || top.source === 'monochrome') && top.source_url) {
+                // The server checks the URL belongs to the source and ignores it
+                // where the source identifies results another way.
+                if (top.source_url) {
                     payload.source_url = top.source_url;
                 }
-                if (top.source === 'soulseek') {
+                if (top.slskd_username) {
                     payload.slskd_username = top.slskd_username;
                     payload.slskd_filename = top.slskd_filename;
                     payload.slskd_size = top.slskd_size || top.size || null;
@@ -3228,11 +3232,14 @@
             }
         }
 
-        // Sources with no preview endpoint (mirrors has_preview in search.py's SOURCE_REGISTRY).
-        // Soulseek is the only holdout: there is no streamable URL until the file has
-        // already been downloaded, at which point previewing it is rather beside the point.
-        const NO_PREVIEW_SOURCES = new Set(['soulseek']);
-        const sourceHasPreview = source => !NO_PREVIEW_SOURCES.has(source);
+        // Each source says whether it can preview (has_preview from /api/sources, loaded
+        // at start-up). Soulseek is the holdout: there is no streamable URL until the
+        // file has already been downloaded, at which point previewing it is rather
+        // beside the point. Unknown until the list lands means "try it".
+        const sourceHasPreview = source => {
+            const meta = (_cachedSources || []).find(s => s.id === source);
+            return meta ? meta.has_preview : true;
+        };
 
         // Render a single result card as an HTML string (mirrors the main renderResults template)
         function _renderOneResult(r, index) {
@@ -3752,13 +3759,15 @@
                     payload.artist = result.artist || result.channel;
                 }
 
-                // URL-based sources need the full URL for downloading
-                if ((result.source === 'soundcloud' || result.source === 'zvu4no' || result.source === 'freemp3cloud' || result.source === 'jiosaavn' || result.source === 'monochrome') && result.source_url) {
+                // URL-identified sources need the full URL for downloading. The server
+                // checks it belongs to the source, and ignores it where the source
+                // identifies results another way (YouTube by video ID).
+                if (result.source_url) {
                     payload.source_url = result.source_url;
                 }
 
-                // Add slskd-specific fields if this is a Soulseek result
-                if (result.source === 'soulseek') {
+                // Add slskd-specific fields if this is a Soulseek peer's file
+                if (result.slskd_username) {
                     payload.slskd_username = result.slskd_username;
                     payload.slskd_filename = result.slskd_filename;
                     payload.slskd_size = result.slskd_size || result.size || null;
@@ -9681,9 +9690,12 @@
         const UPGRADES_PER_PAGE = 10;
         let upgradesPage = 1;
         let upgradesSearchToken = 0;  // bumped to abort an in-flight lazy-search sweep
-        const UPGRADE_SOURCE_BADGES = {
-            youtube: 'YT', monochrome: 'MONO', soulseek: 'SLK',
-            soundcloud: 'SC', mp3phoenix: 'PX', zvu4no: 'ZV', freemp3cloud: 'FMC', jiosaavn: 'JS',
+        // Badges come from each source; retired ones keep theirs here, since old
+        // upgrade rows still name them long after the source itself has gone.
+        const RETIRED_SOURCE_BADGES = { mp3phoenix: 'PX', qbdlx: 'QB' };
+        const sourceBadge = source => {
+            const meta = (_cachedSources || []).find(s => s.id === source);
+            return (meta && meta.badge) || RETIRED_SOURCE_BADGES[source] || (source || '').toUpperCase().slice(0, 4);
         };
 
         function upgradeTierLabel(tier) {
@@ -9800,7 +9812,7 @@
                 }, 1500);
                 return;
             }
-            const badge = UPGRADE_SOURCE_BADGES[item.found_source] || item.found_source.toUpperCase().slice(0, 4);
+            const badge = sourceBadge(item.found_source);
             const tier = upgradeTierLabel(item.found_tier);
             const qual = escapeHtml(item.found_quality || tier);
             const output = escapeHtml(item.upgrade_output_label || 'Keep source format');
@@ -12388,7 +12400,7 @@
             stepsDiv.innerHTML = '';
 
             try {
-                const response = await apiFetch('/api/settings/test/monochrome', {
+                const response = await apiFetch('/api/sources/monochrome/diagnostic', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: '{}'

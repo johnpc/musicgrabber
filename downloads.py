@@ -19,7 +19,6 @@ from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse, parse_qs
 
 import httpx
 
@@ -70,12 +69,9 @@ from utils import (
     artist_credits_match,
 )
 import library_index
-from monochrome import download_monochrome_track
+import sources
 from source_urls import is_valid_source_url
-from zvu4no import download_zvu4no_track, is_zvu4no_url
-from freemp3cloud import download_freemp3cloud_track
-from jiosaavn import download_jiosaavn_track, is_jiosaavn_url
-from youtube import (
+from ytdlp import (
     _ytdlp_base_args, _is_ytdlp_403, _note_cookie_failure,
     is_personalised_youtube_playlist, resolve_cookie_file,
     run_ytdlp_with_retries,
@@ -97,18 +93,14 @@ _AUDIO_RESEARCH_MAX_ALTERNATES = 2
 
 def _default_metadata_source(source: str) -> str:
     """Metadata fallback label when no AcoustID/MusicBrainz match is available."""
-    source_name = (source or "youtube").lower()
-    if source_name == "soundcloud":
-        return "soundcloud_guessed"
-    if source_name == "zvu4no":
-        return "zvu4no_guessed"
-    if source_name == "freemp3cloud":
-        return "freemp3cloud_guessed"
-    if source_name == "jiosaavn":
-        return "jiosaavn_guessed"
-    if source_name == "soulseek":
-        return "soulseek_guessed"
-    return "youtube_guessed"
+    registered = sources.get(source or "youtube")
+    return registered.metadata_label if registered else "youtube_guessed"
+
+
+def _is_slskd_job(source: str | None) -> bool:
+    """Does this job travel the slskd pipeline rather than the URL-driven ones?"""
+    registered = sources.get(source)
+    return bool(registered and registered.pipeline == "slskd")
 
 
 def _prefer_slskd_embedded_artist(file_path: Path, fallback_artist: str) -> str:
@@ -604,6 +596,20 @@ def _validate_audio_integrity(file_path: Path) -> tuple[bool, str, float]:
     return True, "", duration
 
 
+def verify_downloaded_audio(file_path: Path) -> tuple[bool, str]:
+    """Is this real audio, or a very confident 404 page? (ok, detail) for a person.
+
+    The same integrity verdict an ordinary download gets, packaged for the
+    Settings diagnostics, which hand it to a source rather than letting the
+    source reach back into this module for it.
+    """
+    ok, reason, duration = _validate_audio_integrity(file_path)
+    if not ok:
+        return False, reason
+    quality_label, _bitrate = probe_audio_quality(file_path)
+    return True, f"{quality_label or 'audio'}, {int(duration // 60)}m {int(duration % 60):02d}s"
+
+
 def _check_mid_track_silence(file_path: Path, duration: float) -> str | None:
     """Return an error string if suspicious mid-track silence is detected, else None.
 
@@ -994,9 +1000,9 @@ def _find_alternate_search_candidate(
         if not search_sources:
             return None
     try:
-        from search import SOURCE_REGISTRY, search_all, log_ranked_results
+        from search import search_all, log_ranked_results
         if search_sources is None:
-            search_sources = sorted(set(SOURCE_REGISTRY) - exclude_sources)
+            search_sources = sorted(set(sources.SOURCES) - exclude_sources)
             if not search_sources:
                 return None
         # Background work with a download riding on it: queue for a busy source
@@ -1005,7 +1011,7 @@ def _find_alternate_search_candidate(
             query,
             limit=12,
             sources=search_sources,
-            include_soulseek=True,
+            include_slow=True,
             slot_wait=SEARCH_SLOT_WAIT_AUTOMATED,
             return_all_source_results=True,
         )[0]
@@ -1117,7 +1123,7 @@ def process_acquisition_cycle(
         slskd_username = candidate.get("slskd_username")
         slskd_filename = candidate.get("slskd_filename")
         slskd_size = candidate.get("slskd_size") or candidate.get("size")
-        if source == "soulseek" and not source_url and slskd_username:
+        if _is_slskd_job(source) and not source_url and slskd_username:
             source_url = f"soulseek://{slskd_username}/{slskd_filename or ''}"
 
         _update_job(
@@ -1137,7 +1143,7 @@ def process_acquisition_cycle(
 
         try:
             with failure_notices_held():
-                if source == "soulseek":
+                if _is_slskd_job(source):
                     process_slskd_download(
                         job_id,
                         slskd_username,
@@ -2982,11 +2988,6 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     return audio_file
 
 
-# The sources whose volume is a lottery. Monochrome and Soulseek serve proper
-# masters/rips, so they are deliberately absent; we don't rewrite those.
-_LOUDNORM_SOURCES = {"youtube", "soundcloud", "zvu4no", "freemp3cloud", "jiosaavn"}
-
-
 def _carry_over_artwork(src: Path, dest: Path) -> None:
     """Best-effort copy of embedded cover art from src to dest (same container).
 
@@ -3072,12 +3073,14 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
     YouTube uploads famously range from whisper to jet engine, so when the
     normalise_lossy_audio setting is on we run ffmpeg's two-pass loudnorm (linear
     mode: pure gain, no pumping) against the targets in constants.py. Only fires
-    for sources in _LOUDNORM_SOURCES; lossless masters are never rewritten.
+    for sources whose volume is a lottery (each says so itself, normalise_loudness);
+    lossless masters and proper rips are never rewritten.
     Any failure leaves the original file untouched, unnormalised beats unplayable.
     """
     if not get_setting_bool("normalise_lossy_audio", False, user_id=user_id):
         return
-    if (source or "").lower() not in _LOUDNORM_SOURCES:
+    registered = sources.get(source)
+    if not (registered and registered.normalise_loudness):
         return
     if job_id:
         _update_job(job_id, progress_stage="Normalising loudness")
@@ -3371,9 +3374,8 @@ def _format_info_lookup_error(source_label: str, stderr: str, has_cookies: bool)
                 return "YouTube info lookup blocked (403). Cookies may be stale, re-export in Settings."
             return "YouTube info lookup blocked (403). Add fresh cookies in Settings or retry later."
         return f"YouTube info lookup failed: {reason}"
-    if src == "soundcloud":
-        return f"SoundCloud info lookup failed: {reason}"
-    return f"Source info lookup failed: {reason}"
+    registered = sources.get(src)
+    return f"{registered.label if registered else 'Source'} info lookup failed: {reason}"
 
 
 def _run_ytdlp_with_retries(
@@ -4826,29 +4828,31 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
 
 
 
-def _maybe_mark_monochrome_unhealthy(dl_exc: Exception) -> None:
-    """Park Monochrome only if the leg itself looks down, not just this track.
+def _maybe_mark_source_unhealthy(source_id: str, dl_exc: Exception) -> None:
+    """Park a source only if the source itself looks down, not just this track.
 
-    A single obscure track missing from Qobuz and Tidal alike raises the exact
-    same "no stream available on any leg" exception as the whole leg being
-    unreachable (see monochrome._resolve_monochrome_stream_url). Taking that
-    exception at face value used to park all of Monochrome for everyone for a
-    full cooldown over one unlucky search result. Re-probe the actual leg
-    health first, same probe servicecheck's own scheduled check uses, and only
-    park the source if that agrees something is genuinely wrong.
+    One obscure track missing from Monochrome's catalogue raises the exact same
+    "no stream available" exception as the whole tracks API being unreachable.
+    Taking that at face value used to park all of Monochrome for everyone for a
+    full cooldown over one unlucky search result. So re-run the source's own
+    health check, the same probe servicecheck schedules, and only park it if
+    that agrees something is genuinely wrong. Every direct source gets the same
+    treatment, not just the one that taught us the lesson.
     """
+    registered = sources.get(source_id)
+    if registered is None:
+        return
     try:
-        from monochrome import download_leg_healthy
-        leg_ok, leg_reason = download_leg_healthy()
+        healthy, reason = registered.health()
     except Exception as probe_exc:
-        print(f"monochrome download_leg_healthy probe failed: {probe_exc}")
-        leg_ok, leg_reason = True, ""  # couldn't tell; don't punish the source for our probe failing
-    if leg_ok:
-        print(f"Monochrome: track unavailable but the leg re-checked healthy, not parking the source ({dl_exc})")
+        print(f"{source_id} health probe failed: {probe_exc}")
+        healthy, reason = True, ""  # couldn't tell; don't punish the source for our probe failing
+    if healthy:
+        print(f"{registered.label}: track unavailable but the source re-checked healthy, not parking it ({dl_exc})")
         return
     try:
         from servicecheck import mark_unhealthy
-        mark_unhealthy("monochrome", leg_reason or str(dl_exc))
+        mark_unhealthy(source_id, reason or str(dl_exc))
     except Exception as health_exc:
         print(f"servicecheck mark_unhealthy failed: {health_exc}")
 
@@ -4873,6 +4877,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
     """
     if _job_was_cancelled(job_id):
         return
+    registered = sources.get(source_label)
     artist = artist_hint or "Unknown"
     title = title_hint or "Unknown"
     album_ctx = _get_job_album_context(job_id)
@@ -5013,10 +5018,10 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         safe_title = _album_repair_output_stem(album_ctx, job_id, user_id) or safe_title
         artist_dir.mkdir(parents=True, exist_ok=True)
 
-        # Direct sources mostly serve MP3. Monochrome serves FLAC and JioSaavn AAC,
+        # Direct sources mostly serve MP3, but each says what it actually serves,
         # so keep the staging suffix honest when the user keeps the source format.
         _update_job(job_id, progress_stage="Downloading audio")
-        source_ext = {"monochrome": ".flac", "jiosaavn": ".m4a"}.get(source_label, ".mp3")
+        source_ext = registered.download_ext if registered else ".mp3"
         source_path = artist_dir / f"{safe_title}{source_ext}"
 
         integrity_reason = ""
@@ -5031,8 +5036,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 # path try YouTube / Soulseek / friends. Belt and braces: nuke any partial file too.
                 source_path.unlink(missing_ok=True)
                 download_failed_reason = f"{source_label} source unavailable: {dl_exc}"
-                if source_label == "monochrome":
-                    _maybe_mark_monochrome_unhealthy(dl_exc)
+                _maybe_mark_source_unhealthy(source_label, dl_exc)
                 print(download_failed_reason)
                 break
             valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(source_path)
@@ -5139,14 +5143,13 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
 
         # Metadata  -  direct sources give us artist/title from search result HTML, which is
         # usually reasonable. MusicBrainz fills in year/album and keeps us honest.
-        # Monochrome additionally hands us an ISRC, so we can ask MB the exact question
+        # A source that hands us an ISRC (Monochrome) lets us ask MB the exact question
         # rather than letting AcoustID guess wrongly between remasters and reissues.
         _update_job(job_id, progress_stage="Looking up metadata")
         mb_metadata = None
-        if source_label == "monochrome" and download_url.startswith("monochrome://"):
-            isrc = (parse_qs(urlparse(download_url).query).get("isrc") or [""])[0]
-            if isrc:
-                mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
+        isrc = registered.isrc_of(download_url) if registered and registered.isrc_of else ""
+        if isrc:
+            mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
         if not mb_metadata:
             mb_metadata = lookup_metadata(artist, title, output_path)
         metadata_source = _default_metadata_source(source_label)
@@ -5375,35 +5378,30 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                      allow_cross_source_fallback: bool = False):
     """Process a download job.
 
-    source_url overrides the default YouTube URL construction  -  used for
-    SoundCloud and any future yt-dlp-supported source.
-    zvu4no/freemp3cloud/JioSaavn/Monochrome tracks bypass yt-dlp entirely.
+    source_url overrides the default YouTube URL construction. Whichever source
+    owns the URL decides the pipeline: direct sources (zvu4no, FreeMp3Cloud,
+    JioSaavn, Monochrome) bypass yt-dlp entirely; the rest go through it.
     playlist_name + use_playlists_dir route bulk import tracks into the Playlists folder.
     override_dir, when set, is an absolute path string used as the download directory
     instead of the normal Singles/Artist layout  -  used by album downloads.
     """
     if _job_was_cancelled(job_id):
         return
-    is_soundcloud  = source_url and "soundcloud.com" in source_url
-    is_zvu4no      = is_zvu4no_url(source_url)
-    is_freemp3cloud = source_url and "meln.top" in source_url
-    is_jiosaavn    = is_jiosaavn_url(source_url)
-    is_monochrome  = source_url and source_url.startswith("monochrome://")
     is_url_source  = bool(source_url)
-
     # Belt and braces behind the API's own check. If a source_url arrived that
     # belongs to none of the providers we deal with, the old code shrugged and
     # handed it to yt-dlp anyway, which would happily fetch a router admin page
-    # from inside the container. Nothing legitimate lands here, so refuse.
+    # from inside the container. Nothing legitimate lands here, so refuse. Each
+    # source decides what it owns; a source that is gone owns nothing.
     #
-    # YouTube has to be in this list even though it is not a URL-backed source at
-    # the API: its search results carry a webpage_url, so ordinary YouTube jobs
-    # arrive here with one set, and refusing those would be an exciting way to
-    # break every download in the application.
-    is_youtube_url = is_valid_source_url("youtube", source_url)
+    # YouTube results carry a webpage_url too, so ordinary YouTube jobs arrive
+    # here with one set and are owned like any other; refusing those would be an
+    # exciting way to break every download in the application.
+    owner = sources.owner_of(source_url)
     use_youtube_cookies = youtube_cookies_apply(source_url)
-    if is_url_source and not (is_soundcloud or is_zvu4no or is_freemp3cloud
-                              or is_jiosaavn or is_monochrome or is_youtube_url):
+    # A slskd handle has its own worker (process_slskd_download) and is never
+    # something to hand to yt-dlp.
+    if is_url_source and (owner is None or owner.pipeline == "slskd"):
         _update_job(
             job_id,
             status="failed",
@@ -5451,7 +5449,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
 
     # Direct stream sources: bypass yt-dlp entirely.
     # artist/title come from the job row (set at queue time from search results).
-    if is_monochrome or is_zvu4no or is_freemp3cloud or is_jiosaavn:
+    if owner is not None and owner.pipeline == "direct":
         with db_conn() as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
@@ -5459,17 +5457,10 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
             ).fetchone()
         artist_hint = (row["artist"] or "") if row else ""
         title_hint  = (row["title"]  or "") if row else ""
-        if is_monochrome:
-            # The hints feed the Deezer ISRC rescue when Tidal's ISRC is junk.
-            direct_label = "monochrome"
-            direct_fn = partial(download_monochrome_track,
-                                artist_hint=artist_hint, title_hint=title_hint)
-        elif is_zvu4no:
-            direct_label, direct_fn = "zvu4no", download_zvu4no_track
-        elif is_jiosaavn:
-            direct_label, direct_fn = "jiosaavn", download_jiosaavn_track
-        else:
-            direct_label, direct_fn = "freemp3cloud", download_freemp3cloud_track
+        # The hints are what some sources resolve by (Monochrome's catalogue is
+        # searched by name, and a junk ISRC gets rescued by artist and title).
+        direct_label = owner.id
+        direct_fn = partial(owner.download, artist=artist_hint, title=title_hint)
         _process_direct_mp3_download(
             job_id, source_url, artist_hint, title_hint,
             convert_audio, playlist_name, use_playlists_dir,
@@ -5484,10 +5475,8 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         )
         return
 
-    if is_soundcloud:
-        source_label = "soundcloud"
-    else:
-        source_label = "youtube"
+    # No URL means a YouTube video ID, the one source identified by ID alone.
+    source_label = owner.id if owner is not None else "youtube"
     target_url = source_url or f"https://www.youtube.com/watch?v={video_id}"
     staging = None  # set once we get as far as downloading; cleared in the finally
 

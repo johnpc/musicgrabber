@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_monochrome_or_skip():
     try:
-        import monochrome
+        from sources import monochrome
     except ModuleNotFoundError as exc:
         pytest.skip(f"monochrome module dependencies unavailable: {exc.name}")
     return monochrome

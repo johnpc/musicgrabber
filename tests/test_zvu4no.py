@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import zvu4no
+from sources import zvu4no
 
 
 def test_zvu4no_uses_current_site_hostname():

@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import search
+from source_fakes import fake_source
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +49,7 @@ def _occupy(source, hold):
 
     worker = threading.Thread(
         target=search._run_source_search,
-        args=(source, {"search_fn": _slow}, "occupying query", 5),
+        args=(fake_source(source, _slow), "occupying query", 5),
         daemon=True,
     )
     worker.start()
@@ -66,7 +67,7 @@ def test_a_patient_caller_gets_the_slot_once_it_frees_up():
     threading.Timer(0.2, release.set).start()
 
     result = search._run_source_search(
-        "unit", {"search_fn": lambda q, n: [q]}, "patient query", 5, slot_wait=3
+        fake_source("unit", lambda q, n: [q]), "patient query", 5, slot_wait=3
     )
 
     assert result == ["patient query"]
@@ -80,7 +81,7 @@ def test_patience_is_bounded_and_gives_up_honestly():
     started = time.perf_counter()
     with pytest.raises(search.SourceSearchBusy) as excinfo:
         search._run_source_search(
-            "unit", {"search_fn": lambda q, n: [q]}, "impatient", 5, slot_wait=0.3
+            fake_source("unit", lambda q, n: [q]), "impatient", 5, slot_wait=0.3
         )
     waited = time.perf_counter() - started
 
@@ -95,7 +96,7 @@ def test_zero_wait_keeps_the_original_barge_in_or_leave_behaviour():
     release, worker = _occupy("unit", hold=5)
 
     with pytest.raises(search.SourceSearchBusy):
-        search._run_source_search("unit", {"search_fn": lambda q, n: [q]}, "q", 5)
+        search._run_source_search(fake_source("unit", lambda q, n: [q]), "q", 5)
 
     release.set()
     worker.join(timeout=2)
@@ -106,7 +107,7 @@ def test_waiting_on_one_source_does_not_block_another():
     release, worker = _occupy("busy_source", hold=5)
 
     result = search._run_source_search(
-        "other_source", {"search_fn": lambda q, n: [q]}, "free", 5, slot_wait=3
+        fake_source("other_source", lambda q, n: [q]), "free", 5, slot_wait=3
     )
 
     assert result == ["free"]
@@ -133,7 +134,7 @@ def test_configured_limit_allows_two_searches_but_not_three(monkeypatch):
     workers = [
         threading.Thread(
             target=search._run_source_search,
-            args=("unit", {"search_fn": _slow}, f"q{idx}", 5),
+            args=(fake_source("unit", _slow), f"q{idx}", 5),
             daemon=True,
         )
         for idx in range(2)
@@ -143,7 +144,7 @@ def test_configured_limit_allows_two_searches_but_not_three(monkeypatch):
     assert both_started.wait(timeout=2), "two configured searches did not start"
 
     with pytest.raises(search.SourceSearchBusy):
-        search._run_source_search("unit", {"search_fn": _slow}, "third", 5)
+        search._run_source_search(fake_source("unit", _slow), "third", 5)
 
     release.set()
     for worker in workers:
@@ -156,7 +157,7 @@ def test_configured_limit_allows_two_searches_but_not_three(monkeypatch):
 
 def _fake_fanout(monkeypatch, sources):
     """Point the multi-source fan-out at a made-up registry."""
-    monkeypatch.setattr(search, "_enabled_sources", lambda include_soulseek=False: sources)
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: sources)
     monkeypatch.setattr(search.servicecheck, "refresh_sources_async", lambda *a, **k: [])
     monkeypatch.setattr(search.servicecheck, "is_source_available", lambda _n: True)
     monkeypatch.setattr(search.servicecheck, "record_search_success", lambda _n: None)
@@ -170,7 +171,7 @@ def _fake_fanout(monkeypatch, sources):
 
 
 def test_a_busy_source_is_reported_as_busy_not_as_an_error(monkeypatch):
-    _fake_fanout(monkeypatch, {"unit": {"search_fn": lambda q, n: []}})
+    _fake_fanout(monkeypatch, {"unit": fake_source("unit", lambda q, n: [])})
     release, worker = _occupy("unit", hold=5)
 
     statuses = [
@@ -185,7 +186,7 @@ def test_a_busy_source_is_reported_as_busy_not_as_an_error(monkeypatch):
 
 def test_search_all_tells_the_caller_which_sources_never_answered(monkeypatch):
     """An empty list plus a busy source means "we did not ask", not "no match"."""
-    _fake_fanout(monkeypatch, {"unit": {"search_fn": lambda q, n: []}})
+    _fake_fanout(monkeypatch, {"unit": fake_source("unit", lambda q, n: [])})
     release, worker = _occupy("unit", hold=5)
 
     status = {}
@@ -199,7 +200,7 @@ def test_search_all_tells_the_caller_which_sources_never_answered(monkeypatch):
 
 def test_a_genuinely_empty_source_reports_nothing_busy(monkeypatch):
     """The other half of the distinction, which is the one that must stay honest."""
-    _fake_fanout(monkeypatch, {"unit": {"search_fn": lambda q, n: []}})
+    _fake_fanout(monkeypatch, {"unit": fake_source("unit", lambda q, n: [])})
 
     status = {}
     results, _album = search.search_all("q", 5, slot_wait=0.2, status_out=status)
@@ -211,7 +212,7 @@ def test_a_genuinely_empty_source_reports_nothing_busy(monkeypatch):
 
 def test_status_out_is_optional(monkeypatch):
     """Callers that do not care must not have to care."""
-    _fake_fanout(monkeypatch, {"unit": {"search_fn": lambda q, n: []}})
+    _fake_fanout(monkeypatch, {"unit": fake_source("unit", lambda q, n: [])})
 
     results, album = search.search_all("q", 5)
 

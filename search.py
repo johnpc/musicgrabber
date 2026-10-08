@@ -1,12 +1,12 @@
 """
-MusicGrabber - Search Source Registry
+MusicGrabber - Search
 
-Extensible source architecture. YouTube, SoundCloud and friends are supported.
-Adding a new source is one function and one registry entry.
+The multi-source fan-out: per-source admission slots, a wall-clock deadline,
+result merging, blacklist filtering and the MusicBrainz duration rescoring.
+Which sources exist, and how each one searches, is the registry's business
+(sources/); this module never names one.
 """
 
-import hashlib
-import json
 import re
 import threading
 import time
@@ -16,234 +16,25 @@ from concurrent.futures import (
     ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError,
 )
 
+import servicecheck
+import sources
 from constants import (
-    TIMEOUT_YTDLP_SEARCH,
     SEARCH_ALL_DEADLINE,
     SEARCH_SLOT_WAIT_INTERACTIVE,
     SEARCH_SLOT_WAIT_AUTOMATED,
-    TIMEOUT_SLSKD_SEARCH,
-    SLSKD_EMPTY_RETRY_DELAY,
-    SOUNDCLOUD_SEARCH_MULTIPLIER, SOUNDCLOUD_SEARCH_MIN_FETCH,
-    SEARCH_MAX_PER_SOURCE,
-    SEARCH_MAX_PER_SOURCE_YOUTUBE,
-    SEARCH_MAX_PER_SOURCE_SOUNDCLOUD, SEARCH_MAX_PER_SOURCE_ZVU4NO,
-    SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD,
-    SEARCH_MAX_PER_SOURCE_JIOSAAVN,
-    SEARCH_MAX_PER_SOURCE_SOULSEEK, SEARCH_MAX_PER_SOURCE_MONOCHROME,
     AUTOMATED_SEARCH_CACHE_TTL_SECONDS, AUTOMATED_SEARCH_CACHE_MAX_ENTRIES,
     TIER_UNKNOWN, TIER_LOSSY_320, TIER_LOSSLESS, kbps_to_tier,
 )
 from db import get_blacklisted_video_ids, get_blacklisted_uploaders
 from metadata import fetch_mb_expected_duration, search_artist_mbid, lookup_musicbrainz
-from settings import get_setting_bool, get_setting_int
-from monochrome import search_monochrome, monochrome_enabled
-from slskd import slskd_enabled, search_slskd
-from zvu4no import search_zvu4no
-from freemp3cloud import search_freemp3cloud
-from jiosaavn import search_jiosaavn
-import servicecheck
-from youtube import (
-    search_youtube, score_search_result_with_breakdown, format_score_breakdown, parse_duration,
-    _parse_query_artist_title, _query_has_variation, run_ytdlp_with_retries,
-)
+from scoring import format_score_breakdown, _parse_query_artist_title, _query_has_variation
+from settings import get_setting_int
+from sources.base import Source
 
 # Penalty large enough to push blacklisted uploaders to the bottom of results
 # without hiding them entirely  -  the user might still want to see them
 _BLACKLIST_UPLOADER_PENALTY = 500
 
-
-# ---------------------------------------------------------------------------
-# SoundCloud search
-# ---------------------------------------------------------------------------
-
-def search_monochrome_source(query: str, limit: int = 10) -> list[dict]:
-    """Wrap search_monochrome with the enabled-check so the registry stays consistent."""
-    if not monochrome_enabled():
-        return []
-    return search_monochrome(query, limit)
-
-
-def search_soulseek(query: str, limit: int = 10, retry_empty: bool = True) -> list[dict]:
-    """Search Soulseek via slskd and return normal search-result dictionaries."""
-    if not slskd_enabled():
-        return []
-
-    raw = search_slskd(query, timeout_secs=TIMEOUT_SLSKD_SEARCH)
-    if not raw and retry_empty:
-        # Soulseek's distributed search is moody: a term can come back empty even
-        # when the files plainly exist, and a fresh search often reaches different
-        # peers. Give it one more go before we declare the network soulless.
-        time.sleep(SLSKD_EMPTY_RETRY_DELAY)
-        raw = search_slskd(query, timeout_secs=TIMEOUT_SLSKD_SEARCH)
-
-    results = []
-    for item in raw[:limit]:
-        duration_raw = item.get("duration", "0")
-        try:
-            duration = parse_duration(int(duration_raw))
-        except (TypeError, ValueError):
-            duration = str(duration_raw or "")
-        result = dict(item)
-        # Fallback id mirrors slskd.py's stable recipe (same file, same id
-        # across searches); a positional slskd_0 would mean a different
-        # "identity" every search, and blacklists would never stick.
-        result["video_id"] = item.get("id") or (
-            "slskd_" + hashlib.md5(
-                f"{item.get('slskd_username', '')}|{item.get('slskd_filename', '')}".encode()
-            ).hexdigest()[:12]
-        )
-        result["duration"] = duration
-        result["thumbnail"] = ""
-        result["source_url"] = f"soulseek://{item.get('slskd_username', '')}/{item.get('slskd_filename', '')}"
-        result["slskd_size"] = item.get("slskd_size") or item.get("size")
-        results.append(result)
-    return results
-
-def parse_soundcloud_search_results(stdout: str, query: str | None = None) -> list[dict]:
-    """Parse yt-dlp JSON output from an scsearch query."""
-    results = []
-    for line in stdout.strip().split("\n"):
-        if not line:
-            continue
-        try:
-            data = json.loads(line)
-            # SoundCloud sets are 'playlist' type  -  skip them for single-track search
-            is_playlist = data.get("_type") == "playlist"
-            if is_playlist:
-                continue
-
-            title = data.get("title", "Unknown")
-            # SoundCloud uses 'uploader' rather than 'channel'
-            channel = data.get("uploader", data.get("channel", "Unknown"))
-            duration_secs = data.get("duration") or 0
-            views = data.get("view_count")
-            relevance_score, score_breakdown = score_search_result_with_breakdown(
-                title, channel, query,
-                duration_seconds=duration_secs or None,
-                view_count=views,
-            )
-
-            results.append({
-                "video_id": data.get("id", ""),
-                "title": title,
-                "channel": channel,
-                "duration": parse_duration(duration_secs) if duration_secs else "",
-                "thumbnail": data.get("thumbnail", ""),
-                "is_playlist": False,
-                "video_count": None,
-                "source": "soundcloud",
-                "source_url": data.get("webpage_url", data.get("url", "")),
-                "quality": None,
-                "relevance_score": relevance_score,
-                "score_breakdown": score_breakdown,
-                "slskd_username": None,
-                "slskd_filename": None,
-                "slskd_size": None,
-            })
-        except json.JSONDecodeError:
-            continue
-    return results
-
-
-def search_soundcloud(query: str, limit: int) -> list[dict]:
-    """Search SoundCloud via yt-dlp and return normalised results."""
-    try:
-        fetch_limit = max(limit * SOUNDCLOUD_SEARCH_MULTIPLIER, SOUNDCLOUD_SEARCH_MIN_FETCH)
-
-        cmd = [
-            "yt-dlp",
-            "--dump-json",
-            "--flat-playlist",
-            "--no-warnings",
-            f"scsearch{fetch_limit}:{query}",
-        ]
-
-        result, timed_out = run_ytdlp_with_retries(
-            cmd,
-            TIMEOUT_YTDLP_SEARCH,
-            allow_cookie_fallback=False,
-            operation=f"SoundCloud search for '{query}'",
-        )
-
-        if timed_out or result is None or result.returncode != 0:
-            return []
-
-        results = parse_soundcloud_search_results(result.stdout, query=query)
-        results.sort(key=lambda x: x["relevance_score"], reverse=True)
-        return results[:limit]
-
-    except Exception as e:
-        print(f"SoundCloud search error: {e}")
-        return []
-
-
-# ---------------------------------------------------------------------------
-# Source registry  -  add new sources here
-# ---------------------------------------------------------------------------
-
-SOURCE_REGISTRY = {
-    "youtube": {
-        "label": "YouTube",
-        "badge": "YT",
-        "colour": "#ff0000",
-        "search_fn": search_youtube,
-        "has_preview": True,
-    },
-    "soundcloud": {
-        "label": "SoundCloud",
-        "badge": "SC",
-        "colour": "#ff5500",
-        "search_fn": search_soundcloud,
-        "has_preview": True,
-    },
-    "zvu4no": {
-        "label": "zvu4no",
-        "badge": "ZV",
-        "colour": "#7a6aee",
-        "search_fn": search_zvu4no,
-        "has_preview": True,
-    },
-    "freemp3cloud": {
-        "label": "FreeMp3Cloud",
-        "badge": "FMC",
-        "colour": "#3a2fd6",
-        "search_fn": search_freemp3cloud,
-        "has_preview": True,
-    },
-    "jiosaavn": {
-        "label": "JioSaavn",
-        "badge": "JS",
-        "colour": "#2bc5b4",
-        "search_fn": search_jiosaavn,
-        "has_preview": True,
-    },
-    "soulseek": {
-        "label": "Soulseek",
-        "badge": "SLK",
-        "colour": "#7c3aed",
-        "search_fn": search_soulseek,
-        "has_preview": False,
-        "default_enabled": False,
-    },
-    "monochrome": {
-        "label": "Monochrome",
-        "badge": "MONO",
-        "colour": "#0f766e",
-        "search_fn": search_monochrome_source,
-        "has_preview": True,
-        "default_enabled": True,
-    },
-}
-
-SEARCH_MAX_PER_SOURCE_BY_SOURCE = {
-    "youtube": SEARCH_MAX_PER_SOURCE_YOUTUBE,
-    "soundcloud": SEARCH_MAX_PER_SOURCE_SOUNDCLOUD,
-    "zvu4no": SEARCH_MAX_PER_SOURCE_ZVU4NO,
-    "freemp3cloud": SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD,
-    "jiosaavn": SEARCH_MAX_PER_SOURCE_JIOSAAVN,
-    "soulseek": SEARCH_MAX_PER_SOURCE_SOULSEEK,
-    "monochrome": SEARCH_MAX_PER_SOURCE_MONOCHROME,
-}
 
 _AUTOMATED_SEARCH_CACHE: OrderedDict[tuple, tuple[float, list[dict], dict | None]] = OrderedDict()
 _AUTOMATED_SEARCH_CACHE_LOCK = threading.Lock()
@@ -279,8 +70,8 @@ def _source_search_slot(source_name: str) -> threading.BoundedSemaphore:
         return slot
 
 
-def _run_source_search(source_name: str, cfg: dict, query: str, limit: int,
-                       retry_empty_soulseek: bool = True,
+def _run_source_search(source: Source, query: str, limit: int,
+                       alone: bool = True,
                        slot_wait: float = 0.0) -> list[dict]:
     """Run one provider, queueing politely for its slot rather than barging in.
 
@@ -292,25 +83,32 @@ def _run_source_search(source_name: str, cfg: dict, query: str, limit: int,
     that works and one that fails for no reason the user can see.
 
     slot_wait <= 0 keeps the original barge-in-or-give-up behaviour.
+
+    *alone* says nobody else is searching alongside this source. A source that
+    asks for it (Soulseek: a term can come back empty when the files plainly
+    exist, and a fresh search reaches different peers) gets one more go after an
+    empty answer, but only then; with other sources in play the wait would hold
+    up a page that is already filling.
     """
-    slot = _source_search_slot(source_name)
+    slot = _source_search_slot(source.id)
     acquired = slot.acquire(timeout=slot_wait) if slot_wait > 0 else slot.acquire(blocking=False)
     if not acquired:
         raise SourceSearchBusy(
-            f"{source_name} was still busy after waiting {slot_wait:.0f}s"
+            f"{source.id} was still busy after waiting {slot_wait:.0f}s"
             if slot_wait > 0 else
-            f"{source_name} still has a search in progress"
+            f"{source.id} still has a search in progress"
         )
     try:
-        search_fn = cfg["search_fn"]
-        if source_name == "soulseek" and search_fn is search_soulseek:
-            return search_fn(query, limit, retry_empty=retry_empty_soulseek)
-        return search_fn(query, limit)
+        results = source.search(query, limit)
+        if not results and alone and source.retry_empty_after > 0:
+            time.sleep(source.retry_empty_after)
+            results = source.search(query, limit)
+        return results
     finally:
         slot.release()
 
 
-def _per_source_result_cap(source_name: str, result_limit: int, active_source_count: int) -> int:
+def _per_source_result_cap(source: Source, result_limit: int, active_source_count: int) -> int:
     """Return a balanced merge cap for the current number of sources.
 
     The source-specific caps keep a prolific provider from flooding a normal
@@ -318,7 +116,7 @@ def _per_source_result_cap(source_name: str, result_limit: int, active_source_co
     that cap to an even share of the requested result count so they can still
     fill the page between them.
     """
-    configured_cap = SEARCH_MAX_PER_SOURCE_BY_SOURCE.get(source_name, SEARCH_MAX_PER_SOURCE)
+    configured_cap = source.max_per_search
     if active_source_count <= 0:
         return 0
     fair_share = (result_limit + active_source_count - 1) // active_source_count
@@ -560,12 +358,15 @@ def _apply_blacklist_filter(results: list[dict], source: str | None = None) -> l
     return filtered
 
 
-def _enabled_sources(include_soulseek: bool = False) -> dict:
-    """Return the subset of SOURCE_REGISTRY that is currently enabled in settings."""
+def _enabled_sources(include_slow: bool = False) -> dict[str, Source]:
+    """The registered sources currently switched on in settings.
+
+    Sources too slow for the interactive all-sources search (Soulseek) only join
+    when *include_slow* says the caller can wait for them.
+    """
     return {
-        name: cfg for name, cfg in SOURCE_REGISTRY.items()
-        if (include_soulseek or name != "soulseek")
-        and get_setting_bool(f"source_{name}_enabled", cfg.get("default_enabled", True))
+        source_id: source for source_id, source in sources.SOURCES.items()
+        if (include_slow or source.quick) and source.enabled()
     }
 
 
@@ -578,17 +379,17 @@ def search_source(source: str, query: str, limit: int,
     SourceSearchBusy propagates, and the route turns it into an honest "try again
     shortly" rather than pretending the server broke.
     """
-    if source not in SOURCE_REGISTRY:
+    registered = sources.get(source)
+    if registered is None:
         raise ValueError(f"Unknown search source: {source}")
-    cfg = SOURCE_REGISTRY[source]
-    if not get_setting_bool(f"source_{source}_enabled", cfg.get("default_enabled", True)):
+    if not registered.enabled():
         return []
 
     # Fire MB duration lookup in parallel with the source search so it doesn't
     # add any latency  -  both finish before we sort and return.
     with ThreadPoolExecutor(max_workers=2) as pool:
         search_future = pool.submit(
-            _run_source_search, source, cfg, query, limit, slot_wait=slot_wait
+            _run_source_search, registered, query, limit, slot_wait=slot_wait
         )
         mb_future = pool.submit(_mb_duration_lookup, query)
         results = search_future.result()
@@ -605,7 +406,7 @@ def _search_all_events(
     query: str,
     limit: int,
     sources: list[str] | None = None,
-    include_soulseek: bool = False,
+    include_slow: bool = False,
     enforce_availability: bool = True,
     slot_wait: float = 0.0,
 ):
@@ -636,15 +437,15 @@ def _search_all_events(
     multi-source search, False when the caller explicitly asked for a specific
     source and should get it even if it's currently parked.
     """
-    active = _enabled_sources(include_soulseek=include_soulseek)
+    active = _enabled_sources(include_slow=include_slow)
     if sources is not None:
         # An explicit source list is an allow-list, not a preference. If none of
         # its sources are currently enabled, return no results rather than quietly
         # widening the search to every enabled provider.
         requested = {
-            str(source).strip().lower()
-            for source in sources
-            if source is not None and str(source).strip()
+            str(name).strip().lower()
+            for name in sources
+            if name is not None and str(name).strip()
         }
         active = {k: v for k, v in active.items() if k in requested}
 
@@ -681,16 +482,15 @@ def _search_all_events(
     started = time.monotonic()
     album_suggestion = None
     try:
-        retry_empty_soulseek = len(active) == 1
-        for name, cfg in active.items():
+        alone = len(active) == 1
+        for name, source in active.items():
             futures[
                 pool.submit(
                     _run_source_search,
-                    name,
-                    cfg,
+                    source,
                     query,
                     limit,
-                    retry_empty_soulseek,
+                    alone,
                     slot_wait=slot_wait,
                 )
             ] = name
@@ -731,7 +531,7 @@ def _search_all_events(
                     continue
                 # Keep the normal per-source flood protection, but let a small
                 # enabled/healthy source set collectively fill the requested page.
-                per_source_cap = _per_source_result_cap(source_name, limit, len(active))
+                per_source_cap = _per_source_result_cap(active[source_name], limit, len(active))
                 batch = _apply_blacklist_filter(source_results[:per_source_cap], source=source_name)
                 _stamp_quality_tiers(batch)
                 if expected_dur:
@@ -793,7 +593,7 @@ def _search_all_events(
 
 
 def search_all(query: str, limit: int, sources: list[str] | None = None,
-               include_soulseek: bool = False, slot_wait: float = 0.0,
+               include_slow: bool = False, slot_wait: float = 0.0,
                status_out: dict | None = None,
                return_all_source_results: bool = False) -> tuple[list[dict], dict | None]:
     """Search enabled sources in parallel, merge by relevance score.
@@ -817,7 +617,7 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     busy: list[str] = []
     timed_out: list[str] = []
     for ev in _search_all_events(query, limit, sources=sources,
-                                 include_soulseek=include_soulseek, slot_wait=slot_wait):
+                                 include_slow=include_slow, slot_wait=slot_wait):
         if ev["type"] == "source" and ev["status"] == "done":
             all_results.extend(ev["results"])
         elif ev["type"] == "source" and ev["status"] == "busy":
@@ -837,24 +637,24 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
 
 
 def _automated_search_cache_key(query: str, limit: int, sources: list[str] | None,
-                                include_soulseek: bool,
+                                include_slow: bool,
                                 return_all_source_results: bool = False) -> tuple:
     """Build a key that changes when the usable source selection changes."""
-    active = _enabled_sources(include_soulseek=include_soulseek)
+    active = _enabled_sources(include_slow=include_slow)
     requested = None
     if sources is not None:
         requested = tuple(sorted({
-            str(source).strip().lower()
-            for source in sources
-            if source is not None and str(source).strip()
+            str(name).strip().lower()
+            for name in sources
+            if name is not None and str(name).strip()
         }))
-        active = {name: cfg for name, cfg in active.items() if name in requested}
+        active = {name: source for name, source in active.items() if name in requested}
     usable = tuple(sorted(
         name for name in active if servicecheck.is_source_available(name)
     ))
     return (
         (query or "").strip().casefold(), int(limit), requested, usable,
-        bool(include_soulseek), bool(return_all_source_results),
+        bool(include_slow), bool(return_all_source_results),
     )
 
 
@@ -865,7 +665,7 @@ def clear_automated_search_cache() -> None:
 
 
 def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
-                      include_soulseek: bool = False,
+                      include_slow: bool = False,
                       slot_wait: float = SEARCH_SLOT_WAIT_AUTOMATED,
                       status_out: dict | None = None,
                       return_all_source_results: bool = False) -> tuple[list[dict], dict | None]:
@@ -880,7 +680,7 @@ def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
     marking a track failed forever over a collision that lasted no time at all.
     """
     key = _automated_search_cache_key(
-        query, limit, sources, include_soulseek, return_all_source_results
+        query, limit, sources, include_slow, return_all_source_results
     )
     now = time.time()
     with _AUTOMATED_SEARCH_CACHE_LOCK:
@@ -900,7 +700,7 @@ def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
             return deepcopy(cached[1]), deepcopy(cached[2])
 
     results, album_suggestion = search_all(
-        query, limit, sources=sources, include_soulseek=include_soulseek,
+        query, limit, sources=sources, include_slow=include_slow,
         slot_wait=slot_wait, status_out=status_out,
         return_all_source_results=return_all_source_results,
     )
@@ -918,15 +718,16 @@ def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
 
 
 def get_available_sources() -> list[dict]:
-    """Return source metadata for the frontend source selector."""
+    """Source metadata for the frontend: the selector, badges and what each can do."""
     return [
         {
-            "id": name,
-            "label": cfg["label"],
-            "badge": cfg["badge"],
-            "colour": cfg["colour"],
-            "enabled": get_setting_bool(f"source_{name}_enabled", cfg.get("default_enabled", True)),
-            "has_preview": bool(cfg.get("has_preview", True)),
+            "id": source.id,
+            "label": source.label,
+            "badge": source.badge,
+            "colour": source.colour,
+            "enabled": source.enabled(),
+            "has_preview": source.preview is not None,
+            "pipeline": source.pipeline,
         }
-        for name, cfg in SOURCE_REGISTRY.items()
+        for source in sources.SOURCES.values()
     ]

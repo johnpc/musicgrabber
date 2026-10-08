@@ -157,27 +157,45 @@ def _album_rows(monkeypatch, titles=("One", "Two")):
 
 
 def _album_sources(monkeypatch, *, folder=None, monochrome=None):
-    """Stand in for both album resolvers, recording who was asked."""
-    import monochrome as monochrome_module
-    import slskd
+    """Stand in for both album resolvers, recording who was asked.
+
+    *folder* is what Soulseek's folder search finds, as (picks, lossless);
+    *monochrome* is what Monochrome pins. Core judges lossless from each
+    result's declared quality, so the picks carry the labels the real sources
+    put on them.
+    """
+    import dataclasses
+    import sources
+    from sources.base import Source
 
     asked = []
 
     def fake_folder(artist, album, titles):
         asked.append("soulseek")
-        return folder
+        if not folder:
+            return {}
+        picks, lossless = folder
+        quality = "FLAC" if lossless else "MP3 320"
+        return {idx: {**pick, "quality": quality} for idx, pick in picks.items()}
 
     def fake_monochrome(artist, album, titles):
         asked.append("monochrome")
-        return monochrome or {}
+        return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
-    monkeypatch.setattr(slskd, "resolve_album_folder", fake_folder)
-    monkeypatch.setattr(monochrome_module, "resolve_album_tracks", fake_monochrome)
+    monkeypatch.setitem(sources.SOURCES, "soulseek",
+                        dataclasses.replace(sources.get("soulseek"), resolve_album=fake_folder))
+    monkeypatch.setitem(sources.SOURCES, "monochrome",
+                        dataclasses.replace(sources.get("monochrome"), resolve_album=fake_monochrome))
+    monkeypatch.setattr(Source, "enabled", lambda self, user_id=None: True)
     return asked
 
 
 def _picks(source):
     return {0: {"source": source, "video_id": f"{source}-0"}, 1: {"source": source, "video_id": f"{source}-1"}}
+
+
+def _ids(resolved):
+    return {key: result["video_id"] for key, result in resolved.items()}
 
 
 def test_album_takes_a_complete_lossless_soulseek_folder_first(monkeypatch):
@@ -198,7 +216,7 @@ def test_album_prefers_monochrome_over_an_mp3_folder(monkeypatch):
     resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
 
     # Monochrome pinned one track; the other goes per-track, not to the MP3 folder.
-    assert resolved == {101: _picks("monochrome")[0]}
+    assert _ids(resolved) == {101: "monochrome-0"}
 
 
 def test_album_falls_back_to_an_mp3_folder_when_monochrome_has_nothing(monkeypatch):
@@ -219,6 +237,24 @@ def test_album_folder_search_honours_a_soulseek_exclusion(monkeypatch):
     )
 
     assert asked == ["monochrome"]
+    assert {r["source"] for r in resolved.values()} == {"monochrome"}
+
+
+def test_album_resolution_survives_a_source_that_falls_over(monkeypatch):
+    """One resolver blowing up is that source not answering, not the import failing."""
+    import dataclasses
+    import sources
+
+    _album_rows(monkeypatch)
+    _album_sources(monkeypatch, folder=None, monochrome=_picks("monochrome"))
+
+    def explode(artist, album, titles):
+        raise RuntimeError("slskd fell in the river")
+    monkeypatch.setitem(sources.SOURCES, "soulseek",
+                        dataclasses.replace(sources.get("soulseek"), resolve_album=explode))
+
+    resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
+
     assert {r["source"] for r in resolved.values()} == {"monochrome"}
 
 

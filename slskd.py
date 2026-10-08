@@ -50,6 +50,11 @@ def slskd_enabled(user_id: str | None = None) -> bool:
     return bool(url and user and password)
 
 
+def slskd_handle(username: str, filename: str) -> str:
+    """The soulseek://user/path handle a Soulseek job records as its source_url."""
+    return f"soulseek://{username or ''}/{filename or ''}"
+
+
 def get_slskd_token(user_id: str | None = None) -> Optional[str]:
     """Get a valid slskd auth token, refreshing if needed"""
     url = get_setting("slskd_url", user_id=user_id)

@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import youtube
+import ytdlp
 
 
 def _result(returncode: int, stderr: str = "", stdout: str = ""):
@@ -14,13 +14,13 @@ def _result(returncode: int, stderr: str = "", stdout: str = ""):
 
 
 def _quiet_policy(monkeypatch):
-    monkeypatch.setattr(youtube, "_sleep_if_botted", lambda: None)
-    monkeypatch.setattr(youtube, "_note_bot_block", lambda: None)
-    monkeypatch.setattr(youtube.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(ytdlp, "_sleep_if_botted", lambda: None)
+    monkeypatch.setattr(ytdlp, "_note_bot_block", lambda: None)
+    monkeypatch.setattr(ytdlp.time, "sleep", lambda _seconds: None)
 
 
 def test_api_page_failure_is_transient_not_missing():
-    assert youtube.classify_ytdlp_failure(
+    assert ytdlp.classify_ytdlp_failure(
         "ERROR: Unable to download API page: HTTP Error 503"
     ) == "transient"
 
@@ -37,8 +37,8 @@ def test_transient_403_retries_then_succeeds(monkeypatch):
         calls.append(list(cmd))
         return next(results)
 
-    monkeypatch.setattr(youtube.subprocess, "run", fake_run)
-    result, timed_out = youtube.run_ytdlp_with_retries(
+    monkeypatch.setattr(ytdlp.subprocess, "run", fake_run)
+    result, timed_out = ytdlp.run_ytdlp_with_retries(
         ["yt-dlp", "https://example.test/video"],
         10,
         max_retries=2,
@@ -67,8 +67,8 @@ def test_timeout_retries_then_succeeds(monkeypatch):
             raise outcome
         return outcome
 
-    monkeypatch.setattr(youtube.subprocess, "run", fake_run)
-    result, timed_out = youtube.run_ytdlp_with_retries(
+    monkeypatch.setattr(ytdlp.subprocess, "run", fake_run)
+    result, timed_out = ytdlp.run_ytdlp_with_retries(
         ["yt-dlp", "https://example.test/video"],
         10,
         max_retries=2,
@@ -90,8 +90,8 @@ def test_private_or_deleted_media_is_not_retried(monkeypatch):
         calls += 1
         return _result(1, "This video is private")
 
-    monkeypatch.setattr(youtube.subprocess, "run", fake_run)
-    result, timed_out = youtube.run_ytdlp_with_retries(
+    monkeypatch.setattr(ytdlp.subprocess, "run", fake_run)
+    result, timed_out = ytdlp.run_ytdlp_with_retries(
         ["yt-dlp", "https://example.test/private"],
         10,
         max_retries=4,
@@ -111,14 +111,14 @@ def test_cookie_failure_gets_one_bounded_cookieless_cycle(monkeypatch):
         _result(1, "Requested format is not available"),
         _result(0, stdout="done"),
     ])
-    monkeypatch.setattr(youtube, "_note_cookie_failure", lambda: None)
+    monkeypatch.setattr(ytdlp, "_note_cookie_failure", lambda: None)
 
     def fake_run(cmd, **_kwargs):
         calls.append(list(cmd))
         return next(outcomes)
 
-    monkeypatch.setattr(youtube.subprocess, "run", fake_run)
-    result, timed_out = youtube.run_ytdlp_with_retries(
+    monkeypatch.setattr(ytdlp.subprocess, "run", fake_run)
+    result, timed_out = ytdlp.run_ytdlp_with_retries(
         ["yt-dlp", "--cookies", "/tmp/cookies", "https://example.test/video"],
         10,
         max_retries=0,

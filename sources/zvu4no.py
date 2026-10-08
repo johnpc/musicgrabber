@@ -10,12 +10,16 @@ import hashlib
 import html
 import re
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import httpx
 
-from constants import TIMEOUT_ZVU4NO_DOWNLOAD, TIMEOUT_ZVU4NO_SEARCH
-from youtube import score_search_result_with_breakdown, parse_duration
+from constants import (
+    SEARCH_MAX_PER_SOURCE_ZVU4NO, TIER_LOSSY_320,
+    TIMEOUT_ZVU4NO_DOWNLOAD, TIMEOUT_ZVU4NO_SEARCH,
+)
+from scoring import score_search_result_with_breakdown, parse_duration
+from sources.base import Source, hosts, http_alive, stream_url_preview
 
 _BASE_URL = "https://zvu4it.org"
 _HEADERS = {
@@ -35,10 +39,8 @@ _RE_IMG = re.compile(r'<img src="(//img\.[a-z0-9.-]+/[^"]+)"', re.DOTALL)
 _RE_TAGS = re.compile(r"<[^>]+>")
 
 
-def is_zvu4no_url(url: str | None) -> bool:
-    """Return whether a URL belongs to the provider's current hostname."""
-    hostname = (urlsplit(url).hostname or "").lower() if url else ""
-    return hostname == "zvu4it.org" or hostname.endswith(".zvu4it.org")
+# The site rebranded from zvu4no.org and serves audio off data.<host>.
+is_zvu4no_url = hosts("zvu4it.org")
 
 
 def _clean_text(value: str) -> str:
@@ -149,3 +151,26 @@ def download_zvu4no_track(download_url: str, output_path: Path) -> None:
     if expected_size > 0 and actual_size < expected_size:
         output_path.unlink(missing_ok=True)
         raise RuntimeError(f"zvu4no download truncated: got {actual_size} of {expected_size} bytes")
+
+
+def _download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> None:
+    download_zvu4no_track(source_url, output_path)
+
+
+SOURCE = Source(
+    id="zvu4no",
+    label="zvu4no",
+    badge="ZV",
+    colour="#7a6aee",
+    pipeline="direct",
+    search=search_zvu4no,
+    health=lambda: http_alive(_BASE_URL),
+    owns_url=is_zvu4no_url,
+    expected_hosts="zvu4it.org",
+    # It says "MP3" and nothing about the bitrate, so this is a guess.
+    estimate_tier=lambda result: (TIER_LOSSY_320, False),
+    max_per_search=SEARCH_MAX_PER_SOURCE_ZVU4NO,
+    download=_download,
+    preview=stream_url_preview,
+    normalise_loudness=True,
+)

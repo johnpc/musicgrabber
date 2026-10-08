@@ -24,10 +24,13 @@ from pathlib import Path
 import httpx
 
 from constants import (
+    SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD, TIER_LOSSY_320,
     TIMEOUT_FREEMP3CLOUD_SEARCH,
     TIMEOUT_FREEMP3CLOUD_DOWNLOAD,
+    kbps_to_tier,
 )
-from youtube import score_search_result_with_breakdown, parse_duration
+from scoring import score_search_result_with_breakdown, parse_duration
+from sources.base import Source, declared_kbps, hosts, http_alive, stream_url_preview
 
 _BASE_URL = "https://g2.freemp3cloud.com"
 _HEADERS = {
@@ -194,3 +197,32 @@ def download_freemp3cloud_track(download_url: str, output_path: Path) -> None:
     if expected_size > 0 and actual_size < expected_size:
         output_path.unlink(missing_ok=True)
         raise RuntimeError(f"FreeMp3Cloud download truncated: got {actual_size} of {expected_size} bytes")
+
+
+def _estimate_tier(result: dict) -> tuple[int, bool]:
+    """It declares 320kbps (HQ) or 128kbps up front; believed, not verified."""
+    kbps = declared_kbps(result.get("quality") or "")
+    return (kbps_to_tier(kbps) if kbps else TIER_LOSSY_320), False
+
+
+def _download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> None:
+    download_freemp3cloud_track(source_url, output_path)
+
+
+SOURCE = Source(
+    id="freemp3cloud",
+    label="FreeMp3Cloud",
+    badge="FMC",
+    colour="#3a2fd6",
+    pipeline="direct",
+    search=search_freemp3cloud,
+    health=lambda: http_alive(_BASE_URL),
+    # Search runs on freemp3cloud.com, the actual MP3s come off meln.top.
+    owns_url=hosts("freemp3cloud.com", "meln.top"),
+    expected_hosts="freemp3cloud.com, meln.top",
+    estimate_tier=_estimate_tier,
+    max_per_search=SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD,
+    download=_download,
+    preview=stream_url_preview,
+    normalise_loudness=True,
+)

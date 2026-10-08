@@ -202,7 +202,7 @@ def _parse_youtube_album(playlist_id: str) -> dict:
     """
     import json
     from constants import TIMEOUT_YTDLP_PLAYLIST
-    from youtube import _ytdlp_base_args, run_ytdlp_with_retries
+    from ytdlp import _ytdlp_base_args, run_ytdlp_with_retries
 
     artist, album = None, None
     try:

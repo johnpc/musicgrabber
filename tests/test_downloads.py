@@ -518,71 +518,82 @@ def test_manual_completeness_gate_requires_search_token_and_single_job(monkeypat
 
 
 # ---------------------------------------------------------------------------
-# _maybe_mark_monochrome_unhealthy: a single track missing from every leg
-# (tracks API, Deezer rescue, Tidal stream) raises the exact same exception as
-# the whole leg being down. These confirm we re-check the leg itself before
-# parking Monochrome for everyone over one unlucky search result.
+# _maybe_mark_source_unhealthy: one track missing from a source raises the exact
+# same exception as the whole source being down (Monochrome taught us this).
+# These confirm we re-run the source's own health check before parking it for
+# everyone over one unlucky search result.
 # ---------------------------------------------------------------------------
 
-def test_maybe_mark_monochrome_unhealthy_skips_healthy_leg(monkeypatch):
-    downloads = _import_downloads_or_skip()
-    import monochrome
-    import servicecheck
+def _stand_in_source(monkeypatch, health):
+    """Register a direct source whose health() we control, as 'unit'."""
+    import dataclasses
+    import sources
 
-    monkeypatch.setattr(monochrome, "download_leg_healthy",
-                         lambda: (True, "Monochrome tracks API answering at https://tracks.test"))
+    unit = dataclasses.replace(sources.get("zvu4no"), id="unit", label="Unit", health=health)
+    monkeypatch.setitem(sources.SOURCES, "unit", unit)
+    return unit
+
+
+def _record_parking(monkeypatch):
+    import servicecheck
     calls = []
     monkeypatch.setattr(servicecheck, "mark_unhealthy", lambda *a, **k: calls.append((a, k)))
+    return calls
 
-    downloads._maybe_mark_monochrome_unhealthy(
-        RuntimeError("Monochrome: no stream available for ISRC GBZZZ9900001 at an allowed quality on any leg")
+
+def test_maybe_mark_source_unhealthy_skips_a_healthy_source(monkeypatch):
+    downloads = _import_downloads_or_skip()
+    _stand_in_source(monkeypatch, lambda: (True, "answering at https://tracks.test"))
+    calls = _record_parking(monkeypatch)
+
+    downloads._maybe_mark_source_unhealthy(
+        "unit", RuntimeError("no stream available for ISRC GBZZZ9900001")
     )
 
     assert calls == []  # one obscure track is not evidence the whole source is down
 
 
-def test_maybe_mark_monochrome_unhealthy_parks_source_when_leg_is_down(monkeypatch):
+def test_maybe_mark_source_unhealthy_parks_a_source_that_is_down(monkeypatch):
     downloads = _import_downloads_or_skip()
-    import monochrome
-    import servicecheck
+    reason = "tracks API unreachable: HTTPStatusError: 503 Service Unavailable"
+    _stand_in_source(monkeypatch, lambda: (False, reason))
+    calls = _record_parking(monkeypatch)
 
-    reason = "Monochrome tracks API unreachable: HTTPStatusError: 503 Service Unavailable"
-    monkeypatch.setattr(monochrome, "download_leg_healthy", lambda: (False, reason))
-    calls = []
-    monkeypatch.setattr(servicecheck, "mark_unhealthy", lambda *a, **k: calls.append((a, k)))
+    downloads._maybe_mark_source_unhealthy("unit", RuntimeError("boom"))
 
-    downloads._maybe_mark_monochrome_unhealthy(RuntimeError("boom"))
-
-    assert calls == [(("monochrome", reason), {})]
+    assert calls == [(("unit", reason), {})]
 
 
-def test_maybe_mark_monochrome_unhealthy_falls_back_to_exception_text_when_leg_gives_no_reason(monkeypatch):
+def test_maybe_mark_source_unhealthy_falls_back_to_exception_text_without_a_reason(monkeypatch):
     downloads = _import_downloads_or_skip()
-    import monochrome
-    import servicecheck
+    _stand_in_source(monkeypatch, lambda: (False, ""))
+    calls = _record_parking(monkeypatch)
 
-    monkeypatch.setattr(monochrome, "download_leg_healthy", lambda: (False, ""))
-    calls = []
-    monkeypatch.setattr(servicecheck, "mark_unhealthy", lambda *a, **k: calls.append((a, k)))
+    downloads._maybe_mark_source_unhealthy("unit", RuntimeError("boom"))
 
-    downloads._maybe_mark_monochrome_unhealthy(RuntimeError("boom"))
-
-    assert calls == [(("monochrome", "boom"), {})]
+    assert calls == [(("unit", "boom"), {})]
 
 
-def test_maybe_mark_monochrome_unhealthy_fails_open_when_probe_errors(monkeypatch):
-    """If we can't even tell whether the leg is healthy, don't punish it for that."""
+def test_maybe_mark_source_unhealthy_fails_open_when_probe_errors(monkeypatch):
+    """If we can't even tell whether the source is healthy, don't punish it for that."""
     downloads = _import_downloads_or_skip()
-    import monochrome
-    import servicecheck
 
     def _boom():
         raise RuntimeError("probe itself blew up")
-    monkeypatch.setattr(monochrome, "download_leg_healthy", _boom)
-    calls = []
-    monkeypatch.setattr(servicecheck, "mark_unhealthy", lambda *a, **k: calls.append((a, k)))
+    _stand_in_source(monkeypatch, _boom)
+    calls = _record_parking(monkeypatch)
 
-    downloads._maybe_mark_monochrome_unhealthy(RuntimeError("no stream available"))
+    downloads._maybe_mark_source_unhealthy("unit", RuntimeError("no stream available"))
+
+    assert calls == []
+
+
+def test_maybe_mark_source_unhealthy_ignores_a_source_that_is_gone(monkeypatch):
+    """A retired source on an old job row is nobody's to park."""
+    downloads = _import_downloads_or_skip()
+    calls = _record_parking(monkeypatch)
+
+    downloads._maybe_mark_source_unhealthy("mp3phoenix", RuntimeError("boom"))
 
     assert calls == []
 
@@ -1733,15 +1744,15 @@ def test_other_url_backed_sources_still_get_no_youtube_cookies():
 def test_download_command_carries_cookies_for_a_youtube_source_url(tmp_path, monkeypatch):
     """End to end on the command builder, which is what actually runs."""
     import downloads
-    import youtube
+    import ytdlp
 
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", **kw: default)
 
     cookies = tmp_path / "cookies.txt"
     cookies.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t99\tA\tb\n")
-    monkeypatch.setattr(youtube, "COOKIES_FILE", cookies)
-    monkeypatch.setattr(youtube, "get_user_cookies_file", lambda user_id: cookies)
-    monkeypatch.setattr(youtube, "_cookies_allowed", lambda: True)
+    monkeypatch.setattr(ytdlp, "COOKIES_FILE", cookies)
+    monkeypatch.setattr(ytdlp, "get_user_cookies_file", lambda user_id: cookies)
+    monkeypatch.setattr(ytdlp, "_cookies_allowed", lambda: True)
 
     url = "https://www.youtube.com/watch?v=nfWlot6h_JM"
     cmd = downloads._build_ytdlp_download_cmd(
@@ -1762,7 +1773,7 @@ def test_download_command_carries_cookies_for_a_youtube_source_url(tmp_path, mon
 def test_per_user_cookie_file_is_actually_reached(tmp_path, monkeypatch):
     """user_id was in scope at every call site and passed at none of them."""
     import downloads
-    import youtube
+    import ytdlp
 
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", **kw: default)
 
@@ -1771,10 +1782,10 @@ def test_per_user_cookie_file_is_actually_reached(tmp_path, monkeypatch):
     everyones = tmp_path / "global.txt"
     everyones.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t99\tZ\tz\n")
 
-    monkeypatch.setattr(youtube, "COOKIES_FILE", everyones)
-    monkeypatch.setattr(youtube, "_cookies_allowed", lambda: True)
+    monkeypatch.setattr(ytdlp, "COOKIES_FILE", everyones)
+    monkeypatch.setattr(ytdlp, "_cookies_allowed", lambda: True)
     monkeypatch.setattr(
-        youtube, "get_user_cookies_file",
+        ytdlp, "get_user_cookies_file",
         lambda user_id: mine if user_id == "alice" else tmp_path / "nope.txt",
     )
 

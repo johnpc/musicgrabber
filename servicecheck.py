@@ -18,26 +18,21 @@ Design notes:
 - Last-known state is persisted in SQLite. Startup honours a still-live cooldown
   and only re-checks entries that are stale or due, so restarts do not pardon a
   provider in the middle of an outage.
-- No source here imports the search registry at module load (search.py imports
-  us), so any cross-reference is a lazy import inside a function.
+- Each source's check is its own health(), from the registry (sources/); this
+  module only schedules them, remembers the verdicts and parks the failures.
 """
 
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
-
+import sources
 from constants import (
     SOURCE_HEALTH_CHECK_INTERVAL,
     SOURCE_HEALTH_COOLDOWN,
     SERVICECHECK_TIMEOUT,
 )
 from settings import get_setting_bool
-
-_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
-}
 
 # source_id -> {"healthy": bool, "checked_at": float, "reason": str, "disabled_until": float}
 _HEALTH: dict[str, dict] = {}
@@ -59,86 +54,9 @@ _SEARCH_TIMEOUT_STRIKE_LIMIT = 3
 _search_timeout_strikes: dict[str, int] = {}
 
 
-# ---------------------------------------------------------------------------
-# Low-level reachability helpers
-# ---------------------------------------------------------------------------
-
-def _http_ok(url: str, method: str = "GET") -> tuple[bool, str]:
-    """A 2xx/3xx (or any non-5xx) from the host means it's alive enough to query."""
-    try:
-        resp = httpx.request(
-            method, url,
-            headers=_HEADERS,
-            timeout=SERVICECHECK_TIMEOUT,
-            follow_redirects=True,
-        )
-        # 4xx still proves the host is up and serving; only 5xx / network death counts as down.
-        if resp.status_code < 500:
-            return True, ""
-        return False, f"HTTP {resp.status_code}"
-    except Exception as exc:
-        return False, f"unreachable ({exc})"
-
-
-# ---------------------------------------------------------------------------
-# Per-source checks: each returns (healthy: bool, reason: str)
-# ---------------------------------------------------------------------------
-
-def _check_monochrome() -> tuple[bool, str]:
-    """Gate on the tracks API, the download route that actually serves audio."""
-    from monochrome import download_leg_healthy
-    return download_leg_healthy()
-
-
-def _check_youtube() -> tuple[bool, str]:
-    # If YouTube responds, yt-dlp can work; no need to run a real search.
-    return _http_ok("https://www.youtube.com", method="HEAD")
-
-
-def _check_soundcloud() -> tuple[bool, str]:
-    return _http_ok("https://soundcloud.com", method="HEAD")
-
-
-def _check_zvu4no() -> tuple[bool, str]:
-    from zvu4no import _BASE_URL
-    return _http_ok(_BASE_URL)
-
-
-def _check_freemp3cloud() -> tuple[bool, str]:
-    from freemp3cloud import _BASE_URL
-    return _http_ok(_BASE_URL)
-
-
-def _check_jiosaavn() -> tuple[bool, str]:
-    from jiosaavn import check_health
-    return check_health()
-
-
-def _check_soulseek() -> tuple[bool, str]:
-    """Soulseek is opt-in. If it's not enabled it's simply out of play (healthy);
-    if it IS enabled, a token round-trip proves slskd is reachable and auth works."""
-    from slskd import slskd_enabled, get_slskd_token
-    if not slskd_enabled():
-        return True, ""  # disabled by toggle, not unhealthy; handled by the source filter
-    try:
-        token = get_slskd_token()
-    except Exception as exc:
-        return False, f"slskd unreachable ({exc})"
-    if token:
-        return True, ""
-    return False, "slskd unreachable or auth failed"
-
-
-# source_id -> check callable. Sources absent here are assumed healthy.
-_CHECKS = {
-    "monochrome": _check_monochrome,
-    "youtube": _check_youtube,
-    "soundcloud": _check_soundcloud,
-    "zvu4no": _check_zvu4no,
-    "freemp3cloud": _check_freemp3cloud,
-    "jiosaavn": _check_jiosaavn,
-    "soulseek": _check_soulseek,
-}
+# source_id -> check callable, each source's own health(). Sources absent
+# here are assumed healthy.
+_CHECKS = {source_id: source.health for source_id, source in sources.SOURCES.items()}
 _PERSISTENT_SOURCE_IDS = frozenset(_CHECKS)
 
 
@@ -420,11 +338,7 @@ def unavailable_sources() -> list[dict]:
     """
     if not _checks_enabled():
         return []
-    try:
-        from search import SOURCE_REGISTRY
-        labels = {sid: cfg.get("label", sid) for sid, cfg in SOURCE_REGISTRY.items()}
-    except Exception:
-        labels = {}
+    labels = {sid: source.label for sid, source in sources.SOURCES.items()}
     now = time.time()
     out = []
     with _LOCK:
@@ -441,16 +355,8 @@ def unavailable_sources() -> list[dict]:
 
 def health_snapshot() -> list[dict]:
     """Full current health state for the /api/sources/health endpoint."""
-    try:
-        from search import SOURCE_REGISTRY
-        labels = {sid: cfg.get("label", sid) for sid, cfg in SOURCE_REGISTRY.items()}
-        enabled = {
-            sid: get_setting_bool(f"source_{sid}_enabled", cfg.get("default_enabled", True))
-            for sid, cfg in SOURCE_REGISTRY.items()
-        }
-    except Exception:
-        labels = {}
-        enabled = {}
+    labels = {sid: source.label for sid, source in sources.SOURCES.items()}
+    enabled = {sid: source.enabled() for sid, source in sources.SOURCES.items()}
     with _LOCK:
         snap = []
         for sid in _CHECKS:

@@ -1,0 +1,96 @@
+"""
+MusicGrabber - The source registry
+
+The only door between core and the sources. Each source module is imported
+inside a try/except, so one that fails to load (a syntax slip, a dependency
+missing from the image, a module deleted outright) is set aside with its reason
+and everything else carries on. A source falling over is a source being
+unavailable, not the application refusing to start.
+
+Retiring a source: delete its module and its line in _MODULES. Adding one:
+write the module with a SOURCE, add its line. See sources/base.py for what a
+SOURCE carries.
+"""
+
+import importlib
+
+from sources.base import Source
+
+# Display order, which is also the order the Sources strip shows them in.
+_MODULES = (
+    "youtube",
+    "soundcloud",
+    "zvu4no",
+    "freemp3cloud",
+    "jiosaavn",
+    "soulseek",
+    "monochrome",
+)
+
+SOURCES: dict[str, Source] = {}
+# module name -> why it could not be loaded
+UNAVAILABLE: dict[str, str] = {}
+
+
+def _load() -> None:
+    for name in _MODULES:
+        try:
+            module = importlib.import_module(f"sources.{name}")
+            source = module.SOURCE
+        except Exception as exc:
+            UNAVAILABLE[name] = f"{type(exc).__name__}: {exc}"
+            print(f"[sources] {name} could not be loaded and is out of play: {UNAVAILABLE[name]}")
+            continue
+        SOURCES[source.id] = source
+
+
+_load()
+
+
+def get(source_id: str | None) -> Source | None:
+    """The source with this id, or None for an unknown or unloadable one.
+
+    Old queue rows carry the ids of retired sources (mp3phoenix, qbdlx), so an
+    unknown id is a normal thing to be asked about, not an error.
+    """
+    return SOURCES.get((source_id or "").strip().lower())
+
+
+def owner_of(url: str | None) -> Source | None:
+    """The source a source_url belongs to, by each source's own owns_url."""
+    if not url:
+        return None
+    for source in SOURCES.values():
+        if source.owns_url(url):
+            return source
+    return None
+
+
+def pipeline_of(source_id: str | None) -> str | None:
+    """Which download pipeline a source's jobs travel, or None if it is gone."""
+    source = get(source_id)
+    return source.pipeline if source else None
+
+
+def resolve_isrc(isrc: str, artist: str, title: str,
+                 allowed: set[str] | list[str] | None = None) -> dict | None:
+    """Ask each source that can pin an exact recording by ISRC, in registry order.
+
+    The first hit wins. A source that is switched off, outside *allowed*, or
+    falls over while asking simply does not answer.
+    """
+    if not (isrc or "").strip():
+        return None
+    for source in SOURCES.values():
+        if not source.resolve_isrc or (allowed is not None and source.id not in allowed):
+            continue
+        if not source.enabled():
+            continue
+        try:
+            hit = source.resolve_isrc(isrc, artist, title)
+        except Exception as exc:
+            print(f"[sources] {source.id} ISRC lookup failed for {artist} - {title}: {exc}")
+            continue
+        if hit:
+            return hit
+    return None
