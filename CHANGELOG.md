@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.4.0 (DEV)
+
+The big rehoming: every source moves into a place of its own, so losing one stops being an eleven-file emergency.
+
 ## v4.3.1 (2026-10-08)
 
 Housekeeping. The backlog's to-do list, cleared in one sitting, which has never happened before and may never happen again.

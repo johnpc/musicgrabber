@@ -7,7 +7,7 @@ All shared constants in one place for easy tuning.
 import os
 from pathlib import Path
 
-VERSION = "4.3.1"
+VERSION = "4.4.0"
 
 
 def _normalise_root_path(value: str) -> str:
