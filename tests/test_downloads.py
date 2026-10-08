@@ -2089,3 +2089,52 @@ def test_bulk_playlist_still_waits_for_tracks_in_flight(bulk_playlist_db, monkey
 
     assert len(naps) == 1
     assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Good.flac\n"
+
+
+# ---------------------------------------------------------------------------
+# Alternates go down the pipeline they belong to
+# ---------------------------------------------------------------------------
+
+def test_a_soulseek_alternate_goes_to_the_slskd_worker(monkeypatch):
+    """It used to go to process_download, which refuses soulseek:// handles,
+    so the fallback failed the job it was meant to rescue."""
+    downloads = _import_downloads_or_skip()
+    calls = []
+    monkeypatch.setattr(downloads, "_update_job", lambda *a, **k: None)
+    monkeypatch.setattr(downloads, "process_download", lambda *a, **k: calls.append(("url", a, k)))
+    monkeypatch.setattr(downloads, "process_slskd_download", lambda *a, **k: calls.append(("slskd", a, k)))
+
+    downloads._continue_with_alternate(
+        "job-1",
+        {"source": "soulseek", "video_id": "slskd_abc", "source_url": "soulseek://peer/Music/x.flac",
+         "slskd_username": "peer", "slskd_filename": r"Music\x.flac", "slskd_size": 31_000_000},
+        True, artist="Radiohead", title="Airbag",
+        playlist_name=None, use_playlists_dir=False, attempted_ids={"a"}, integrity_attempt=1,
+        user_id="u1", override_dir="/music/Albums/Radiohead/OK Computer", skip_dupe_check=True,
+        custom_subdir=None, fallback_exclude_sources=None, fallback_allowed_sources=None,
+        allow_cross_source_fallback=True,
+    )
+
+    assert [c[0] for c in calls] == ["slskd"]
+    _kind, args, kwargs = calls[0]
+    assert args == ("job-1", "peer", r"Music\x.flac", "Radiohead", "Airbag", True)
+    assert kwargs["slskd_size"] == 31_000_000
+    assert kwargs["override_dir"] == "/music/Albums/Radiohead/OK Computer"
+    assert kwargs["skip_dupe_check"] is True
+
+
+def test_a_url_alternate_still_goes_to_process_download(monkeypatch):
+    downloads = _import_downloads_or_skip()
+    calls = []
+    monkeypatch.setattr(downloads, "process_download", lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(downloads, "process_slskd_download", lambda *a, **k: pytest.fail("wrong pipeline"))
+
+    downloads._continue_with_alternate(
+        "job-1",
+        {"source": "jiosaavn", "video_id": "js_1", "source_url": "https://aac.saavncdn.com/x_320.mp4"},
+        False, artist="A", title="T", user_id="u1", attempted_ids={"a"},
+    )
+
+    (args, kwargs), = calls
+    assert args == ("job-1", "js_1", False)
+    assert kwargs == {"source_url": "https://aac.saavncdn.com/x_320.mp4", "user_id": "u1", "attempted_ids": {"a"}}

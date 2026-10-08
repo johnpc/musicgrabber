@@ -4910,6 +4910,48 @@ def _maybe_mark_source_unhealthy(source_id: str, dl_exc: Exception) -> None:
         print(f"servicecheck mark_unhealthy failed: {health_exc}")
 
 
+def _continue_with_alternate(job_id: str, alternate: dict, convert_audio: bool, *,
+                             artist: str, title: str, **process_kwargs):
+    """Hand a job on to an alternate candidate, down whichever pipeline it travels.
+
+    The alternate search includes Soulseek, and these fallbacks used to pass
+    every winner to process_download, which (rightly) refuses a soulseek://
+    handle, so a Soulseek alternate failed the very job it was meant to rescue.
+    A peer's file goes to the slskd worker with the peer, path and size its
+    search result carried; everything else carries on as before.
+    """
+    username = alternate.get("slskd_username")
+    filename = alternate.get("slskd_filename")
+    if sources.pipeline_of(alternate.get("source")) == "slskd" and username and filename:
+        size = alternate.get("slskd_size") or alternate.get("size")
+        _update_job(
+            job_id,
+            source=alternate.get("source"),
+            video_id=alternate.get("video_id"),
+            source_url=alternate.get("source_url"),
+            slskd_username=username,
+            slskd_filename=filename,
+            slskd_size=size,
+        )
+        return process_slskd_download(
+            job_id, username, filename, artist or "", title or "", convert_audio,
+            user_id=process_kwargs.get("user_id"),
+            override_dir=process_kwargs.get("override_dir"),
+            playlist_name=process_kwargs.get("playlist_name"),
+            use_playlists_dir=process_kwargs.get("use_playlists_dir", False),
+            custom_subdir=process_kwargs.get("custom_subdir"),
+            slskd_size=size,
+            skip_dupe_check=process_kwargs.get("skip_dupe_check", False),
+        )
+    return process_download(
+        job_id,
+        alternate.get("video_id"),
+        convert_audio,
+        source_url=alternate.get("source_url"),
+        **process_kwargs,
+    )
+
+
 def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: str, title_hint: str,
                                  convert_audio: bool = True,
                                  playlist_name: str = None, use_playlists_dir: bool = False,
@@ -4993,11 +5035,11 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
             source_url=alt_source_url,
             error=f"{reason} Trying alternate source: {alt_source} {alt_id}",
         )
-        process_download(
+        _continue_with_alternate(
             job_id,
-            alt_id,
+            alternate,
             convert_audio,
-            source_url=alt_source_url,
+            artist=artist, title=title,
             playlist_name=playlist_name,
             use_playlists_dir=use_playlists_dir,
             attempted_ids=attempted_ids,
@@ -5791,11 +5833,11 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                         f"Retrying with alternate source after corruption: "
                         f"{alt_source} {alt_id}"
                     )
-                    return process_download(
+                    return _continue_with_alternate(
                         job_id,
-                        alt_id,
+                        alternate,
                         convert_audio,
-                        source_url=alt_source_url,
+                        artist=artist, title=title,
                         playlist_name=playlist_name,
                         use_playlists_dir=use_playlists_dir,
                         attempted_ids=attempted_ids,
@@ -5897,11 +5939,11 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                         video_id=alt_id,
                         source_url=alt_source_url,
                     )
-                    return process_download(
+                    return _continue_with_alternate(
                         job_id,
-                        alt_id,
+                        alternate,
                         convert_audio,
-                        source_url=alt_source_url,
+                        artist=artist, title=title,
                         playlist_name=playlist_name,
                         use_playlists_dir=use_playlists_dir,
                         attempted_ids=attempted_ids,
@@ -6112,11 +6154,11 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                         source_url=alt_source_url,
                         error=f"{source_label} failed. Trying alternate source: {alt_source} {alt_id}",
                     )
-                    return process_download(
+                    return _continue_with_alternate(
                         job_id,
-                        alt_id,
+                        alternate,
                         convert_audio,
-                        source_url=alt_source_url,
+                        artist=artist, title=title,
                         playlist_name=playlist_name,
                         use_playlists_dir=use_playlists_dir,
                         attempted_ids=attempted_ids,
