@@ -460,3 +460,39 @@ def test_add_to_album_keeps_the_folder_year_out_of_the_album_tag(repair_library,
             "SELECT override_dir, album_name FROM jobs WHERE id = ?", (result["job_id"],)
         ).fetchone()
     assert (override_dir, album_name) == (str(target), expected)
+
+
+def test_direct_sources_get_the_unwanted_version_backstop_too(repair_library, monkeypatch, make_audio, tmp_path):
+    """The Soulseek and yt-dlp workers always binned a confidently identified
+    live take or reject-listed version; the direct worker (Monochrome, JioSaavn
+    and friends) never asked. It does now, before fetching lyrics for it."""
+    _folder, selection = repair_library
+    source = make_audio(tmp_path / "source.m4a")
+    monkeypatch.setattr(app, "spawn_daemon_thread", lambda *args, **kwargs: None)
+    result = app.download(DownloadRequest(video_id="abcdefghijk", title="Provider song", album_repair=selection, convert_audio=False), REQUEST)
+    monkeypatch.setattr(downloads, "get_album_art_context", lambda *args, **kwargs: (None, None))
+    monkeypatch.setattr(downloads, "lookup_metadata", lambda *args, **kwargs: {
+        "artist": "Guest Two", "title": "Same Song (Live)", "metadata_source": "acoustid_fingerprint",
+    })
+    monkeypatch.setattr(downloads, "fetch_cover_art", lambda *args, **kwargs: None)
+    asked = []
+    monkeypatch.setattr(downloads, "_reject_if_unwanted_version",
+                        lambda job_id, path, meta, **kw: asked.append(kw) or "live_version")
+    monkeypatch.setattr(downloads, "fetch_lyrics", lambda *args, **kwargs: pytest.fail("rejected file got lyrics"))
+    for name in ("trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan", "send_notification", "_apply_replaygain", "_apply_album_replaygain", "_copy_to_auto_import", "_normalise_loudness"):
+        monkeypatch.setattr(downloads, name, lambda *args, **kwargs: None)
+    monkeypatch.setattr(downloads.library_index, "index_file", lambda *args, **kwargs: None)
+
+    downloads._process_direct_mp3_download(
+        result["job_id"], "test://audio", "Guest Two", "Same Song",
+        convert_audio=False, source_label="jiosaavn", skip_dupe_check=True, video_id="js_123",
+        download_fn=lambda url, path: shutil.copyfile(source, path),
+    )
+
+    with db.db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        job = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (result["job_id"],)).fetchone())
+    assert job["status"] == "failed"
+    assert job["error"] == "live_version"
+    assert asked == [{"artist": "Guest Two", "title": "Same Song", "video_id": "js_123",
+                      "source": "jiosaavn", "user_id": None}]

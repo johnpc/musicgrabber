@@ -5322,6 +5322,20 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
             disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
         )
 
+        # Layer 3 backstop, which the Soulseek and yt-dlp workers have long had and
+        # this one somehow never did: a confident AcoustID fingerprint says this is a
+        # live take, or a version on the user's reject list, that nobody asked for.
+        # Bin it, blacklist this exact result, fail the job for retry. Before the
+        # lyrics, so a rejected file does not leave an orphaned .lrc behind.
+        rejection = _reject_if_unwanted_version(
+            job_id, output_path, mb_metadata,
+            artist=artist, title=title,
+            video_id=video_id or None, source=source_label, user_id=user_id,
+        )
+        if rejection:
+            _update_job(job_id, status="failed", error=rejection, final_path=str(output_path), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
+            return
+
         _update_job(job_id, progress_stage="Fetching lyrics")
         lyrics = fetch_lyrics(artist, title)
         if lyrics:
