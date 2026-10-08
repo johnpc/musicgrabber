@@ -423,7 +423,6 @@ TIMEOUT_LISTENBRAINZ_PLAYLIST = 15   # Per-playlist JSPF fetch
 # Cover art fallback chain  -  we try really hard to get proper album art
 COVER_ART_TIMEOUT = 10           # Per-source HTTP timeout for cover art fetches
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
-DEEZER_SEARCH_URL = "https://api.deezer.com/search"
 
 # Default settings for fields that need startup values
 # Enables conversion to AUDIO_FORMAT; it has never meant "always FLAC", which is
@@ -449,8 +448,9 @@ MONOCHROME_TRACKS_DISCOVERY_TTL = 6 * 3600
 MONOCHROME_TEST_QUERY = os.getenv("MONOCHROME_TEST_QUERY", "Radiohead - Creep")
 
 # Deezer public API: no key, no auth, no CAPTCHA, and remarkably typo-tolerant.
-# Used as the primary ISRC oracle for Monochrome search, and to rescue tracks
-# whose Tidal-supplied ISRC is junk (yes, Tidal ships ISRCs with ampersands in).
+# A lookup, never a source; every call goes through deezer.py. Monochrome uses it
+# as its ISRC oracle and album pinner, and metadata, cover art and discovery lean
+# on it too. Overriding the URL now moves all of them, not just Monochrome.
 DEEZER_API_URL = os.getenv("DEEZER_API_URL", "https://api.deezer.com")
 TIMEOUT_DEEZER = int(os.getenv("TIMEOUT_DEEZER", "10"))
 

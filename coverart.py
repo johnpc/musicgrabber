@@ -13,10 +13,10 @@ from pathlib import Path
 
 import httpx
 
+import deezer
 from constants import (
     COVER_ART_TIMEOUT,
     ITUNES_SEARCH_URL,
-    DEEZER_SEARCH_URL,
     TIMEOUT_HTTP_REQUEST,
 )
 from utils import set_file_permissions
@@ -116,14 +116,7 @@ def _fetch_deezer_cover(artist: str, title: str) -> tuple[bytes, str] | None:
     The backup plan when iTunes doesn't have it. Returns 500x500 album covers.
     """
     try:
-        resp = httpx.get(
-            DEEZER_SEARCH_URL,
-            params={"q": f'artist:"{artist}" track:"{title}"'},
-            timeout=COVER_ART_TIMEOUT,
-        )
-        if resp.status_code != 200:
-            return None
-        results = resp.json().get("data", [])
+        results = deezer.search_tracks(_deezer_track_query(artist, title), timeout=COVER_ART_TIMEOUT)
         if not results:
             return None
         cover_url = results[0].get("album", {}).get("cover_big", "")
@@ -281,16 +274,13 @@ def _itunes_artwork_url(artist: str, title: str) -> str | None:
         return None
 
 
+def _deezer_track_query(artist: str, title: str) -> str:
+    return f'artist:"{deezer.phrase(artist)}" track:"{deezer.phrase(title)}"'
+
+
 def _deezer_artwork_url(artist: str, title: str) -> str | None:
     try:
-        resp = httpx.get(
-            DEEZER_SEARCH_URL,
-            params={"q": f'artist:"{artist}" track:"{title}"'},
-            timeout=COVER_ART_TIMEOUT,
-        )
-        if resp.status_code != 200:
-            return None
-        results = resp.json().get("data", [])
+        results = deezer.search_tracks(_deezer_track_query(artist, title), timeout=COVER_ART_TIMEOUT)
         if not results:
             return None
         return results[0].get("album", {}).get("cover_big") or None
@@ -301,14 +291,10 @@ def _deezer_artwork_url(artist: str, title: str) -> str | None:
 def _deezer_album_artwork_url(artist: str, album: str) -> str | None:
     """Return artwork from Deezer's album-shaped search response."""
     try:
-        resp = httpx.get(
-            f"{DEEZER_SEARCH_URL.rstrip('/')}/album",
-            params={"q": f'artist:"{artist}" album:"{album}"'},
+        results = deezer.search_albums(
+            f'artist:"{deezer.phrase(artist)}" album:"{deezer.phrase(album)}"',
             timeout=COVER_ART_TIMEOUT,
         )
-        if resp.status_code != 200:
-            return None
-        results = resp.json().get("data", [])
         if not results:
             return None
         return results[0].get("cover_big") or None

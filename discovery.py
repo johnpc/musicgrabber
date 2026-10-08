@@ -58,11 +58,10 @@ from pathlib import Path
 
 import httpx
 
+import deezer
 import library_index
 from constants import (
-    DEEZER_API_URL,
     MUSIC_DIR,
-    TIMEOUT_DEEZER,
     TIMEOUT_HTTP_REQUEST,
     TIMEOUT_LISTENBRAINZ,
     VERSION,
@@ -136,17 +135,9 @@ def resolve_artist(name: str) -> dict | None:
     if cached is not None:
         return cached[0]
     try:
-        resp = httpx.get(
-            f"{DEEZER_API_URL}/search/artist",
-            params={"q": name, "limit": _SEARCH_CANDIDATES},
-            timeout=TIMEOUT_DEEZER,
-            headers=_USER_AGENT,
-        )
-        if resp.status_code != 200:
-            return None          # a transient upstream is not worth remembering
-        candidates = resp.json().get("data", []) or []
+        candidates = deezer.search_artists(name, _SEARCH_CANDIDATES)
     except Exception:
-        return None
+        return None          # a transient upstream is not worth remembering
 
     scored = [
         (artist_credit_match_score(name, c.get("name") or ""), c.get("nb_fan", 0), c)
@@ -171,13 +162,6 @@ def _deezer_related(name: str) -> list[dict]:
     if not artist or not artist.get("id"):
         return []
     try:
-        resp = httpx.get(
-            f"{DEEZER_API_URL}/artist/{artist['id']}/related",
-            timeout=TIMEOUT_DEEZER,
-            headers=_USER_AGENT,
-        )
-        if resp.status_code != 200:
-            return []
         related = [
             {
                 "artist": a["name"],
@@ -185,7 +169,7 @@ def _deezer_related(name: str) -> list[dict]:
                 "picture": a.get("picture_medium"),
                 "fans": a.get("nb_fan", 0),
             }
-            for a in resp.json().get("data", []) or []
+            for a in deezer.related_artists(artist["id"])
             if a.get("name")
         ]
         # Ordered by how many people have heard of them, because Deezer's own
@@ -344,15 +328,7 @@ def artist_taster(
         return cached[0]
 
     try:
-        resp = httpx.get(
-            f"{DEEZER_API_URL}/artist/{deezer_id}/top",
-            params={"limit": 10},
-            timeout=TIMEOUT_DEEZER,
-            headers=_USER_AGENT,
-        )
-        if resp.status_code != 200:
-            return None
-        tracks = [t for t in resp.json().get("data", []) or [] if t.get("preview")]
+        tracks = [t for t in deezer.artist_top_tracks(deezer_id, 10) if t.get("preview")]
     except Exception:
         return None
     if not tracks:

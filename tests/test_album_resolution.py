@@ -64,8 +64,8 @@ def _album_detail_body(album_id, title, tracks):
 
 
 def _fake_deezer(albums, detail_map, track_map):
-    """Build a _deezer_get stand-in that serves canned album/track payloads."""
-    def _get(path, params=None):
+    """Build a deezer.get stand-in that serves canned album/track payloads."""
+    def _get(path, params=None, timeout=None):
         if path == "/search/album":
             return _album_search_body(albums)
         if path.startswith("/album/"):
@@ -94,7 +94,7 @@ def _blues_and_hope():
 def _patched(monochrome, deezer_get, lookup=(None, True)):
     """Patch the network edges. Default tracks API answer is 'lookup unavailable'."""
     return (
-        patch.object(monochrome, "_deezer_get", side_effect=deezer_get),
+        patch.object(monochrome.deezer, "get", side_effect=deezer_get),
         patch.object(monochrome, "_tracks_isrc_lookup", return_value=lookup),
         patch.object(monochrome, "monochrome_enabled", return_value=True),
     )

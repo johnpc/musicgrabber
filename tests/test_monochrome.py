@@ -243,7 +243,7 @@ def test_isrc_valid():
 
 def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
     import monochrome
-    monkeypatch.setattr(monochrome, "_deezer_search_tracks",
+    monkeypatch.setattr(monochrome.deezer, "search_tracks",
                         lambda q, limit: [
                             _make_deezer_item(),
                             _make_deezer_item(track_id=2, isrc="GB28K1100170", title="Titanium (Radio Edit)"),
@@ -272,7 +272,7 @@ def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
 
 def test_deezer_search_leg_keeps_unverified_when_the_tracks_api_is_down(monkeypatch):
     import monochrome
-    monkeypatch.setattr(monochrome, "_deezer_search_tracks",
+    monkeypatch.setattr(monochrome.deezer, "search_tracks",
                         lambda q, limit: [_make_deezer_item()])
     monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda isrc, artist, title: (None, True))
 
@@ -285,7 +285,7 @@ def test_deezer_search_leg_keeps_unverified_when_the_tracks_api_is_down(monkeypa
 
 def test_deezer_search_leg_skips_junk_isrcs(monkeypatch):
     import monochrome
-    monkeypatch.setattr(monochrome, "_deezer_search_tracks",
+    monkeypatch.setattr(monochrome.deezer, "search_tracks",
                         lambda q, limit: [
                             _make_deezer_item(isrc="QT&JC2622262", title="Junk ISRC"),
                             _make_deezer_item(isrc=""),
@@ -298,7 +298,7 @@ def test_deezer_search_leg_skips_junk_isrcs(monkeypatch):
 
 def test_deezer_isrc_rescue_prefers_studio_version(monkeypatch):
     import monochrome
-    monkeypatch.setattr(monochrome, "_deezer_search_tracks",
+    monkeypatch.setattr(monochrome.deezer, "search_tracks",
                         lambda q, limit: [
                             _make_deezer_item(isrc="GBCEE0300050", title="Titanium (Live At Wembley)",
                                               title_version="(Live At Wembley)"),
@@ -312,7 +312,7 @@ def test_deezer_isrc_rescue_prefers_studio_version(monkeypatch):
 
 def test_deezer_isrc_rescue_returns_empty_on_weak_match(monkeypatch):
     import monochrome
-    monkeypatch.setattr(monochrome, "_deezer_search_tracks",
+    monkeypatch.setattr(monochrome.deezer, "search_tracks",
                         lambda q, limit: [
                             _make_deezer_item(isrc="FRXXX9900001", title="Entirely Different Song",
                                               artist="Someone Else"),
@@ -326,7 +326,7 @@ def test_deezer_isrc_rescue_no_hints_no_network(monkeypatch):
 
     def boom(*a, **k):
         raise AssertionError("should not search Deezer without hints")
-    monkeypatch.setattr(monochrome, "_deezer_search_tracks", boom)
+    monkeypatch.setattr(monochrome.deezer, "search_tracks", boom)
 
     assert monochrome._deezer_isrc_rescue("", "", "QT&JC2622262") == ""
 

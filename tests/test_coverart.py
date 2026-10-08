@@ -1,6 +1,7 @@
 """Focused, offline tests for search-card artwork lookup shape."""
 
 import coverart
+import deezer
 
 
 class _Response:
@@ -27,7 +28,7 @@ def test_album_card_falls_back_to_deezers_album_endpoint(monkeypatch):
     url = coverart.fetch_cover_art_url("Knife Party", "Haunted House", album=True)
 
     assert url == "https://images.test/haunted-house.jpg"
-    assert calls[-1][0] == f"{coverart.DEEZER_SEARCH_URL}/album"
+    assert calls[-1][0] == f"{deezer.DEEZER_API_URL}/search/album"
     assert 'album:"Haunted House"' in calls[-1][1]["q"]
 
 
@@ -46,5 +47,5 @@ def test_track_card_keeps_using_deezers_track_endpoint(monkeypatch):
     url = coverart.fetch_cover_art_url("Knife Party", "Power Glove")
 
     assert url == "https://images.test/track.jpg"
-    assert calls[-1][0] == coverart.DEEZER_SEARCH_URL
+    assert calls[-1][0] == f"{deezer.DEEZER_API_URL}/search"
     assert 'track:"Power Glove"' in calls[-1][1]["q"]

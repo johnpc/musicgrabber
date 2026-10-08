@@ -16,6 +16,7 @@ from typing import Optional
 import httpx
 from mutagen.flac import FLAC
 
+import deezer
 from constants import (
     VERSION, TIMEOUT_HTTP_REQUEST, TIMEOUT_FPCALC,
     ACOUSTID_MIN_SCORE, MIN_SONG_DURATION_SECS,
@@ -23,7 +24,6 @@ from constants import (
     MB_RECORDING_SEARCH_LIMIT, MB_TEXT_SCORE_FLOOR, MB_RECORDING_SPREAD_WEIGHT,
     MB_ALT_TAKE_PENALTY, MB_TITLE_MISMATCH_PENALTY, MB_STUDIO_ALBUM_FILTER,
     MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES,
-    DEEZER_SEARCH_URL, DEEZER_API_URL, TIMEOUT_DEEZER,
     DEEZER_METADATA_MATCH_FLOOR, DEEZER_METADATA_SEARCH_LIMIT,
 )
 from matching import (
@@ -1408,43 +1408,44 @@ def lookup_deezer_album(artist: str, title: str) -> Optional[dict]:
         return None
     if not (artist and title):
         return None
+
+    def _search(query: str) -> list[dict]:
+        try:
+            return deezer.search_tracks(query, DEEZER_METADATA_SEARCH_LIMIT)
+        except Exception as exc:
+            print(f"Deezer album lookup search failed for {artist} - {title}: {exc}")
+            return []
+
     try:
-        with httpx.Client(timeout=TIMEOUT_DEEZER) as client:
-            # Advanced query keeps Deezer honest about which field is which; if
-            # that's too strict to match, fall back to a loose free-text search.
-            params = {"q": f'artist:"{artist}" track:"{title}"', "limit": DEEZER_METADATA_SEARCH_LIMIT}
-            resp = client.get(DEEZER_SEARCH_URL, params=params)
-            items = (resp.json() or {}).get("data") or [] if resp.status_code == 200 else []
-            if not items:
-                resp = client.get(DEEZER_SEARCH_URL, params={"q": f"{artist} {title}", "limit": DEEZER_METADATA_SEARCH_LIMIT})
-                items = (resp.json() or {}).get("data") or [] if resp.status_code == 200 else []
-            if not items:
-                return None
+        # Advanced query keeps Deezer honest about which field is which; if
+        # that's too strict to match, fall back to a loose free-text search.
+        items = _search(f'artist:"{deezer.phrase(artist)}" track:"{deezer.phrase(title)}"')
+        if not items:
+            items = _search(f"{artist} {title}")
+        if not items:
+            return None
 
-            # Shared confidence scorer picks the best track and the version-aware
-            # penalty keeps a remix/live cut from sneaking past a plain query.
-            best, best_conf = None, 0.0
-            for item in items:
-                cand_title = item.get("title") or ""
-                cand_artist = (item.get("artist") or {}).get("name") or ""
-                conf, _ = compute_match_confidence(artist, title, cand_title, cand_artist)
-                if conf > best_conf:
-                    best, best_conf = item, conf
-            if not best or best_conf < DEEZER_METADATA_MATCH_FLOOR:
-                return None
+        # Shared confidence scorer picks the best track and the version-aware
+        # penalty keeps a remix/live cut from sneaking past a plain query.
+        best, best_conf = None, 0.0
+        for item in items:
+            cand_title = item.get("title") or ""
+            cand_artist = (item.get("artist") or {}).get("name") or ""
+            conf, _ = compute_match_confidence(artist, title, cand_title, cand_artist)
+            if conf > best_conf:
+                best, best_conf = item, conf
+        if not best or best_conf < DEEZER_METADATA_MATCH_FLOOR:
+            return None
 
-            album_obj = best.get("album") or {}
-            album_id = album_obj.get("id")
-            album_title = (album_obj.get("title") or "").strip()
-            if not album_id or not album_title:
-                return None
+        album_obj = best.get("album") or {}
+        album_id = album_obj.get("id")
+        album_title = (album_obj.get("title") or "").strip()
+        if not album_id or not album_title:
+            return None
 
-            # One more call to learn the album's type, year and track count.
-            # Only ever runs on the MB-miss path, so it's cheap in aggregate.
-            album_resp = client.get(f"{DEEZER_API_URL}/album/{album_id}")
-            if album_resp.status_code != 200:
-                return None
-            album = album_resp.json() or {}
+        # One more call to learn the album's type, year and track count.
+        # Only ever runs on the MB-miss path, so it's cheap in aggregate.
+        album = deezer.album(album_id)
 
         record_type = (album.get("record_type") or "").lower()
         if record_type not in ("album", "ep"):

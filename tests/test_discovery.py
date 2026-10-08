@@ -36,7 +36,7 @@ def _deezer(monkeypatch, *, search=None, related=None, top=None, status=200, own
     """
     calls = []
 
-    def fake_get(url, params=None, timeout=None, headers=None):
+    def fake_get(url, params=None, timeout=None, headers=None, **_kwargs):
         calls.append(url)
         if "/search/artist" in url:
             return _Resp({"data": search or []}, status)

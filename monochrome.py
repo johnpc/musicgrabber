@@ -8,8 +8,8 @@ The resolution ladder, in order of preference:
             -> tracks API search (Deezer light, unconvincing or face-down)
   Download: Monochrome tracks API -> Deezer ISRC rescue -> fail honestly
 
-Search endpoint:  GET {DEEZER}/search?q=query (ISRC arrives inline, free of charge)
-Tracks API:       see monochrome_tracks.py (search by artist/title, match the ISRC)
+Deezer:      a lookup, not a source; see deezer.py (ISRCs arrive inline, free of charge)
+Tracks API:  see monochrome_tracks.py (search by artist/title, match the ISRC)
 
 source_url format: monochrome://track_id?isrc=ISRC&quality=LOSSLESS&src=deezer
 The download keys off the ISRC alone; the netloc and `src` (deezer/tracks, or
@@ -29,11 +29,8 @@ from urllib.parse import urlencode, urlparse, parse_qs
 
 import httpx
 
-from constants import (
-    TIMEOUT_MONOCHROME_DOWNLOAD,
-    DEEZER_API_URL,
-    TIMEOUT_DEEZER,
-)
+import deezer
+from constants import TIMEOUT_MONOCHROME_DOWNLOAD
 from matching import compute_match_confidence
 from settings import get_setting_bool
 from youtube import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
@@ -145,77 +142,6 @@ def _version_penalty(version: str, query: str) -> tuple[int, str | None]:
 def _album_edition_penalty(album_title: str, query: str) -> tuple[int, str | None]:
     """Return (penalty, reason) for the Tidal album title, query-aware."""
     return _apply_penalty_set(album_title, query.lower(), _ALBUM_PENALTIES)
-
-
-def _deezer_search_tracks(query: str, limit: int) -> list[dict]:
-    """Raw Deezer track search. Returns the data list, or raises on transport woes."""
-    resp = httpx.get(
-        f"{DEEZER_API_URL}/search",
-        params={"q": query, "limit": max(1, min(limit, 50))},
-        headers=_HEADERS,
-        timeout=TIMEOUT_DEEZER,
-        follow_redirects=True,
-    )
-    resp.raise_for_status()
-    body = resp.json()
-    if isinstance(body, dict) and body.get("error"):
-        raise RuntimeError(f"Deezer API error: {body['error']}")
-    return (body.get("data") or []) if isinstance(body, dict) else []
-
-
-def _deezer_phrase(text: str) -> str:
-    """Sanitise a field for a Deezer structured query phrase.
-
-    Deezer wraps phrases in double quotes (artist:"x" track:"y"), so an embedded
-    quote would slam the phrase shut early. We just swap them for spaces; nobody's
-    artist name hinges on a literal double quote.
-    """
-    return (text or "").replace('"', " ").strip()
-
-
-def _deezer_search_candidates(query: str, limit: int) -> list[dict]:
-    """Gather Deezer track candidates: freetext, plus structured field queries.
-
-    Deezer's freetext relevance can bury an exact track under fuzzier noise (a
-    real casualty: 'BUNT. - LIEBE' vanishing under a heap of 'Immer Liebe'),
-    whereas an artist:"x" track:"y" query pins it at the top. So when the query
-    splits cleanly into "Artist - Title" we fire the structured query in the
-    proper order first. The transposed ordering (Title - Artist) is only worth
-    trying when the proper order draws a blank, since reversing the fields
-    otherwise just drags in funny matches; it's there to rescue a query the user
-    typed back-to-front, not to second-guess a good one. Results are de-duplicated
-    by Deezer id; the caller's ISRC dedup mops up the rest.
-    """
-    raw_items: list[dict] = []
-    seen_ids: set = set()
-
-    def _absorb(items: list[dict]) -> None:
-        for item in items:
-            did = item.get("id")
-            if did is not None and did in seen_ids:
-                continue
-            if did is not None:
-                seen_ids.add(did)
-            raw_items.append(item)
-
-    def _search(q: str) -> list[dict]:
-        try:
-            return _deezer_search_tracks(q, limit)
-        except Exception as exc:
-            print(f"Monochrome: Deezer search variant {q!r} failed: {exc}")
-            return []
-
-    _absorb(_search(query))  # freetext primary
-
-    artist, title = _parse_query_artist_title(query)
-    if artist and title:
-        forward = _search(f'artist:"{_deezer_phrase(artist)}" track:"{_deezer_phrase(title)}"')
-        _absorb(forward)
-        # Only reverse the fields if the proper order found nothing of its own.
-        if not forward:
-            _absorb(_search(f'artist:"{_deezer_phrase(title)}" track:"{_deezer_phrase(artist)}"'))
-
-    return raw_items
 
 
 def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None, bool]:
@@ -372,22 +298,6 @@ def _normalise_album_text(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-def _deezer_get(path: str, params: dict | None = None) -> dict:
-    """One Deezer API GET, raising on transport trouble or an error payload."""
-    resp = httpx.get(
-        f"{DEEZER_API_URL}{path}",
-        params=params or {},
-        headers=_HEADERS,
-        timeout=TIMEOUT_DEEZER,
-        follow_redirects=True,
-    )
-    resp.raise_for_status()
-    body = resp.json()
-    if isinstance(body, dict) and body.get("error"):
-        raise RuntimeError(f"Deezer API error: {body['error']}")
-    return body if isinstance(body, dict) else {}
-
-
 def _pick_deezer_album(artist: str, album_title: str, expected_count: int) -> dict | None:
     """Find the Deezer album that matches this MusicBrainz release, or None.
 
@@ -402,15 +312,15 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int) -> di
     if not (want_artist and want_title):
         return None
 
-    query = f'artist:"{_deezer_phrase(artist)}" album:"{_deezer_phrase(album_title)}"'
+    query = f'artist:"{deezer.phrase(artist)}" album:"{deezer.phrase(album_title)}"'
     try:
-        body = _deezer_get("/search/album", {"q": query, "limit": 10})
+        found = deezer.search_albums(query, 10)
     except Exception as exc:
         print(f"Monochrome: Deezer album search failed for {artist} - {album_title}: {exc}")
         return None
 
     scored = []
-    for item in body.get("data") or []:
+    for item in found:
         if _normalise_album_text((item.get("artist") or {}).get("name") or "") != want_artist:
             continue
         if _normalise_album_text(item.get("title") or "") != want_title:
@@ -445,7 +355,7 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str]) -> di
         return {}
 
     try:
-        detail = _deezer_get(f"/album/{album.get('id')}")
+        detail = deezer.album(album.get("id"))
     except Exception as exc:
         print(f"Monochrome: Deezer album {album.get('id')} fetch failed: {exc}")
         return {}
@@ -483,7 +393,7 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str]) -> di
     # sits on this album, which is exactly the guarantee we were missing.
     def _detail(dz: dict) -> dict | None:
         try:
-            return _deezer_get(f"/track/{dz.get('id')}")
+            return deezer.track(dz.get("id"))
         except Exception as exc:
             print(f"Monochrome: Deezer track {dz.get('id')} fetch failed: {exc}")
             return None
@@ -552,7 +462,7 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
     show tracks we can actually download.
     """
     try:
-        raw_items = _deezer_search_candidates(query, limit * 3)
+        raw_items = deezer.search_track_candidates(query, limit * 3)
     except Exception as exc:
         print(f"Monochrome: Deezer search leg errored: {exc}")
         return []
@@ -664,7 +574,7 @@ def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
         return ""
     query = f"{artist} {title}".strip()
     try:
-        raw_items = _deezer_search_tracks(query, 10)
+        raw_items = deezer.search_tracks(query, 10)
     except Exception as exc:
         print(f"Monochrome: Deezer ISRC rescue search failed: {exc}")
         return ""
