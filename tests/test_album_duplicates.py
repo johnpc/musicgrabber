@@ -119,3 +119,32 @@ def test_completed_album_replaces_historical_queued_label():
         "audio_file_count": 17,
         "expected_track_count": 17,
     }
+
+
+def test_track_numbers_use_musicbrainz_positions_as_given():
+    """MusicBrainz's position is an integer even on a 12" LP; "A1" is its `number`."""
+    tracks = [{"position": str(n), "disc_number": 1} for n in range(1, 12)]
+    assert albums.album_track_numbers(tracks) == list(range(1, 12))
+
+
+def test_side_letter_positions_count_along_their_disc_instead_of_crashing():
+    """A tracklist from somewhere other than MusicBrainz may say A1, B1."""
+    tracks = (
+        [{"position": p, "disc_number": 1} for p in ("A1", "A2", "B1", "B2")]
+        + [{"position": p, "disc_number": 2} for p in ("C1", "D1")]
+        + [{"disc_number": 2}]  # no position at all
+    )
+    assert albums.album_track_numbers(tracks) == [1, 2, 3, 4, 1, 2, 3]
+
+
+def test_a_multi_disc_vinyl_release_lists_rather_than_crashing(monkeypatch, tmp_path):
+    root = _album_root(monkeypatch, tmp_path)
+    (root / "Pink Floyd" / "The Wall").mkdir(parents=True)
+    tracks = [
+        {"position": "A1", "title": "In the Flesh?", "disc_number": 1, "disc_total": 2},
+        {"position": "C1", "title": "Hey You", "disc_number": 2, "disc_total": 2},
+    ]
+
+    status = albums.album_track_status("Pink Floyd", "The Wall", tracks)
+
+    assert [t["title"] for t in status["missing_tracks"]] == ["In the Flesh?", "Hey You"]

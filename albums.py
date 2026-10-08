@@ -242,6 +242,25 @@ def watched_album_display_state(
     }
 
 
+def album_track_numbers(tracks: list[dict]) -> list[int]:
+    """Each track's number on its disc, in tracklist order.
+
+    MusicBrainz's `position` is a plain integer even on vinyl (the "A1" lives in
+    its separate `number` field), so this is usually just int(position). A
+    tracklist from anywhere else may hand over "A1" or nothing at all, and those
+    count along their disc instead of crashing the album listing, so side B's
+    first track on a ten-track LP is 6, not "B1".
+    """
+    per_disc: Counter = Counter()
+    numbers = []
+    for t in tracks:
+        disc = t.get("disc_number") or 1
+        per_disc[disc] += 1
+        position = str(t.get("position") or "").strip()
+        numbers.append(int(position) if position.isdigit() else per_disc[disc])
+    return numbers
+
+
 def album_track_status(
     artist: str, album_title: str, tracks: list[dict], user_id: str | None = None, year: str | None = None,
 ) -> dict:
@@ -265,8 +284,9 @@ def album_track_status(
     ]
 
     title_counts = Counter(_normalise_album_match_text(t.get("title") or "") for t in tracks)
+    track_numbers = album_track_numbers(tracks)
     track_status = []
-    for t in tracks:
+    for t, track_number in zip(tracks, track_numbers):
         title = (t.get("title") or "").strip()
         # The performer on this track, which is the release artist on a normal
         # album and somebody else entirely on a compilation.
@@ -284,7 +304,7 @@ def album_track_status(
         if (t.get("disc_total") or 1) > 1:
             exists = any(album_repair_files({
                 "override_dir": str(folder), "track_artist": track_artist,
-                "track_title": title, "track_number": int(t.get("position") or 1),
+                "track_title": title, "track_number": track_number,
                 "disc_number": t.get("disc_number") or 1,
                 "title_unique": title_counts[_normalise_album_match_text(title)] == 1,
             }) for folder in matched_dirs)
@@ -349,7 +369,7 @@ def resolve_album_track_repair(
     if track_index >= len(tracks):
         raise ValueError("The selected album track no longer exists; reload the track list")
     track = tracks[track_index]
-    number = int(track.get("position") or track_index + 1)
+    number = album_track_numbers(tracks)[track_index]
     resolved_disc = int(track.get("disc_number") or 1)
     disc_total = int(track.get("disc_total") or 1)
     if (
@@ -490,13 +510,9 @@ def queue_album_download(
     track_pairs = [(t.get("artist") or artist, t["title"]) for t in missing_tracks]
     track_isrcs = [t.get("isrc") for t in missing_tracks]
     # Each track's place on the release, so a top-up tags track 7 as 7 rather
-    # than as the third thing it happened to queue. Vinyl positions ("A1") have
-    # no number in them, so those count along their disc instead.
-    disc_counts: Counter = Counter()
-    for t in status["tracks"]:
-        disc_counts[t["disc_number"]] += 1
-        position = str(t.get("position") or "")
-        t["track_number"] = int(position) if position.isdigit() else disc_counts[t["disc_number"]]
+    # than as the third thing it happened to queue.
+    for t, number in zip(status["tracks"], album_track_numbers(status["tracks"])):
+        t["track_number"] = number
     track_positions = [
         {
             "track_number": t["track_number"],
