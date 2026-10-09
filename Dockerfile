@@ -104,6 +104,7 @@ COPY library /app/library/
 COPY ingest /app/ingest/
 COPY metadata /app/metadata/
 COPY downloads /app/downloads/
+COPY routes /app/routes/
 COPY static /app/static/
 COPY entrypoint.sh /app/
 

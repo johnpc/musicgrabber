@@ -52,7 +52,7 @@ def _request(user_id="alice", is_admin=True):
 
 
 def _search(term, *, limit=20, user_id="alice", is_admin=True):
-    import app
+    from package_view import app
     return app.get_jobs(limit=limit, q=term, http_request=_request(user_id, is_admin))
 
 
@@ -62,7 +62,7 @@ def _ids(result):
 
 def test_search_reaches_jobs_the_window_would_never_show(fresh_db):
     """The whole point: the match is job 900 of 900, nowhere near the newest 20."""
-    import app
+    from package_view import app
 
     for n in range(50):
         _add_job(fresh_db, f"filler-{n:03d}", artist="Filler Band",
@@ -128,7 +128,7 @@ def test_totals_describe_the_whole_queue_not_the_search(fresh_db):
 
 @pytest.mark.parametrize("term", [None, "", "   "])
 def test_blank_search_is_no_search(fresh_db, term):
-    import app
+    from package_view import app
 
     _add_job(fresh_db, "a", artist="Anyone", title="Anything")
     _add_job(fresh_db, "b", artist="Someone", title="Something")
@@ -138,7 +138,7 @@ def test_blank_search_is_no_search(fresh_db, term):
 
 @pytest.mark.parametrize("term", ["boards", "Roygbiv", "Geogaddi", "Tuesday Mix"])
 def test_search_within_bulk_import_uses_job_fields_and_user_scope(fresh_db, term):
-    import app
+    from package_view import app
 
     with fresh_db.db_conn() as conn:
         conn.execute("INSERT INTO bulk_imports (id) VALUES ('import-a')")
@@ -166,7 +166,7 @@ def test_search_within_bulk_import_uses_job_fields_and_user_scope(fresh_db, term
 
 def test_failed_filter_reaches_failures_the_window_would_never_show(fresh_db):
     """Stats counts every failure, so the Queue must be able to find every one."""
-    import app
+    from package_view import app
 
     for n in range(30):
         _add_job(fresh_db, f"fine-{n:02d}", artist="Fine Band", title=f"Fine {n}",
@@ -183,7 +183,7 @@ def test_failed_filter_reaches_failures_the_window_would_never_show(fresh_db):
 
 
 def test_failed_filter_keeps_the_search_and_the_scope(fresh_db):
-    import app
+    from package_view import app
 
     _add_job(fresh_db, "mine", artist="Boards of Canada", title="Roygbiv", status="failed")
     _add_job(fresh_db, "mine-other", artist="Someone", title="Else", status="failed")

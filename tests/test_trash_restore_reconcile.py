@@ -39,7 +39,7 @@ def _add_failed(database, job_id, final_path=None):
 
 
 def test_restore_completes_failed_job_with_recorded_path(fresh_db, tmp_path):
-    import app
+    from package_view import app
 
     restored = tmp_path / "Singles" / "The Testers" / "Restored Take.flac"
     _add_failed(fresh_db, "exact-path", str(restored))
@@ -56,7 +56,7 @@ def test_restore_completes_failed_job_with_recorded_path(fresh_db, tmp_path):
 
 
 def test_restore_does_not_guess_between_duplicate_legacy_failures(fresh_db, tmp_path):
-    import app
+    from package_view import app
 
     _add_failed(fresh_db, "first")
     _add_failed(fresh_db, "second")
@@ -150,7 +150,7 @@ def test_v17_migration_cleans_existing_dangling_job_links(fresh_db):
 def test_replace_uses_stable_track_identity_after_job_is_cleared(
     fresh_db, tmp_path, monkeypatch
 ):
-    import app
+    from package_view import app
     from core import utils
 
     audio = tmp_path / "music" / "The Testers" / "Wrong Take.flac"

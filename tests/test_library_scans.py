@@ -165,11 +165,16 @@ def test_failed_tag_scan_does_not_publish_empty_index(tag_cache, monkeypatch):
 def load_route(name, namespace):
     """Exercise the real handler without starting app.py's production schedulers."""
     import ast
-    tree = ast.parse((Path(__file__).resolve().parents[1] / 'app.py').read_text())
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
+    root = Path(__file__).resolve().parents[1]
+    function, filename = next(
+        (node, path.name)
+        for path in sorted((root / 'routes').glob('*.py'))
+        for node in ast.parse(path.read_text()).body
+        if isinstance(node, ast.FunctionDef) and node.name == name
+    )
     function.decorator_list = []
     namespace['Request'] = object
-    exec(compile(ast.Module(body=[function], type_ignores=[]), 'app.py', 'exec'), namespace)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), filename, 'exec'), namespace)
     return namespace[name]
 
 

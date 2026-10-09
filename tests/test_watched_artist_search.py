@@ -33,7 +33,7 @@ def fresh_db(monkeypatch, tmp_path):
 
 
 def test_musicbrainz_down_is_a_503_not_a_500(fresh_db, monkeypatch):
-    import app
+    from package_view import app
     from metadata.musicbrainz import MusicBrainzUnavailable
 
     def _down(_name):
@@ -48,7 +48,7 @@ def test_musicbrainz_down_is_a_503_not_a_500(fresh_db, monkeypatch):
 
 
 def test_musicbrainz_up_still_returns_results(fresh_db, monkeypatch):
-    import app
+    from package_view import app
 
     found = [{"mbid": "a74b1b7f", "name": "Radiohead", "disambiguation": "", "score": 100}]
     monkeypatch.setattr(app, "search_artist_mbid", lambda _name: found)

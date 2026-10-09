@@ -6,6 +6,7 @@ they assert the refusal, not the wording.
 """
 
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -16,8 +17,11 @@ import pytest
 
 
 def _app_source() -> str:
-    """app.py's text. Importing it would boot the app, which we very much do not want."""
-    return (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+    """The API's text: app.py and every routes/ module. Read rather than imported, so
+    these checks do not depend on the app's dependencies being installed."""
+    root = Path(__file__).resolve().parent.parent
+    files = [root / "app.py", *sorted((root / "routes").glob("*.py"))]
+    return "\n".join(f.read_text(encoding="utf-8") for f in files)
 
 
 # ---------------------------------------------------------------------------
@@ -491,7 +495,8 @@ def test_force_accept_checks_ownership_before_it_writes():
     """The ownership lookup must come first, not after the UPDATE."""
     body = _app_source()
     start = body.index("def force_accept_job(")
-    source = body[start:body.index("\n@app.", start)]
+    # Up to the next top-level statement, whichever file it is in.
+    source = body[start:re.search(r"\n\S", body[start + 1:]).start() + start + 1]
     select_at = source.find("SELECT 1 FROM jobs")
     update_at = source.find("UPDATE jobs SET skip_mismatch_check")
     delete_at = source.find("DELETE FROM watched_match_mismatches")

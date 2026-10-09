@@ -294,7 +294,7 @@ class _Request:
 @pytest.fixture
 def retaggable(monkeypatch, jobs_db, library):
     """A completed job whose file is where the queue says it is."""
-    import app
+    from package_view import app
     from core.models import PatchTagsRequest
 
     track = library / "Singles" / "Orbital" / "Halcyon.flac"

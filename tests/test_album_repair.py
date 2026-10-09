@@ -17,7 +17,7 @@ from mutagen import File as MutagenFile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingest import albums
-import app
+from package_view import app
 from core import db
 from package_view import downloads
 from package_view import metadata
