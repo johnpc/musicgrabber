@@ -106,8 +106,8 @@ def test_cdn_host_check():
 
 
 def test_declared_quality_maps_to_the_shared_tiers():
-    from search import quality_tier_of_result
-    from upgrades import TIER_LOSSY_320, _estimate_result_tier, _kbps_to_tier
+    from search.engine import quality_tier_of_result
+    from library.upgrades import TIER_LOSSY_320, _estimate_result_tier, _kbps_to_tier
     assert quality_tier_of_result({"quality": "AAC 320kbps"}) == TIER_LOSSY_320
     assert _estimate_result_tier({"source": "jiosaavn", "quality": "AAC 320kbps"}) == (TIER_LOSSY_320, False)
     assert _estimate_result_tier({"source": "jiosaavn", "quality": "AAC 160kbps"}) == (_kbps_to_tier(160), False)

@@ -16,12 +16,12 @@ from mutagen import File as MutagenFile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import albums
+from ingest import albums
 import app
-import db
+from core import db
 import downloads
 import metadata
-from models import AlbumTrackRepairRequest, DownloadRequest
+from core.models import AlbumTrackRepairRequest, DownloadRequest
 
 
 RELEASE = "11111111-1111-4111-8111-111111111111"
@@ -50,7 +50,7 @@ def repair_library(monkeypatch, tmp_path):
     monkeypatch.setattr(albums, "get_albums_dir", lambda user_id=None: root)
     monkeypatch.setattr(app, "get_albums_dir", lambda user_id=None: root)
     monkeypatch.setenv("MUSIC_DIR", str(tmp_path / "music"))
-    import settings
+    from core import settings
     monkeypatch.setattr(settings, "TRASH_ROOT", tmp_path / "trash")
     monkeypatch.setattr(albums, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
     monkeypatch.setattr(app, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
@@ -59,7 +59,7 @@ def repair_library(monkeypatch, tmp_path):
     # the real MusicBrainz which album it holds.
     import downloads
     monkeypatch.setattr(downloads, "release_group_of", lambda mbid: None)
-    import library_index
+    from library import library_index
     monkeypatch.setattr(library_index, "move_file", lambda *args, **kwargs: None)
     selection = {"artist": "Various Artists", "album_title": "Record", "release_mbid": RELEASE, "track_index": 2}
     return folder, selection
@@ -106,7 +106,7 @@ def test_existing_track_requires_confirmation_and_failed_trash_keeps_it(repair_l
         app.albums_repair_track(AlbumTrackRepairRequest(**selection), REQUEST)
     assert error.value.status_code == 409
     assert bad.exists()
-    import utils
+    from core import utils
     monkeypatch.setattr(utils, "move_to_trash", lambda *args, **kwargs: None)
     with pytest.raises(HTTPException) as error:
         app.albums_repair_track(AlbumTrackRepairRequest(**selection, trash_existing=True), REQUEST)
@@ -210,7 +210,7 @@ def test_album_m3u_orders_discs_and_rebuilds_after_trashing(make_audio, repair_l
     playlist = downloads.rebuild_album_m3u(folder, "My Album")
     entries = [line for line in playlist.read_text().splitlines() if not line.startswith("#")]
     assert entries == [first.name, second.name]
-    import utils
+    from core import utils
     trash = tmp_path / "rescued.flac"
     monkeypatch.setattr(utils, "move_to_trash", lambda path, **kwargs: (path.rename(trash) or trash))
     prepared = app.albums_repair_track(AlbumTrackRepairRequest(**selection, trash_existing=True), REQUEST)
@@ -271,7 +271,7 @@ def test_repair_does_not_overwrite_an_earlier_copy_in_trash(repair_library):
     folder, selection = repair_library
     bad = folder / "Same Song.mp3"
     bad.write_bytes(b"current bad copy")
-    from settings import get_trash_dir
+    from core.settings import get_trash_dir
     music_root = folder.parents[2]
     earlier = get_trash_dir() / bad.relative_to(music_root)
     earlier.parent.mkdir(parents=True)
@@ -380,7 +380,7 @@ def test_unique_title_repair_can_remove_a_copy_with_wrong_number_tags(repair_lib
 def test_missing_only_album_import_keeps_release_positions(repair_library, monkeypatch, make_audio):
     """A top-up of a double album must tag and name each track by its place on
     the release, not by the order it happened to be queued in."""
-    import bulk_import
+    from ingest import bulk_import
     folder, _selection = repair_library
     monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args, **kwargs: None)
     # Disc 1 track 1 is already on disk, so only two of the three are queued.

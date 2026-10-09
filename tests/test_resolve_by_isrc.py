@@ -171,7 +171,7 @@ def test_disabled_source_returns_none_without_lookup(monkeypatch):
 def test_no_title_is_a_clean_miss_without_a_search(monkeypatch):
     monochrome = _import_monochrome_or_skip()
     monkeypatch.setattr(
-        "monochrome_tracks.search_tracks",
+        "toolkit.monochrome_tracks.search_tracks",
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing to search by")),
     )
     assert monochrome._tracks_isrc_lookup(_VALID_ISRC, "Radiohead", "") == (None, False)
@@ -181,7 +181,7 @@ def test_lookup_turns_an_outage_into_transport_failure(monkeypatch):
     import httpx
     monochrome = _import_monochrome_or_skip()
     monkeypatch.setattr(
-        "monochrome_tracks.search_tracks",
+        "toolkit.monochrome_tracks.search_tracks",
         lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")),
     )
     assert monochrome._tracks_isrc_lookup(_VALID_ISRC, "Radiohead", "Creep") == (None, True)

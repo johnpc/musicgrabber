@@ -9,12 +9,12 @@ from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import acquisition
-import bulk_import
-import db
+from ingest import acquisition
+from ingest import bulk_import
+from core import db
 import downloads
-import notifications
-import search
+from core import notifications
+from search import engine as search
 
 
 def _candidate(source, video_id, quality, score=80, title="Track", artist="Artist"):

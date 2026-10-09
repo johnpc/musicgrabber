@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_album_urls_or_skip():
     try:
-        import album_urls
+        from ingest import album_urls
     except ModuleNotFoundError as exc:
         pytest.skip(f"album_urls module dependencies unavailable: {exc.name}")
     return album_urls
@@ -29,7 +29,7 @@ def _import_album_urls_or_skip():
 
 def test_spotify_album_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import watched_playlists
+    from ingest import watched_playlists
     monkeypatch.setattr(
         watched_playlists, "_fetch_spotify_playlist_embed",
         lambda url, **kw: {
@@ -126,8 +126,8 @@ def test_out_of_scope_and_junk_urls_are_not_recognised(url):
 ])
 def test_monochrome_album_urls_route_to_the_right_catalogue(url, expected_id, expected_route, monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import monochrome_tracks
-    import tidal
+    from toolkit import monochrome_tracks
+    from platforms import tidal
     asked = []
     monkeypatch.setattr(
         monochrome_tracks, "fetch_release_info",
@@ -146,7 +146,7 @@ def test_monochrome_album_urls_route_to_the_right_catalogue(url, expected_id, ex
 
 def test_monochrome_release_survives_a_failed_lookup(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import monochrome_tracks
+    from toolkit import monochrome_tracks
 
     def boom(rid):
         raise RuntimeError("404")
@@ -181,7 +181,7 @@ def test_monochrome_playlist_url_is_not_an_album():
 ])
 def test_amazon_album_urls_are_recognised(url, asin, monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import amazon
+    from platforms import amazon
     monkeypatch.setattr(
         amazon, "fetch_amazon_album_info",
         lambda u: {"artist": "Olivia Dean", "album": "The Art of Loving"},
@@ -211,7 +211,7 @@ def test_amazon_album_survives_a_failed_scrape(monkeypatch):
     and must not depend on the network call working.
     """
     album_urls = _import_album_urls_or_skip()
-    import amazon
+    from platforms import amazon
 
     def boom(url):
         raise RuntimeError("Amazon did not name this album")
@@ -242,7 +242,7 @@ def test_amazon_album_survives_a_failed_scrape(monkeypatch):
     ("", (None, None)),
 ])
 def test_amazon_album_title_parsing(title, expected):
-    amazonalbum = pytest.importorskip("amazonalbum")
+    amazonalbum = pytest.importorskip("platforms.amazonalbum")
     assert amazonalbum.parse_album_title(title) == expected
 
 
@@ -282,7 +282,7 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
     """The playlist title is the album; the first entry's uploader is the artist,
     with YouTube's "- Topic" plumbing stripped off."""
     album_urls = _import_album_urls_or_skip()
-    import ytdlp
+    from toolkit import ytdlp
 
     class _Result:
         returncode = 0
@@ -301,7 +301,7 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
 
 def test_youtube_album_lookup_failure_still_recognises_the_url(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import ytdlp
+    from toolkit import ytdlp
 
     monkeypatch.setattr(ytdlp, "_ytdlp_base_args", lambda *a, **kw: [])
     monkeypatch.setattr(ytdlp, "run_ytdlp_with_retries", lambda *a, **kw: (None, True))
@@ -312,7 +312,7 @@ def test_youtube_album_lookup_failure_still_recognises_the_url(monkeypatch):
 
 def test_beatport_release_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import beatport
+    from platforms import beatport
     monkeypatch.setattr(
         beatport, "fetch_beatport_release_info",
         lambda url: {"artist": "Ultra Nate", "album": "Movin' To The Sun"},
@@ -342,7 +342,7 @@ def test_tidal_and_monochrome_albums_are_recognised(monkeypatch, url, service):
     """A Monochrome album share is a Tidal album id on a different host, so both
     resolve through the same embed."""
     album_urls = _import_album_urls_or_skip()
-    import tidal
+    from platforms import tidal
     monkeypatch.setattr(
         tidal, "fetch_tidal_album_info",
         lambda album_id: {"artist": "U2", "album": "Achtung Baby"},
@@ -364,7 +364,7 @@ def test_tidal_and_monochrome_playlists_are_not_albums(url):
 
 def test_tidal_album_scrape_failure_still_recognises_the_url(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import tidal
+    from platforms import tidal
 
     def _boom(album_id):
         raise RuntimeError("Tidal had a moment")
@@ -378,7 +378,7 @@ def test_spotify_album_scrape_failure_still_recognises_the_url(monkeypatch):
     """A dead link or service hiccup shouldn't make a genuine album url look
     unrecognised; it just comes back with no artist/album scraped."""
     album_urls = _import_album_urls_or_skip()
-    import watched_playlists
+    from ingest import watched_playlists
 
     def _boom(url, **kw):
         raise RuntimeError("Spotify had a moment")

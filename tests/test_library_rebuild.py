@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import constants
-import db
-import library_index
+from core import constants
+from core import db
+from library import library_index
 
 
 @pytest.fixture

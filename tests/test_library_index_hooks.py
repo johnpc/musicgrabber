@@ -24,11 +24,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import constants
-import db
-import library_index
-import settings
-import utils
+from core import constants
+from core import db
+from library import library_index
+from core import settings
+from core import utils
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +295,7 @@ class _Request:
 def retaggable(monkeypatch, jobs_db, library):
     """A completed job whose file is where the queue says it is."""
     import app
-    from models import PatchTagsRequest
+    from core.models import PatchTagsRequest
 
     track = library / "Singles" / "Orbital" / "Halcyon.flac"
     with jobs_db.db_conn() as conn:
@@ -381,7 +381,7 @@ def test_an_album_only_retag_still_refreshes_the_row(monkeypatch, index, library
 
 def test_restoring_from_quarantine_swaps_both_rows(monkeypatch, jobs_db, index, library):
     """The upgrade's file leaves and the original comes back, in one go."""
-    import upgrades
+    from library import upgrades
 
     quarantine = library.parent / "data" / ".upgrade_quarantine"
     quarantine.mkdir(parents=True)

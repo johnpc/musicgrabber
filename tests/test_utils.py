@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def test_sanitize_playlist_name_uses_url_fallback_when_name_sanitizes_empty():
-    from utils import sanitize_playlist_name
+    from core.utils import sanitize_playlist_name
 
     assert (
         sanitize_playlist_name("///", "https://monochrome.tf/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c")
@@ -16,19 +16,19 @@ def test_sanitize_playlist_name_uses_url_fallback_when_name_sanitizes_empty():
 
 
 def test_sanitize_playlist_name_keeps_extended_characters_and_removes_path_separators():
-    from utils import sanitize_playlist_name
+    from core.utils import sanitize_playlist_name
 
     assert sanitize_playlist_name("Beyoncé / Café ☕") == "Beyoncé Café ☕"
 
 
 def test_sanitize_playlist_name_never_returns_empty():
-    from utils import sanitize_playlist_name
+    from core.utils import sanitize_playlist_name
 
     assert sanitize_playlist_name("///") == "Playlist"
 
 
 def test_cap_filename_stem_keeps_short_names_untouched():
-    from utils import cap_filename_stem
+    from core.utils import cap_filename_stem
 
     stem = "Daft Punk - Get Lucky"
     assert cap_filename_stem(stem) == stem
@@ -37,8 +37,8 @@ def test_cap_filename_stem_keeps_short_names_untouched():
 def test_cap_filename_stem_fits_within_name_max_with_extension():
     # The real-world crasher: a 30-artist remix that combined to 257 bytes and
     # blew up with [Errno 36] mid-download, stalling the rest of the playlist.
-    from utils import cap_filename_stem, sanitize_filename
-    from constants import MAX_FILENAME_BYTES
+    from core.utils import cap_filename_stem, sanitize_filename
+    from core.constants import MAX_FILENAME_BYTES
 
     artist = ("Krept & Konan, Abra Cadabra, BackRoad Gee, French Montana, Clavish, "
               "Beenie Man, Pa Salieu, Bandokay, Double Lz, DoRoad")
@@ -53,7 +53,7 @@ def test_cap_filename_stem_fits_within_name_max_with_extension():
 
 
 def test_truncate_to_bytes_never_splits_a_multibyte_glyph():
-    from utils import truncate_to_bytes
+    from core.utils import truncate_to_bytes
 
     # Each emoji is 4 UTF-8 bytes; truncating to 10 must drop to 8 (2 glyphs),
     # never leave a mangled half-character.
@@ -63,8 +63,8 @@ def test_truncate_to_bytes_never_splits_a_multibyte_glyph():
 
 
 def test_sanitize_filename_caps_multibyte_to_byte_budget():
-    from utils import sanitize_filename
-    from constants import MAX_FILENAME_BYTES
+    from core.utils import sanitize_filename
+    from core.constants import MAX_FILENAME_BYTES
 
     # 200 CJK chars is under the char cap but 600 bytes, well over NAME_MAX.
     out = sanitize_filename("あ" * 200)
@@ -75,7 +75,7 @@ def test_sanitize_filename_folds_unicode_dashes_to_ascii_hyphen():
     # Real-world bug (issue #87): MusicBrainz/YouTube titles carry "smart"
     # hyphens that look identical in a terminal but come out as "?" on disk
     # through some SFTP clients and non-UTF-8-locale tools.
-    from utils import sanitize_filename
+    from core.utils import sanitize_filename
 
     assert sanitize_filename("alt‐J") == "alt-J"       # hyphen
     assert sanitize_filename("alt‑J") == "alt-J"       # non-breaking hyphen
@@ -84,7 +84,7 @@ def test_sanitize_filename_folds_unicode_dashes_to_ascii_hyphen():
 
 
 def test_artist_credit_lookup_variants_include_primary_artist():
-    from utils import artist_credit_lookup_variants, artist_credits_match
+    from core.utils import artist_credit_lookup_variants, artist_credits_match
 
     assert artist_credit_lookup_variants("The Chemical Brothers, Q-Tip") == [
         "The Chemical Brothers, Q-Tip",
@@ -98,7 +98,7 @@ def test_artist_credit_lookup_variants_include_primary_artist():
 
 
 def test_check_duplicate_falls_back_to_primary_credited_artist(tmp_path, monkeypatch):
-    import utils
+    from core import utils
 
     singles = tmp_path / "Singles"
     existing = singles / "The Chemical Brothers" / "Go.flac"
@@ -122,7 +122,7 @@ def test_check_duplicate_falls_back_to_primary_credited_artist(tmp_path, monkeyp
 
 def test_check_duplicate_does_not_treat_instrumental_as_original(tmp_path, monkeypatch):
     """A version qualifier must not make a different recording a duplicate."""
-    import utils
+    from core import utils
 
     singles = tmp_path / "Singles"
     instrumental = singles / "Michael Jackson - Thriller (Instrumental).flac"
@@ -151,7 +151,7 @@ def test_check_duplicate_does_not_treat_instrumental_as_original(tmp_path, monke
 ])
 def test_presentation_brackets_still_count_as_the_song(on_disk):
     """Keeping the instrumental out must not cost a second copy of songs you own."""
-    import utils
+    from core import utils
 
     assert utils._normalise_duplicate_stem(on_disk) == utils._normalise_duplicate_stem("Thriller")
 
@@ -165,13 +165,13 @@ def test_presentation_brackets_still_count_as_the_song(on_disk):
     "Thriller (Radio Edit)",
 ])
 def test_version_brackets_are_a_different_recording(on_disk):
-    import utils
+    from core import utils
 
     assert utils._normalise_duplicate_stem(on_disk) != utils._normalise_duplicate_stem("Thriller")
 
 
 def test_live_needs_to_be_a_whole_word():
-    import utils
+    from core import utils
 
     assert utils._normalise_duplicate_stem("Deliver Us (Deliverance)") == "deliver us"
 
@@ -179,7 +179,7 @@ def test_live_needs_to_be_a_whole_word():
 def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeypatch):
     import metadata
     import time
-    import utils
+    from core import utils
 
     music = tmp_path / "Music"
     renamed = music / "Filed Elsewhere" / "001 completely renamed.flac"
@@ -216,7 +216,7 @@ def test_a_stale_tag_index_never_fails_a_lookup(tmp_path, monkeypatch):
     reintroduces a raise here in a tidy-up.
     """
     import time
-    import utils
+    from core import utils
 
     music = tmp_path / "Music"
     filed = music / "Filed Elsewhere" / "001 renamed.flac"
@@ -253,7 +253,7 @@ def test_a_stale_tag_index_never_fails_a_lookup(tmp_path, monkeypatch):
 
 
 def test_is_excluded_scan_dir_catches_the_usual_nas_suspects():
-    import utils
+    from core import utils
     for name in (".Trash", ".Trash-1000", ".Trash-1001", ".Trashes",
                  "@Recycle", "@Recycle.bin", "#recycle", "$RECYCLE.BIN",
                  "RECYCLER", "@eaDir", "System Volume Information",
@@ -263,14 +263,14 @@ def test_is_excluded_scan_dir_catches_the_usual_nas_suspects():
 
 def test_is_excluded_scan_dir_leaves_real_band_names_alone():
     """Suede and the New York Dolls both have an album called Trash."""
-    import utils
+    from core import utils
     for name in ("Trash", "Trashcan Sinatras", "Recycle Culture",
                  "The Recycler", "trashy", "", "Recycled J"):
         assert not utils.is_excluded_scan_dir(name), f"{name} should be kept"
 
 
 def test_iter_library_audio_files_skips_nas_bins(tmp_path):
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     (root / "Fatboy Slim").mkdir(parents=True)
     keeper = root / "Fatboy Slim" / "Praise You.flac"
@@ -290,7 +290,7 @@ def test_iter_library_audio_files_skips_nas_bins(tmp_path):
 
 
 def test_iter_library_audio_files_ignores_non_audio_and_missing_roots(tmp_path):
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     root.mkdir()
     (root / "cover.jpg").write_bytes(b"art")
@@ -304,7 +304,7 @@ def test_iter_library_audio_files_ignores_non_audio_and_missing_roots(tmp_path):
 
 def test_iter_library_audio_files_refuses_to_follow_symlinks_out(tmp_path):
     """A helpful symlink must not turn a library scan into a whole-NAS scan."""
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     root.mkdir()
     (root / "Real.flac").write_bytes(b"audio")
@@ -325,7 +325,7 @@ def test_iter_library_audio_files_refuses_to_follow_symlinks_out(tmp_path):
 
 def test_iter_library_audio_files_hands_back_the_stat_it_took(tmp_path):
     """The whole point of Phase 1: nobody should have to stat the file again."""
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     root.mkdir()
     track = root / "Praise You.flac"
@@ -341,7 +341,7 @@ def test_iter_library_audio_files_hands_back_the_stat_it_took(tmp_path):
 
 def test_iter_library_audio_files_steps_over_an_unreadable_directory(tmp_path):
     """One sulking directory is not a reason to abandon the whole library."""
-    import utils
+    from core import utils
     import pytest
     root = tmp_path / "Singles"
     (root / "Fatboy Slim").mkdir(parents=True)
@@ -364,7 +364,7 @@ def test_iter_library_audio_files_steps_over_an_unreadable_directory(tmp_path):
 
 
 def test_path_has_excluded_scan_dir_respects_root(tmp_path):
-    import utils
+    from core import utils
     from pathlib import Path
     assert utils.path_has_excluded_scan_dir(Path("/music/Singles/@Recycle/x.flac"))
     assert not utils.path_has_excluded_scan_dir(Path("/music/Singles/Suede/Trash.flac"))

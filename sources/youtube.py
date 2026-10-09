@@ -7,14 +7,14 @@ bot backoff) is the toolkit in ytdlp.py, which plenty besides this source use.
 
 import json
 
-from constants import (
+from core.constants import (
     SEARCH_MAX_PER_SOURCE_YOUTUBE, TIER_LOSSY_192, TIMEOUT_YTDLP_SEARCH,
     YOUTUBE_SEARCH_MULTIPLIER, YOUTUBE_SEARCH_MIN_FETCH,
 )
-from scoring import parse_duration, score_search_result_with_breakdown
+from toolkit.scoring import parse_duration, score_search_result_with_breakdown
 from sources.base import Source, hosts, http_alive
-from utils import is_valid_youtube_id
-from ytdlp import _is_ytdlp_403, _ytdlp_base_args, classify_ytdlp_failure, run_ytdlp_with_retries, stream_url
+from core.utils import is_valid_youtube_id
+from toolkit.ytdlp import _is_ytdlp_403, _ytdlp_base_args, classify_ytdlp_failure, run_ytdlp_with_retries, stream_url
 
 
 def parse_youtube_search_results(stdout: str, query: str | None = None) -> list[dict]:

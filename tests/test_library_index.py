@@ -17,9 +17,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import library_index
-import library_scans
-import utils
+from library import library_index
+from library import library_scans
+from core import utils
 
 
 @pytest.fixture
@@ -465,7 +465,7 @@ def test_one_root_shared_by_many_users_is_indexed_once(index, library, monkeypat
     def fake_db_conn():
         yield FakeConn()
 
-    import db
+    from core import db
     monkeypatch.setattr(db, "db_conn", fake_db_conn)
 
     assert index.configured_roots() == [str(library)]
@@ -701,7 +701,7 @@ def test_unsigned_cifs_inodes_do_not_take_down_the_whole_scan(index, library, mo
     _track(library, "Let It Be.flac")
     _track(library, "Jolene.flac")
 
-    from utils import LibraryFile
+    from core.utils import LibraryFile
 
     real = os.stat_result
 

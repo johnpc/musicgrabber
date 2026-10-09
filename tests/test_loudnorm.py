@@ -15,7 +15,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import downloads
-from constants import LOUDNORM_TARGET_I
+from core.constants import LOUDNORM_TARGET_I
 
 
 def _quiet_flac(path: Path, seconds: float = 5.0) -> None:

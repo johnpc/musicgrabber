@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import watched_playlists as wp
+from ingest import watched_playlists as wp
 
 
 def _fake_db(tmp_path: Path):

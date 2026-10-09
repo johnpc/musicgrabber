@@ -195,7 +195,7 @@ def test_transliteration_is_not_treated_as_a_variant():
 def test_search_asks_for_a_shortlist_not_one_result():
     """The original bug in one assertion: limit=1 handed us whichever recording
     MusicBrainz felt like listing first, which for popular songs is a raffle."""
-    from constants import MB_RECORDING_SEARCH_LIMIT
+    from core.constants import MB_RECORDING_SEARCH_LIMIT
     assert MB_RECORDING_SEARCH_LIMIT >= 10
 
 
@@ -240,7 +240,7 @@ def test_weak_recording_result_uses_release_group_fallback(monkeypatch):
 
 def test_well_supported_recording_skips_release_group_fallback(monkeypatch):
     metadata = _import_metadata_or_skip()
-    from constants import MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES
+    from core.constants import MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES
 
     monkeypatch.setattr(metadata, "get_setting_bool", lambda *a, **k: True)
     monkeypatch.setattr("time.sleep", lambda *a, **k: None)

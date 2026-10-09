@@ -8,8 +8,8 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import search
-from models import SearchResult
+from search import engine as search
+from core.models import SearchResult
 from source_fakes import fake_source, like
 
 

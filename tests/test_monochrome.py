@@ -17,9 +17,9 @@ import pytest
 
 def test_download_leg_health_is_the_tracks_api(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr("monochrome_tracks.health", lambda: (False, "tracks API unreachable"))
+    monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (False, "tracks API unreachable"))
     assert monochrome.download_leg_healthy() == (False, "tracks API unreachable")
-    monkeypatch.setattr("monochrome_tracks.health", lambda: (True, "answering"))
+    monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (True, "answering"))
     assert monochrome.download_leg_healthy() == (True, "answering")
 
 
@@ -31,7 +31,7 @@ def test_preview_uses_the_tracks_api(monkeypatch):
     from sources import monochrome
     calls = []
     monkeypatch.setattr(
-        "monochrome_tracks.resolve_stream_url",
+        "toolkit.monochrome_tracks.resolve_stream_url",
         lambda isrc, artist, title: calls.append((isrc, artist, title)) or "https://tracks.test/track/1",
     )
     url = monochrome.get_monochrome_preview_url(
@@ -46,7 +46,7 @@ def test_bare_isrc_preview_has_nothing_to_search_by(monkeypatch):
     """The tracks API can only search by name, so an ISRC with no title cannot use it."""
     from sources import monochrome
     monkeypatch.setattr(
-        "monochrome_tracks.resolve_stream_url",
+        "toolkit.monochrome_tracks.resolve_stream_url",
         lambda *a: (_ for _ in ()).throw(AssertionError("tracks API needs a title")),
     )
     monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "")
@@ -60,7 +60,7 @@ def test_preview_rescues_isrc_with_artist_and_title(monkeypatch):
     def fake_tracks(isrc, artist, title):
         tracks_calls.append(isrc)
         return "https://tracks.test/track/2" if isrc == "GBNEW2500001" else None
-    monkeypatch.setattr("monochrome_tracks.resolve_stream_url", fake_tracks)
+    monkeypatch.setattr("toolkit.monochrome_tracks.resolve_stream_url", fake_tracks)
     monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "GBNEW2500001")
     url = monochrome.get_monochrome_preview_url(
         "monochrome://123?isrc=GBOLD2500001&quality=LOSSLESS&src=deezer",
@@ -72,7 +72,7 @@ def test_preview_rescues_isrc_with_artist_and_title(monkeypatch):
 
 def test_download_fails_cleanly_when_the_tracks_api_has_nothing(monkeypatch, tmp_path):
     from sources import monochrome
-    monkeypatch.setattr("monochrome_tracks.resolve_stream_url", lambda *a: None)
+    monkeypatch.setattr("toolkit.monochrome_tracks.resolve_stream_url", lambda *a: None)
     monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "")
     output = tmp_path / "track.flac"
     with pytest.raises(RuntimeError, match="no stream available"):
@@ -87,7 +87,7 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
     """An outage is recorded in the trace and the ladder carries on to its end."""
     from sources import monochrome
     monkeypatch.setattr(
-        "monochrome_tracks.resolve_stream_url",
+        "toolkit.monochrome_tracks.resolve_stream_url",
         lambda *a: (_ for _ in ()).throw(httpx.ConnectError("tracks API down")),
     )
     monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "")
@@ -109,7 +109,7 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
 def test_monochrome_enabled_defaults_to_true_with_no_db_row(monkeypatch):
     """Fresh install has no DB row; monochrome_enabled() must return True."""
     from sources import monochrome
-    monkeypatch.setattr("settings.get_setting_bool",
+    monkeypatch.setattr("core.settings.get_setting_bool",
                         lambda key, default=False, **kw: default)
 
     assert monochrome.monochrome_enabled() is True
@@ -145,7 +145,7 @@ def _make_tracks_item(track_id="155142501534011392", isrc="USQX91300108",
 
 def test_tracks_search_leg_maps_items(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr("monochrome_tracks.search_tracks", lambda q, limit: [_make_tracks_item()])
+    monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda q, limit: [_make_tracks_item()])
 
     results = monochrome._tracks_search_leg("daft punk get lucky", 5)
 
@@ -171,7 +171,7 @@ def test_tracks_search_leg_skips_junk_and_unplayable(monkeypatch):
         _make_tracks_item(track_id="", isrc="GBABC1234560", title="No id"),
         _make_tracks_item(track_id="3", isrc="GBABC1234567", title="Good"),
     ]
-    monkeypatch.setattr("monochrome_tracks.search_tracks", lambda q, limit: items)
+    monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda q, limit: items)
 
     results = monochrome._tracks_search_leg("x", 5)
 
@@ -184,7 +184,7 @@ def test_tracks_search_leg_dedupes_by_isrc(monkeypatch):
         _make_tracks_item(track_id="10", title="Get Lucky"),
         _make_tracks_item(track_id="11", title="Get Lucky (another release)"),
     ]
-    monkeypatch.setattr("monochrome_tracks.search_tracks", lambda q, limit: items)
+    monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda q, limit: items)
 
     assert len(monochrome._tracks_search_leg("x", 5)) == 1
 
@@ -192,7 +192,7 @@ def test_tracks_search_leg_dedupes_by_isrc(monkeypatch):
 def test_tracks_search_leg_shrugs_off_an_outage(monkeypatch):
     from sources import monochrome
     monkeypatch.setattr(
-        "monochrome_tracks.search_tracks",
+        "toolkit.monochrome_tracks.search_tracks",
         lambda *a: (_ for _ in ()).throw(httpx.ConnectError("down")),
     )
     assert monochrome._tracks_search_leg("x", 5) == []
@@ -201,7 +201,7 @@ def test_tracks_search_leg_shrugs_off_an_outage(monkeypatch):
 def test_search_monochrome_uses_the_tracks_api_when_deezer_is_empty(monkeypatch):
     from sources import monochrome
     monkeypatch.setattr(monochrome, "_deezer_search_leg", lambda q, limit: [])
-    monkeypatch.setattr("monochrome_tracks.search_tracks", lambda q, limit: [_make_tracks_item()])
+    monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda q, limit: [_make_tracks_item()])
 
     results = monochrome.search_monochrome("daft punk get lucky", 5)
 
@@ -391,7 +391,7 @@ def test_download_rescues_malformed_isrc_via_deezer(monkeypatch, tmp_path):
     )
     stream_calls = []
     monkeypatch.setattr(
-        "monochrome_tracks.resolve_stream_url",
+        "toolkit.monochrome_tracks.resolve_stream_url",
         lambda isrc, *a: stream_calls.append(isrc) or "https://tracks.test/track/3",
     )
     monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **k: _FakeStreamResponse())
@@ -409,7 +409,7 @@ def test_jobs_from_older_releases_still_resolve_by_isrc(monkeypatch, tmp_path):
     from sources import monochrome
     asked = []
     monkeypatch.setattr(
-        "monochrome_tracks.resolve_stream_url",
+        "toolkit.monochrome_tracks.resolve_stream_url",
         lambda isrc, artist, title: asked.append(isrc) or "https://tracks.test/track/9",
     )
     monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **k: _FakeStreamResponse())
@@ -429,7 +429,7 @@ def test_jobs_from_older_releases_still_resolve_by_isrc(monkeypatch, tmp_path):
     "https://monochrome.st/playlist/t/0dfc3b10-fbdb-4419-bf54-11b90051fa6c",
 ])
 def test_monochrome_playlist_urls_detect_as_monochrome(url):
-    from watched_playlists import detect_playlist_platform
+    from ingest.watched_playlists import detect_playlist_platform
 
     platform, playlist_id = detect_playlist_platform(url)
 
@@ -442,7 +442,7 @@ def test_monochrome_playlist_fetch_uses_tidal_embed_not_hifi_api(monkeypatch):
     # hostname; it should resolve via the same embed-page scrape as a plain
     # tidal.com link, not hifi-api, which has been dead since Tidal revoked its
     # OAuth client.
-    import watched_playlists
+    from ingest import watched_playlists
 
     def fake_fetch_tidal_playlist(uuid):
         assert uuid == "0dfc3b10-fbdb-4419-bf54-11b90051fa6c"

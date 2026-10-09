@@ -14,11 +14,11 @@ from urllib.parse import quote
 
 import httpx
 
-from constants import (
+from core.constants import (
     SEARCH_MAX_PER_SOURCE_ZVU4NO, TIER_LOSSY_320,
     TIMEOUT_ZVU4NO_DOWNLOAD, TIMEOUT_ZVU4NO_SEARCH,
 )
-from scoring import score_search_result_with_breakdown, parse_duration
+from toolkit.scoring import score_search_result_with_breakdown, parse_duration
 from sources.base import Source, hosts, http_alive, stream_url_preview
 
 _BASE_URL = "https://zvu4it.org"

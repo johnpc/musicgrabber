@@ -8,6 +8,7 @@ degraded fallback. These tests are fed canned responses, so they stay offline;
 the live check lives at the bottom behind the `slow` marker.
 """
 
+import importlib
 import json
 import os
 import sys
@@ -19,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_or_skip(name):
     try:
-        return __import__(name)
+        return importlib.import_module(name)
     except ModuleNotFoundError as exc:
         pytest.skip(f"{name} dependencies unavailable: {exc.name}")
 
@@ -44,7 +45,7 @@ def _fake_api(total, tracks, name="Modern Rock Classics"):
 # ---------------------------------------------------------------------------
 
 def test_playlist_pages_past_the_old_fifty_track_ceiling(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     tracks = [_track(f"Artist {i}", f"Title {i}") for i in range(204)]
     monkeypatch.setattr(tidal, "_api_get", _fake_api(204, tracks))
 
@@ -59,8 +60,8 @@ def test_playlist_pages_past_the_old_fifty_track_ceiling(monkeypatch):
 
 def test_playlist_asks_for_the_largest_page_tidal_allows(monkeypatch):
     """Tidal 400s above 100 per page, so the size is not ours to tune upwards."""
-    tidal = _import_or_skip("tidal")
-    constants = _import_or_skip("constants")
+    tidal = _import_or_skip("platforms.tidal")
+    constants = _import_or_skip("core.constants")
     seen = []
     inner = _fake_api(204, [_track(f"A{i}", f"T{i}") for i in range(204)])
 
@@ -79,7 +80,7 @@ def test_playlist_asks_for_the_largest_page_tidal_allows(monkeypatch):
 
 def test_playlist_stops_rather_than_looping_on_a_dishonest_total(monkeypatch):
     """If Tidal claims more items than it will hand over, stop at the empty page."""
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     tracks = [_track("A", "T") for _ in range(10)]
     monkeypatch.setattr(tidal, "_api_get", _fake_api(9999, tracks))
 
@@ -93,7 +94,7 @@ def test_playlist_stops_rather_than_looping_on_a_dishonest_total(monkeypatch):
 def test_version_is_folded_back_into_the_title(monkeypatch):
     """The embed rendered "Enter Sandman (Remastered 2021)" as one string and
     watched playlists hashed it. The API splits the two, so we glue them back."""
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     tracks = [
         _track("Metallica", "Enter Sandman", "Remastered 2021"),
         _track("Aerosmith", "I Don't Want to Miss a Thing", 'From "Armageddon" Soundtrack'),
@@ -107,7 +108,7 @@ def test_version_is_folded_back_into_the_title(monkeypatch):
 
 
 def test_version_already_in_the_title_is_not_said_twice(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     tracks = [_track("Alice In Chains", "Would? (2022 Remaster)", "2022 Remaster")]
     monkeypatch.setattr(tidal, "_api_get", _fake_api(1, tracks))
 
@@ -115,7 +116,7 @@ def test_version_already_in_the_title_is_not_said_twice(monkeypatch):
 
 
 def test_videos_and_nameless_entries_are_skipped(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     tracks = [
         _track("Snow Patrol", "In My Arms"),
         {"type": "video", "item": {"title": "Some Video", "artist": {"name": "Someone"}}},
@@ -143,7 +144,7 @@ _EMBED_HTML = """
 
 def test_embed_scrape_catches_us_when_the_api_falls_over(monkeypatch):
     """50 tracks beats nothing at all."""
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
 
     def _dead(path, params, probe_uuid):
         raise tidal._ApiUnavailable("simulated outage")
@@ -157,7 +158,7 @@ def test_embed_scrape_catches_us_when_the_api_falls_over(monkeypatch):
 
 
 def test_empty_playlist_still_raises_rather_than_pretending(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     fastapi = _import_or_skip("fastapi")
     monkeypatch.setattr(tidal, "_api_get", _fake_api(0, []))
 
@@ -169,7 +170,7 @@ def test_empty_playlist_still_raises_rather_than_pretending(monkeypatch):
 def test_a_401_triggers_one_token_rescrape_and_a_retry(monkeypatch):
     """Our token is lifted from the embed's JS bundle; if Tidal rotates theirs
     we go and read the new one rather than declaring Tidal broken."""
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     urllib_error = __import__("urllib.error", fromlist=["error"])
     monkeypatch.setattr(tidal, "_api_token", "staleToken")
     calls = []
@@ -197,7 +198,7 @@ def test_a_401_triggers_one_token_rescrape_and_a_retry(monkeypatch):
 
 
 def test_a_401_we_cannot_fix_gives_up_to_the_fallback(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     urllib_error = __import__("urllib.error", fromlist=["error"])
     monkeypatch.setattr(tidal, "_api_token", "staleToken")
 
@@ -212,7 +213,7 @@ def test_a_401_we_cannot_fix_gives_up_to_the_fallback(monkeypatch):
 
 
 def test_token_scrape_reads_the_bundle_the_embed_points_at(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     pages = {
         "https://embed.tidal.com/playlists/uuid":
             '<script src="/embed-resources/js/app-2KMARJVB.js" defer></script>',
@@ -225,7 +226,7 @@ def test_token_scrape_reads_the_bundle_the_embed_points_at(monkeypatch):
 
 
 def test_token_scrape_shrugs_rather_than_throwing(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     monkeypatch.setattr(tidal, "_fetch_html", lambda url: "<html>no bundle here</html>")
     assert tidal._scrape_api_token("uuid") is None
 
@@ -237,7 +238,7 @@ def test_token_scrape_shrugs_rather_than_throwing(monkeypatch):
 @pytest.mark.slow
 def test_live_tidal_playlist_returns_more_than_fifty():
     """The bug report's playlist: 204 tracks, of which the embed showed 50."""
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     result = tidal.fetch_tidal_playlist("425691bb-476f-44a8-bcbd-a932f4f65082")
     assert result["count"] > 50, "Tidal playlist truncated again"
     assert all(" - " in t for t in result["tracks"])

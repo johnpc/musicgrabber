@@ -199,7 +199,7 @@ def test_search_stream_results_have_expected_shape(api, base_url):
     "Adele - Hello (Isolated Vocals)",
 ])
 def test_youtube_vocals_only_upload_ranks_below_the_song(title):
-    scoring = pytest.importorskip("scoring")
+    scoring = pytest.importorskip("toolkit.scoring")
     song, _ = scoring._score_search_result_with_breakdown(
         "Adele - Hello (Official Audio)", "Adele", query="Adele - Hello")
     vocals, breakdown = scoring._score_search_result_with_breakdown(
@@ -209,7 +209,7 @@ def test_youtube_vocals_only_upload_ranks_below_the_song(title):
 
 
 def test_youtube_vocals_only_upload_is_fine_when_asked_for():
-    scoring = pytest.importorskip("scoring")
+    scoring = pytest.importorskip("toolkit.scoring")
     _, breakdown = scoring._score_search_result_with_breakdown(
         "Adele - Hello (Acapella)", "Adele", query="Adele - Hello acapella")
     assert not any(b.startswith("vocals_only") for b in breakdown)

@@ -1,7 +1,7 @@
 """Focused, offline tests for search-card artwork lookup shape."""
 
 import coverart
-import deezer
+from toolkit import deezer
 
 
 class _Response:

@@ -40,7 +40,7 @@ def happy_monochrome(monkeypatch, tmp_path):
 
     monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
     monkeypatch.setattr(
-        "monochrome_tracks.health", lambda: (True, "Monochrome tracks API answering at https://tracks.example")
+        "toolkit.monochrome_tracks.health", lambda: (True, "Monochrome tracks API answering at https://tracks.example")
     )
 
     class FakeResponse:
@@ -121,7 +121,7 @@ def test_diagnostic_reports_the_leg_that_failed(happy_monochrome, monkeypatch):
 
 def test_diagnostic_points_at_the_address_override_when_tracks_api_is_down(happy_monochrome, monkeypatch):
     monkeypatch.setattr(
-        "monochrome_tracks.health",
+        "toolkit.monochrome_tracks.health",
         lambda: (False, "Monochrome tracks API unreachable: HTTPStatusError: 503 Service Unavailable"),
     )
 
@@ -204,7 +204,7 @@ def test_resolver_records_each_leg_it_tries(monkeypatch):
     from sources import monochrome
 
     monkeypatch.setattr(
-        "monochrome_tracks.resolve_stream_url",
+        "toolkit.monochrome_tracks.resolve_stream_url",
         lambda *a: (_ for _ in ()).throw(RuntimeError("tracks API not reachable")),
     )
     monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "GBNEW2500001")

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import httpx
 import pytest
 
-import monochrome_tracks as tracks
+from toolkit import monochrome_tracks as tracks
 
 
 class FakeResponse:

@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 @pytest.fixture
@@ -56,7 +56,7 @@ def test_existing_exact_final_path_keeps_job_completed(fresh_db, tmp_path):
 def test_missing_exact_path_is_not_replaced_by_a_lookalike(fresh_db, monkeypatch, tmp_path):
     missing = tmp_path / "Albums" / "Knife Party" / "Ghost Train.flac"
     _add_completed("gone", final_path=str(missing))
-    import utils
+    from core import utils
     monkeypatch.setattr(
         utils,
         "check_duplicate",
@@ -72,7 +72,7 @@ def test_legacy_album_job_backfills_safe_album_match(fresh_db, monkeypatch, tmp_
     delivered.parent.mkdir(parents=True)
     delivered.write_bytes(b"audio")
     _add_completed("legacy", override_dir=str(delivered.parent))
-    import albums
+    from ingest import albums
     monkeypatch.setattr(albums, "find_existing_album_track", lambda *_a, **_k: delivered)
 
     assert db.reconcile_deleted_library_files() == (0, 0)

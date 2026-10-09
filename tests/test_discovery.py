@@ -15,8 +15,8 @@ from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import discovery
-import db
+from library import discovery
+from core import db
 
 
 class _Resp:

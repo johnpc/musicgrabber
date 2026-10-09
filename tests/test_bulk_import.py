@@ -25,14 +25,14 @@ _TEST_TRACKS = "\n".join([
 
 def test_single_import_download_capacity_is_two():
     """One playlist run may keep two download workers occupied."""
-    import bulk_import
+    from ingest import bulk_import
 
     assert bulk_import.TRACKS_PER_IMPORT == 2
 
 
 def test_album_strict_match_reads_soulseek_artist_not_username():
     """Album mode rejected every Soulseek result, because the 'channel' is the peer."""
-    from bulk_import import _candidate_channel_matches_expected_artist as matches
+    from ingest.bulk_import import _candidate_channel_matches_expected_artist as matches
 
     sharer = {"source": "soulseek", "channel": "flacgoblin", "artist": "Radiohead"}
     namesake = {"source": "soulseek", "channel": "Radiohead", "artist": "Radiohead Tribute Band"}

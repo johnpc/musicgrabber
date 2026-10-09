@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import ytdlp
+from toolkit import ytdlp
 
 
 def _result(returncode: int, stderr: str = "", stdout: str = ""):

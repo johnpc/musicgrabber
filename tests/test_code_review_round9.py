@@ -46,7 +46,7 @@ class TestSourceUrlValidation:
         ("nonsense", "https://soundcloud.com/a/b"),
     ])
     def test_hostile_urls_are_refused(self, source, url):
-        from source_urls import is_valid_source_url
+        from search.source_urls import is_valid_source_url
         assert is_valid_source_url(source, url) is False
 
     @pytest.mark.parametrize("source,url", [
@@ -58,13 +58,13 @@ class TestSourceUrlValidation:
         ("monochrome", "monochrome://12345?isrc=GBAYE9200070"),
     ])
     def test_genuine_urls_still_work(self, source, url):
-        from source_urls import is_valid_source_url
+        from search.source_urls import is_valid_source_url
         assert is_valid_source_url(source, url) is True
 
     def test_ordinary_youtube_jobs_are_not_caught_by_the_worker_guard(self):
         """YouTube search results carry a webpage_url, so they reach the worker
         with source_url set. Refusing those would break every download."""
-        from source_urls import is_valid_source_url
+        from search.source_urls import is_valid_source_url
         for url in (
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             "https://youtu.be/dQw4w9WgXcQ",
@@ -94,7 +94,7 @@ class TestSourceUrlValidation:
             assert sources.owner_of(hostile) is None, hostile
 
     def test_validate_raises_with_a_useful_message(self):
-        from source_urls import validate_source_url
+        from search.source_urls import validate_source_url
         with pytest.raises(ValueError) as excinfo:
             validate_source_url("soundcloud", "http://127.0.0.1/")
         assert "soundcloud" in str(excinfo.value)
@@ -123,7 +123,7 @@ class TestCustomSubdirContainment:
     ])
     def test_api_boundary_refuses_escapes(self, bad):
         import pydantic
-        from models import WatchedPlaylistRequest
+        from core.models import WatchedPlaylistRequest
         with pytest.raises(pydantic.ValidationError):
             WatchedPlaylistRequest(url="https://example.com/p", custom_subdir=bad)
 
@@ -131,12 +131,12 @@ class TestCustomSubdirContainment:
     def test_settings_subdirs_refuse_escapes_too(self, bad):
         """singles/playlists/albums subdirs are user-scoped, so equally exposed."""
         import pydantic
-        from models import SettingsUpdate
+        from core.models import SettingsUpdate
         with pytest.raises(pydantic.ValidationError):
             SettingsUpdate(playlists_subdir=bad)
 
     def test_normal_values_are_untouched(self):
-        from models import WatchedPlaylistRequest, SettingsUpdate
+        from core.models import WatchedPlaylistRequest, SettingsUpdate
         assert WatchedPlaylistRequest(
             url="https://example.com/p", custom_subdir="Mixes/Rock"
         ).custom_subdir == "Mixes/Rock"
@@ -148,17 +148,17 @@ class TestCustomSubdirContainment:
     @pytest.mark.parametrize("bad", ["../../tmp/escape", "/tmp/absolute", "a/../.."])
     def test_resolver_refuses_escapes_from_stored_rows(self, bad, tmp_path):
         """Values saved before the validator existed still must not escape."""
-        from settings import _join_within_music_dir
+        from core.settings import _join_within_music_dir
         with pytest.raises(ValueError):
             _join_within_music_dir(tmp_path, bad, "Custom playlist folder")
 
     def test_resolver_allows_and_preserves_a_normal_path(self, tmp_path):
-        from settings import _join_within_music_dir
+        from core.settings import _join_within_music_dir
         assert _join_within_music_dir(tmp_path, "Mixes/Rock", "x") == tmp_path / "Mixes/Rock"
 
     def test_a_poisoned_settings_folder_falls_back_rather_than_bricking_boot(self, tmp_path, monkeypatch):
         """get_singles_dir() runs at import, so raising would stop the container."""
-        import settings
+        from core import settings
         monkeypatch.setattr(
             settings, "get_setting",
             lambda key, default="", user_id=None: (str(tmp_path) if key == "music_dir" else "../../etc"),
@@ -170,7 +170,7 @@ class TestCustomSubdirContainment:
 
     def test_a_poisoned_custom_folder_still_raises(self, tmp_path, monkeypatch):
         """That one belongs to a specific job, which should fail rather than stray."""
-        import settings
+        from core import settings
         monkeypatch.setattr(
             settings, "get_setting",
             lambda key, default="", user_id=None: str(tmp_path),
@@ -185,7 +185,7 @@ class TestCustomSubdirContainment:
 
 class TestTrashIsolation:
     def test_each_user_gets_their_own_bin(self):
-        from settings import get_trash_dir
+        from core.settings import get_trash_dir
         alice = get_trash_dir(user_id="aaaa1111")
         bob = get_trash_dir(user_id="bbbb2222")
         assert alice != bob
@@ -194,11 +194,11 @@ class TestTrashIsolation:
 
     def test_single_user_mode_keeps_the_shared_root(self):
         """No user_id means one account, so there is nobody to hide from."""
-        from settings import get_trash_dir, TRASH_ROOT
+        from core.settings import get_trash_dir, TRASH_ROOT
         assert get_trash_dir(user_id=None) == TRASH_ROOT
 
     def test_move_merges_files_without_nesting_directories(self, tmp_path):
-        from settings import _move_trash_files
+        from core.settings import _move_trash_files
         src = tmp_path / "loose"
         dst = tmp_path / "owner"
         (src / "Singles" / "Artist").mkdir(parents=True)
@@ -217,7 +217,7 @@ class TestTrashIsolation:
         the migration must not quietly filter on is_active.
         """
         root = Path(__file__).resolve().parent.parent
-        settings_src = (root / "settings.py").read_text(encoding="utf-8")
+        settings_src = (root / "core" / "settings.py").read_text(encoding="utf-8")
         body = settings_src[settings_src.index("def migrate_trash_to_per_user("):]
         body = body[:body.index("\ndef ", 1)]
         assert "FROM users" in body
@@ -226,7 +226,7 @@ class TestTrashIsolation:
         )
 
     def test_move_never_clobbers_an_existing_file(self, tmp_path):
-        from settings import _move_trash_files
+        from core.settings import _move_trash_files
         src = tmp_path / "a"
         dst = tmp_path / "b"
         src.mkdir()
@@ -243,7 +243,7 @@ class TestTrashIsolation:
 
 def test_watched_artist_duplicate_checks_are_scoped_to_the_owner():
     """An unscoped check reads the wrong user's library, or the global one."""
-    source = (Path(__file__).resolve().parent.parent / "watched_artists.py").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parent.parent / "ingest" / "watched_artists.py").read_text(encoding="utf-8")
     body = source[source.index("def refresh_watched_artist("):]
     # Comments talk about check_duplicate() too; only real calls count.
     lines = [ln for ln in body.splitlines() if not ln.lstrip().startswith("#")]
@@ -261,13 +261,13 @@ def test_watched_artist_duplicate_checks_are_scoped_to_the_owner():
 
 class TestSlskdFallbackMatching:
     def test_a_wrong_sized_namesake_is_ignored(self, tmp_path):
-        from slskd import _pick_sized_match
+        from toolkit.slskd import _pick_sized_match
         (tmp_path / "peer").mkdir()
         (tmp_path / "peer" / "01 - Intro.flac").write_bytes(b"x" * 500)
         assert _pick_sized_match(tmp_path, "01 - Intro.flac", 12345) is None
 
     def test_the_right_sized_file_is_returned(self, tmp_path):
-        from slskd import _pick_sized_match
+        from toolkit.slskd import _pick_sized_match
         target = tmp_path / "peer" / "01 - Intro.flac"
         target.parent.mkdir()
         target.write_bytes(b"x" * 1000)
@@ -275,7 +275,7 @@ class TestSlskdFallbackMatching:
 
     def test_two_equally_plausible_matches_refuse_to_guess(self, tmp_path):
         """Move mode would delete whichever one we picked, so pick neither."""
-        from slskd import _pick_sized_match, AmbiguousSlskdMatch
+        from toolkit.slskd import _pick_sized_match, AmbiguousSlskdMatch
         for peer in ("peerA", "peerB"):
             (tmp_path / peer).mkdir()
             (tmp_path / peer / "01 - Intro.flac").write_bytes(b"x" * 1000)
@@ -284,7 +284,7 @@ class TestSlskdFallbackMatching:
 
     def test_an_ambiguous_match_is_not_retried_forever(self):
         """The refusal must not look like a transient slskd wobble."""
-        from slskd import should_retry_slskd_error
+        from toolkit.slskd import should_retry_slskd_error
         message = (
             "2 files under /downloads match '01 - Intro.flac' at 1000 bytes "
             "(/downloads/a/01 - Intro.flac, /downloads/b/01 - Intro.flac). "
@@ -410,7 +410,7 @@ class TestConcurrencyGuards:
     def test_begin_acquisition_cycle_can_join_a_caller_transaction(self):
         """Needed so admission and cycle claim commit or fail together."""
         import inspect
-        import acquisition
+        from ingest import acquisition
         assert "conn" in inspect.signature(acquisition.begin_acquisition_cycle).parameters
 
 
@@ -421,27 +421,27 @@ class TestConcurrencyGuards:
 class TestAuthoritativePathValidation:
     @pytest.fixture
     def library(self, tmp_path, monkeypatch):
-        import utils
+        from core import utils
         music = tmp_path / "music"
         (music / "Singles" / "Artist").mkdir(parents=True)
         monkeypatch.setattr(utils, "get_setting", lambda key, default="", user_id=None: str(music))
         return music
 
     def test_a_genuine_library_file_is_accepted(self, library):
-        from utils import authoritative_audio_file
+        from core.utils import authoritative_audio_file
         track = library / "Singles" / "Artist" / "Track.flac"
         track.write_bytes(b"audio")
         assert authoritative_audio_file(str(track), "u1") == track
 
     def test_a_file_outside_the_library_is_refused(self, library, tmp_path):
-        from utils import authoritative_audio_file
+        from core.utils import authoritative_audio_file
         outsider = tmp_path / "elsewhere.flac"
         outsider.write_bytes(b"audio")
         assert authoritative_audio_file(str(outsider), "u1") is None
 
     def test_a_symlink_is_refused(self, library, tmp_path):
         """Swap a track for a symlink and delete/retag would follow it out."""
-        from utils import authoritative_audio_file
+        from core.utils import authoritative_audio_file
         secret = tmp_path / "secret.flac"
         secret.write_bytes(b"not yours")
         link = library / "Singles" / "Artist" / "Track.flac"
@@ -449,18 +449,18 @@ class TestAuthoritativePathValidation:
         assert authoritative_audio_file(str(link), "u1") is None
 
     def test_a_non_audio_file_is_refused(self, library):
-        from utils import authoritative_audio_file
+        from core.utils import authoritative_audio_file
         doc = library / "Singles" / "Artist" / "notes.txt"
         doc.write_text("hello")
         assert authoritative_audio_file(str(doc), "u1") is None
 
     @pytest.mark.parametrize("raw", [None, "", "relative/path.flac", "/music/gone.flac"])
     def test_junk_paths_are_refused(self, library, raw):
-        from utils import authoritative_audio_file
+        from core.utils import authoritative_audio_file
         assert authoritative_audio_file(raw, "u1") is None
 
     def test_a_directory_is_refused(self, library):
-        from utils import authoritative_audio_file
+        from core.utils import authoritative_audio_file
         assert authoritative_audio_file(str(library / "Singles"), "u1") is None
 
     def test_the_api_actually_uses_it(self):

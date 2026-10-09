@@ -11,8 +11,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
-import constants
+from core import db
+from core import constants
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ def test_replace_uses_stable_track_identity_after_job_is_cleared(
     fresh_db, tmp_path, monkeypatch
 ):
     import app
-    import utils
+    from core import utils
 
     audio = tmp_path / "music" / "The Testers" / "Wrong Take.flac"
     audio.parent.mkdir(parents=True)

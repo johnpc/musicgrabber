@@ -10,8 +10,8 @@ from fastapi import HTTPException
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import watched_playlists
-import ytdlp
+from ingest import watched_playlists
+from toolkit import ytdlp
 
 
 @pytest.mark.parametrize("user_id,personal", [("alice", "present"), ("alice", "empty"), ("alice", "missing"), (None, "missing")])
@@ -168,7 +168,7 @@ def test_ordinary_playlist_still_allows_the_cookie_fallback(tmp_path, monkeypatc
 
 
 def test_sync_writes_the_user_jar_and_leaves_the_global_one_alone(tmp_path, monkeypatch):
-    import settings
+    from core import settings
     shared = tmp_path / "cookies.txt"
     shared.write_text("everyone's cookies")
     monkeypatch.setattr(ytdlp, "COOKIES_FILE", shared)
@@ -203,7 +203,7 @@ def test_a_named_user_never_borrows_the_global_jar_when_cookies_are_required(tmp
 
 def test_resolve_rebuilds_a_user_jar_that_the_old_sync_bug_never_wrote(tmp_path, monkeypatch):
     """Upgrading must not make everyone re-export cookies they already saved."""
-    import settings
+    from core import settings
     shared = tmp_path / "cookies.txt"
     monkeypatch.setattr(ytdlp, "COOKIES_FILE", shared)
     monkeypatch.setattr(ytdlp, "_has_valid_cookie_entries", lambda _text: True)
@@ -221,7 +221,7 @@ def test_resolve_rebuilds_a_user_jar_that_the_old_sync_bug_never_wrote(tmp_path,
 def test_expired_cookies_are_cleared_from_the_scope_they_were_read_from(monkeypatch):
     """Clearing the global setting while reading the user's one bins the wrong
     cookies and leaves the expired ones exactly where they were."""
-    import settings
+    from core import settings
     cleared = []
     expired = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSID\tdead\n"
     monkeypatch.setattr(settings, "get_setting", lambda key, default="", user_id=None: expired)

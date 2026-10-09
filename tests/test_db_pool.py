@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 def _fresh_pool(monkeypatch, tmp_path, size=8):

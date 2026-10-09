@@ -23,13 +23,13 @@ from pathlib import Path
 
 import httpx
 
-from constants import (
+from core.constants import (
     SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD, TIER_LOSSY_320,
     TIMEOUT_FREEMP3CLOUD_SEARCH,
     TIMEOUT_FREEMP3CLOUD_DOWNLOAD,
     kbps_to_tier,
 )
-from scoring import score_search_result_with_breakdown, parse_duration
+from toolkit.scoring import score_search_result_with_breakdown, parse_duration
 from sources.base import Source, declared_kbps, hosts, http_alive, stream_url_preview
 
 _BASE_URL = "https://g2.freemp3cloud.com"

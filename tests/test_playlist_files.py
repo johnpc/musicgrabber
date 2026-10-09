@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import downloads
-import playlist_files as pf
+from library import playlist_files as pf
 
 
 @pytest.fixture

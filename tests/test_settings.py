@@ -9,8 +9,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
-from settings import SETTINGS_SCHEMA, get_setting_bool
+from core import db
+from core.settings import SETTINGS_SCHEMA, get_setting_bool
 
 
 EXPECTED_KEYS = [
@@ -57,7 +57,7 @@ def test_fresh_install_keeps_source_format_by_default():
 
 
 def test_search_concurrency_defaults_to_one_and_is_bounded():
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     from pydantic import ValidationError
 
     assert SETTINGS_SCHEMA["search_concurrency"]["default"] == 1
@@ -403,7 +403,7 @@ def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
 
 def test_legacy_env_var_still_drives_the_renamed_setting(tmp_path, monkeypatch):
     """A compose file written for v3 must not silently stop converting."""
-    from settings import _is_env_override
+    from core.settings import _is_env_override
 
     monkeypatch.delenv("DEFAULT_CONVERT_AUDIO", raising=False)
     monkeypatch.setenv("DEFAULT_CONVERT_TO_FLAC", "true")
@@ -520,7 +520,7 @@ _NON_WRITABLE_SETTINGS = {
 
 
 def test_every_settings_schema_key_is_writable_or_knowingly_excluded():
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     model_fields = set(SettingsUpdate.model_fields.keys())
     missing = set(SETTINGS_SCHEMA) - model_fields - _NON_WRITABLE_SETTINGS
     assert not missing, (
@@ -531,13 +531,13 @@ def test_every_settings_schema_key_is_writable_or_knowingly_excluded():
 
 def test_settings_update_model_has_no_phantom_fields():
     """A model field with no schema key can never be persisted."""
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     phantom = set(SettingsUpdate.model_fields.keys()) - set(SETTINGS_SCHEMA)
     assert not phantom, f"SettingsUpdate fields with no schema entry: {sorted(phantom)}"
 
 
 def test_replaygain_settings_are_present_and_default_off():
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     for key in ("enable_replaygain", "replaygain_replace_existing"):
         assert key in SETTINGS_SCHEMA, f"{key} missing from SETTINGS_SCHEMA"
         assert SETTINGS_SCHEMA[key]["default"] is False, f"{key} must be opt-in"

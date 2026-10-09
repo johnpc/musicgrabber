@@ -7,8 +7,8 @@ from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import watched_artists as wa
-import watched_playlists as wp
+from ingest import watched_artists as wa
+from ingest import watched_playlists as wp
 
 
 def _scheduler_db(tmp_path):

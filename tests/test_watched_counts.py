@@ -18,7 +18,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 UPSTREAM_NOW = [("Blur", "Song 2"), ("Pulp", "Common People"), ("Oasis", "Live Forever")]
@@ -38,7 +38,7 @@ def fresh_db(monkeypatch, tmp_path):
 
 def _seed(db_conn, sync_mode):
     """One playlist whose upstream has moved on, leaving two tracks behind."""
-    import watched_playlists as wp
+    from ingest import watched_playlists as wp
 
     with db_conn() as conn:
         conn.execute(
@@ -74,7 +74,7 @@ def _counts(db_conn):
 
 def _refresh(monkeypatch, upstream):
     """Run one refresh with the upstream fetch and downloading stubbed out."""
-    import watched_playlists as wp
+    from ingest import watched_playlists as wp
 
     monkeypatch.setattr(wp, "fetch_playlist_tracks", lambda *a, **kw: (list(upstream), "Britpop Chart", None))
     monkeypatch.setattr(wp, "start_bulk_import_for_tracks", lambda *a, **kw: "import01")

@@ -2,7 +2,7 @@
 
 import pytest
 
-import deezer
+from toolkit import deezer
 
 
 class _Resp:

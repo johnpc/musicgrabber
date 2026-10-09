@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import library_scans
-import utils
+from library import library_scans
+from core import utils
 
 
 def wait_until(predicate):
@@ -136,7 +136,7 @@ def test_duplicate_scan_never_blocks_and_worker_is_shared(tag_cache, monkeypatch
 def test_declines_fallback_walk_while_reconciliation_owns_the_root(tag_cache, monkeypatch):
     """The legacy tag crawl must not fight the persistent index's own walk for
     the same disk, or a big library's first build never finishes (#93)."""
-    import library_index
+    from library import library_index
 
     calls = []
 

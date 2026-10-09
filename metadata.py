@@ -16,8 +16,8 @@ from typing import Optional
 import httpx
 from mutagen.flac import FLAC
 
-import deezer
-from constants import (
+from toolkit import deezer
+from core.constants import (
     VERSION, TIMEOUT_HTTP_REQUEST, TIMEOUT_FPCALC,
     ACOUSTID_MIN_SCORE, MIN_SONG_DURATION_SECS,
     MB_ARTIST_SEARCH_LIMIT, TIMEOUT_MUSICBRAINZ_ARTIST,
@@ -26,12 +26,12 @@ from constants import (
     MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES,
     DEEZER_METADATA_MATCH_FLOOR, DEEZER_METADATA_SEARCH_LIMIT,
 )
-from matching import (
+from toolkit.matching import (
     compute_match_confidence, query_requests_variant, _HEAVY_VERSION_KEYWORDS,
     similarity, clean_title, clean_artist, is_junk_artist,
 )
-from settings import get_setting, get_setting_bool
-from utils import set_file_permissions
+from core.settings import get_setting, get_setting_bool
+from core.utils import set_file_permissions
 
 
 class MusicBrainzUnavailable(Exception):

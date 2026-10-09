@@ -7,7 +7,7 @@ import threading
 import time as real_time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import servicecheck
+from search import servicecheck
 
 
 def setup_function():

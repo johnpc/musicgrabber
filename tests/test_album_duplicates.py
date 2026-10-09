@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import albums
+from ingest import albums
 
 
 def _album_root(monkeypatch, tmp_path: Path) -> Path:

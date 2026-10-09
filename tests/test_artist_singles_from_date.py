@@ -25,7 +25,7 @@ _LATER_DATE = "2099-06-30"
 
 def _import_models_or_skip():
     try:
-        import models
+        from core import models
     except ModuleNotFoundError as exc:
         pytest.skip(f"models dependencies unavailable: {exc.name}")
     return models

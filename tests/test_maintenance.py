@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def fresh_db(monkeypatch, tmp_path):
 def spawned(monkeypatch):
     """Catch worker spawns instead of letting them run."""
     calls = []
-    import utils
+    from core import utils
     monkeypatch.setattr(utils, "spawn_daemon_thread", lambda fn, *a, **k: calls.append(a[0] if a else None))
     return calls
 

@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def test_albums_only_follow_never_asks_musicbrainz_for_singles(fresh_db, monkeyp
     because MusicBrainz allows one request a second and wasting them on an
     answer nobody wants is just rude.
     """
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1, watch_singles=0)
 
@@ -96,7 +96,7 @@ def test_albums_only_follow_never_asks_musicbrainz_for_singles(fresh_db, monkeyp
 
 def test_singles_follow_still_fetches_singles(fresh_db, monkeypatch):
     """The other half of the same coin: watch_singles=1 behaves exactly as before."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=0, watch_singles=1)
 
@@ -120,7 +120,7 @@ def test_albums_only_refresh_leaves_existing_single_counts_alone(fresh_db, monke
     """Switching an artist to albums-only must not wipe the singles they already
     have tracked. The tracks stay in the table and the count keeps counting them,
     it just stops growing."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1, watch_singles=0)
     with fresh_db() as conn:

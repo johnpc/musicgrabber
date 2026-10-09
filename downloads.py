@@ -24,7 +24,7 @@ from typing import Optional
 
 import httpx
 
-from constants import (
+from core.constants import (
     AUDIO_EXTENSIONS,
     MUSIC_DIR,
     STAGING_DIR_NAME,
@@ -43,20 +43,20 @@ from constants import (
     SEARCH_SLOT_WAIT_AUTOMATED,
 )
 from coverart import fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art, _fetch_caa_cover
-from db import db_conn, log_match_mismatch, get_album_track_lock, complete_album_track_lock
+from core.db import db_conn, log_match_mismatch, get_album_track_lock, complete_album_track_lock
 from metadata import (
     lookup_metadata, lookup_musicbrainz_by_isrc, fetch_lyrics, save_lyrics_file,
     apply_metadata_to_file, read_existing_track_number, verify_recording,
     apply_replaygain_tags, read_replaygain_tags, read_artist_title,
     parse_reject_keywords, title_has_version_annotation, release_group_of,
 )
-from notifications import failure_notices_held, send_notification
-from settings import get_setting, get_setting_bool, get_setting_int, get_singles_dir, get_download_dir, get_playlists_dir, get_albums_dir, resolve_custom_subdir
-from slskd import (
+from core.notifications import failure_notices_held, send_notification
+from core.settings import get_setting, get_setting_bool, get_setting_int, get_singles_dir, get_download_dir, get_playlists_dir, get_albums_dir, resolve_custom_subdir
+from toolkit.slskd import (
     download_from_slskd, extract_track_info_from_path,
     search_slskd, should_retry_slskd_error,
 )
-from utils import (
+from core.utils import (
     sanitize_filename,
     cap_filename_stem,
     sanitize_playlist_name,
@@ -70,15 +70,15 @@ from utils import (
     artist_credit_match_score,
     artist_credits_match,
 )
-import library_index
+from library import library_index
 import sources
-from source_urls import is_valid_source_url
-from ytdlp import (
+from search.source_urls import is_valid_source_url
+from toolkit.ytdlp import (
     _ytdlp_base_args, _is_ytdlp_403, _note_cookie_failure,
     is_personalised_youtube_playlist, resolve_cookie_file,
     run_ytdlp_with_retries,
 )
-from acquisition import (
+from ingest.acquisition import (
     finish_acquisition_attempt,
     finish_acquisition_cycle,
     rank_automatic_candidates,
@@ -845,7 +845,7 @@ def _note_blacklist_entry(
                     )
             conn.commit()
         try:
-            from search import clear_automated_search_cache
+            from search.engine import clear_automated_search_cache
             clear_automated_search_cache()
         except Exception:
             pass
@@ -1049,7 +1049,7 @@ def _find_alternate_search_candidate(
         if not search_sources:
             return None
     try:
-        from search import search_all, log_ranked_results
+        from search.engine import search_all, log_ranked_results
         if search_sources is None:
             search_sources = sorted(set(sources.SOURCES) - exclude_sources)
             if not search_sources:
@@ -1332,7 +1332,7 @@ def check_navidrome_duplicate(artist: str, title: str, user_id: str | None = Non
     or None if not found / check is disabled / Navidrome is unreachable.
     Silently swallows all errors  -  this is a best-effort check, not a blocker.
     """
-    from settings import get_setting_bool
+    from core.settings import get_setting_bool
     if not get_setting_bool("navidrome_dupe_check", True, user_id=user_id):
         return None
 
@@ -2083,7 +2083,7 @@ def _complete_if_existing_album_track(
     if not (album_ctx.get("override_dir") and album_artist and album_name and track_title):
         return False
     try:
-        from albums import find_existing_album_track
+        from ingest.albums import find_existing_album_track
         existing = find_existing_album_track(
             album_artist,
             album_name,
@@ -5026,7 +5026,7 @@ def _maybe_mark_source_unhealthy(source_id: str, dl_exc: Exception) -> None:
         print(f"{registered.label}: track unavailable but the source re-checked healthy, not parking it ({dl_exc})")
         return
     try:
-        from servicecheck import mark_unhealthy
+        from search.servicecheck import mark_unhealthy
         mark_unhealthy(source_id, reason or str(dl_exc))
     except Exception as health_exc:
         print(f"servicecheck mark_unhealthy failed: {health_exc}")

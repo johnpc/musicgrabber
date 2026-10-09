@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from slskd import parse_slskd_path, extract_track_info_from_path
+from toolkit.slskd import parse_slskd_path, extract_track_info_from_path
 
 
 # The five that came back top of a real search, with what each one is really about.

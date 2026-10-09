@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import downloads
 import metadata
-from constants import REPLAYGAIN_REFERENCE_LUFS
+from core.constants import REPLAYGAIN_REFERENCE_LUFS
 
 
 def _tone(path: Path, freq: int = 440, gain_db: float = -12.0, seconds: float = 4.0) -> None:

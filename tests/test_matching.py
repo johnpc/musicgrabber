@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from matching import (
+from toolkit.matching import (
     clean_artist,
     clean_title,
     compute_match_confidence,

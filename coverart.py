@@ -13,13 +13,13 @@ from pathlib import Path
 
 import httpx
 
-import deezer
-from constants import (
+from toolkit import deezer
+from core.constants import (
     COVER_ART_TIMEOUT,
     ITUNES_SEARCH_URL,
     TIMEOUT_HTTP_REQUEST,
 )
-from utils import set_file_permissions
+from core.utils import set_file_permissions
 
 
 # ── Thread-safe caches ──────────────────────────────────────────────────
@@ -310,7 +310,7 @@ def _get_album_release_mbid(job_id: str) -> str | None:
         return None
 
     # Import here to avoid circular dependency
-    from db import db_conn
+    from core.db import db_conn
 
     # Check job-level album context first
     try:

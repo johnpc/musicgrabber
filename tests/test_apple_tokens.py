@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import apple
+from platforms import apple
 
 
 def test_auth_headers_send_both_spellings():

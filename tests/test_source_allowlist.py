@@ -7,9 +7,9 @@ from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import constants
+from core import constants
 import downloads
-import search
+from search import engine as search
 from source_fakes import like
 
 

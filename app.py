@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 
-from constants import (
+from core.constants import (
     VERSION, MUSIC_DIR, DB_PATH, COOKIES_FILE, ROOT_PATH,
     TIMEOUT_YTDLP_INFO,
     TIMEOUT_SLSKD_SEARCH,
@@ -35,18 +35,18 @@ from constants import (
     SEARCH_SLOT_WAIT_INTERACTIVE,
     SEARCH_SLOT_WAIT_AUTOMATED,
 )
-from db import (
+from core.db import (
     db_conn, init_db, start_stale_job_monitor, cleanup_stale_jobs,
     cleanup_old_search_logs, upsert_album_track_lock, save_search_decision,
     reconcile_deleted_library_files,
 )
-from settings import (
+from core.settings import (
     get_setting, get_setting_bool, set_setting, set_user_setting, get_singles_dir, get_playlists_dir,
     get_albums_dir, migrate_trash_to_per_user,
     SETTINGS_SCHEMA, SENSITIVE_SETTINGS, USER_SETTINGS_KEYS, _get_typed_setting, _is_env_override,
 )
-from source_urls import validate_source_url
-from models import (
+from search.source_urls import validate_source_url
+from core.models import (
     SearchRequest, DownloadRequest, PlaylistFetchRequest, AlbumTrackRepairRequest,
     AsyncBulkImportRequest, WatchedPlaylistRequest, WatchedPlaylistUpdate,
     WatchedArtistRequest, WatchedArtistUpdate,
@@ -62,28 +62,28 @@ from models import (
     LongformDetectRequest, LongformSplitRequest,
     M3uSaveRequest, M3uCreateRequest, LibraryMatchRequest,
 )
-from middleware import AuthMiddleware, invalidate_users_cache
-from auth import (
+from core.middleware import AuthMiddleware, invalidate_users_cache
+from core.auth import (
     verify_password, create_session, delete_session, get_user_by_username,
     get_user_by_id, list_users, create_user, update_password, delete_user,
     clear_failed_login, create_download_token, create_stream_token, is_login_allowed,
     password_hash_for_timing, record_failed_login,
 )
-from ytdlp import (
+from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
     _is_ytdlp_403,
     get_cookies_expiry, youtube_watch_url,
 )
-from scoring import parse_duration, _parse_query_artist_title
-from search import (
+from toolkit.scoring import parse_duration, _parse_query_artist_title
+from search.engine import (
     search_source, search_all, _search_all_events, get_available_sources,
     clear_automated_search_cache, project_search_result,
     SourceSearchBusy,
 )
-from library_scans import snapshots, scan_playlists, scan_storage
-import servicecheck
+from library.library_scans import snapshots, scan_playlists, scan_storage
+from search import servicecheck
 import sources
-from slskd import slskd_enabled, slskd_handle, search_slskd
+from toolkit.slskd import slskd_enabled, slskd_handle, search_slskd
 from downloads import (
     process_acquisition_cycle, process_download, process_playlist_download,
     process_slskd_download,
@@ -93,7 +93,7 @@ from downloads import (
     check_navidrome_duplicate, check_lidarr_duplicate,
     get_job_source_allowlist, verify_downloaded_audio,
 )
-from acquisition import (
+from ingest.acquisition import (
     acquisition_candidate_summary,
     attach_job_to_acquisition,
     begin_acquisition_cycle,
@@ -103,22 +103,22 @@ from acquisition import (
     rank_automatic_candidates,
     stored_rescue_candidates,
 )
-from bulk_import import (
+from ingest.bulk_import import (
     clean_bulk_import_line,
     start_bulk_import_for_tracks,
     process_bulk_import_worker,
     request_bulk_import_cancellation,
 )
-from watched_playlists import (
+from ingest.watched_playlists import (
     detect_playlist_platform, fetch_playlist_tracks, refresh_watched_playlist,
     fetch_listenbrainz_createdfor, start_scheduler, wake_scheduler,
 )
-from watched_artists import refresh_watched_artist, start_artist_scheduler, wake_artist_scheduler, seed_artist_albums
-import discovery
-import library_index
-import playlist_files
-from library_index import start_library_index_scheduler
-from upgrades import (
+from ingest.watched_artists import refresh_watched_artist, start_artist_scheduler, wake_artist_scheduler, seed_artist_albums
+from library import discovery
+from library import library_index
+from library import playlist_files
+from library.library_index import start_library_index_scheduler
+from library.upgrades import (
     start_upgrade_scheduler, run_scan_all,
     get_candidates_page, search_candidate, dismiss_candidate,
     perform_upgrade, perform_upgrade_all, get_upgrade_all_progress,
@@ -126,7 +126,7 @@ from upgrades import (
     list_quarantine, restore_from_quarantine, delete_quarantine_entry,
     delete_orphaned_quarantine_file,
 )
-from audio_provenance import (
+from library.audio_provenance import (
     get_audit_export,
     get_audit_files,
     get_audit_status,
@@ -138,8 +138,8 @@ from metadata import (
     apply_metadata_to_file, guess_musicbrainz_tags, MusicBrainzUnavailable,
     parse_musicbrainz_release_url, fetch_release_summary, search_release_groups,
 )
-from album_urls import resolve_album_url
-from albums import (
+from ingest.album_urls import resolve_album_url
+from ingest.albums import (
     album_audio_file_count,
     album_track_status,
     resolve_album_track_repair, album_repair_files,
@@ -149,11 +149,11 @@ from albums import (
     AlbumTracklistUnavailable,
     _normalise_album_match_text,
 )
-from utils import authoritative_audio_file, hash_track, is_valid_youtube_id, iter_library_audio_files, sanitize_filename, sanitize_playlist_name, set_file_permissions, spawn_daemon_thread, subsonic_auth_params
+from core.utils import authoritative_audio_file, hash_track, is_valid_youtube_id, iter_library_audio_files, sanitize_filename, sanitize_playlist_name, set_file_permissions, spawn_daemon_thread, subsonic_auth_params
 from coverart import fetch_cover_art_url
-from notifications import send_test_email
-from updates import get_update_status
-from longform_split import (
+from core.notifications import send_test_email
+from core.updates import get_update_status
+from ingest.longform_split import (
     detect_longform_candidate, validate_segments, create_longform_split, cancel_longform_split,
 )
 
@@ -2947,7 +2947,7 @@ def download_job_file(job_id: str, http_request: Request):
     if not title:
         raise HTTPException(status_code=404, detail="Job has no title")
 
-    from utils import check_duplicate, sanitize_filename
+    from core.utils import check_duplicate, sanitize_filename
 
     # Prefer the job's authoritative final path, then the older watched-row path.
     file_path = authoritative_audio_file(job.get("final_path"), user_id)
@@ -2998,7 +2998,7 @@ def stream_job_file(job_id: str, http_request: Request):
     if not title:
         raise HTTPException(status_code=404, detail="Job has no title")
 
-    from utils import check_duplicate
+    from core.utils import check_duplicate
 
     file_path = authoritative_audio_file(job.get("final_path"), user_id)
     if file_path is None:
@@ -3605,7 +3605,7 @@ def delete_job_file(job_id: str, http_request: Request):
     if not artist or not title:
         raise HTTPException(status_code=400, detail="Job has no artist/title metadata")
 
-    from utils import check_duplicate, move_to_trash
+    from core.utils import check_duplicate, move_to_trash
     existing = authoritative_audio_file(job.get("final_path"), user_id)
     if existing is None:
         existing = check_duplicate(artist, title, user_id=user_id)
@@ -3743,7 +3743,7 @@ def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
         raise HTTPException(status_code=400, detail="Job has no artist/title metadata")
 
     # Resolve the file on disk, same priority order as delete_job_file
-    from utils import check_duplicate
+    from core.utils import check_duplicate
     file_path = authoritative_audio_file(job.get("final_path"), user_id)
     for rp_row in (rp_playlist, rp_artist):
         if file_path is not None:
@@ -3873,7 +3873,7 @@ def get_job_musicbrainz_guess(job_id: str, artist: str, title: str, http_request
     if row["file_deleted"]:
         raise HTTPException(status_code=400, detail="File has been deleted")
 
-    from utils import check_duplicate
+    from core.utils import check_duplicate
 
     file_path = authoritative_audio_file(row["final_path"], user_id)
     if file_path is None:
@@ -3960,7 +3960,7 @@ def cleanup_jobs(
 @app.get("/api/trash")
 def list_trash(http_request: Request):
     """List all files sitting in the trash bin."""
-    from settings import get_trash_dir
+    from core.settings import get_trash_dir
     user_id = http_request.state.user_id
     trash_dir = get_trash_dir(user_id=user_id)
     if not trash_dir.exists():
@@ -4006,7 +4006,7 @@ def list_trash(http_request: Request):
 @app.get("/api/trash/stream")
 def stream_trash_file(http_request: Request, path: str = ""):
     """Stream a trashed audio file for in-browser playback. Have a listen before you decide."""
-    from settings import get_trash_dir
+    from core.settings import get_trash_dir
     user_id = http_request.state.user_id
     if not path:
         raise HTTPException(status_code=400, detail="No path specified")
@@ -4071,8 +4071,8 @@ def _complete_restored_failed_job(
 @app.post("/api/trash/restore")
 def restore_trash_file(http_request: Request, path: str = ""):
     """Restore a specific file from the trash to its original library location."""
-    from utils import restore_from_trash
-    from settings import get_trash_dir
+    from core.utils import restore_from_trash
+    from core.settings import get_trash_dir
     user_id = http_request.state.user_id
     if not path:
         raise HTTPException(status_code=400, detail="No path specified")
@@ -4147,7 +4147,7 @@ def empty_trash(http_request: Request):
     you cannot empty is a bin with a lock on the lid. Same trust model as
     /api/trash/file, which has always let you bin your own one at a time.
     """
-    from settings import get_trash_dir
+    from core.settings import get_trash_dir
     import shutil
     user_id = http_request.state.user_id
     trash_dir = get_trash_dir(user_id=user_id)
@@ -4162,7 +4162,7 @@ def empty_trash(http_request: Request):
 @app.delete("/api/trash/file")
 def delete_trash_file(http_request: Request, path: str = ""):
     """Permanently delete a single file from the trash. Truly gone this time."""
-    from settings import get_trash_dir
+    from core.settings import get_trash_dir
     user_id = http_request.state.user_id
     if not path:
         raise HTTPException(status_code=400, detail="No path specified")
@@ -4876,7 +4876,7 @@ def list_playlist_orphans(http_request: Request):
     Mirror-mode removals leave files behind by design; this rounds them up so the
     user can decide whether to rehome them in Singles. Read-only; nothing moves.
     """
-    from watched_playlists import find_orphaned_playlist_files
+    from ingest.watched_playlists import find_orphaned_playlist_files
     return {"orphans": find_orphaned_playlist_files(_scoped_playlist_dicts(http_request))}
 
 
@@ -4889,7 +4889,7 @@ def move_playlist_orphans(request: OrphanMoveRequest, http_request: Request):
     """
     if not request.files:
         raise HTTPException(status_code=400, detail="No files given")
-    from watched_playlists import move_orphans_to_singles
+    from ingest.watched_playlists import move_orphans_to_singles
     return move_orphans_to_singles(request.files, _scoped_playlist_dicts(http_request))
 
 
@@ -5191,7 +5191,7 @@ def delete_watched_playlist_track_file(
     if not artist or not title:
         raise HTTPException(status_code=400, detail="Track has no artist/title metadata")
 
-    from utils import check_duplicate, move_to_trash
+    from core.utils import check_duplicate, move_to_trash
 
     existing = authoritative_audio_file(track["resolved_path"], user_id)
     if existing is None:
@@ -6549,12 +6549,12 @@ def albums_repair_track(body: AlbumTrackRepairRequest, request: Request):
         conn.execute("BEGIN IMMEDIATE")
         _ensure_album_repair_idle(conn, context["override_dir"])
         if files:
-            from settings import get_trash_dir
+            from core.settings import get_trash_dir
             music_root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
             trash_path = get_trash_dir(user_id=user_id) / files[0].relative_to(music_root)
             if trash_path.exists() or trash_path.with_suffix(".lrc").exists():
                 raise HTTPException(status_code=409, detail="An earlier copy is already in Trash; restore or remove it before replacing this track again")
-            from utils import move_to_trash
+            from core.utils import move_to_trash
             if move_to_trash(files[0], user_id=user_id) is None:
                 raise HTTPException(status_code=500, detail="Could not move the current copy to Trash; no replacement was prepared")
             conn.execute("UPDATE jobs SET file_deleted = 1 WHERE final_path = ? AND user_id IS ?", (str(files[0]), user_id))

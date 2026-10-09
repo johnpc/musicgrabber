@@ -19,9 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import library_index
-import upgrades
-from upgrades import (
+from library import library_index
+from library import upgrades
+from library.upgrades import (
     tier_of,
     target_tier,
     upgrade_output_profile,

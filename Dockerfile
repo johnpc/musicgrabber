@@ -92,8 +92,16 @@ RUN ARCH=$(dpkg --print-architecture) && \
 WORKDIR /app
 
 # Copy application files
+# One COPY per package: COPY of a directory copies its contents, so naming
+# several on one line would tip them all into /app in a heap.
 COPY *.py /app/
+COPY core /app/core/
+COPY toolkit /app/toolkit/
 COPY sources /app/sources/
+COPY search /app/search/
+COPY platforms /app/platforms/
+COPY library /app/library/
+COPY ingest /app/ingest/
 COPY static /app/static/
 COPY entrypoint.sh /app/
 

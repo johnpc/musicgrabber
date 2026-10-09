@@ -8,13 +8,13 @@ preview out of a site that prefers HLS.
 
 import json
 
-from constants import (
+from core.constants import (
     SEARCH_MAX_PER_SOURCE_SOUNDCLOUD, TIER_LOSSY_192, TIMEOUT_YTDLP_SEARCH,
     SOUNDCLOUD_SEARCH_MULTIPLIER, SOUNDCLOUD_SEARCH_MIN_FETCH,
 )
-from scoring import parse_duration, score_search_result_with_breakdown
+from toolkit.scoring import parse_duration, score_search_result_with_breakdown
 from sources.base import Source, hosts, http_alive
-from ytdlp import run_ytdlp_with_retries, stream_url
+from toolkit.ytdlp import run_ytdlp_with_retries, stream_url
 
 owns_soundcloud_url = hosts("soundcloud.com", "snd.sc")
 

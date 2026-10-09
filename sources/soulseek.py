@@ -8,12 +8,12 @@ Opt-in: off by default, and it needs a working slskd to talk to.
 
 import hashlib
 
-from constants import (
+from core.constants import (
     SEARCH_MAX_PER_SOURCE_SOULSEEK, SLSKD_EMPTY_RETRY_DELAY, TIMEOUT_SLSKD_SEARCH,
     TIER_LOSSLESS, TIER_LOSSY_320, kbps_to_tier,
 )
-from scoring import parse_duration
-from slskd import get_slskd_token, resolve_album_folder, search_slskd, slskd_enabled, slskd_handle
+from toolkit.scoring import parse_duration
+from toolkit.slskd import get_slskd_token, resolve_album_folder, search_slskd, slskd_enabled, slskd_handle
 from sources.base import Source, declared_kbps, scheme
 
 

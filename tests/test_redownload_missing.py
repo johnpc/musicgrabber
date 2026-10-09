@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 UPSTREAM = [("Blur", "Song 2"), ("Pulp", "Common People")]
@@ -40,7 +40,7 @@ def fresh_db(monkeypatch, tmp_path):
 @pytest.fixture
 def redownload_setting(fresh_db, monkeypatch):
     """Set redownload_missing_files in the throwaway DB, env var out of the way."""
-    import settings
+    from core import settings
 
     monkeypatch.delenv("REDOWNLOAD_MISSING_FILES", raising=False)
 
@@ -55,7 +55,7 @@ def redownload_setting(fresh_db, monkeypatch):
 
 def _seed_playlist(db_conn):
     """One playlist whose tracks are all marked downloaded, paths and all."""
-    import watched_playlists as wp
+    from ingest import watched_playlists as wp
 
     with db_conn() as conn:
         conn.execute(
@@ -74,7 +74,7 @@ def _seed_playlist(db_conn):
 
 def _refresh_playlist(monkeypatch, found):
     """One refresh with upstream and downloading stubbed; `found` fakes the disk."""
-    import watched_playlists as wp
+    from ingest import watched_playlists as wp
 
     queued = []
     monkeypatch.setattr(wp, "fetch_playlist_tracks", lambda *a, **kw: (list(UPSTREAM), "Britpop Chart", None))
@@ -148,7 +148,7 @@ def test_disabling_does_not_block_genuinely_new_tracks(fresh_db, monkeypatch, re
     _seed_playlist(fresh_db)
     newcomer = ("Oasis", "Live Forever")
 
-    import watched_playlists as wp
+    from ingest import watched_playlists as wp
     queued = []
     monkeypatch.setattr(wp, "fetch_playlist_tracks",
                         lambda *a, **kw: (list(UPSTREAM) + [newcomer], "Britpop Chart", None))
@@ -195,7 +195,7 @@ def test_playlist_can_opt_back_into_redownloads(fresh_db, monkeypatch, redownloa
 def test_append_history_is_included_in_unresolved_count(fresh_db, monkeypatch, redownload_setting):
     redownload_setting(False)
     _seed_playlist(fresh_db)
-    import watched_playlists as wp
+    from ingest import watched_playlists as wp
     with fresh_db() as conn:
         conn.execute(
             """INSERT INTO watched_playlist_tracks
@@ -215,7 +215,7 @@ def test_append_history_is_included_in_unresolved_count(fresh_db, monkeypatch, r
 
 
 def _seed_artist(db_conn):
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     with db_conn() as conn:
         conn.execute(
@@ -232,7 +232,7 @@ def _seed_artist(db_conn):
 
 
 def _refresh_artist(monkeypatch):
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     queued = []
     monkeypatch.setattr(wa, "fetch_artist_singles",

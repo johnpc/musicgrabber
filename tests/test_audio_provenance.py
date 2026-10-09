@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import audio_provenance as audit
-from audio_probe import probe_file
+from library import audio_provenance as audit
+from library.audio_probe import probe_file
 
 
 def _info(codec, **extra):

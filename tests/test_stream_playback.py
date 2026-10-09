@@ -10,7 +10,7 @@ away from every other endpoint.
 import pytest
 import requests
 
-import middleware
+from core import middleware
 
 
 # ---------------------------------------------------------------------------

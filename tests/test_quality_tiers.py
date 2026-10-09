@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from constants import (
+from core.constants import (
     TIER_UNKNOWN, TIER_LOSSY_128, TIER_LOSSY_192, TIER_LOSSY_256,
     TIER_LOSSY_320, TIER_LOSSLESS, kbps_to_tier,
 )
@@ -19,7 +19,7 @@ from constants import (
 
 def _import_search_or_skip():
     try:
-        import search
+        from search import engine as search
     except ModuleNotFoundError as exc:
         pytest.skip(f"search module dependencies unavailable: {exc.name}")
     return search
@@ -109,7 +109,7 @@ def test_kbps_to_tier_boundaries():
 def test_upgrades_still_uses_the_shared_tier_scale():
     """The scale moved to constants.py; upgrades must not have its own copy."""
     try:
-        import upgrades
+        from library import upgrades
     except ModuleNotFoundError as exc:
         pytest.skip(f"upgrades dependencies unavailable: {exc.name}")
     assert upgrades.TIER_LOSSLESS == TIER_LOSSLESS

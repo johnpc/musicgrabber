@@ -7,6 +7,7 @@ offline. The fixtures below are trimmed from real responses (U2's "Achtung
 Baby" on Tidal, a Beatport release page), keeping the bits each parser reads.
 """
 
+import importlib
 import json
 import os
 import sys
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_or_skip(name):
     try:
-        return __import__(name)
+        return importlib.import_module(name)
     except ModuleNotFoundError as exc:
         pytest.skip(f"{name} dependencies unavailable: {exc.name}")
 
@@ -45,7 +46,7 @@ _TIDAL_ALBUM_HTML = """
 
 
 def test_tidal_album_embed_yields_artist_and_album(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     monkeypatch.setattr(tidal, "_fetch_html", lambda url: _TIDAL_ALBUM_HTML)
 
     info = tidal.fetch_tidal_album_info("77640617")
@@ -55,7 +56,7 @@ def test_tidal_album_embed_yields_artist_and_album(monkeypatch):
 def test_tidal_album_embed_uses_the_album_endpoint(monkeypatch):
     """Albums live at /albums/<id>, not the /playlists/<uuid> the playlist
     fetcher uses; getting this wrong is a silent 404."""
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     seen = {}
 
     def _fake_fetch(url):
@@ -68,7 +69,7 @@ def test_tidal_album_embed_uses_the_album_endpoint(monkeypatch):
 
 
 def test_tidal_album_embed_survives_markup_it_cannot_read(monkeypatch):
-    tidal = _import_or_skip("tidal")
+    tidal = _import_or_skip("platforms.tidal")
     monkeypatch.setattr(tidal, "_fetch_html", lambda url: "<html><body>nothing here</body></html>")
 
     assert tidal.fetch_tidal_album_info("77640617") == {"artist": None, "album": None}
@@ -106,7 +107,7 @@ _BEATPORT_QUERIES = [
 
 
 def test_beatport_release_yields_artist_and_album(monkeypatch):
-    beatport = _import_or_skip("beatport")
+    beatport = _import_or_skip("platforms.beatport")
     monkeypatch.setattr(beatport, "_fetch_html", lambda url: _beatport_html(_BEATPORT_QUERIES))
 
     info = beatport.fetch_beatport_release_info("https://www.beatport.com/release/x/6959796")
@@ -117,7 +118,7 @@ def test_beatport_release_ignores_the_recommendations_block(monkeypatch):
     """The regression this reader exists for: the generic tree-walk used by the
     chart scraper hoovers up the "you might also like" rail, which turned a
     one-track single into a 37-track album by half the label's roster."""
-    beatport = _import_or_skip("beatport")
+    beatport = _import_or_skip("platforms.beatport")
     # Recommendations first, so a lazy "take the first release-ish thing" would trip.
     monkeypatch.setattr(
         beatport, "_fetch_html",
@@ -135,7 +136,7 @@ def test_beatport_release_ignores_the_recommendations_block(monkeypatch):
     '<html><script id="__NEXT_DATA__">{"props":{}}</script></html>',
 ])
 def test_beatport_release_survives_pages_it_cannot_read(monkeypatch, html):
-    beatport = _import_or_skip("beatport")
+    beatport = _import_or_skip("platforms.beatport")
     monkeypatch.setattr(beatport, "_fetch_html", lambda url: html)
 
     assert beatport.fetch_beatport_release_info(

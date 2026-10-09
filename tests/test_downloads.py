@@ -535,7 +535,7 @@ def _stand_in_source(monkeypatch, health):
 
 
 def _record_parking(monkeypatch):
-    import servicecheck
+    from search import servicecheck
     calls = []
     monkeypatch.setattr(servicecheck, "mark_unhealthy", lambda *a, **k: calls.append((a, k)))
     return calls
@@ -1609,7 +1609,7 @@ def test_sweep_staging_dirs_clears_abandoned_sandboxes(tmp_path, monkeypatch):
 
 def test_staging_dir_name_is_excluded_from_library_scans():
     """A hidden working folder inside the music root must not show up as library."""
-    from constants import EXCLUDED_SCAN_DIR_NAMES, STAGING_DIR_NAME
+    from core.constants import EXCLUDED_SCAN_DIR_NAMES, STAGING_DIR_NAME
     assert STAGING_DIR_NAME in EXCLUDED_SCAN_DIR_NAMES
 
 
@@ -1744,7 +1744,7 @@ def test_other_url_backed_sources_still_get_no_youtube_cookies():
 def test_download_command_carries_cookies_for_a_youtube_source_url(tmp_path, monkeypatch):
     """End to end on the command builder, which is what actually runs."""
     import downloads
-    import ytdlp
+    from toolkit import ytdlp
 
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", **kw: default)
 
@@ -1773,7 +1773,7 @@ def test_download_command_carries_cookies_for_a_youtube_source_url(tmp_path, mon
 def test_per_user_cookie_file_is_actually_reached(tmp_path, monkeypatch):
     """user_id was in scope at every call site and passed at none of them."""
     import downloads
-    import ytdlp
+    from toolkit import ytdlp
 
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", **kw: default)
 
@@ -2025,8 +2025,8 @@ def bulk_playlist_db(monkeypatch, tmp_path):
     import queue
     import threading
     downloads = _import_downloads_or_skip()
-    import constants
-    import db
+    from core import constants
+    from core import db
 
     monkeypatch.setenv("MUSIC_DIR", str(tmp_path / "music"))
     monkeypatch.setattr(constants, "DB_PATH", tmp_path / "bulk-m3u.db")

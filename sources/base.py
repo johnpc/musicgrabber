@@ -21,8 +21,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from constants import SERVICECHECK_TIMEOUT
-from settings import get_setting_bool
+from core.constants import SERVICECHECK_TIMEOUT
+from core.settings import get_setting_bool
 
 # How the bytes arrive. The pipelines themselves live in downloads.py, because
 # everything after the bytes land (integrity, metadata, tagging, filing) is

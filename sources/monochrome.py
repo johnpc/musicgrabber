@@ -29,14 +29,14 @@ from urllib.parse import urlencode, urlparse, parse_qs
 
 import httpx
 
-import deezer
-from constants import (
+from toolkit import deezer
+from core.constants import (
     SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD,
 )
-from matching import compute_match_confidence
-from settings import get_setting_bool
-from scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
+from toolkit.matching import compute_match_confidence
+from core.settings import get_setting_bool
+from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
 from sources.base import Source, scheme
 
 # ISRC: two-letter country, three alphanumeric registrant, two-digit year,
@@ -72,7 +72,7 @@ def download_leg_healthy() -> tuple[bool, str]:
     One small live search against the tracks API, the route that serves
     Monochrome downloads, then the first megabyte of the FLAC it found.
     """
-    from monochrome_tracks import health as tracks_health
+    from toolkit.monochrome_tracks import health as tracks_health
     return tracks_health()
 
 
@@ -155,7 +155,7 @@ def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None
     (None, True) means the API could not be asked, so absence proves nothing.
     """
     try:
-        from monochrome_tracks import find_track
+        from toolkit.monochrome_tracks import find_track
         return find_track(isrc, artist, title), False
     except Exception as exc:
         print(f"Monochrome: tracks API ISRC lookup failed for {isrc}: {exc}")
@@ -260,7 +260,7 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
     relevance_score = 1000 + bonus
     score_breakdown = ["via=isrc-direct", f"source_quality=+{bonus}"]
 
-    from monochrome_tracks import track_id
+    from toolkit.monochrome_tracks import track_id
     return _build_monochrome_result(
         track_id=track_id(track),
         isrc=isrc,
@@ -617,7 +617,7 @@ def _tracks_search_leg(query: str, limit: int) -> list[dict]:
     which is all it ever serves.
     """
     try:
-        from monochrome_tracks import search_tracks, track_id
+        from toolkit.monochrome_tracks import search_tracks, track_id
         raw_items = search_tracks(query, limit * 2)
     except Exception as exc:
         print(f"Monochrome: tracks API search leg errored: {exc}")
@@ -767,7 +767,7 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
             _note(leg, False, "no title to search by, so this route was not tried")
             return ""
         try:
-            from monochrome_tracks import resolve_stream_url
+            from toolkit.monochrome_tracks import resolve_stream_url
             url = resolve_stream_url(isrc, artist_hint, title_hint) or ""
         except Exception as exc:
             print(f"Monochrome: tracks API errored for ISRC {isrc}: {exc}")
@@ -902,7 +902,7 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
     Returns a dict of {success, message, hint, elapsed, steps[]} where each step
     is {name, status: ok|warn|fail|skip, detail}.
     """
-    from constants import MONOCHROME_TEST_QUERY
+    from core.constants import MONOCHROME_TEST_QUERY
 
     if not _diagnostic_lock.acquire(blocking=False):
         return {
@@ -945,7 +945,7 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
             add("Monochrome source", "ok", "Enabled in Search Sources")
 
         # ---- 2. Can we reach the tracks API at all --------------------------
-        from monochrome_tracks import health as tracks_health
+        from toolkit.monochrome_tracks import health as tracks_health
         probe_started = time.monotonic()
         tracks_ok, tracks_detail = tracks_health()
         add("Tracks API reachable", "ok" if tracks_ok else "fail",
