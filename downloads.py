@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unicodedata
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -3946,6 +3947,500 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
     return m3u_path
 
 
+# =============================================================================
+# Shared track machinery
+#
+# Every download worker used to carry its own copy of everything that happens
+# once the audio is on disk: conversion, metadata, tagging, routing, lyrics,
+# ReplayGain, and the job's ending. Four copies drifted exactly as copies do:
+# the direct worker never met the unwanted-version backstop, kept watched
+# tracks that turned out to be the wrong song, and recorded every match as a
+# guess. Now each worker does only what is genuinely its own (getting the
+# bytes, and deciding what to try next when they are wrong) and hands the rest
+# to the functions below, so a check added here applies to every download.
+# =============================================================================
+
+
+class WrongRecording(Exception):
+    """The bytes are audio, but MusicBrainz says they are the wrong length for it.
+
+    Already binned (and the exact result blacklisted) when raised. The worker
+    decides whether an alternate is worth a go before the job fails.
+    """
+
+
+class UnwantedVersion(Exception):
+    """AcoustID confidently identified a version nobody asked for: a live take,
+    or something on the user's reject list.
+
+    Already binned and blacklisted when raised. The job fails quietly, without a
+    failure notification, because the retry is expected to find the right one.
+    """
+
+    def __init__(self, reason: str, path: Path):
+        super().__init__(reason)
+        self.path = path
+
+
+@dataclass
+class TrackJob:
+    """What a job knows about where its track is going and what to call it.
+
+    `album` is the album-routing context stored on the job (forced album, artist,
+    title, year, disc and track positions); empty for an ordinary single.
+    `reports_progress` is False for the YouTube playlist worker, whose one job row
+    stands for a whole playlist and must not wear each track's artist and title.
+    """
+
+    job_id: str
+    user_id: str | None = None
+    convert_audio: bool = True
+    playlist_name: str | None = None
+    use_playlists_dir: bool = False
+    custom_subdir: str | None = None
+    override_dir: str | None = None
+    skip_dupe_check: bool = False
+    album: dict = field(default_factory=dict)
+    track_number: int | None = None
+    track_total: int | None = None
+    art_bytes: bytes | None = None
+    art_mime: str | None = None
+    playlists_dir: Path | None = None
+    pl_album: str | None = None
+    pl_album_artist: str | None = None
+    pl_compilation: bool = False
+    reports_progress: bool = True
+
+    def stage(self, text: str) -> None:
+        if self.reports_progress:
+            _update_job(self.job_id, progress_stage=text)
+
+
+@dataclass
+class FinishedTrack:
+    path: Path
+    artist: str
+    title: str
+    audio_quality: str | None
+    metadata_source: str
+
+
+def _album_art_from_sidecar(override_dir: str | None) -> tuple[bytes | None, str | None]:
+    """Cover art for a folder whose .albuminfo names the release.
+
+    A single sent to an album folder via "Add to..." has no bulk import row, so
+    the usual lookup finds no MBID; the folder's own sidecar still knows it.
+    """
+    sidecar = Path(override_dir) / ".albuminfo" if override_dir else None
+    if not (sidecar and sidecar.is_file()):
+        return None, None
+    try:
+        release_mbid = (json.loads(sidecar.read_text()).get("release_mbid") or "").strip()
+        if release_mbid:
+            fetched = _fetch_caa_cover(release_mbid)
+            if fetched:
+                cache_cover_art(release_mbid, fetched)
+                return fetched
+    except Exception:
+        pass
+    return None, None
+
+
+def _load_track_job(
+    job_id: str, *,
+    user_id: str | None = None,
+    convert_audio: bool = True,
+    playlist_name: str | None = None,
+    use_playlists_dir: bool = False,
+    custom_subdir: str | None = None,
+    override_dir: str | None = None,
+    skip_dupe_check: bool = False,
+) -> TrackJob:
+    """Gather a single-track job's album context and artwork, and lay out its cover files."""
+    album = _get_job_album_context(job_id)
+    if not override_dir and album.get("override_dir"):
+        override_dir = album["override_dir"]
+    track_number, track_total = _get_album_track_tag_context(job_id)
+    art_bytes, art_mime = get_album_art_context(job_id)
+    if not art_bytes and override_dir:
+        art_bytes, art_mime = _album_art_from_sidecar(override_dir)
+    ensure_album_cover_files(override_dir, art_bytes, art_mime)
+    return TrackJob(
+        job_id=job_id, user_id=user_id, convert_audio=convert_audio,
+        playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
+        custom_subdir=custom_subdir, override_dir=override_dir,
+        skip_dupe_check=skip_dupe_check, album=album,
+        track_number=track_number, track_total=track_total,
+        art_bytes=art_bytes, art_mime=art_mime,
+    )
+
+
+def _complete_if_already_have(job: TrackJob, artist: str, title: str) -> bool:
+    """Finish the job without downloading when the library already has the track.
+
+    Local files first, then Navidrome, then Lidarr. A playlist job still gets the
+    existing copy added to its M3U, as long as there is a real path to write.
+    """
+    user_id = job.user_id
+    if job.skip_dupe_check or not get_setting_bool("skip_dupes", True, user_id=user_id):
+        return False
+    # An album track whose lock is still in flight is this job's to fetch; a
+    # retry spawned without skip_dupe_check must not find its own half-arrival.
+    # Only album tracks have locks, so an ordinary single need not ask.
+    if job.album.get("release_mbid") or job.album.get("album_name"):
+        lock = get_album_track_lock(
+            job.album.get("release_mbid"),
+            job.album.get("track_title") or title,
+            job.album.get("album_name"),
+        )
+        if lock and lock["status"] != "completed":
+            return False
+
+    existing = check_duplicate(artist, title, user_id=user_id)
+    if not existing:
+        existing = check_navidrome_duplicate(artist, title, user_id=user_id)
+    if not existing:
+        existing = check_lidarr_duplicate(artist, title, user_id=user_id)
+    # Navidrome's sentinel paths prove existence but cannot go in an M3U, so a
+    # playlist job downloads its own copy rather than claiming one it cannot list.
+    if job.playlist_name and existing and not (existing.is_absolute() or existing.exists()):
+        existing = None
+    if not existing:
+        return False
+
+    if job.playlist_name:
+        where = "library" if existing.exists() else "Navidrome / Lidarr"
+        error = f"Already exists in {where}: {_display_path(existing)} (added to playlist)"
+    else:
+        error = f"Already exists: {_display_path(existing)}"
+    _update_job(
+        job.job_id,
+        status="completed",
+        completed_at=datetime.now(timezone.utc).isoformat(),
+        final_path=_local_final_path(existing),
+        error=error,
+    )
+    real_existing = existing if existing.is_absolute() and existing.exists() else None
+    marked = _mark_watched_track_downloaded(job.job_id, resolved_path=real_existing, skip_mismatch=True)
+    if job.playlist_name and marked and (existing.is_absolute() or existing.exists()):
+        _append_to_physical_m3u(
+            existing, job.playlist_name, job.use_playlists_dir,
+            user_id=user_id, custom_subdir=job.custom_subdir,
+        )
+    return True
+
+
+def _destination(job: TrackJob, artist: str, title: str, stem_fallback: str) -> tuple[Path, str]:
+    """The folder a track lands in and the stem it is named by, created if need be.
+
+    A custom playlist folder, Playlists/Name/, the album folder, or the ordinary
+    Singles/Artist/ layout, in that order. Also settles the playlist album tags,
+    which depend on whether the track is playlist-routed.
+    """
+    user_id = job.user_id
+    if job.custom_subdir and job.playlist_name:
+        job.playlists_dir = resolve_custom_subdir(job.custom_subdir, user_id=user_id)
+    elif job.use_playlists_dir and job.playlist_name:
+        job.playlists_dir = get_playlists_dir(user_id=user_id)
+    else:
+        job.playlists_dir = None
+    job.pl_album, job.pl_album_artist, job.pl_compilation = _playlist_album_tags(
+        job.playlist_name, bool(job.playlists_dir), user_id
+    )
+    forced_artist = job.album.get("album_artist")
+    forced_title = job.album.get("track_title")
+    if job.playlists_dir:
+        folder = job.playlists_dir / sanitize_playlist_name(job.playlist_name, job.playlist_name)
+        stem = _playlist_stem(forced_artist or artist, forced_title or title, stem_fallback)
+    elif job.override_dir:
+        folder = Path(job.override_dir)
+        stem = _output_stem(forced_artist or artist, forced_title or title, stem_fallback, user_id=user_id)
+    else:
+        folder = get_download_dir(artist, user_id=user_id)
+        stem = _output_stem(artist, forced_title or title, stem_fallback, user_id=user_id)
+    stem = _album_repair_output_stem(job.album, job.job_id, user_id) or stem
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder, stem
+
+
+def _encode_hint(job: TrackJob, audio_file: Path, encoded: bool) -> int | None:
+    """The bitrate we asked the encoder for, when we (or yt-dlp for us) encoded this file.
+
+    Lets the quality probe report a CBR target rather than guessing from a VBR
+    average. None when the file is still whatever the provider served.
+    """
+    if not (job.convert_audio and encoded):
+        return None
+    audio_fmt = get_setting("audio_format", "opus", user_id=job.user_id)
+    if audio_fmt not in _FORMAT_CODEC_MAP:
+        audio_fmt = "opus"
+    _codec, _extra, target_ext = _get_lossy_codec_args(audio_fmt, user_id=job.user_id)
+    if audio_file.suffix.lower() != target_ext:
+        return None
+    return _cbr_target_kbps(audio_fmt, user_id=job.user_id)
+
+
+def _finish_track(
+    job: TrackJob,
+    audio_file: Path,
+    *,
+    artist: str,
+    title: str,
+    source: str,
+    result_id: str | None,
+    uploader: str | None,
+    duration_secs: float,
+    stem_fallback: str,
+    source_format_info: tuple | None = None,
+    encoded_upstream: bool = False,
+    isrc: str = "",
+    fallback_album: str = "",
+) -> FinishedTrack:
+    """Everything that happens to a track once its audio is on disk, for every worker.
+
+    audio_file sits in its destination folder under its final stem, already
+    integrity-checked by the worker that fetched it (each knows how to retry its
+    own kind of acquisition). From here: the manual-pick completeness gate,
+    conversion, loudness, quality, metadata, the MusicBrainz duration check,
+    cover art, tags, artist and album routing, the unwanted-version backstop,
+    lyrics and ReplayGain.
+
+    *result_id* is the provider's own id for this exact result, used to blacklist
+    it when it turns out wrong; Soulseek has none, and blacklists the peer only
+    for corrupt or truncated files. *fallback_album* is the album tag when
+    nothing better is known: direct MP3 sites say "Singles" over their own junk,
+    while a Soulseek rip keeps whatever album its tags already carry.
+
+    Raises WrongRecording or UnwantedVersion (see each), or a plain Exception
+    for anything else that sinks the track.
+    """
+    job_id, user_id = job.job_id, job.user_id
+    progress_job_id = job_id if job.reports_progress else None
+
+    # A manual pick of a specific result came with its own length. Bytes much
+    # shorter than that are a preview, not the track, and an explicit choice
+    # of a live cut or remix is never quietly swapped for something else.
+    manual_ok, manual_reason = _check_manual_download_completeness(duration_secs, job_id)
+    if not manual_ok:
+        audio_file.unlink(missing_ok=True)
+        _note_blacklist_entry(
+            source=source, reason="preview_audio", note=manual_reason,
+            job_id=job_id, video_id=result_id, uploader=uploader,
+        )
+        raise Exception(manual_reason)
+
+    job.stage("Converting audio")
+    served = audio_file
+    audio_file = _enforce_target_format(audio_file, job.convert_audio, user_id=user_id)
+    if audio_file != served:
+        # Our own encode gets the same scrutiny as the provider's bytes did.
+        valid, reason, converted_secs = _validate_audio_integrity(audio_file)
+        if not valid:
+            audio_file.unlink(missing_ok=True)
+            raise Exception(f"Converted audio failed its integrity check: {reason}")
+        duration_secs = converted_secs or duration_secs
+
+    # Opt-in, and only for sources whose volume is a lottery.
+    _normalise_loudness(audio_file, source, user_id=user_id, job_id=progress_job_id)
+    set_file_permissions(audio_file)
+
+    job.stage("Probing quality")
+    audio_quality, bitrate_kbps = probe_audio_quality(
+        audio_file,
+        source_info=source_format_info,
+        encoded_bitrate_kbps=_encode_hint(job, audio_file, audio_file != served or encoded_upstream),
+    )
+    min_bitrate = get_setting_int("min_audio_bitrate", 0, user_id=user_id)
+    if min_bitrate and bitrate_kbps and bitrate_kbps < min_bitrate:
+        audio_file.unlink(missing_ok=True)
+        raise Exception(f"Audio quality too low ({bitrate_kbps}kbps, minimum is {min_bitrate}kbps)")
+
+    # An ISRC (Monochrome hands us one) lets MusicBrainz be asked the exact
+    # question, rather than AcoustID guessing between remasters and reissues.
+    job.stage("Looking up metadata")
+    mb_metadata = None
+    if isrc:
+        mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
+    if not mb_metadata:
+        mb_metadata = lookup_metadata(artist, title, audio_file)
+    metadata_source = (mb_metadata or {}).get("metadata_source") or _default_metadata_source(source)
+
+    # Catches the wrong track that passed every integrity check but is wildly
+    # the wrong length for the recording MusicBrainz knows.
+    dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)
+    if not dur_ok:
+        move_to_trash(audio_file, user_id=user_id)
+        if result_id:
+            _note_blacklist_entry(
+                source=source, reason="wrong_duration", note=dur_reason,
+                job_id=job_id, video_id=result_id, uploader=uploader,
+            )
+        print(dur_reason)
+        raise WrongRecording(dur_reason)
+
+    job.stage("Tagging file")
+    art_bytes, art_mime = job.art_bytes, job.art_mime
+    if not art_bytes:
+        cover = fetch_cover_art(
+            artist, title,
+            release_mbid=job.album.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
+        )
+        if cover:
+            art_bytes, art_mime = cover
+
+    forced_title = job.album.get("track_title")
+    tag_album_artist = job.album.get("album_artist")
+    if mb_metadata:
+        tag_artist = job.album.get("track_artist") or mb_metadata.get("artist") or artist
+        tag_title = forced_title or mb_metadata.get("title") or title
+        tag_album = job.album.get("album_name") or mb_metadata.get("album") or fallback_album
+        tag_album_artist = tag_album_artist or mb_metadata.get("album_artist")
+        year = job.album.get("year") or mb_metadata.get("year")
+    else:
+        tag_artist = artist
+        tag_title = forced_title or title
+        tag_album = job.album.get("album_name") or fallback_album
+        year = job.album.get("year")
+
+    tag_track_num, tag_track_total = _resolve_track_number(
+        audio_file, job.track_number, job.track_total, mb_metadata, compilation=job.pl_compilation
+    )
+    apply_metadata_to_file(
+        audio_file, tag_artist, tag_title,
+        job.pl_album or tag_album,
+        year,
+        disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
+        track_number=tag_track_num,
+        track_total=tag_track_total,
+        album_art_bytes=art_bytes,
+        album_art_mime=art_mime,
+        album_artist=job.pl_album_artist or tag_album_artist,
+        source=source,
+        source_quality=audio_quality,
+        compilation=job.pl_compilation,
+    )
+
+    routed_to_album = False
+    if mb_metadata:
+        # Playlist tracks stay in their folder and album tracks in their album;
+        # only a plain single follows MusicBrainz's spelling of the artist.
+        if tag_artist != artist and not job.playlists_dir and not job.override_dir:
+            audio_file = _relocate_for_normalised_artist(audio_file, artist, tag_artist, user_id=user_id)
+        # Album routing sends singles and playlist tracks to Albums/Artist/Album/.
+        # Album downloads already sit in their album, and compilation mode keeps
+        # a playlist together as one album of its own.
+        if not job.override_dir and not job.pl_compilation:
+            audio_file, routed_to_album = _auto_route_to_album(
+                audio_file, tag_artist, tag_title, mb_metadata, job_id, user_id,
+                playlist_name=job.playlist_name if job.playlists_dir else None,
+            )
+        if job.reports_progress:
+            _update_job(job_id, artist=tag_artist, title=tag_title)
+    artist, title = tag_artist, tag_title
+
+    audio_file = _rename_with_track_number_if_enabled(
+        audio_file, tag_album_artist or artist, title, stem_fallback,
+        tag_track_num, tag_track_total, user_id=user_id,
+        # Album-routed playlist tracks sit in Artist/Album/, so no artist prefix needed.
+        playlist_routed=bool(job.playlists_dir) and not routed_to_album,
+        disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
+    )
+
+    # Layer 3 backstop: a confident AcoustID fingerprint says this is a live
+    # take, or a version on the reject list, that nobody asked for. Before the
+    # lyrics, so a rejected file does not leave an orphaned .lrc behind.
+    rejection = _reject_if_unwanted_version(
+        job_id, audio_file, mb_metadata,
+        artist=artist, title=title,
+        video_id=result_id, source=source, user_id=user_id,
+    )
+    if rejection:
+        raise UnwantedVersion(rejection, audio_file)
+
+    job.stage("Fetching lyrics")
+    lyrics = fetch_lyrics(artist, title)
+    if lyrics:
+        save_lyrics_file(audio_file, lyrics)
+        print(f"Saved lyrics for {artist} - {title}")
+    else:
+        print(f"No lyrics found for {artist} - {title}")
+
+    _apply_replaygain(audio_file, user_id=user_id, job_id=progress_job_id)
+
+    return FinishedTrack(
+        path=audio_file, artist=artist, title=title,
+        audio_quality=audio_quality, metadata_source=metadata_source,
+    )
+
+
+def _fail_job(job_id: str, error: str | None, final_path: Path | None = None) -> None:
+    fields = dict(status="failed", progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
+    if error is not None:
+        fields["error"] = error
+    if final_path is not None:
+        fields["final_path"] = str(final_path)
+    _update_job(job_id, **fields)
+
+
+def _complete_single_job(job: TrackJob, done: FinishedTrack, source: str) -> bool:
+    """The ending every single-track job shares: rescans, the job row, the album
+    lock, watched-playlist bookkeeping, the M3U and the notification.
+
+    Returns False when the watched playlist says this is somebody else's song
+    entirely: the file goes to Trash for a listen and the job fails, so the
+    playlist's retry gets another go.
+    """
+    job_id, user_id = job.job_id, job.user_id
+    job.stage("Scanning library")
+    trigger_navidrome_scan(user_id=user_id)
+    trigger_jellyfin_scan(user_id=user_id)
+    trigger_plex_scan(user_id=user_id)
+
+    _update_job(
+        job_id,
+        status="completed",
+        error=None,
+        final_path=_local_final_path(done.path),
+        audio_quality=done.audio_quality,
+        metadata_source=done.metadata_source,
+        progress_stage=None,
+        completed_at=datetime.now(timezone.utc).isoformat(),
+    )
+    # The file is safely on disk, so later duplicate checks for this album track
+    # find the real thing rather than waiting on a lock forever.
+    if job.album.get("release_mbid") or job.album.get("album_name"):
+        complete_album_track_lock(
+            job.album.get("release_mbid"),
+            job.album.get("track_title") or done.title,
+            job.album.get("album_name") or "",
+        )
+
+    marked = _mark_watched_track_downloaded(job_id, resolved_path=done.path)
+    _mark_watched_artist_track_downloaded(job_id, resolved_path=done.path)
+    if not marked:
+        move_to_trash(done.path, user_id=user_id)
+        _fail_job(job_id, None, final_path=done.path)
+        return False
+
+    _append_to_physical_m3u(
+        done.path, job.playlist_name, job.use_playlists_dir,
+        user_id=user_id, custom_subdir=job.custom_subdir,
+    )
+    _refresh_album_m3u_if_present(job.override_dir)
+    _apply_album_replaygain(job.override_dir, user_id=user_id)
+    _copy_to_auto_import(done.path, user_id=user_id)
+
+    send_notification(
+        notification_type="single",
+        title=done.title,
+        artist=done.artist,
+        source=source,
+        status="completed",
+        user_id=user_id,
+    )
+    return True
+
+
 def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str, convert_audio: bool = True, use_playlists_dir: bool = True, user_id: str | None = None):
     """Process a playlist download job.
 
@@ -4147,19 +4642,27 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                     print(
                         f"Playlist track integrity failed for {video_id}, retrying once: {integrity_reason}"
                     )
+                    # The retry gets a fresh staging directory and is promoted out of
+                    # it like the first attempt. It used to download into the staging
+                    # directory just deleted above and then look for the result in
+                    # the library, so a corrupt playlist track could never recover.
+                    staging = _make_staging_dir(f"{job_id}-{video_id}", user_id=user_id)
                     download_result, download_timed_out = _run_ytdlp_with_retries(
                         download_cmd,
                         TIMEOUT_YTDLP_DOWNLOAD,
                         has_cookies
                     )
-                    if download_timed_out or not download_result or download_result.returncode != 0:
-                        failed_tracks += 1
-                        continue
                     try:
-                        audio_file = _find_downloaded_audio_or_raise(artist_dir, safe_title)
+                        if download_timed_out or not download_result or download_result.returncode != 0:
+                            raise Exception("retry download failed")
+                        audio_file = _promote_from_staging(
+                            _find_downloaded_audio_or_raise(staging, safe_title), artist_dir
+                        )
                     except Exception:
                         failed_tracks += 1
                         continue
+                    finally:
+                        _clear_staging_dir(staging)
                     valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(audio_file)
                     if not valid_audio:
                         audio_file.unlink(missing_ok=True)
@@ -4174,104 +4677,33 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                         failed_tracks += 1
                         continue
 
-                # If yt-dlp's post-processor didn't convert, catch it here
-                audio_file = _enforce_target_format(audio_file, convert_audio, user_id=user_id)
-
-                # Optional loudness normalisation (playlist tracks come from YouTube)
-                _normalise_loudness(audio_file, "youtube", user_id=user_id)
-
-                # Set permissions for NAS/SMB compatibility
-                set_file_permissions(audio_file)
-
-                # Try to enrich metadata with AcoustID fingerprinting, then MusicBrainz
-                mb_metadata = lookup_metadata(artist, title, audio_file)
-
-                # Duration sanity check against MusicBrainz expected length
-                dur_ok, dur_reason = _check_duration_against_mb(actual_duration_secs, mb_metadata, artist, title, job_id=job_id)
-                if not dur_ok:
-                    move_to_trash(audio_file, user_id=user_id)
-                    print(dur_reason)
+                track_job = TrackJob(
+                    job_id=job_id, user_id=user_id, convert_audio=convert_audio,
+                    playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
+                    playlists_dir=playlists_dir, pl_album=pl_album,
+                    pl_album_artist=pl_album_artist, pl_compilation=pl_compilation,
+                    # One job row stands for the whole playlist.
+                    reports_progress=False,
+                )
+                try:
+                    done = _finish_track(
+                        track_job, audio_file,
+                        artist=artist, title=title, source="youtube",
+                        result_id=video_id, uploader=channel,
+                        duration_secs=actual_duration_secs,
+                        source_format_info=_extract_source_format_from_info(info) if convert_audio else None,
+                        encoded_upstream=True,
+                        stem_fallback=video_id,
+                    )
+                except (WrongRecording, UnwantedVersion) as rejected:
+                    print(f"Playlist track rejected: {track_label} - {rejected}")
                     failed_tracks += 1
                     continue
 
-                # Cover art: yt-dlp embedded a video thumbnail, try to replace with real album art
-                pl_cover_art_bytes, pl_cover_art_mime = None, None
-                cover = fetch_cover_art(
-                    artist, title,
-                    release_mbid=(mb_metadata or {}).get("release_mbid"),
-                )
-                if cover:
-                    pl_cover_art_bytes, pl_cover_art_mime = cover
-
-                album_routed = False
-                if mb_metadata:
-                    mb_artist = mb_metadata.get("artist", artist)
-                    mb_title = mb_metadata.get("title", title)
-                    tag_track_num, tag_track_total = _resolve_track_number(
-                        audio_file, None, None, mb_metadata, compilation=pl_compilation
-                    )
-                    apply_metadata_to_file(
-                        audio_file, mb_artist, mb_title,
-                        pl_album or mb_metadata.get("album", ""),
-                        mb_metadata.get("year"),
-                        track_number=tag_track_num,
-                        track_total=tag_track_total,
-                        album_art_bytes=pl_cover_art_bytes,
-                        album_art_mime=pl_cover_art_mime,
-                        album_artist=pl_album_artist or mb_metadata.get("album_artist"),
-                        source="youtube",
-                        compilation=pl_compilation,
-                    )
-                    # Use canonical artist/title from MusicBrainz
-                    if mb_artist != artist:
-                        # Playlist-routed files must stay in the playlist folder.
-                        # Normalising artist names is fine for metadata, but moving them into
-                        # Singles breaks playlist locality and confuses M3U expectations.
-                        if not playlists_dir:
-                            audio_file = _relocate_for_normalised_artist(audio_file, artist, mb_artist, user_id=user_id)
-                        artist = mb_artist
-                    if mb_title != title:
-                        title = mb_title
-                    # Same rules as a single track: compilation mode keeps the
-                    # playlist together, and no M3U means the folder stays whole.
-                    if not pl_compilation:
-                        audio_file, album_routed = _auto_route_to_album(
-                            audio_file, artist, title, mb_metadata, job_id, user_id,
-                            playlist_name=playlist_name if playlists_dir else None,
-                        )
-                else:
-                    tag_track_num, tag_track_total = _resolve_track_number(
-                        audio_file, None, None, None, compilation=pl_compilation
-                    )
-                    apply_metadata_to_file(
-                        audio_file, artist, title,
-                        pl_album or "",
-                        track_number=tag_track_num,
-                        track_total=tag_track_total,
-                        album_art_bytes=pl_cover_art_bytes,
-                        album_art_mime=pl_cover_art_mime,
-                        album_artist=pl_album_artist,
-                        source="youtube",
-                        compilation=pl_compilation,
-                    )
-
-                audio_file = _rename_with_track_number_if_enabled(
-                    audio_file, artist, title, video_id,
-                    tag_track_num, tag_track_total, user_id=user_id,
-                    playlist_routed=bool(playlists_dir) and not album_routed,
-                )
-
-                # Fetch and save lyrics
-                lyrics = fetch_lyrics(artist, title)
-                if lyrics:
-                    save_lyrics_file(audio_file, lyrics)
-
-                _apply_replaygain(audio_file, user_id=user_id)
-
-                _copy_to_auto_import(audio_file, user_id=user_id)
+                _copy_to_auto_import(done.path, user_id=user_id)
 
                 m3u_dir = playlists_dir or get_singles_dir(user_id=user_id)
-                downloaded_files.append(_m3u_entry(audio_file, m3u_dir, user_id=user_id))
+                downloaded_files.append(_m3u_entry(done.path, m3u_dir, user_id=user_id))
                 completed_tracks += 1
 
             except Exception as track_error:
@@ -4363,95 +4795,27 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
 
 
 def process_slskd_download(job_id: str, username: str, filename: str, artist: str, title: str, convert_audio: bool = True, user_id: str | None = None, override_dir: str | None = None, playlist_name: str = None, use_playlists_dir: bool = False, custom_subdir: str | None = None, slskd_size: int | None = None, skip_dupe_check: bool = False):
-    """Process a Soulseek download job via slskd"""
+    """The slskd pipeline: queue the file with a peer, wait, collect it.
+
+    What is this worker's own: working out the artist from a peer's path and
+    then the file's own tags, retrying across peers with a fresh search, and
+    staging the untrusted bytes away from the library until they check out.
+    Everything after that is _finish_track's.
+    """
     if _job_was_cancelled(job_id):
         return
     staging = None
-    album_ctx = _get_job_album_context(job_id)
-    if not override_dir and album_ctx.get("override_dir"):
-        override_dir = album_ctx["override_dir"]
-    forced_album_artist = album_ctx.get("album_artist")
-    forced_album_name = album_ctx.get("album_name")
-    forced_track_title = album_ctx.get("track_title")
-    # The release year from the album we queued. Beats the per-track MusicBrainz
-    # guess, which happily hands back a different pressing for every track and
-    # leaves one album spread across four decades.
-    forced_album_year = album_ctx.get("year")
-    album_track_number, album_track_total = _get_album_track_tag_context(job_id)
-    album_art_bytes, album_art_mime = get_album_art_context(job_id)
-    ensure_album_cover_files(override_dir, album_art_bytes, album_art_mime)
+    job = _load_track_job(
+        job_id, user_id=user_id, convert_audio=convert_audio,
+        playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
+        custom_subdir=custom_subdir, override_dir=override_dir,
+        skip_dupe_check=skip_dupe_check,
+    )
+    forced_track_title = job.album.get("track_title")
     if not skip_dupe_check and _complete_if_existing_album_track(
-        job_id, album_ctx, user_id=user_id
+        job_id, job.album, user_id=user_id
     ):
         return
-
-    def _complete_if_library_duplicate(check_artist: str, check_title: str) -> bool:
-        """Finish this job when the requested recording is already available.
-
-        Soulseek still calls this again after reading the staged file's embedded
-        artist. The first call avoids transferring known playlist tracks; the
-        second protects older jobs whose path-derived artist was only a folder
-        name or peer username.
-        """
-        if skip_dupe_check or not get_setting_bool("skip_dupes", True, user_id=user_id):
-            return False
-
-        existing_file = check_duplicate(check_artist, check_title, user_id=user_id)
-        if not existing_file:
-            existing_file = check_navidrome_duplicate(
-                check_artist, check_title, user_id=user_id
-            )
-        if not existing_file:
-            existing_file = check_lidarr_duplicate(
-                check_artist, check_title, user_id=user_id
-            )
-
-        # Sentinel Navidrome paths prove existence but cannot be written into an
-        # M3U. Keep downloading when playlist routing needs a usable path.
-        if playlist_name and existing_file and not (
-            existing_file.is_absolute() or existing_file.exists()
-        ):
-            existing_file = None
-        if not existing_file:
-            return False
-
-        if playlist_name:
-            source_label = "library" if existing_file.exists() else "Navidrome"
-            error = (
-                f"Already exists in {source_label}: {_display_path(existing_file)} "
-                "(added to playlist)"
-            )
-        else:
-            error = f"Already exists: {_display_path(existing_file)}"
-
-        _update_job(
-            job_id,
-            status="completed",
-            completed_at=datetime.now(timezone.utc).isoformat(),
-            final_path=_local_final_path(existing_file),
-            error=error,
-        )
-        real_existing = (
-            existing_file
-            if existing_file.is_absolute() and existing_file.exists()
-            else None
-        )
-        marked = _mark_watched_track_downloaded(
-            job_id, resolved_path=real_existing, skip_mismatch=True
-        )
-        if (
-            playlist_name
-            and marked
-            and (existing_file.is_absolute() or existing_file.exists())
-        ):
-            _append_to_physical_m3u(
-                existing_file,
-                playlist_name,
-                use_playlists_dir,
-                user_id=user_id,
-                custom_subdir=custom_subdir,
-            )
-        return True
 
     try:
         _update_job(job_id, status="downloading", progress_stage="Fetching info")
@@ -4478,31 +4842,8 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
         # Watched playlists and bulk imports already know the intended artist and
         # title. Check them before asking a Soulseek peer for any bytes.
         _update_job(job_id, progress_stage="Checking for duplicates")
-        if _complete_if_library_duplicate(artist, title):
+        if _complete_if_already_have(job, artist, title):
             return
-
-        # Create download directory: custom playlist dir, Playlists/Name/, album override,
-        # or standard Singles layout.
-        if custom_subdir and playlist_name:
-            playlists_dir = resolve_custom_subdir(custom_subdir, user_id=user_id)
-        elif use_playlists_dir and playlist_name:
-            playlists_dir = get_playlists_dir(user_id=user_id)
-        else:
-            playlists_dir = None
-
-        pl_album, pl_album_artist, pl_compilation = _playlist_album_tags(
-            playlist_name, bool(playlists_dir), user_id
-        )
-
-        if playlists_dir:
-            artist_dir = playlists_dir / sanitize_playlist_name(playlist_name, playlist_name)
-        elif override_dir:
-            artist_dir = Path(override_dir)
-        else:
-            # The path-derived artist is only a provisional guess. Do not create
-            # its library folder until the downloaded file's own tags have had
-            # their say.
-            artist_dir = None
 
         # Keep the untrusted acquisition outside the library until integrity and
         # embedded metadata have been checked. This also prevents two jobs with
@@ -4512,6 +4853,7 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
         # Download from slskd with retries on common queue/abort failures
         _update_job(job_id, progress_stage="Downloading audio")
         downloaded_file = None
+        raw_duration_secs = 0.0
         attempts = 0
         tried_candidates = set()
         candidate_queue = [(username, filename, slskd_size)]
@@ -4552,7 +4894,7 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
                     raise Exception("Download completed but file not found")
 
                 # Validate raw Soulseek payload before spending time tagging/conversion.
-                valid_raw, raw_reason, _raw_dur = _validate_audio_integrity(downloaded_file)
+                valid_raw, raw_reason, raw_duration_secs = _validate_audio_integrity(downloaded_file)
                 if not valid_raw:
                     downloaded_file.unlink(missing_ok=True)
                     _note_blacklist_entry(
@@ -4601,262 +4943,42 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
         # provisional artist was only a path root such as "Music (FLAC)"; the
         # staged acquisition is discarded by the finally block on a match.
         _update_job(job_id, progress_stage="Checking for duplicates")
-        if _complete_if_library_duplicate(artist, title):
+        if _complete_if_already_have(job, artist, title):
             return
 
-        if artist_dir is None:
-            artist_dir = get_download_dir(artist, user_id=user_id)
-        artist_dir.mkdir(parents=True, exist_ok=True)
-
-        # Rename to our standard naming
-        if playlists_dir:
-            sanitized_title = _playlist_stem(forced_album_artist or artist, forced_track_title or title, Path(filename).stem or job_id)
-        else:
-            sanitized_title = _output_stem(forced_album_artist or artist, forced_track_title or title, Path(filename).stem or job_id, user_id=user_id)
-        sanitized_title = _album_repair_output_stem(album_ctx, job_id, user_id) or sanitized_title
-        source_ext = downloaded_file.suffix.lower()
+        stem_fallback = Path(filename).stem or job_id
+        artist_dir, sanitized_title = _destination(job, artist, title, stem_fallback=stem_fallback)
 
         # Probe the source file BEFORE conversion so we know the real quality.
         # FLAC needs no probe to know it's lossless; the extension already says so.
+        source_ext = downloaded_file.suffix.lower()
         source_format_info = None
-        source_codec_label = "FLAC" if source_ext == '.flac' else None
-        if convert_audio and source_ext != '.flac':
+        if convert_audio and source_ext != ".flac":
             src_quality_str, src_bitrate = probe_audio_quality(downloaded_file)
             if src_quality_str:
-                src_codec = src_quality_str.split()[0]
-                source_format_info = (src_codec, src_bitrate)
-                source_codec_label = src_codec
+                source_format_info = (src_quality_str.split()[0], src_bitrate)
 
-        # Determine final filename
-        audio_fmt = get_setting("audio_format", "opus", user_id=user_id) if convert_audio else None
-        if audio_fmt not in ("flac", "opus", "mp3", "alac"):
-            audio_fmt = "flac"
+        final_file = artist_dir / f"{sanitized_title}{source_ext}"
+        if downloaded_file != final_file:
+            _move_completed_file(downloaded_file, final_file)
 
-        # ALAC lives in an .m4a container
-        target_ext = ".m4a" if audio_fmt == "alac" else (f".{audio_fmt}" if audio_fmt else source_ext)
-        needs_convert = (
-            convert_audio and source_ext != target_ext
-            and not _skip_lossy_to_lossy(source_codec_label, audio_fmt, user_id=user_id)
-        )
-
-        if needs_convert:
-            _update_job(job_id, progress_stage="Converting audio")
-            ffmpeg_codec, extra_args, _ = _get_lossy_codec_args(audio_fmt, user_id=user_id)
-            final_file = artist_dir / f"{sanitized_title}{target_ext}"
-            convert_cmd = ["ffmpeg", "-y", "-i", str(downloaded_file), "-c:a", ffmpeg_codec, *extra_args]
-            convert_cmd.append(str(final_file))
-            result = subprocess.run(convert_cmd, capture_output=True, timeout=TIMEOUT_FFMPEG_CONVERT)
-            if result.returncode == 0:
-                downloaded_file.unlink()
-            else:
-                # Conversion failed, keep original with new name
-                final_file = artist_dir / f"{sanitized_title}{source_ext}"
-                _move_completed_file(downloaded_file, final_file)
-        else:
-            # Already in target format (or no conversion requested), just rename
-            final_file = artist_dir / f"{sanitized_title}{source_ext}"
-            if downloaded_file != final_file:
-                _move_completed_file(downloaded_file, final_file)
-
-        # Set permissions for NAS/SMB compatibility
-        set_file_permissions(final_file)
-
-        # Probe audio quality (with source info so FLAC-from-lossy is reported honestly)
-        _update_job(job_id, progress_stage="Probing quality")
-        converted_ok = needs_convert and final_file.suffix.lower() == target_ext
-        audio_quality, bitrate_kbps = probe_audio_quality(
-            final_file, source_info=source_format_info,
-            encoded_bitrate_kbps=_cbr_target_kbps(audio_fmt, user_id=user_id) if converted_ok else None,
-        )
-        min_bitrate = get_setting_int("min_audio_bitrate", 0, user_id=user_id)
-        if min_bitrate and bitrate_kbps and bitrate_kbps < min_bitrate:
-            final_file.unlink(missing_ok=True)
-            raise Exception(f"Audio quality too low ({bitrate_kbps}kbps, minimum is {min_bitrate}kbps)")
-
-        _update_job(job_id, progress_stage="Checking integrity")
-        valid_audio, invalid_reason, actual_duration_secs = _validate_audio_integrity(final_file)
-        if not valid_audio:
-            final_file.unlink(missing_ok=True)
-            _note_blacklist_entry(
-                source="soulseek",
-                reason="corrupt_audio",
-                note=f"Final file failed integrity check: {invalid_reason}",
-                job_id=job_id,
-                uploader=username,
+        try:
+            done = _finish_track(
+                job, final_file,
+                artist=artist, title=title, source="soulseek",
+                # No stable per-file id: a wrong recording is not the peer's whole
+                # catalogue's fault, so only truncated files blacklist the peer.
+                result_id=None, uploader=username,
+                duration_secs=raw_duration_secs,
+                source_format_info=source_format_info,
+                stem_fallback=stem_fallback,
             )
-            raise Exception(f"Soulseek audio integrity check failed: {invalid_reason}")
-
-        manual_ok, manual_reason = _check_manual_download_completeness(
-            actual_duration_secs, job_id,
-        )
-        if not manual_ok:
-            move_to_trash(final_file, user_id=user_id)
-            _note_blacklist_entry(
-                source="soulseek",
-                reason="preview_audio",
-                note=manual_reason,
-                job_id=job_id,
-                uploader=username,
-            )
-            raise Exception(manual_reason)
-
-        # Apply metadata (AcoustID fingerprinting first, then text-based MusicBrainz fallback)
-        _update_job(job_id, progress_stage="Looking up metadata")
-        metadata_source = _default_metadata_source("soulseek")
-        mb_metadata = lookup_metadata(artist, title, final_file)
-
-        # Duration sanity check against MusicBrainz expected length
-        dur_ok, dur_reason = _check_duration_against_mb(actual_duration_secs, mb_metadata, artist, title, job_id=job_id)
-        if not dur_ok:
-            move_to_trash(final_file, user_id=user_id)
-            raise Exception(dur_reason)
-
-        # Cover art: Soulseek files arrive with nothing, so try the full chain
-        _update_job(job_id, progress_stage="Tagging file")
-        if not album_art_bytes:
-            cover = fetch_cover_art(
-                artist, title,
-                release_mbid=album_ctx.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
-            )
-            if cover:
-                album_art_bytes, album_art_mime = cover
-
-        tag_album_artist = forced_album_artist
-        if mb_metadata:
-            metadata_source = mb_metadata.get("metadata_source", metadata_source)
-            mb_artist = album_ctx.get("track_artist") or mb_metadata.get("artist", artist)
-            mb_title = mb_metadata.get("title", title)
-            tag_title = forced_track_title or mb_title
-            tag_album = forced_album_name or mb_metadata.get("album", "")
-            tag_album_artist = forced_album_artist or mb_metadata.get("album_artist")
-            tag_track_num, tag_track_total = _resolve_track_number(
-                final_file, album_track_number, album_track_total, mb_metadata, compilation=pl_compilation
-            )
-            apply_metadata_to_file(
-                final_file, mb_artist, tag_title,
-                pl_album or tag_album,
-                forced_album_year or mb_metadata.get("year"),
-                disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-                track_number=tag_track_num,
-                track_total=tag_track_total,
-                album_art_bytes=album_art_bytes,
-                album_art_mime=album_art_mime,
-                album_artist=pl_album_artist or tag_album_artist,
-                source="soulseek",
-                source_quality=audio_quality,
-                compilation=pl_compilation,
-            )
-            # Use canonical artist/title from MusicBrainz
-            if mb_artist != artist:
-                # Playlist tracks stay in their folder and album tracks in their
-                # album; only a plain single follows the artist's spelling.
-                if not playlists_dir and not override_dir:
-                    final_file = _relocate_for_normalised_artist(final_file, artist, mb_artist, user_id=user_id)
-                artist = mb_artist
-            title = tag_title
-            playlist_album_routed = False
-            # Album downloads already sit in their album, and compilation mode
-            # keeps a playlist together as one album of its own.
-            if not override_dir and not pl_compilation:
-                final_file, playlist_album_routed = _auto_route_to_album(
-                    final_file, artist, title, mb_metadata, job_id, user_id,
-                    playlist_name=playlist_name if playlists_dir else None,
-                )
-            _update_job(job_id, artist=artist, title=title)
-        else:
-            playlist_album_routed = False
-            tag_track_num, tag_track_total = _resolve_track_number(
-                final_file, album_track_number, album_track_total, None, compilation=pl_compilation
-            )
-            apply_metadata_to_file(
-                final_file,
-                artist,
-                forced_track_title or title,
-                pl_album or forced_album_name or "",
-                year=forced_album_year,
-                disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-                track_number=tag_track_num,
-                track_total=tag_track_total,
-                album_art_bytes=album_art_bytes,
-                album_art_mime=album_art_mime,
-                album_artist=pl_album_artist or forced_album_artist,
-                source="soulseek",
-                source_quality=audio_quality,
-                compilation=pl_compilation,
-            )
-            title = forced_track_title or title
-
-        final_file = _rename_with_track_number_if_enabled(
-            final_file, tag_album_artist or artist, title, Path(filename).stem or job_id,
-            tag_track_num, tag_track_total, user_id=user_id,
-            playlist_routed=bool(playlists_dir) and not playlist_album_routed,
-            disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-        )
-
-        # Fetch and save lyrics
-        _update_job(job_id, progress_stage="Fetching lyrics")
-        lyrics = fetch_lyrics(artist, title)
-        if lyrics:
-            save_lyrics_file(final_file, lyrics)
-            print(f"Saved lyrics for {artist} - {title}")
-        else:
-            print(f"No lyrics found for {artist} - {title}")
-
-        # Trigger library rescans if configured
-        _update_job(job_id, progress_stage="Scanning library")
-        trigger_navidrome_scan(user_id=user_id)
-        trigger_jellyfin_scan(user_id=user_id)
-        trigger_plex_scan(user_id=user_id)
-
-        # Layer 3 backstop: a confident AcoustID fingerprint says this is a live take
-        # the user did not ask for. Bin it, blacklist the peer, fail the job for retry.
-        rejection = _reject_if_unwanted_version(
-            job_id, final_file, mb_metadata,
-            artist=artist, title=title,
-            video_id=None, source="soulseek", user_id=user_id,
-        )
-        if rejection:
-            _update_job(job_id, status="failed", error=rejection, final_path=str(final_file), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
+        except UnwantedVersion as unwanted:
+            _fail_job(job_id, str(unwanted), final_path=unwanted.path)
             return
 
-        _apply_replaygain(final_file, user_id=user_id, job_id=job_id)
-
-        # Update job status
-        _update_job(
-            job_id,
-            status="completed",
-            error=None,
-            final_path=_local_final_path(final_file),
-            audio_quality=audio_quality,
-            metadata_source=metadata_source,
-            progress_stage=None,
-            completed_at=datetime.now(timezone.utc).isoformat()
-        )
-        marked = _mark_watched_track_downloaded(job_id, resolved_path=final_file)
-        _mark_watched_artist_track_downloaded(job_id, resolved_path=final_file)
-        if marked:
-            _append_to_physical_m3u(final_file, playlist_name, use_playlists_dir, user_id=user_id, custom_subdir=custom_subdir)
-            _refresh_album_m3u_if_present(override_dir)
-            _apply_album_replaygain(override_dir, user_id=user_id)
-            _copy_to_auto_import(final_file, user_id=user_id)
-        else:
-            # Metadata came back as someone else entirely. Trash it so the user can listen
-            # and decide, then fail so retry can have another go.
-            move_to_trash(final_file, user_id=user_id)
-            _update_job(job_id, status="failed", final_path=str(final_file), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
-            return
-
-        print(f"slskd: Successfully downloaded {artist} - {title}")
-
-        # Send notification for Soulseek single
-        send_notification(
-            notification_type="single",
-            title=title,
-            artist=artist,
-            source="soulseek",
-            status="completed",
-            user_id=user_id,
-        )
+        if _complete_single_job(job, done, "soulseek"):
+            print(f"slskd: Successfully downloaded {done.artist} - {done.title}")
 
     except Exception as e:
         print(f"slskd download failed: {e}")
@@ -4963,30 +5085,28 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                                  download_fn=None,
                                  fallback_exclude_sources: set[str] | None = None,
                                  fallback_allowed_sources: set[str] | None = None,
-                                 allow_cross_source_fallback: bool = False):
-    """Download a direct MP3 source, no yt-dlp required.
+                                 allow_cross_source_fallback: bool = False,
+                                 job: TrackJob | None = None):
+    """The direct pipeline: the source's own download() puts the bytes on disk.
 
     The download_url is captured at search time. artist_hint and title_hint come
     from the search result and are good enough for duplicate detection and
     filename generation; MusicBrainz will tidy up anything dubious afterwards.
+    What is this worker's own: one download attempt and its integrity retry,
+    and the cross-source alternate when the source or its bytes let us down.
+    Everything after the bytes land is _finish_track's.
     """
     if _job_was_cancelled(job_id):
         return
     registered = sources.get(source_label)
+    job = job or _load_track_job(
+        job_id, user_id=user_id, convert_audio=convert_audio,
+        playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
+        custom_subdir=custom_subdir, override_dir=override_dir,
+        skip_dupe_check=skip_dupe_check,
+    )
     artist = artist_hint or "Unknown"
-    title = title_hint or "Unknown"
-    album_ctx = _get_job_album_context(job_id)
-    if not override_dir and album_ctx.get("override_dir"):
-        override_dir = album_ctx["override_dir"]
-    forced_album_artist = album_ctx.get("album_artist")
-    forced_album_name = album_ctx.get("album_name")
-    forced_track_title = album_ctx.get("track_title")
-    forced_album_year = album_ctx.get("year")
-    if forced_track_title:
-        title = forced_track_title
-    album_track_number, album_track_total = _get_album_track_tag_context(job_id)
-    album_art_bytes, album_art_mime = get_album_art_context(job_id)
-    ensure_album_cover_files(override_dir, album_art_bytes, album_art_mime)
+    title = job.album.get("track_title") or title_hint or "Unknown"
     attempted_ids = set(attempted_ids or [])
     if video_id:
         attempted_ids.add(video_id)
@@ -5045,7 +5165,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
             attempted_ids=attempted_ids,
             integrity_attempt=1,
             user_id=user_id,
-            override_dir=override_dir,
+            override_dir=job.override_dir,
             skip_dupe_check=skip_dupe_check,
             custom_subdir=custom_subdir,
             fallback_exclude_sources=excluded,
@@ -5056,62 +5176,10 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
 
     try:
         _update_job(job_id, status="downloading", title=title, artist=artist, uploader=artist, progress_stage="Checking for duplicates")
+        if _complete_if_already_have(job, artist, title):
+            return
 
-        # Duplicate check before touching the network (filesystem, Navidrome, Lidarr)
-        if not skip_dupe_check:
-            existing_file = check_duplicate(artist, title, user_id=user_id)
-            if not existing_file:
-                existing_file = check_navidrome_duplicate(artist, title, user_id=user_id)
-            if not existing_file:
-                existing_file = check_lidarr_duplicate(artist, title, user_id=user_id)
-            if playlist_name and existing_file and not (existing_file.is_absolute() or existing_file.exists()):
-                existing_file = None
-            if existing_file and playlist_name and get_setting_bool("skip_dupes", True, user_id=user_id):
-                src = "library" if existing_file.exists() else "Navidrome / Lidarr"
-                _update_job(
-                    job_id,
-                    status="completed",
-                    completed_at=datetime.now(timezone.utc).isoformat(),
-                    final_path=_local_final_path(existing_file),
-                    error=f"Already exists in {src}: {_display_path(existing_file)} (added to playlist)"
-                )
-                real_existing = existing_file if (existing_file.is_absolute() and existing_file.exists()) else None
-                marked = _mark_watched_track_downloaded(job_id, resolved_path=real_existing, skip_mismatch=True)
-                if marked and (existing_file.is_absolute() or existing_file.exists()):
-                    _append_to_physical_m3u(existing_file, playlist_name, use_playlists_dir, user_id=user_id, custom_subdir=custom_subdir)
-                return
-            elif existing_file and get_setting_bool("skip_dupes", True, user_id=user_id):
-                _update_job(
-                    job_id,
-                    status="completed",
-                    completed_at=datetime.now(timezone.utc).isoformat(),
-                    final_path=_local_final_path(existing_file),
-                    error=f"Already exists: {_display_path(existing_file)}"
-                )
-                _mark_watched_track_downloaded(job_id, resolved_path=existing_file if existing_file.is_absolute() and existing_file.exists() else None, skip_mismatch=True)
-                return
-
-        # Resolve output path
-        if custom_subdir and playlist_name:
-            playlists_dir = resolve_custom_subdir(custom_subdir, user_id=user_id)
-        elif use_playlists_dir and playlist_name:
-            playlists_dir = get_playlists_dir(user_id=user_id)
-        else:
-            playlists_dir = None
-        pl_album, pl_album_artist, pl_compilation = _playlist_album_tags(
-            playlist_name, bool(playlists_dir), user_id
-        )
-        if playlists_dir:
-            artist_dir = playlists_dir / sanitize_playlist_name(playlist_name, playlist_name)
-            safe_title = _playlist_stem(forced_album_artist or artist, forced_track_title or title, job_id)
-        elif override_dir:
-            artist_dir = Path(override_dir)
-            safe_title = _output_stem(forced_album_artist or artist, forced_track_title or title, job_id, user_id=user_id)
-        else:
-            artist_dir = get_download_dir(artist, user_id=user_id)
-            safe_title = _output_stem(artist, forced_track_title or title, job_id, user_id=user_id)
-        safe_title = _album_repair_output_stem(album_ctx, job_id, user_id) or safe_title
-        artist_dir.mkdir(parents=True, exist_ok=True)
+        artist_dir, safe_title = _destination(job, artist, title, stem_fallback=job_id)
 
         # Direct sources mostly serve MP3, but each says what it actually serves,
         # so keep the staging suffix honest when the user keeps the source format.
@@ -5126,7 +5194,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
             try:
                 download_fn(download_url, source_path)
             except Exception as dl_exc:
-                # Source itself blew up (e.g. no Monochrome playback leg has this ISRC).
+                # Source itself blew up (e.g. Monochrome has nothing under this ISRC).
                 # Don't keep retrying the same dead source; bail out and let the alternate-candidate
                 # path try YouTube / Soulseek / friends. Belt and braces: nuke any partial file too.
                 source_path.unlink(missing_ok=True)
@@ -5155,230 +5223,46 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 return
             raise Exception(f"{source_label} download failed integrity checks: {integrity_reason}")
 
-        # Source said "no" before we ever got bytes (e.g. Qobuz had nothing for this ISRC).
-        # Hand off to the alternate-candidate machinery so YouTube/Soulseek can have a go,
-        # excluding the dead source so we don't just pick another result from it. Gated on
-        # the cross-source fallback setting; off means the job fails loudly on this source.
+        # Source said "no" before we ever got bytes. Hand off to the alternate-candidate
+        # machinery so YouTube/Soulseek can have a go, excluding the dead source so we
+        # don't just pick another result from it. Gated on the cross-source fallback
+        # setting; off means the job fails loudly on this source.
         if download_failed_reason:
             if get_setting_bool("source_offline_fallback", True, user_id=user_id):
                 if _try_alternate_candidate(download_failed_reason, exclude_source=source_label):
                     return
             raise Exception(download_failed_reason)
 
-        manual_ok, manual_reason = _check_manual_download_completeness(
-            actual_duration_secs, job_id,
-        )
-        if not manual_ok:
-            source_path.unlink(missing_ok=True)
-            _note_blacklist_entry(
-                source=source_label,
-                reason="preview_audio",
-                note=manual_reason,
-                job_id=job_id,
-                video_id=video_id or None,
-                uploader=artist,
-            )
-            # Do not silently swap an explicit live/remix/edit choice for an
-            # automatically selected canonical version. Fail this pick honestly.
-            raise Exception(manual_reason)
-
         # Capture the downloaded stream before conversion. Probing the output later
         # cannot tell us that (for example) Opus 320 originated as MP3 128.
-        raw_quality, raw_bitrate = probe_audio_quality(source_path)
-        raw_codec = raw_quality.split()[0] if raw_quality else source_ext.lstrip(".").upper()
-        source_format_info = (raw_codec, raw_bitrate)
-
-        # Convert to the user's chosen format if requested.
-        _update_job(job_id, progress_stage="Converting audio")
-        converted = False
+        source_format_info = None
         if convert_audio:
-            audio_fmt = get_setting("audio_format", "opus", user_id=user_id)
-            if audio_fmt not in _FORMAT_CODEC_MAP:
-                audio_fmt = "flac"
-            codec, extra_args, target_ext = _get_lossy_codec_args(audio_fmt, user_id=user_id)
-            if target_ext == source_path.suffix.lower() or _skip_lossy_to_lossy(raw_codec, audio_fmt, user_id=user_id):
-                # Already in the requested format, or a lossy source that
-                # "Convert lossless sources only" declines to re-encode into
-                # another lossy one.
-                output_path = source_path
-            else:
-                output_path = source_path.with_suffix(target_ext)
-                convert_cmd = [
-                    "ffmpeg", "-y", "-v", "error",
-                    "-i", str(source_path),
-                    "-c:a", codec,
-                    *extra_args,
-                    str(output_path),
-                ]
-                result = subprocess.run(convert_cmd, capture_output=True, text=True, timeout=TIMEOUT_FFMPEG_CONVERT)
-                if result.returncode != 0 or not output_path.exists():
-                    raise Exception(f"{audio_fmt.upper()} conversion failed: {(result.stderr or '').strip()}")
-                source_path.unlink(missing_ok=True)
-                converted = True
-        else:
-            output_path = source_path
+            raw_quality, raw_bitrate = probe_audio_quality(source_path)
+            raw_codec = raw_quality.split()[0] if raw_quality else source_ext.lstrip(".").upper()
+            source_format_info = (raw_codec, raw_bitrate)
 
-        # Optional loudness normalisation; the MP3 sites qualify as lossy web sources,
-        # Monochrome doesn't (its FLACs are real masters and are left well alone).
-        _normalise_loudness(output_path, source_label, user_id=user_id, job_id=job_id)
-
-        set_file_permissions(output_path)
-
-        # Probe quality for the job record
-        _update_job(job_id, progress_stage="Probing quality")
-        audio_quality, bitrate_kbps = probe_audio_quality(
-            output_path,
-            source_info=source_format_info if convert_audio else None,
-            encoded_bitrate_kbps=_cbr_target_kbps(audio_fmt, user_id=user_id) if converted else None,
-        )
-        min_bitrate = get_setting_int("min_audio_bitrate", 0, user_id=user_id)
-        if min_bitrate and bitrate_kbps and bitrate_kbps < min_bitrate:
-            output_path.unlink(missing_ok=True)
-            raise Exception(f"Audio quality too low ({bitrate_kbps}kbps, minimum is {min_bitrate}kbps)")
-
-        # Metadata  -  direct sources give us artist/title from search result HTML, which is
-        # usually reasonable. MusicBrainz fills in year/album and keeps us honest.
-        # A source that hands us an ISRC (Monochrome) lets us ask MB the exact question
-        # rather than letting AcoustID guess wrongly between remasters and reissues.
-        _update_job(job_id, progress_stage="Looking up metadata")
-        mb_metadata = None
-        isrc = registered.isrc_of(download_url) if registered and registered.isrc_of else ""
-        if isrc:
-            mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
-        if not mb_metadata:
-            mb_metadata = lookup_metadata(artist, title, output_path)
-        metadata_source = _default_metadata_source(source_label)
-        if mb_metadata:
-            metadata_source = mb_metadata.get("source", metadata_source)
-
-        dur_ok, dur_reason = _check_duration_against_mb(actual_duration_secs, mb_metadata, artist, title, job_id=job_id)
-        if not dur_ok:
-            move_to_trash(output_path, user_id=user_id)
-            _note_blacklist_entry(
-                source=source_label,
-                reason="wrong_duration",
-                note=dur_reason,
-                job_id=job_id,
-                video_id=video_id or None,
-                uploader=artist,
+        try:
+            done = _finish_track(
+                job, source_path,
+                artist=artist, title=title, source=source_label,
+                result_id=video_id or None, uploader=artist,
+                duration_secs=actual_duration_secs,
+                source_format_info=source_format_info,
+                isrc=registered.isrc_of(download_url) if registered and registered.isrc_of else "",
+                # Direct MP3 sites tag their files with all sorts; "Singles" beats a watermark.
+                fallback_album="Singles",
+                stem_fallback=job_id,
             )
-            if _try_alternate_candidate(dur_reason):
+        except WrongRecording as wrong:
+            if _try_alternate_candidate(str(wrong)):
                 return
-            raise Exception(dur_reason)
-
-        if mb_metadata:
-            artist = album_ctx.get("track_artist") or mb_metadata.get("artist") or artist
-            title  = forced_track_title or mb_metadata.get("title") or title
-            _update_job(job_id, artist=artist, title=title)
-        else:
-            title = forced_track_title or title
-        year  = forced_album_year or (mb_metadata.get("year") if mb_metadata else None)
-        album = forced_album_name or (mb_metadata.get("album") if mb_metadata else None)
-        tag_album_artist = forced_album_artist or ((mb_metadata or {}).get("album_artist"))
-
-        # Cover art: direct MP3 files often arrive naked, so try the full chain
-        _update_job(job_id, progress_stage="Tagging file")
-        if not album_art_bytes:
-            cover = fetch_cover_art(
-                artist, title,
-                release_mbid=album_ctx.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
-            )
-            if cover:
-                album_art_bytes, album_art_mime = cover
-
-        tag_track_num, tag_track_total = _resolve_track_number(
-            output_path, album_track_number, album_track_total, mb_metadata, compilation=pl_compilation
-        )
-        apply_metadata_to_file(
-            output_path,
-            artist,
-            title,
-            pl_album or album or "Singles",
-            year,
-            disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-            track_number=tag_track_num,
-            track_total=tag_track_total,
-            album_art_bytes=album_art_bytes,
-            album_art_mime=album_art_mime,
-            album_artist=pl_album_artist or tag_album_artist,
-            source=source_label,
-            source_quality=audio_quality,
-            compilation=pl_compilation,
-        )
-
-        playlist_album_routed = False
-        # Album downloads already sit in their album, and compilation mode
-        # keeps a playlist together as one album of its own.
-        if not override_dir and mb_metadata and not pl_compilation:
-            output_path, playlist_album_routed = _auto_route_to_album(
-                output_path, artist, title, mb_metadata, job_id, user_id,
-                playlist_name=playlist_name if playlists_dir else None,
-            )
-
-        output_path = _rename_with_track_number_if_enabled(
-            output_path, tag_album_artist or artist, title, job_id,
-            tag_track_num, tag_track_total, user_id=user_id,
-            playlist_routed=bool(playlists_dir) and not playlist_album_routed,
-            disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-        )
-
-        # Layer 3 backstop, which the Soulseek and yt-dlp workers have long had and
-        # this one somehow never did: a confident AcoustID fingerprint says this is a
-        # live take, or a version on the user's reject list, that nobody asked for.
-        # Bin it, blacklist this exact result, fail the job for retry. Before the
-        # lyrics, so a rejected file does not leave an orphaned .lrc behind.
-        rejection = _reject_if_unwanted_version(
-            job_id, output_path, mb_metadata,
-            artist=artist, title=title,
-            video_id=video_id or None, source=source_label, user_id=user_id,
-        )
-        if rejection:
-            _update_job(job_id, status="failed", error=rejection, final_path=str(output_path), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
+            raise
+        except UnwantedVersion as unwanted:
+            _fail_job(job_id, str(unwanted), final_path=unwanted.path)
             return
 
-        _update_job(job_id, progress_stage="Fetching lyrics")
-        lyrics = fetch_lyrics(artist, title)
-        if lyrics:
-            save_lyrics_file(output_path, lyrics)
-            print(f"Saved lyrics for {artist} - {title}")
-        else:
-            print(f"No lyrics found for {artist} - {title}")
-
-        _apply_replaygain(output_path, user_id=user_id, job_id=job_id)
-
-        _update_job(job_id, progress_stage="Scanning library")
-        trigger_navidrome_scan(user_id=user_id)
-        trigger_jellyfin_scan(user_id=user_id)
-        trigger_plex_scan(user_id=user_id)
-
-        _update_job(
-            job_id,
-            status="completed",
-            error=None,
-            final_path=_local_final_path(output_path),
-            audio_quality=audio_quality,
-            metadata_source=metadata_source,
-            progress_stage=None,
-            completed_at=datetime.now(timezone.utc).isoformat()
-        )
-        marked = _mark_watched_track_downloaded(job_id, resolved_path=output_path)
-        _mark_watched_artist_track_downloaded(job_id, resolved_path=output_path)
-        if marked:
-            _append_to_physical_m3u(output_path, playlist_name, use_playlists_dir, user_id=user_id, custom_subdir=custom_subdir)
-            _refresh_album_m3u_if_present(override_dir)
-            _apply_album_replaygain(override_dir, user_id=user_id)
-            _copy_to_auto_import(output_path, user_id=user_id)
-
-        print(f"{source_label}: Downloaded {artist} - {title}")
-
-        send_notification(
-            notification_type="single",
-            title=title,
-            artist=artist,
-            source=source_label,
-            status="completed",
-            user_id=user_id,
-        )
+        if _complete_single_job(job, done, source_label):
+            print(f"{source_label}: Downloaded {done.artist} - {done.title}")
 
     except Exception as e:
         print(f"{source_label} download failed: {e}")
@@ -5525,34 +5409,16 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
 
     attempted_ids = set(attempted_ids or [])
     attempted_ids.add(video_id)
-    album_ctx = _get_job_album_context(job_id)
-    if not override_dir and album_ctx.get("override_dir"):
-        override_dir = album_ctx["override_dir"]
-    forced_album_artist = album_ctx.get("album_artist")
-    forced_album_name = album_ctx.get("album_name")
-    forced_track_title = album_ctx.get("track_title")
-    forced_album_year = album_ctx.get("year")
-    album_track_number, album_track_total = _get_album_track_tag_context(job_id)
-    album_art_bytes, album_art_mime = get_album_art_context(job_id)
-    # For single jobs routed into an album folder via "Add to..." (no bulk_imports row),
-    # the DB lookup above finds no MBID. Fall back to the .albuminfo sidecar in that dir.
-    if not album_art_bytes and override_dir:
-        sidecar = Path(override_dir) / ".albuminfo"
-        if sidecar.exists():
-            try:
-                sidecar_data = json.loads(sidecar.read_text())
-                sidecar_mbid = (sidecar_data.get("release_mbid") or "").strip()
-                if sidecar_mbid:
-                    fetched = _fetch_caa_cover(sidecar_mbid)
-                    if fetched:
-                        album_art_bytes, album_art_mime = fetched
-                        cache_cover_art(sidecar_mbid, fetched)
-            except Exception:
-                pass
-    ensure_album_cover_files(override_dir, album_art_bytes, album_art_mime)
+    job = _load_track_job(
+        job_id, user_id=user_id, convert_audio=convert_audio,
+        playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
+        custom_subdir=custom_subdir, override_dir=override_dir,
+        skip_dupe_check=skip_dupe_check,
+    )
+    override_dir = job.override_dir
 
     if not skip_dupe_check and _complete_if_existing_album_track(
-        job_id, album_ctx, user_id=user_id
+        job_id, job.album, user_id=user_id
     ):
         return
 
@@ -5581,6 +5447,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
             fallback_exclude_sources=fallback_exclude_sources,
             fallback_allowed_sources=fallback_allowed_sources,
             allow_cross_source_fallback=allow_cross_source_fallback,
+            job=job,
         )
         return
 
@@ -5641,87 +5508,18 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         full_title = info.get("title", "Unknown")
         channel = info.get("uploader", info.get("channel", "Unknown")) if is_url_source else info.get("channel", info.get("uploader", "Unknown"))
         artist, title = extract_artist_title(full_title, channel)
-        artist = album_ctx.get("track_artist") or artist
-        if forced_track_title:
-            title = forced_track_title
+        artist = job.album.get("track_artist") or artist
+        title = job.album.get("track_title") or title
 
         # Update job with extracted info (store raw uploader for blacklist reporting)
         _update_job(job_id, title=title, artist=artist, uploader=channel)
 
-        # Duplicate check  -  local filesystem first, then Navidrome, then Lidarr.
-        # Skipped when override_dir is set (e.g. album mode) and skip_dupe_check is True.
-        # Also skipped when an active album track lock exists  -  this covers retries that
-        # were spawned without the skip_dupe_check flag (e.g. manual re-queue).
+        # Local filesystem first, then Navidrome, then Lidarr.
         _update_job(job_id, progress_stage="Checking for duplicates")
-        if not skip_dupe_check:
-            _lock = get_album_track_lock(
-                album_ctx.get("release_mbid"),
-                album_ctx.get("track_title") or title,
-                album_ctx.get("album_name"),
-            )
-            if _lock and _lock["status"] != "completed":
-                skip_dupe_check = True
-        if not skip_dupe_check:
-            existing_file = check_duplicate(artist, title, user_id=user_id)
-            if not existing_file:
-                existing_file = check_navidrome_duplicate(artist, title, user_id=user_id)
-            if not existing_file:
-                existing_file = check_lidarr_duplicate(artist, title, user_id=user_id)
-            # For playlist routing, a synthetic Navidrome sentinel path is unusable.
-            # Don't mark as "already exists" if we cannot actually append a path.
-            if playlist_name and existing_file and not (existing_file.is_absolute() or existing_file.exists()):
-                existing_file = None
-            if existing_file and playlist_name and get_setting_bool("skip_dupes", True, user_id=user_id):
-                # Track already exists somewhere  -  add it to the target playlist and call it done.
-                # Local paths guard with .exists(); absolute Navidrome real paths are trusted directly
-                # (MusicGrabber may not share Navidrome's filesystem view, but the M3U consumer does).
-                # The sentinel Path(title) is neither absolute nor locally present, so it's still skipped.
-                source_label = "library" if existing_file.exists() else "Navidrome"
-                error_label = f"Already exists in {source_label}: {_display_path(existing_file)} (added to playlist)"
-                _update_job(
-                    job_id,
-                    status="completed",
-                    completed_at=datetime.now(timezone.utc).isoformat(),
-                    final_path=_local_final_path(existing_file),
-                    error=error_label
-                )
-                real_existing = existing_file if (existing_file.is_absolute() and existing_file.exists()) else None
-                marked = _mark_watched_track_downloaded(job_id, resolved_path=real_existing, skip_mismatch=True)
-                if marked and (existing_file.is_absolute() or existing_file.exists()):
-                    _append_to_physical_m3u(existing_file, playlist_name, use_playlists_dir, user_id=user_id, custom_subdir=custom_subdir)
-                return
-            elif existing_file and get_setting_bool("skip_dupes", True, user_id=user_id):
-                _update_job(
-                    job_id,
-                    status="completed",
-                    completed_at=datetime.now(timezone.utc).isoformat(),
-                    final_path=_local_final_path(existing_file),
-                    error=f"Already exists: {_display_path(existing_file)}"
-                )
-                _mark_watched_track_downloaded(job_id, resolved_path=existing_file if existing_file.is_absolute() and existing_file.exists() else None, skip_mismatch=True)
-                return
+        if _complete_if_already_have(job, artist, title):
+            return
 
-        # Create download directory  -  Playlists/Name/, album override dir, or standard Singles layout
-        if custom_subdir and playlist_name:
-            playlists_dir = resolve_custom_subdir(custom_subdir, user_id=user_id)
-        elif use_playlists_dir and playlist_name:
-            playlists_dir = get_playlists_dir(user_id=user_id)
-        else:
-            playlists_dir = None
-        pl_album, pl_album_artist, pl_compilation = _playlist_album_tags(
-            playlist_name, bool(playlists_dir), user_id
-        )
-        if playlists_dir:
-            artist_dir = playlists_dir / sanitize_playlist_name(playlist_name, playlist_name)
-            safe_title = _playlist_stem(forced_album_artist or artist, forced_track_title or title, video_id)
-        elif override_dir:
-            artist_dir = Path(override_dir)
-            safe_title = _output_stem(forced_album_artist or artist, forced_track_title or title, video_id, user_id=user_id)
-        else:
-            artist_dir = get_download_dir(artist, user_id=user_id)
-            safe_title = _output_stem(artist, forced_track_title or title, video_id, user_id=user_id)
-        safe_title = _album_repair_output_stem(album_ctx, job_id, user_id) or safe_title
-        artist_dir.mkdir(parents=True, exist_ok=True)
+        artist_dir, safe_title = _destination(job, artist, title, stem_fallback=video_id)
 
         # Download with best audio quality, into this job's own staging directory
         # so a concurrent download of the same track cannot trample our temp files.
@@ -5869,67 +5667,22 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                 f"Downloaded audio failed integrity checks and no alternate candidate succeeded: {integrity_reason}"
             )
 
-        manual_ok, manual_reason = _check_manual_download_completeness(
-            actual_duration_secs, job_id,
-        )
-        if not manual_ok:
-            audio_file.unlink(missing_ok=True)
-            _note_blacklist_entry(
-                source=source_label,
-                reason="preview_audio",
-                note=manual_reason,
-                job_id=job_id,
-                video_id=video_id,
-                uploader=channel,
-            )
-            # The chosen bytes are incomplete. Preserve the user's version
-            # choice by failing instead of substituting another search result.
-            raise Exception(manual_reason)
-
         # In album mode with conversion off, yt-dlp often leaves .webm files, which
         # are awkward to tag. Remux to .opus/.ogg (stream copy) so tags/art can land.
         audio_file = _remux_album_webm_for_tagging(audio_file, override_dir)
 
-        # If yt-dlp's post-processor didn't convert (e.g. recovered from a failed conversion),
-        # catch it here and convert ourselves. Stops Opus files sneaking through when MP3 is wanted.
-        _update_job(job_id, progress_stage="Converting audio")
-        audio_file = _enforce_target_format(audio_file, convert_audio, user_id=user_id)
-
-        # Optional loudness normalisation for lossy web sources (YouTube/SoundCloud here)
-        _normalise_loudness(audio_file, source_label, user_id=user_id, job_id=job_id)
-
-        # Set permissions for NAS/SMB compatibility
-        set_file_permissions(audio_file)
-
-        # Probe audio quality (with source info so FLAC-from-lossy is reported honestly)
-        _update_job(job_id, progress_stage="Probing quality")
-        encode_hint = None
-        if convert_audio:
-            audio_fmt = get_setting("audio_format", "opus", user_id=user_id)
-            if audio_fmt not in _FORMAT_CODEC_MAP:
-                audio_fmt = "opus"
-            _codec, _extra_args, target_ext = _get_lossy_codec_args(audio_fmt, user_id=user_id)
-            if audio_file.suffix.lower() == target_ext:
-                encode_hint = _cbr_target_kbps(audio_fmt, user_id=user_id)
-        audio_quality, bitrate_kbps = probe_audio_quality(
-            audio_file, source_info=source_format_info, encoded_bitrate_kbps=encode_hint,
-        )
-        min_bitrate = get_setting_int("min_audio_bitrate", 0, user_id=user_id)
-        if min_bitrate and bitrate_kbps and bitrate_kbps < min_bitrate:
-            audio_file.unlink(missing_ok=True)
-            raise Exception(f"Audio quality too low ({bitrate_kbps}kbps, minimum is {min_bitrate}kbps)")
-
-        # Try to enrich metadata with AcoustID fingerprinting, then MusicBrainz
-        _update_job(job_id, progress_stage="Looking up metadata")
-        metadata_source = _default_metadata_source(source_label)
-        mb_metadata = lookup_metadata(artist, title, audio_file)
-
-        # Duration sanity check: if MusicBrainz knows the expected length, verify we're within 10%.
-        # Catches wrong tracks that passed the corruption check but are wildly the wrong length.
-        dur_ok, dur_reason = _check_duration_against_mb(actual_duration_secs, mb_metadata, artist, title, job_id=job_id)
-        if not dur_ok:
-            move_to_trash(audio_file, user_id=user_id)
-            print(dur_reason)
+        try:
+            done = _finish_track(
+                job, audio_file,
+                artist=artist, title=title, source=source_label,
+                result_id=video_id, uploader=channel,
+                duration_secs=actual_duration_secs,
+                source_format_info=source_format_info,
+                # yt-dlp did the encode itself when conversion is on.
+                encoded_upstream=True,
+                stem_fallback=video_id,
+            )
+        except WrongRecording as wrong:
             if (allow_cross_source_fallback
                     and len(attempted_ids) < _AUDIO_RESEARCH_MAX_ALTERNATES + 1):
                 query = f"{artist} - {title}".strip(" -")
@@ -5970,166 +5723,12 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                         fallback_allowed_sources=fallback_allowed_sources,
                         allow_cross_source_fallback=allow_cross_source_fallback,
                     )
-            raise Exception(dur_reason)
-
-        # Cover art: try the full fallback chain (CAA, iTunes, Deezer)
-        # yt-dlp already embedded a video thumbnail; this replaces it with proper album art
-        _update_job(job_id, progress_stage="Tagging file")
-        if not album_art_bytes:
-            cover = fetch_cover_art(
-                artist, title,
-                release_mbid=album_ctx.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
-            )
-            if cover:
-                album_art_bytes, album_art_mime = cover
-
-        playlist_album_routed = False
-        tag_album_artist = forced_album_artist
-        if mb_metadata:
-            metadata_source = mb_metadata.get("metadata_source", metadata_source)
-            mb_artist = album_ctx.get("track_artist") or mb_metadata.get("artist", artist)
-            mb_title = mb_metadata.get("title", title)
-            tag_title = forced_track_title or mb_title
-            tag_album = forced_album_name or mb_metadata.get("album", "")
-            tag_album_artist = forced_album_artist or mb_metadata.get("album_artist")
-            tag_track_num, tag_track_total = _resolve_track_number(
-                audio_file, album_track_number, album_track_total, mb_metadata, compilation=pl_compilation
-            )
-            apply_metadata_to_file(
-                audio_file, mb_artist, tag_title,
-                pl_album or tag_album,
-                forced_album_year or mb_metadata.get("year"),
-                disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-                track_number=tag_track_num,
-                track_total=tag_track_total,
-                album_art_bytes=album_art_bytes,
-                album_art_mime=album_art_mime,
-                album_artist=pl_album_artist or tag_album_artist,
-                source=source_label,
-                source_quality=audio_quality,
-                compilation=pl_compilation,
-            )
-            # Use the canonical artist/title from MusicBrainz everywhere
-            if mb_artist != artist:
-                # Playlist tracks stay in their folder and album tracks in their
-                # album; only a plain single follows the artist's spelling.
-                if not playlists_dir and not override_dir:
-                    audio_file = _relocate_for_normalised_artist(audio_file, artist, mb_artist, user_id=user_id)
-                artist = mb_artist
-            title = tag_title
-            # Album routing sends singles and playlist tracks to Albums/Artist/Album/.
-            # Album downloads already sit in their album, and compilation mode
-            # keeps a playlist together as one album of its own.
-            if not override_dir and not pl_compilation:
-                audio_file, playlist_album_routed = _auto_route_to_album(
-                    audio_file, artist, title, mb_metadata, job_id, user_id,
-                    playlist_name=playlist_name if playlists_dir else None,
-                )
-            _update_job(job_id, artist=artist, title=title)
-        else:
-            tag_title = forced_track_title or title
-            tag_track_num, tag_track_total = _resolve_track_number(
-                audio_file, album_track_number, album_track_total, None, compilation=pl_compilation
-            )
-            apply_metadata_to_file(
-                audio_file,
-                artist,
-                tag_title,
-                pl_album or forced_album_name or "",
-                year=forced_album_year,
-                disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-                track_number=tag_track_num,
-                track_total=tag_track_total,
-                album_art_bytes=album_art_bytes,
-                album_art_mime=album_art_mime,
-                album_artist=pl_album_artist or forced_album_artist,
-                source=source_label,
-                source_quality=audio_quality,
-                compilation=pl_compilation,
-            )
-            title = tag_title
-
-        audio_file = _rename_with_track_number_if_enabled(
-            audio_file, tag_album_artist or artist, title, video_id,
-            tag_track_num, tag_track_total, user_id=user_id,
-            # Album-routed playlist tracks sit in Artist/Album/ so no artist prefix needed.
-            playlist_routed=bool(playlists_dir) and not playlist_album_routed,
-            disc_number=album_ctx.get("disc_number"), disc_total=album_ctx.get("disc_total"),
-        )
-
-        # Fetch and save lyrics
-        _update_job(job_id, progress_stage="Fetching lyrics")
-        lyrics = fetch_lyrics(artist, title)
-        if lyrics:
-            save_lyrics_file(audio_file, lyrics)
-            print(f"Saved lyrics for {artist} - {title}")
-        else:
-            print(f"No lyrics found for {artist} - {title}")
-
-        # Trigger library rescans if configured
-        _update_job(job_id, progress_stage="Scanning library")
-        trigger_navidrome_scan(user_id=user_id)
-        trigger_jellyfin_scan(user_id=user_id)
-        trigger_plex_scan(user_id=user_id)
-
-        # Layer 3 backstop: a confident AcoustID fingerprint says this is a live take
-        # the user did not ask for. Bin it, blacklist it, fail the job so retry avoids it.
-        rejection = _reject_if_unwanted_version(
-            job_id, audio_file, mb_metadata,
-            artist=artist, title=title,
-            video_id=video_id, source=source_label, user_id=user_id,
-        )
-        if rejection:
-            _update_job(job_id, status="failed", error=rejection, final_path=str(audio_file), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
+            raise Exception(str(wrong))
+        except UnwantedVersion as unwanted:
+            _fail_job(job_id, str(unwanted), final_path=unwanted.path)
             return
 
-        _apply_replaygain(audio_file, user_id=user_id, job_id=job_id)
-
-        # Update job status
-        _update_job(
-            job_id,
-            status="completed",
-            error=None,
-            final_path=_local_final_path(audio_file),
-            audio_quality=audio_quality,
-            metadata_source=metadata_source,
-            progress_stage=None,
-            completed_at=datetime.now(timezone.utc).isoformat()
-        )
-
-        # Release the album track lock now the file is safely on disk.
-        # Future dupe checks for this track will find the real file instead.
-        if album_ctx.get("release_mbid") or album_ctx.get("album_name"):
-            complete_album_track_lock(
-                album_ctx.get("release_mbid"),
-                album_ctx.get("track_title") or title,
-                album_ctx.get("album_name") or "",
-            )
-
-        marked = _mark_watched_track_downloaded(job_id, resolved_path=audio_file)
-        _mark_watched_artist_track_downloaded(job_id, resolved_path=audio_file)
-        if marked:
-            _append_to_physical_m3u(audio_file, playlist_name, use_playlists_dir, user_id=user_id, custom_subdir=custom_subdir)
-            _refresh_album_m3u_if_present(override_dir)
-            _apply_album_replaygain(override_dir, user_id=user_id)
-            _copy_to_auto_import(audio_file, user_id=user_id)
-        else:
-            # Wrong track downloaded (AcoustID/MusicBrainz identified it as something else).
-            # Trash the file so the user can listen and decide; fail the job so watched
-            # playlist retry can have another go.
-            move_to_trash(audio_file, user_id=user_id)
-            _update_job(job_id, status="failed", final_path=str(audio_file), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
-            return
-
-        # Send notification for single track
-        send_notification(
-            notification_type="single",
-            title=title,
-            artist=artist,
-            source=source_label,
-            status="completed",
-            user_id=user_id,
-        )
+        _complete_single_job(job, done, source_label)
 
     except Exception as e:
         print(f"Download job failed ({job_id}, source={source_label}, id={video_id}): {e}")
