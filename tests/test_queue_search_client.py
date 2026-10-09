@@ -82,7 +82,8 @@ const document = {querySelector: sel => ({click: () => clicked.push(sel)})};
 const loadJobs = () => loads.push({status: queueStatusFilter, term: queueSearchTerm});
 eval(source.slice(start, end));
 showQueueFailures(Number(statsCount));
-assert.deepEqual(clicked, ['[data-tab="queue"]']);
+assert.deepEqual(clicked, ['[data-tab="queue"]', '#queueModePills .pill[data-value="queue"]'],
+                 'lands on the Download Queue pill, not wherever the Queue tab was left');
 assert.equal(queueStatusFilter, 'failed');
 assert.equal(queuePage, 1);
 assert.equal(queueSearchTerm, term, 'the search must survive the trip');

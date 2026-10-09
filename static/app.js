@@ -142,6 +142,8 @@
 
         // Which Watched tab pill is showing (playlists, upgrades, audit or m3u).
         let watchedMode = 'playlists';
+        // And the Queue tab's (queue, downloadable or trash).
+        let queueMode = 'queue';
 
         const missingTrackVersionsState = {
             mode: 'watched',
@@ -1555,11 +1557,8 @@
                 }
 
                 if (currentTab === 'queue') {
-                    stopQueuePolling();
-                    loadJobs().finally(scheduleQueuePoll);
-                    queueElapsedInterval = setInterval(updateLiveQueueTimes, 1000);
-                    loadDownloadable();
-                    loadTrash();
+                    initPillGroup(document.getElementById('queueModePills'));
+                    loadQueueMode();
                 } else {
                     stopQueuePolling();
                     stopLibraryPlayback();
@@ -1590,10 +1589,12 @@
                 }
 
                 if (currentTab === 'stats') {
+                    initPillGroup(document.getElementById('statsModePills'));
                     loadStats();
                 }
 
                 if (currentTab === 'settings') {
+                    initPillGroup(document.getElementById('settingsModePills'));
                     loadSettings();
                     loadBlacklist();
                     if (isAdmin()) loadUsers();
@@ -2575,6 +2576,7 @@
                 // Switch to the Queue tab so they can watch progress
                 setTimeout(() => {
                     document.querySelector('[data-tab="queue"]')?.click();
+                    document.querySelector('#queueModePills .pill[data-value="queue"]')?.click();
                 }, 800);
             } catch (e) {
                 if (dlAllBtn) { dlAllBtn.disabled = false; dlAllBtn.textContent = 'Download All'; }
@@ -2602,9 +2604,14 @@
 
             function moveIndicator() {
                 const active = group.querySelector('.pill.active');
-                if (!active || !indicator) return;
+                // Zero width means the tab is hidden; keep the last good size
+                // rather than shrinking to nothing and growing back every visit.
+                if (!active || !indicator || !active.offsetWidth) return;
                 indicator.style.width = `${active.offsetWidth}px`;
-                indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+                indicator.style.height = `${active.offsetHeight}px`;
+                indicator.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+                const shown = pills.filter(p => p.offsetWidth);
+                group.classList.toggle('pill-group-wrapped', shown.some(p => p.offsetTop !== shown[0].offsetTop));
             }
 
             pills.forEach(pill => {
@@ -2617,10 +2624,20 @@
                 });
             });
 
-            // Pills can reflow at narrow widths, so keep the indicator honest.
+            // Pills can reflow at narrow widths, or grow when a label picks up a
+            // count, so keep the indicator honest either way.
             window.addEventListener('resize', moveIndicator);
+            const pillSizes = new ResizeObserver(moveIndicator);
+            pills.forEach(pill => pillSizes.observe(pill));
             // Defer so layout has actually settled before we measure it.
             requestAnimationFrame(moveIndicator);
+        }
+
+        // Shows the panels and header buttons marked data-mode="<mode>" inside a
+        // tab, and hides the rest of them. The pill bar says which mode you are in.
+        function showPillMode(container, mode) {
+            container.querySelectorAll('.mode-panel, .mode-actions')
+                .forEach(el => el.classList.toggle('mode-hidden', el.dataset.mode !== mode));
         }
 
         // -----------------------------------------------------------------------
@@ -3159,6 +3176,33 @@
         }
         document.getElementById('watchedModePills')
             ?.addEventListener('pillchange', (e) => setWatchedMode(e.detail.value));
+        document.getElementById('queueModePills')
+            ?.addEventListener('pillchange', (e) => setQueueMode(e.detail.value));
+        // Stats and Mismatches both load when the tab opens, so switching
+        // between them is just a matter of which one you are looking at.
+        document.getElementById('statsModePills')
+            ?.addEventListener('pillchange', (e) => showPillMode(statsTabContainer, e.detail.value));
+
+        // Settings pills. Every group stays in the page, so Save still saves the
+        // lot; the pill only decides what you have to scroll past. Remembered in
+        // this browser, since whoever was in Connections yesterday is usually
+        // back for Connections today.
+        const SETTINGS_MODE_KEY = 'mg_settings_mode';
+        document.getElementById('settingsModePills')
+            ?.addEventListener('pillchange', (e) => {
+                showPillMode(settingsTabContainer, e.detail.value);
+                try { localStorage.setItem(SETTINGS_MODE_KEY, e.detail.value); } catch {}
+            });
+        try {
+            const savedSettingsMode = localStorage.getItem(SETTINGS_MODE_KEY);
+            const savedPill = savedSettingsMode
+                && document.querySelector(`#settingsModePills .pill[data-value="${CSS.escape(savedSettingsMode)}"]`);
+            if (savedPill) {
+                document.querySelectorAll('#settingsModePills .pill')
+                    .forEach(p => p.classList.toggle('active', p === savedPill));
+                showPillMode(settingsTabContainer, savedSettingsMode);
+            }
+        } catch {}
 
         document.getElementById('discoverSimilarBtn')?.addEventListener('click', discoverManualSearch);
         document.getElementById('discoverSimilarInput')?.addEventListener('keydown', (e) => {
@@ -3880,8 +3924,30 @@
             }
         }
 
+        function setQueueMode(mode) {
+            queueMode = mode;
+            showPillMode(queueTabContainer, mode);
+            loadQueueMode();
+        }
+
+        // Loads whichever Queue pill is showing. Only the Download Queue polls;
+        // the other two hold still until you come back to them.
+        function loadQueueMode() {
+            stopQueuePolling();
+            if (queueMode === 'queue') {
+                loadJobs().finally(scheduleQueuePoll);
+                queueElapsedInterval = setInterval(updateLiveQueueTimes, 1000);
+            } else if (queueMode === 'downloadable') {
+                loadDownloadable();
+            } else if (queueMode === 'trash') {
+                loadTrash();
+            }
+        }
+
         function scheduleQueuePoll() {
-            if (currentTab !== 'queue') return;
+            // An in-flight poll lands after you have switched pill, so check
+            // both, or it re-arms itself behind your back.
+            if (currentTab !== 'queue' || queueMode !== 'queue') return;
             if (queuePollInterval) clearTimeout(queuePollInterval);
             const activeTotal = activeCountFromTotals();
             const hasActiveJobs = activeTotal !== null
@@ -4106,6 +4172,8 @@
             queueStatsFailedCount = Number.isFinite(statsCount) ? statsCount : null;
             queuePage = 1;
             document.querySelector('[data-tab="queue"]')?.click();
+            // The failures are on the Download Queue pill, whichever pill was last left up.
+            document.querySelector('#queueModePills .pill[data-value="queue"]')?.click();
         }
 
         function clearQueueStatusFilter() {
@@ -4889,8 +4957,8 @@
         // =============================================================================
 
         async function loadTrash() {
-            const section = document.getElementById('trashSection');
             const list = document.getElementById('trashList');
+            const emptyBtn = document.getElementById('emptyTrashBtn');
             try {
                 const response = await apiFetch('/api/trash');
                 const data = await response.json();
@@ -4898,13 +4966,12 @@
                     throw new Error(data.detail || 'Failed to load trash');
                 }
 
+                emptyBtn.disabled = !data.files.length;
                 if (!data.files.length) {
-                    section.style.display = 'none';
-                    list.innerHTML = '';
+                    list.innerHTML = '<div class="empty-state"><p>The bin is empty. Anything you delete waits here first, in case you change your mind.</p></div>';
                     return;
                 }
 
-                section.style.display = 'block';
                 const sizeLabel = formatFileSize(data.total_size);
 
                 list.innerHTML = `
@@ -4928,7 +4995,6 @@
                 `;
             } catch (e) {
                 console.error('Failed to load trash', e);
-                section.style.display = 'block';
                 list.innerHTML = `
                     <div class="job-item" style="cursor: default;">
                         <div class="job-info">
@@ -11018,17 +11084,27 @@
             loadMismatches();
         }
 
+        // The count rides on the pill, so a fresh mismatch gets noticed without
+        // anyone having to go and look.
+        function setMismatchCount(content, count) {
+            document.getElementById('mismatchCount').textContent = count ? String(count) : '';
+            document.getElementById('clearMismatchesBtn').disabled = !count;
+            if (!count) {
+                content.innerHTML = '<div class="empty-state"><p>No mismatches logged. Everything the watched playlists asked for turned up as itself.</p></div>';
+            }
+        }
+
         async function loadMismatches() {
-            const section = document.getElementById('mismatchSection');
             const content = document.getElementById('mismatchContent');
-            if (!section || !content) return;
+            // The log is admin-only, and so is its pill.
+            if (!content || !isAdmin()) return;
 
             try {
                 const res = await apiFetch('/api/mismatches');
-                if (!res.ok) { section.style.display = 'none'; return; }
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
                 const rows = data.mismatches || [];
-                section.style.display = rows.length > 0 ? 'block' : 'none';
+                setMismatchCount(content, rows.length);
                 if (rows.length === 0) return;
 
                 content.innerHTML = rows.map(m => `
@@ -11070,9 +11146,7 @@
                                 // Stale, not broken, so drop it quietly rather than crying wolf.
                                 showToast('Already handled elsewhere');
                                 btn.closest('.mismatch-row').remove();
-                                if (!content.querySelector('.mismatch-row')) {
-                                    section.style.display = 'none';
-                                }
+                                setMismatchCount(content, content.querySelectorAll('.mismatch-row').length);
                                 return;
                             }
                             if (!res.ok) {
@@ -11081,10 +11155,7 @@
                             }
                             showToast('Re-queued with mismatch check disabled');
                             btn.closest('.mismatch-row').remove();
-                            // Hide the section if no rows remain
-                            if (!content.querySelector('.mismatch-row')) {
-                                section.style.display = 'none';
-                            }
+                            setMismatchCount(content, content.querySelectorAll('.mismatch-row').length);
                         } catch (e) {
                             showToast(`Force download failed: ${e.message}`, true);
                             btn.disabled = false;
@@ -11093,7 +11164,7 @@
                     });
                 });
             } catch {
-                section.style.display = 'none';
+                content.innerHTML = '<div class="empty-state"><p>Could not load the mismatch log.</p></div>';
             }
         }
 
@@ -12581,8 +12652,7 @@
 
         function setWatchedMode(mode) {
             watchedMode = mode;
-            document.querySelectorAll('#watchedTabContainer .watched-mode-panel, #watchedTabContainer .watched-mode-actions')
-                .forEach(el => el.classList.toggle('watched-mode-hidden', el.dataset.mode !== mode));
+            showPillMode(watchedTabContainer, mode);
             if (mode !== 'audit' && audioAuditPollTimer) {
                 clearTimeout(audioAuditPollTimer);
                 audioAuditPollTimer = null;

@@ -490,26 +490,37 @@ which large Spotify playlists need.
 
 ### Settings Tab (Recommended)
 
-The easiest way to configure MusicGrabber is via the **Settings tab** in the UI. You can configure:
+The easiest way to configure MusicGrabber is via the **Settings tab** in the UI. It is split into five pills, and your browser remembers which one you were last in. Every setting stays in the page whichever pill is showing, so **Save Settings** always saves the lot:
 
-- **General**: MusicBrainz and Deezer metadata, lyrics fetching, default conversion, minimum bitrate, live-version rejection, and optional loudness normalisation
-- **Audio format**: FLAC, ALAC/AAC-in-M4A, Opus, or MP3, including MP3/Opus/ALAC quality presets
-- **Library layout**: Singles, Playlists, and Albums subfolders, track-number filenames, auto-album routing, playlist album/comment tagging, automatic Music import, singles-only mode, and file permissions
-- **Search sources**: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek is disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
-- **Track upgrades**: scan the library for files below the configured quality tier and control the scan interval
-- **Monochrome**: a Test Downloads button that proves the whole route end to end
-- **Soulseek (slskd)**: enable toggle, URL, credentials, downloads path
+**Downloads**
+- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek is disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
+- **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Deezer metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
+- **Audio**: Keep source or convert to FLAC, ALAC/AAC-in-M4A, Opus, or MP3 (with MP3/Opus/ALAC quality presets), optional loudness normalisation, ReplayGain tags, minimum bitrate, and track upgrades (scan the library for files below the configured quality tier, and how often)
+- **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
+
+**Library**
+- **Layout**: organise by artist, track-number filenames, auto-album routing, years on album folders, playlist compilation tagging, and singles-only mode
+- **Folders**: Singles, Playlists, and Albums subfolders, automatic Music import, and file permissions
+
+**Connections**
 - **Navidrome**: URL and credentials for library refresh
 - **Jellyfin**: URL and API key for library refresh
-- **Lidarr**: URL and API key for library refresh
-- **Notifications**: Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings
+- **Plex**: URL and token for library refresh
+- **Lidarr**: URL and API key for duplicate lookups
 - **YouTube**: Upload browser cookies for authenticated downloads and playlist fetching, including watched-playlist refreshes. These use your own cookie file when available, falling back to the shared cookie file otherwise. The fallback is deliberately switched off for account-personalised playlists: borrowing another account's jar there would return a confidently authenticated list of somebody else's songs, so a signed-in user gets their own cookies or a clear error. Account-personalised YouTube Music playlists (Discover Mix, My Supermix, Liked Music and friends) require cookies and will not be enumerated without them, because YouTube answers a logged-out request with somebody else's recommendations rather than an error.
-- **Maintenance**: preview and remove orphaned watched imports, clear selected Queue-history states, reconcile missing files, or rebuild path records from audio beneath the configured Singles, Playlists, and Albums folders. These actions change database records only; they never delete or move library audio
-- **Spotify**: Upload browser cookies to access private playlists
+- **Spotify**: Upload browser cookies to access private playlists, plus the advanced browser timeouts for very large playlists
 - **Apple Music**: Add a user token for private library playlists
-- **Blacklist**: View and manage reported tracks and blocked uploaders
-- **Security**: API key for authentication
+- **Soulseek (slskd)**: URL, credentials, downloads path
+- **Monochrome**: a Test Downloads button that proves the whole route end to end
+
+**Notifications**
+- Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings
+
+**System**
+- **Updates** (admin only): whether to check GitLab for new releases
 - **Users** (admin only): create and manage user accounts, reset passwords
+- **Security**: API key for authentication, and changing your own password
+- **Maintenance** (admin only): preview and remove orphaned watched imports, clear selected Queue-history states, reconcile missing files, or rebuild path records from audio beneath the configured Singles, Playlists, and Albums folders. These actions change database records only; they never delete or move library audio
 - **Server networking** (admin only): view the configured internal bind address and port, with instructions for changing `LISTEN_PORT` and sharing a VPN container's network
 
 Settings are stored in the database and persist across container restarts.
@@ -1128,7 +1139,7 @@ Notes:
 ### Search and Download
 
 1. **Single tracks:** search for a song on the **Tracks** tab, tap/click the result to download. Searches all enabled sources in parallel
-2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings → General if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews
+2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings → Downloads if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews
 3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, FreeMp3Cloud, and JioSaavn declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
 4. **Playlists:** paste a supported playlist URL in Bulk Import or Watched Playlists to fetch the track list, then queue downloads through your enabled sources
 5. **Processing feedback:** shows "Processing..." immediately when tapped, then "Added to queue"
@@ -1157,7 +1168,9 @@ Supports various dash formats: `-`, `–`, `--`
 
 ### Queue Management
 
+- **Three pills:** the Queue tab is split into **Download Queue**, **Save to Device**, and **Trash**. Only the Download Queue refreshes itself while you watch; the other two load when you open them
 - **View progress:** see queued, in-progress, completed, and failed jobs
+- **Save to Device:** every completed download, newest first, with a Save button that downloads the file to whatever you are browsing on
 - **Straight to the failures:** clicking the Failed count on Stats opens the Queue showing only failed downloads, older ones included, still inside your own account's jobs and keeping any Queue search you had typed. Stats counts failures from every account, so on a multi-user install the Queue says when some of them belong to someone else. **Show everything** in the line above the list drops the filter and keeps the search
 - **Job details:** click completed/failed jobs to see source, timestamps, download duration, audio quality, numbered acquisition cycles, source attempts, and the last error from each leg
 - **Play:** completed downloads have a play/stop button for instant in-browser preview
@@ -1167,9 +1180,9 @@ Supports various dash formats: `-`, `–`, `--`
 - **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality from the queue. Blacklisted videos are excluded from future searches
 - **Edit tags:** completed downloads can be retagged from the queue, including artist, title, album, album artist, year, and track number. MusicBrainz can have a guess too, which is handy when the filename is doing its best impression of a ransom note
 - **Why this result?:** automated downloads record the scorer's reasoning, including the winning score and a few near misses
-- **Force accept:** watched-playlist mismatches can be accepted manually when the source metadata is messy but your ears say it is the right track
-- **Trash:** move audio files (and lyrics) to `/data/.trash/` instead of permanently deleting them. Trashed files can be played and restored from the Trash Bin section at the bottom of the Queue tab
-- **Trash bin:** lists all trashed files with per-file Play, Restore, and permanent Delete buttons. "Empty Trash" clears the lot (admin only). Files that fail mismatch or duration checks during download also land here automatically
+- **Force accept:** watched-playlist mismatches can be accepted manually when the source metadata is messy but your ears say it is the right track. Admins also get the full mismatch log on the Stats tab's **Watch Mismatches** pill, which shows a count whenever there is something in it
+- **Trash:** move audio files (and lyrics) to `/data/.trash/` instead of permanently deleting them. Trashed files can be played and restored from the Queue tab's Trash pill
+- **Trash bin:** lists all trashed files with per-file Play, Restore, and permanent Delete buttons. "Empty Trash" clears your own bin in one go. Files that fail mismatch or duration checks during download also land here automatically
 - **Retry failed:** automatic failures offer **Retry next option** and **Choose version**; manually selected tracks retain the ordinary source-pinned re-download action
 - **Queue history is retained:** completed and failed rows remain available for
   inspection until someone deliberately uses **Clear Queue**. The browser asks
@@ -1726,7 +1739,7 @@ docker compose up -d
 - Both are confidence-gated; low-confidence matches are rejected rather than applied, so no metadata is better than wrong metadata
 - Very short clips (under ~5 seconds) may not fingerprint reliably
 - Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet; metadata will come from YouTube/SoundCloud channel info instead
-- If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings > General > AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
+- If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings > Downloads > AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
 
 ## AI Use
 

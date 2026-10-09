@@ -17,6 +17,14 @@ const RELEASE_NOTES = {
                     "One stubborn track no longer gets a whole source benched for everyone. A failed download checks whether its source is really down before parking it, for every source rather than just Monochrome.",
                 ]
             },
+            {
+                heading: "Tidier tabs",
+                items: [
+                    "Settings had got long enough to need a packed lunch. It's now split into Downloads, Library, Connections, Notifications and System, and remembers which one you were in. Save still saves everything.",
+                    "Queue has pills along the top too: Download Queue, Save to Device and Trash. No more scrolling to the bottom to find the bin.",
+                    "Stats splits into Statistics and Watch Mismatches, and the Mismatches pill shows a count when there's something worth a look.",
+                ]
+            },
         ]
     },
     "4.3.1": {

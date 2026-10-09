@@ -1898,12 +1898,6 @@ h1 {
     gap: var(--space-2-5);
 }
 
-/* The Download Queue header carries a search box now, so give the heading its
-   own line before it gets folded into origami. */
-#queueTabContainer > .queue-header .queue-section-heading {
-    flex: 1 1 260px;
-}
-
 /* Queue search: finding one track in a 900-track import without the scroll wheel
    going the way of a Spitfire's propeller. */
 .queue-search {
@@ -4234,13 +4228,6 @@ h1 {
     color: var(--text-secondary);
 }
 
-.queue-section-heading a {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--accent);
-    text-decoration: none;
-}
-
 /* Modifier: keep the .btn shape, just recolour. */
 .btn.accent-btn,
 .accent-btn {
@@ -5889,18 +5876,20 @@ h1 {
 .pill-group {
     position: relative;
     display: inline-flex;
+    flex-wrap: wrap;
     background: var(--bg-tertiary);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     padding: var(--space-1);
     gap: var(--space-0-5);
     max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
 }
 
-.pill-group::-webkit-scrollbar {
-    display: none;
+/* More pills than a phone has room for: they wrap onto a second row rather
+   than leaving the last one scrolled off the edge where nobody finds it, and
+   the bar squares its shoulders to suit. initPillGroup sets the class. */
+.pill-group.pill-group-wrapped {
+    border-radius: var(--radius-lg);
 }
 
 .pill {
@@ -5929,13 +5918,13 @@ h1 {
 
 .pill-indicator {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
+    top: 0;
     left: 0;
     width: 0;
+    height: 0;
     border-radius: var(--radius-pill);
     background: var(--accent);
-    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), width 0.25s cubic-bezier(0.4, 0, 0.2, 1), height 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     z-index: 0;
 }
 
@@ -5946,18 +5935,35 @@ h1 {
     }
 }
 
+/* A number riding along on a pill's label, e.g. "Watch Mismatches 3". Empty
+   when there is nothing to count, so the pill reads as plain text. */
+.pill-count:not(:empty) {
+    margin-left: var(--space-1-5);
+    padding: 0 var(--space-1-5);
+    font-size: 11px;
+    border-radius: var(--radius-pill);
+    background: var(--border);
+    color: var(--text-primary);
+}
+
+.pill.active .pill-count {
+    background: rgba(0, 0, 0, 0.18);
+    color: #000;
+}
+
 /* --------------------------------------------------------------------------
-   Watched tab pills
-   Panels and their header buttons switch by class, not inline display,
-   because applyUserRoleToUI clears inline display on every .peon-hide and
-   would otherwise reveal whichever panel it pleased.
+   Tab pills: Watched, Queue, Stats and Settings
+   Each panel and header button carries data-mode and is switched by class,
+   not inline display, because applyUserRoleToUI clears inline display on
+   every .peon-hide and .admin-only and would otherwise reveal whichever
+   panel it pleased.
    -------------------------------------------------------------------------- */
 
-.watched-mode-hidden {
+.mode-hidden {
     display: none !important;
 }
 
-.watched-mode-actions {
+.mode-actions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
