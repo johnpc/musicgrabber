@@ -1180,7 +1180,7 @@ Supports various dash formats: `-`, `–`, `--`
 - **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality from the queue. Blacklisted videos are excluded from future searches
 - **Edit tags:** completed downloads can be retagged from the queue, including artist, title, album, album artist, year, and track number. MusicBrainz can have a guess too, which is handy when the filename is doing its best impression of a ransom note
 - **Why this result?:** automated downloads record the scorer's reasoning, including the winning score and a few near misses
-- **Force accept:** watched-playlist mismatches can be accepted manually when the source metadata is messy but your ears say it is the right track. Admins also get the full mismatch log on the Stats tab's **Watch Mismatches** pill, which shows a count whenever there is something in it
+- **Watch Mismatches:** a watched-playlist download whose artist or title disagrees with what the playlist asked for goes to the Trash rather than into the playlist. Admins see them all on the Stats tab's **Watch Mismatches** pill, with a count whenever there is something in it: play the copy, then **Restore** to keep it (it goes into the playlist and the track is done) or **Retry** to fetch another, with the name check still on. Everyone can do the same with their own: the copy is in the Queue's Trash pill, and Retry is on its Queue card
 - **Trash:** move audio files (and lyrics) to `/data/.trash/` instead of permanently deleting them. Trashed files can be played and restored from the Queue tab's Trash pill
 - **Trash bin:** lists all trashed files with per-file Play, Restore, and permanent Delete buttons. "Empty Trash" clears your own bin in one go. Files that fail mismatch or duration checks during download also land here automatically
 - **Retry failed:** automatic failures offer **Retry next option** and **Choose version**; manually selected tracks retain the ordinary source-pinned re-download action
@@ -1420,7 +1420,6 @@ music.yourdomain.com {
 | `GET` | `/api/jobs/{id}/rescue-candidates` | List the stored automatic candidates available for explicit manual rescue |
 | `POST` | `/api/jobs/{id}/rescue-candidates/refresh` | Search the target's allowed sources again and refresh its stored rescue choices |
 | `POST` | `/api/jobs/{id}/rescue-candidate` | Queue one server-stored candidate explicitly (`{"candidate_key":"..."}`) while preserving target routing and conversion |
-| `POST` | `/api/jobs/{id}/force-accept` | Retry while skipping the watched-playlist mismatch check |
 | `PATCH` | `/api/jobs/{id}/tags` | Correct artist/title/album/year/track tags and rename the file |
 | `GET` | `/api/jobs/{id}/musicbrainz-guess` | Get a MusicBrainz tag suggestion for the tag editor (`?artist=...&title=...&offset=0`) |
 | `GET` | `/api/jobs/{id}/score-rationale` | Explain why an automated search picked this result |
@@ -1458,9 +1457,11 @@ music.yourdomain.com {
 |--------|----------|-------------|
 | `GET` | `/api/stats` | Get statistics (download counts, daily chart, top artists, search analytics) |
 | `DELETE` | `/api/stats?confirm=true` | Reset stats history (admin only; deletes completed/failed job history and search logs) |
-| `GET` | `/api/mismatches` | Get watched playlist track match mismatches (admin only) |
+| `GET` | `/api/mismatches` | Get watched playlist track match mismatches, each with `copy` saying where the held-back copy is now: `trash`, `library`, or `null` once it is gone (admin only) |
 | `DELETE` | `/api/mismatches` | Clear the mismatch log (admin only) |
-| `POST` | `/api/mismatches/{id}/accept` | Accept a watched-playlist mismatch and re-queue it with the mismatch check skipped |
+| `GET` | `/api/mismatches/{id}/stream` | Stream the held-back copy from its owner's Trash or library, for a listen before deciding (admin only) |
+| `POST` | `/api/mismatches/{id}/restore` | Keep that copy: restore it from the Trash if it was binned, complete the job, and mark the watched track downloaded (admin only) |
+| `POST` | `/api/mismatches/{id}/retry` | Bin a copy still in the library, then retry for another with the name check on, as the job's owner (admin only) |
 | `POST` | `/api/blacklist` | Report a bad track / block an uploader (admin only) |
 | `GET` | `/api/blacklist` | List all blacklist entries (admin only) |
 | `DELETE` | `/api/blacklist/{id}` | Remove a blacklist entry (admin only) |

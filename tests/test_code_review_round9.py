@@ -1,4 +1,8 @@
-"""Regression guards for the round-9 code review findings (CR-001..CR-010).
+"""Regression guards for the round-9 code review findings (CR-001..CR-009).
+
+CR-010 went with the route it guarded: Force Download on a Queue card was
+retired in v4.4.0, in favour of listening to the copy and choosing Restore
+or Retry.
 
 Each of these was a real hole in v4.0.0, and each one is the sort that quietly
 comes back when someone refactors in a hurry. The tests are deliberately blunt:
@@ -6,7 +10,6 @@ they assert the refusal, not the wording.
 """
 
 import os
-import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -485,22 +488,3 @@ def test_library_rebuild_uses_full_uuids():
     marker = "rebuilt.append((str(uuid.uuid4())"
     assert marker in body, "library rebuild row construction moved; update this guard"
     assert "rebuilt.append((str(uuid.uuid4())[:8]" not in body
-
-
-# ---------------------------------------------------------------------------
-# CR-010 - Force-accept mutates a job before ownership is checked
-# ---------------------------------------------------------------------------
-
-def test_force_accept_checks_ownership_before_it_writes():
-    """The ownership lookup must come first, not after the UPDATE."""
-    body = _app_source()
-    start = body.index("def force_accept_job(")
-    # Up to the next top-level statement, whichever file it is in.
-    source = body[start:re.search(r"\n\S", body[start + 1:]).start() + start + 1]
-    select_at = source.find("SELECT 1 FROM jobs")
-    update_at = source.find("UPDATE jobs SET skip_mismatch_check")
-    delete_at = source.find("DELETE FROM watched_match_mismatches")
-    assert select_at != -1, "ownership check missing from force_accept_job"
-    assert select_at < update_at
-    assert select_at < delete_at
-    assert "404" in source or "status_code=404" in source

@@ -20,6 +20,7 @@ from core import middleware
 @pytest.mark.parametrize("path", [
     "/api/jobs/abc12345/stream",
     "/api/trash/stream",
+    "/api/mismatches/17/stream",
 ])
 def test_playback_paths_are_recognised(path):
     assert middleware._is_audio_stream_path(path) is True
@@ -32,6 +33,8 @@ def test_playback_paths_are_recognised(path):
     "/api/jobs/abc12345/stream/nope",
     "/api/trash",
     "/api/trash/stream/extra",
+    "/api/mismatches/17/restore",    # a playback token is not a licence to act
+    "/api/mismatches/stream",
     "/api/settings",
     "/",
 ])

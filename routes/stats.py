@@ -7,20 +7,20 @@ was asked for.
 
 import sqlite3
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 
-from core.constants import SEARCH_SLOT_WAIT_AUTOMATED
+from core.constants import MUSIC_DIR
 from core.db import db_conn, cleanup_stale_jobs
-from core.settings import get_setting_bool, get_singles_dir, get_playlists_dir
-from core.utils import hash_track, spawn_daemon_thread
-from downloads.worker_slskd import process_slskd_download
-from downloads.worker_ytdlp import process_download
+from core.settings import get_setting, get_setting_bool, get_singles_dir, get_playlists_dir, get_trash_dir
+from core.utils import authoritative_audio_file, hash_track, move_to_trash, restore_from_trash
+from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
 from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_storage
-from routes.common import _is_peon
-from search.engine import search_all
-import sources
+from routes.common import _AUDIO_MIME_TYPES, _is_peon
+from routes.jobs import requeue_job
 
 
 router = APIRouter()
@@ -199,9 +199,54 @@ def reset_stats(http_request: Request, confirm: bool = False):
     return {"deleted_jobs": deleted_jobs, "deleted_searches": deleted_searches}
 
 
+# ---------------------------------------------------------------------------
+# Watch Mismatches: have a listen to the copy, then Restore it or Retry
+# ---------------------------------------------------------------------------
+
+def _mismatch_and_job(mismatch_id: int) -> tuple[dict, dict | None]:
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        mismatch = conn.execute(
+            "SELECT * FROM watched_match_mismatches WHERE id = ?", (mismatch_id,)
+        ).fetchone()
+        if not mismatch:
+            raise HTTPException(status_code=404, detail="Mismatch not found")
+        job = conn.execute("SELECT * FROM jobs WHERE id = ?", (mismatch["job_id"],)).fetchone()
+    return dict(mismatch), dict(job) if job else None
+
+
+def _mismatch_copy(job: dict | None) -> tuple[str | None, Path | None]:
+    """Where the copy that failed the name check lives now.
+
+    ('trash', path) for today's downloads, which bin it on the spot and fail the
+    job. ('library', path) for older ones that kept it and called the job
+    complete with errors. (None, None) once it is gone, or once the job has been
+    retried or restored and its final_path means something else. Always the
+    job owner's library and bin, never whoever happens to be looking.
+    """
+    if not job or not job.get("final_path"):
+        return None, None
+    owner = job.get("user_id")
+    if job["status"] == "completed_with_errors":
+        copy = authoritative_audio_file(job["final_path"], owner)
+        return ("library", copy) if copy is not None else (None, None)
+    if job["status"] != "failed":
+        return None, None
+    music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=owner))
+    trash_dir = get_trash_dir(user_id=owner)
+    try:
+        trashed = trash_dir / Path(job["final_path"]).relative_to(music_dir)
+        trashed.resolve().relative_to(trash_dir.resolve())
+    except ValueError:
+        return None, None
+    if trashed.is_file() and not trashed.is_symlink():
+        return "trash", trashed
+    return None, None
+
+
 @router.get("/api/mismatches")
 def get_mismatches(http_request: Request, limit: int = 200):
-    """Return recent watched-track match mismatches for investigation."""
+    """Return recent watched-track match mismatches, and whether each copy can still be heard."""
     if not http_request.state.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     with db_conn() as conn:
@@ -209,14 +254,27 @@ def get_mismatches(http_request: Request, limit: int = 200):
         rows = conn.execute(
             """SELECT m.id, m.job_id, m.playlist_id, m.expected_artist, m.expected_title,
                       m.actual_artist, m.actual_title, m.exp_normalised, m.got_normalised,
-                      m.created_at, wp.name AS playlist_name
+                      m.created_at, wp.name AS playlist_name,
+                      j.status AS job_status, j.final_path AS job_final_path,
+                      j.user_id AS job_user_id
                FROM watched_match_mismatches m
                LEFT JOIN watched_playlists wp ON wp.id = m.playlist_id
+               LEFT JOIN jobs j ON j.id = m.job_id
                ORDER BY m.created_at DESC
                LIMIT ?""",
             (min(limit, 500),),
         ).fetchall()
-    return {"mismatches": [dict(r) for r in rows]}
+    mismatches = []
+    for row in rows:
+        item = dict(row)
+        job = {
+            "status": item.pop("job_status"),
+            "final_path": item.pop("job_final_path"),
+            "user_id": item.pop("job_user_id"),
+        }
+        item["copy"] = _mismatch_copy(job if job["status"] else None)[0]
+        mismatches.append(item)
+    return {"mismatches": mismatches}
 
 
 @router.delete("/api/mismatches")
@@ -230,129 +288,117 @@ def clear_mismatches(http_request: Request):
     return {"deleted": deleted}
 
 
-@router.post("/api/mismatches/{mismatch_id}/accept")
-def accept_mismatch(mismatch_id: int, http_request: Request):
-    """Force-accept a mismatched track: re-download it but skip the name comparison."""
+@router.get("/api/mismatches/{mismatch_id}/stream")
+def stream_mismatch_copy(mismatch_id: int, http_request: Request):
+    """Play the copy that failed the name check, from the bin or the library. Ears first."""
     if not http_request.state.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
+    _mismatch, job = _mismatch_and_job(mismatch_id)
+    _where, copy = _mismatch_copy(job)
+    if copy is None:
+        raise HTTPException(status_code=404, detail="That copy is no longer around")
+    mime = _AUDIO_MIME_TYPES.get(copy.suffix.lower(), "audio/mpeg")
+    return FileResponse(path=str(copy), media_type=mime)
 
+
+@router.post("/api/mismatches/{mismatch_id}/restore")
+def restore_mismatch(mismatch_id: int, http_request: Request):
+    """Keep this copy after all.
+
+    Back out of the bin if it was binned, the job completed, and the watched
+    playlist told it has the track, M3U and all. The names still disagree;
+    you listened, and you are the one who gets to overrule a string comparison.
+    """
+    if not http_request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    mismatch, job = _mismatch_and_job(mismatch_id)
+    where, copy = _mismatch_copy(job)
+    if copy is None:
+        raise HTTPException(status_code=404, detail="That copy is no longer around, so Retry is the way forward")
+    if where == "trash":
+        copy = restore_from_trash(copy, user_id=job.get("user_id"))
+        if copy is None:
+            raise HTTPException(status_code=500, detail="Could not restore that copy from the Trash")
+
+    job_id = job["id"]
     with db_conn() as conn:
-        conn.row_factory = sqlite3.Row
-        mismatch = conn.execute(
-            "SELECT * FROM watched_match_mismatches WHERE id = ?", (mismatch_id,)
-        ).fetchone()
-        if not mismatch:
-            raise HTTPException(status_code=404, detail="Mismatch not found")
-        # A dict, not a Row: the routing lookup below asks it .get(), which a
-        # Row does not have, and every Force Download died there for months.
-        mismatch = dict(mismatch)
-
-        job_id = mismatch["job_id"]
-        job = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        job = dict(job) if job else None
-
-        user_id = (job.get("user_id") if job else None) or http_request.state.user_id
-
-        if job:
-            # Original job still exists, reset it with the skip flag
+        conn.execute(
+            """UPDATE jobs
+               SET status = 'completed', error = NULL, final_path = ?, file_deleted = 0,
+                   progress_stage = NULL, completed_at = datetime('now')
+               WHERE id = ?""",
+            (str(copy), job_id),
+        )
+        # A playlist refresh may have pointed the track at a newer job since.
+        # If that one has not delivered yet, this copy now answers for it.
+        if mismatch["playlist_id"]:
             conn.execute(
-                "UPDATE jobs SET status = 'queued', error = NULL, completed_at = NULL, "
-                "file_deleted = 0, skip_mismatch_check = 1, progress_at = datetime('now') "
-                "WHERE id = ?",
-                (job_id,)
+                """UPDATE watched_playlist_tracks SET job_id = ?
+                   WHERE playlist_id = ? AND track_hash = ? AND downloaded_at IS NULL""",
+                (job_id, mismatch["playlist_id"],
+                 hash_track(mismatch["expected_artist"] or "", mismatch["expected_title"] or "")),
             )
-        else:
-            # Job was cleaned up; create a fresh one from the mismatch record
-            job_id = str(uuid.uuid4())[:8]
-            artist = mismatch["expected_artist"] or ""
-            title = mismatch["expected_title"] or ""
-            convert_audio = get_setting_bool("default_convert_audio", False, user_id=user_id)
-            conn.execute(
-                """INSERT INTO jobs
-                   (id, title, artist, status, download_type, source, convert_audio, skip_mismatch_check, user_id)
-                   VALUES (?, ?, ?, 'queued', 'single', 'youtube', ?, 1, ?)""",
-                (job_id, title, artist, int(convert_audio), user_id)
-            )
-            # Re-link the watched playlist track to this new job so the mismatch skip works
-            if mismatch["playlist_id"]:
-                track_hash = hash_track(artist, title)
-                conn.execute(
-                    "UPDATE watched_playlist_tracks SET job_id = ?, downloaded_at = NULL "
-                    "WHERE playlist_id = ? AND track_hash = ?",
-                    (job_id, mismatch["playlist_id"], track_hash)
-                )
-            job = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
+        conn.execute("DELETE FROM watched_match_mismatches WHERE job_id = ?", (job_id,))
         conn.commit()
+    _mark_watched_track_downloaded(job_id, resolved_path=copy, skip_mismatch=True)
+    _mark_watched_artist_track_downloaded(job_id, resolved_path=copy)
+    return {"status": "restored", "job_id": job_id, "path": str(copy)}
 
-    # Re-queue the download
-    convert_audio = bool(job.get("convert_audio", 1))
 
-    # Restore watched-playlist routing so the file lands in the right folder, not Singles.
-    _pl_name, _use_pl_dir = None, False
-    if mismatch.get("playlist_id"):
+@router.post("/api/mismatches/{mismatch_id}/retry")
+def retry_mismatch(mismatch_id: int, http_request: Request):
+    """Not that one. Bin the copy if it is still in the library, and find another.
+
+    This is the ordinary Retry, name check and all, so if the next copy
+    disagrees as well it turns up here again for another listen. The rejected
+    copy goes to the bin first because the duplicate check would otherwise
+    find it, decide the track is already here, and call the job done.
+    """
+    if not http_request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    mismatch, job = _mismatch_and_job(mismatch_id)
+
+    if job:
+        if job["status"] not in ("failed", "completed", "completed_with_errors"):
+            raise HTTPException(status_code=409, detail="That track is already being downloaded again")
+        where, copy = _mismatch_copy(job)
+        if where == "library" and move_to_trash(copy, user_id=job.get("user_id")) is None:
+            raise HTTPException(status_code=500, detail="Could not move the rejected copy to the Trash")
+        job_id, owner = job["id"], job.get("user_id")
         with db_conn() as conn:
-            conn.row_factory = sqlite3.Row
-            pl_row = conn.execute(
-                "SELECT name, use_playlists_dir FROM watched_playlists WHERE id = ?",
-                (mismatch["playlist_id"],)
-            ).fetchone()
-            if pl_row and pl_row["use_playlists_dir"]:
-                _pl_name = pl_row["name"]
-                _use_pl_dir = True
-
-    if sources.pipeline_of(job.get("source")) == "slskd" and job.get("slskd_username") and job.get("slskd_filename"):
-        spawn_daemon_thread(
-            process_slskd_download,
-            job_id,
-            job["slskd_username"],
-            job["slskd_filename"],
-            job.get("artist", ""),
-            job.get("title", ""),
-            convert_audio,
-            user_id=user_id,
-            override_dir=job.get("override_dir"),
-            playlist_name=_pl_name,
-            use_playlists_dir=_use_pl_dir,
-            slskd_size=job.get("slskd_size"),
-        )
+            conn.execute("UPDATE jobs SET skip_mismatch_check = 0 WHERE id = ?", (job_id,))
+            conn.commit()
     else:
-        prior_id = job.get("video_id") or ""
-        attempted = {prior_id} if prior_id else set()
-        new_id = prior_id
-        new_source_url = job.get("source_url")
-        artist_hint = job.get("artist") or ""
-        title_hint = job.get("title") or ""
-        if artist_hint or title_hint:
-            query = f"{artist_hint} - {title_hint}".strip(" -")
-            try:
-                for cand in search_all(query, limit=12,
-                                       slot_wait=SEARCH_SLOT_WAIT_AUTOMATED)[0]:
-                    cand_id = (cand.get("video_id") or "").strip()
-                    if cand_id and cand_id not in attempted:
-                        new_id = cand_id
-                        new_source_url = cand.get("source_url")
-                        break
-            except Exception as e:
-                print(f"Force-accept alternate search failed for job {job_id}: {e}")
-        spawn_daemon_thread(
-            process_download,
-            job_id,
-            new_id,
-            convert_audio,
-            source_url=new_source_url,
-            playlist_name=_pl_name,
-            use_playlists_dir=_use_pl_dir,
-            user_id=user_id,
-            override_dir=job.get("override_dir"),
-            skip_dupe_check=bool(job.get("override_dir")),
-            attempted_ids=attempted,
-        )
+        # Cleared from the Queue since, so start again from what the playlist
+        # asked for, as the failed download it was, and retry that.
+        artist = mismatch["expected_artist"] or ""
+        title = mismatch["expected_title"] or ""
+        job_id = str(uuid.uuid4())[:8]
+        with db_conn() as conn:
+            owner_row = conn.execute(
+                "SELECT user_id FROM watched_playlists WHERE id = ?", (mismatch["playlist_id"],)
+            ).fetchone()
+            owner = owner_row[0] if owner_row else http_request.state.user_id
+            convert_audio = get_setting_bool("default_convert_audio", False, user_id=owner)
+            conn.execute(
+                """INSERT INTO jobs (id, title, artist, status, download_type, source, convert_audio, user_id)
+                   VALUES (?, ?, ?, 'failed', 'single', 'youtube', ?, ?)""",
+                (job_id, title, artist, int(convert_audio), owner),
+            )
+            if mismatch["playlist_id"]:
+                conn.execute(
+                    """UPDATE watched_playlist_tracks SET job_id = ?
+                       WHERE playlist_id = ? AND track_hash = ? AND downloaded_at IS NULL""",
+                    (job_id, mismatch["playlist_id"], hash_track(artist, title)),
+                )
+            conn.commit()
 
-    # Only now is it dealt with. Should anything above fall over, the entry
-    # stays in the log to try again, rather than vanishing along with any
-    # sign that the job was ever re-queued.
+    # As the owner: this list holds everyone's tracks, and an admin's Retry
+    # only reaches their own Queue.
+    result = requeue_job(job_id, owner or http_request.state.user_id)
+    # Retry settles the job's own entries; a recreated job has a new id, so
+    # this one goes by name.
     with db_conn() as conn:
         conn.execute("DELETE FROM watched_match_mismatches WHERE id = ?", (mismatch_id,))
         conn.commit()
-
-    return {"status": "queued", "job_id": job_id}
+    return result

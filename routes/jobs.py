@@ -483,13 +483,26 @@ def retry_job(job_id: str, http_request: Request):
     user_id = http_request.state.user_id
     is_admin = http_request.state.is_admin
     with db_conn() as conn:
-        conn.row_factory = sqlite3.Row
         _scope_frag, _scope_params = _user_scope(user_id, is_admin)
-        cursor = conn.execute(
-            f"SELECT * FROM jobs WHERE id = ? AND {_scope_frag}",
+        owned = conn.execute(
+            f"SELECT 1 FROM jobs WHERE id = ? AND {_scope_frag}",
             (job_id, *_scope_params)
-        )
-        row = cursor.fetchone()
+        ).fetchone()
+    if not owned:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return requeue_job(job_id, user_id)
+
+
+def requeue_job(job_id: str, user_id: str | None) -> dict:
+    """Retry's working half, for callers that have already settled who may ask.
+
+    Watch Mismatches is the other caller: it is an admin's list of everyone's
+    tracks, and an admin's Queue only holds their own. The download runs as
+    the job's owner; `user_id` only stands in for legacy rows that have none.
+    """
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
 
         if not row:
             raise HTTPException(status_code=404, detail="Job not found")
@@ -515,7 +528,12 @@ def retry_job(job_id: str, http_request: Request):
             "progress_at = datetime('now') WHERE id = ?",
             ("queued", job_id)
         )
+        # A retry settles any name mismatch logged against this job. Should the
+        # next copy disagree too, it gets logged afresh.
+        conn.execute("DELETE FROM watched_match_mismatches WHERE job_id = ?", (job_id,))
         conn.commit()
+
+    user_id = job.get("user_id") or user_id
 
     # Re-queue the job based on source type
     convert_audio = bool(job.get("convert_audio", 1))

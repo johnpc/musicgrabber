@@ -4341,7 +4341,6 @@
                                        <button onclick="event.stopPropagation(); openJobRescueVersions('${escapeJsAttr(job.id || '')}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Choose version</button>`
                                     : (job.download_type === 'upgrade' ? '' : `<button onclick="event.stopPropagation(); redownloadJob('${escapeJsAttr(job.id || '')}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Re-download</button>`)}
                                 <button class="report-btn" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" onclick="event.stopPropagation()" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--warning); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Report</button>
-                                ${(job.error || '').includes('mismatch') ? `<button class="force-accept-btn" data-job-id="${escapeHtml(job.id || '')}" onclick="event.stopPropagation()" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Force Download</button>` : ''}
                                 ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" onclick="event.stopPropagation()" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Edit Tags</button>` : ''}
                                 ${job.status !== 'failed' ? (fileDeleted
                                     ? `<button disabled style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-secondary); color: var(--text-muted); border: 1px solid var(--border); border-radius: 6px; cursor: not-allowed; opacity: 0.8;">Trashed</button>`
@@ -4370,27 +4369,6 @@
                         btn.dataset.uploader || '',
                         btn.dataset.source || 'youtube'
                     );
-                });
-            });
-
-            container.querySelectorAll('.force-accept-btn').forEach((btn) => {
-                btn.addEventListener('click', async (event) => {
-                    event.stopPropagation();
-                    btn.disabled = true;
-                    btn.textContent = 'Queued...';
-                    try {
-                        const res = await apiFetch(`/api/jobs/${btn.dataset.jobId}/force-accept`, { method: 'POST' });
-                        if (!res.ok) {
-                            const err = await res.json().catch(() => ({}));
-                            throw new Error(err.detail || 'Failed');
-                        }
-                        showToast('Re-queued with mismatch check disabled');
-                        loadJobs();
-                    } catch (e) {
-                        showToast(`Force download failed: ${e.message}`, true);
-                        btn.disabled = false;
-                        btn.textContent = 'Force Download';
-                    }
                 });
             });
 
@@ -11128,38 +11106,52 @@
                             <div class="mismatch-norm-line"><span class="mismatch-tag">Exp</span> ${escapeHtml(m.exp_normalised)}</div>
                             <div class="mismatch-norm-line"><span class="mismatch-tag">Got</span> ${escapeHtml(m.got_normalised)}</div>
                         </details>
-                        <button class="mismatch-accept-btn" data-mismatch-id="${m.id}" title="Re-download this track, ignoring the name mismatch">Force Download</button>
+                        <div class="mismatch-actions">
+                            ${m.copy ? `
+                            <button class="mismatch-action-btn library-play-btn" data-mismatch-play="${m.id}" aria-label="Play or pause" title="Have a listen to the copy that came down">${_libraryPlayingId === `mismatch:${m.id}` ? '<i class="fa-solid fa-stop"></i>' : '<i class="fa-solid fa-play"></i>'}</button>
+                            <button class="mismatch-action-btn" data-mismatch-action="restore" data-mismatch-id="${m.id}" title="Keep this copy: it goes into the playlist and the track is done">Restore</button>
+                            ` : '<span class="mismatch-gone">This copy is no longer around, so Retry is the way forward.</span>'}
+                            <button class="mismatch-action-btn" data-mismatch-action="retry" data-mismatch-id="${m.id}" title="${m.copy === 'library' ? 'Bin this copy and look for another' : 'Look for another copy'}. The name check stays on, so a wrong one turns up here again.">Retry</button>
+                        </div>
                     </div>
                 `).join('');
 
-                // Wire up force-accept buttons via delegation
-                content.querySelectorAll('.mismatch-accept-btn').forEach(btn => {
+                content.querySelectorAll('[data-mismatch-play]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = `mismatch:${btn.dataset.mismatchPlay}`;
+                        if (_libraryPlayingId === id) { stopLibraryPlayback(); return; }
+                        _startLibraryStream(id, `/api/mismatches/${btn.dataset.mismatchPlay}/stream`, btn);
+                    });
+                });
+
+                // Listen first, then choose: Restore keeps that copy, Retry goes
+                // and finds another.
+                content.querySelectorAll('[data-mismatch-action]').forEach(btn => {
                     btn.addEventListener('click', async () => {
                         const mid = btn.dataset.mismatchId;
-                        btn.disabled = true;
-                        btn.textContent = 'Queued...';
+                        const action = btn.dataset.mismatchAction;
+                        const row = btn.closest('.mismatch-row');
+                        if (_libraryPlayingId === `mismatch:${mid}`) stopLibraryPlayback();
+                        row.querySelectorAll('button').forEach(b => { b.disabled = true; });
                         try {
-                            const res = await apiFetch(`/api/mismatches/${mid}/accept`, { method: 'POST' });
-                            if (res.status === 404) {
-                                // Already dealt with elsewhere (e.g. Force Download from the
-                                // Queue tab, which clears this same row as a side effect).
-                                // Stale, not broken, so drop it quietly rather than crying wolf.
+                            const res = await apiFetch(`/api/mismatches/${mid}/${action}`, { method: 'POST' });
+                            const body = await res.json().catch(() => ({}));
+                            if (res.status === 404 && body.detail === 'Mismatch not found') {
+                                // Settled elsewhere already, by a Retry or a Restore from
+                                // the Queue tab. Stale, not broken, so no crying wolf.
                                 showToast('Already handled elsewhere');
-                                btn.closest('.mismatch-row').remove();
-                                setMismatchCount(content, content.querySelectorAll('.mismatch-row').length);
-                                return;
+                            } else if (!res.ok) {
+                                throw new Error(body.detail || `HTTP ${res.status}`);
+                            } else {
+                                showToast(action === 'restore'
+                                    ? 'Restored, and the playlist has it'
+                                    : 'Gone looking for another copy');
                             }
-                            if (!res.ok) {
-                                const err = await res.json().catch(() => ({}));
-                                throw new Error(err.detail || 'Failed');
-                            }
-                            showToast('Re-queued with mismatch check disabled');
-                            btn.closest('.mismatch-row').remove();
+                            row.remove();
                             setMismatchCount(content, content.querySelectorAll('.mismatch-row').length);
                         } catch (e) {
-                            showToast(`Force download failed: ${e.message}`, true);
-                            btn.disabled = false;
-                            btn.textContent = 'Force Download';
+                            showToast(`${action === 'restore' ? 'Restore' : 'Retry'} failed: ${e.message}`, true);
+                            row.querySelectorAll('button').forEach(b => { b.disabled = false; });
                         }
                     });
                 });

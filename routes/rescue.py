@@ -21,7 +21,6 @@ from ingest.acquisition import (
     parse_allowed_sources, rank_automatic_candidates, stored_rescue_candidates,
 )
 from routes.common import _job_source_url, _user_scope
-from routes.jobs import retry_job
 from search.engine import search_all
 import sources
 
@@ -440,32 +439,3 @@ def queue_job_rescue_candidate(
         _run_rescue_cycle, job, destination, new_job_id, cycle, [candidate], False
     )
     return {"job_id": new_job_id, "status": "queued"}
-
-
-@router.post("/api/jobs/{job_id}/force-accept")
-def force_accept_job(job_id: str, http_request: Request):
-    """Set skip_mismatch_check on a job and retry it. Handy shortcut from the queue card.
-
-    Ownership is checked before anything is written. Knowing someone else's
-    eight-character job ID should not be enough to wipe their mismatch evidence,
-    even if the retry itself would have been refused a moment later.
-    """
-    user_id = http_request.state.user_id
-    is_admin = http_request.state.is_admin
-    scope_frag, scope_params = _user_scope(user_id, is_admin)
-    with db_conn() as conn:
-        owned = conn.execute(
-            f"SELECT 1 FROM jobs WHERE id = ? AND {scope_frag}", (job_id, *scope_params)
-        ).fetchone()
-        if not owned:
-            raise HTTPException(status_code=404, detail="Job not found")
-        conn.execute(
-            "UPDATE jobs SET skip_mismatch_check = 1 WHERE id = ?", (job_id,)
-        )
-        # Tidy up any mismatch log entries for this job while we're at it
-        conn.execute(
-            "DELETE FROM watched_match_mismatches WHERE job_id = ?", (job_id,)
-        )
-        conn.commit()
-    # Delegate to the normal retry flow (which will now honour the skip flag)
-    return retry_job(job_id, http_request)

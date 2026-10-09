@@ -168,6 +168,10 @@ def restore_trash_file(http_request: Request, path: str = ""):
             restored, user_id, False, restored_artist, restored_title
         )
         if restored_job_id:
+            # Choosing this copy settles any name mismatch logged against it.
+            with db_conn() as conn:
+                conn.execute("DELETE FROM watched_match_mismatches WHERE job_id = ?", (restored_job_id,))
+                conn.commit()
             from downloads.watched import (
                 _mark_watched_track_downloaded, _mark_watched_artist_track_downloaded,
             )

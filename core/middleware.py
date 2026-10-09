@@ -67,7 +67,7 @@ def _download_job_id_from_path(path: str) -> str | None:
 
 
 def _is_audio_stream_path(path: str) -> bool:
-    """The two endpoints an <audio> element points its src straight at.
+    """The endpoints an <audio> element points its src straight at.
 
     Deliberately exact rather than a tidy `endswith("/stream")`, because
     /api/search/stream is a very different animal and has no business
@@ -79,7 +79,7 @@ def _is_audio_stream_path(path: str) -> bool:
     return (
         len(parts) == 4
         and parts[0] == "api"
-        and parts[1] == "jobs"
+        and parts[1] in ("jobs", "mismatches")
         and parts[3] == "stream"
     )
 

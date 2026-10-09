@@ -4805,8 +4805,22 @@ h1 {
     word-break: break-all;
 }
 
-.mismatch-accept-btn {
+/* Listen, then Restore or Retry. Force Download used to live here, and
+   accepted a copy nobody had heard. */
+.mismatch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
     margin-top: var(--space-2);
+}
+
+.mismatch-gone {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.mismatch-action-btn {
     padding: var(--space-1) var(--space-3);
     font-size: 13px;
     font-family: inherit;
@@ -4818,11 +4832,11 @@ h1 {
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
 }
-.mismatch-accept-btn:hover {
+.mismatch-action-btn:hover:not(:disabled) {
     background: var(--border);
     color: var(--text-primary);
 }
-.mismatch-accept-btn:disabled {
+.mismatch-action-btn:disabled {
     opacity: 0.65;
     cursor: not-allowed;
 }

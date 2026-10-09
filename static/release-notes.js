@@ -23,7 +23,7 @@ const RELEASE_NOTES = {
                     "Settings had got long enough to need a packed lunch. It's now split into Downloads, Library, Connections, Notifications and System, and remembers which one you were in. Save still saves everything.",
                     "Queue has pills along the top too: Download Queue, Save to Device and Trash. No more scrolling to the bottom to find the bin.",
                     "Stats splits into Statistics and Watch Mismatches, and the Mismatches pill shows a count when there's something worth a look.",
-                    "Force Download on Watch Mismatches actually downloads now. It had been answering every press with an error since April, and taking the mismatch off the list as it did. Sorry about that one.",
+                    "Watch Mismatches lets you listen to the copy that came down, then Restore it if it's right or Retry for another if it isn't. That replaces Force Download, which had been answering every press with an error since April. Sorry about that one.",
                 ]
             },
         ]
