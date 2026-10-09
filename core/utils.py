@@ -557,7 +557,7 @@ def build_library_tag_index(user_id: str | None = None) -> dict[tuple[str, str],
     what lets MusicGrabber recognise a file after MusicBee, beets, or another
     organiser has renamed and moved it somewhere unexpected inside music_dir.
     """
-    from metadata import read_artist_title
+    from metadata.tags import read_artist_title
 
     music_root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
     index: dict[tuple[str, str], Path] = {}

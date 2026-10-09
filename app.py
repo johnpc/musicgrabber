@@ -135,11 +135,13 @@ from library.audio_provenance import (
     prioritise_over_audio_audit,
     start_audit_scan,
 )
-from metadata import (
-    search_artist_mbid, fetch_artist_albums, fetch_album_tracks, fetch_album_release, resolve_album_release,
-    apply_metadata_to_file, guess_musicbrainz_tags, MusicBrainzUnavailable,
+from metadata.artists import search_artist_mbid, fetch_artist_albums
+from metadata.musicbrainz import guess_musicbrainz_tags, MusicBrainzUnavailable
+from metadata.releases import (
+    fetch_album_tracks, fetch_album_release, resolve_album_release,
     parse_musicbrainz_release_url, fetch_release_summary, search_release_groups,
 )
+from metadata.tags import apply_metadata_to_file
 from ingest.album_urls import resolve_album_url
 from ingest.albums import (
     album_audio_file_count,
@@ -152,7 +154,7 @@ from ingest.albums import (
     _normalise_album_match_text,
 )
 from core.utils import authoritative_audio_file, hash_track, is_valid_youtube_id, iter_library_audio_files, sanitize_filename, sanitize_playlist_name, set_file_permissions, spawn_daemon_thread, subsonic_auth_params
-from coverart import fetch_cover_art_url
+from metadata.coverart import fetch_cover_art_url
 from core.notifications import send_test_email
 from core.updates import get_update_status
 from ingest.longform_split import (
@@ -4101,7 +4103,7 @@ def restore_trash_file(http_request: Request, path: str = ""):
     restored_job_id = None
     restored_artist = restored_title = ""
     try:
-        from metadata import read_artist_title
+        from metadata.tags import read_artist_title
         restored_artist, restored_title = read_artist_title(restored)
         restored_job_id = _complete_restored_failed_job(
             restored, user_id, False, restored_artist, restored_title
@@ -5591,7 +5593,7 @@ def tag_all_playlists_comment(http_request: Request):
     if not get_setting_bool("playlist_comment_tagging", False):
         raise HTTPException(status_code=400, detail="Enable 'Tag playlist names in COMMENT' in Settings first")
 
-    from metadata import set_playlist_comment
+    from metadata.tags import set_playlist_comment
     from downloads.m3u import _all_playlist_names_for_track
 
     with db_conn() as conn:

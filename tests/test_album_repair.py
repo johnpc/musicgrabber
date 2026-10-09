@@ -20,7 +20,7 @@ from ingest import albums
 import app
 from core import db
 from package_view import downloads
-import metadata
+from package_view import metadata
 from core.models import AlbumTrackRepairRequest, DownloadRequest
 
 

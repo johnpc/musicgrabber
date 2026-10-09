@@ -323,7 +323,7 @@ class TestVariousArtistsTrackCredits:
         }
 
     def _fetch(self, monkeypatch, payload):
-        import metadata
+        from package_view import metadata
 
         class FakeResponse:
             status_code = 200

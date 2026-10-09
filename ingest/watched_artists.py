@@ -13,7 +13,9 @@ from ingest import albums
 from core.constants import WATCHED_PLAYLIST_CHECK_HOURS, WATCHED_REFRESH_STALE_SECONDS
 from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
-from metadata import fetch_artist_singles, fetch_artist_albums, resolve_album_release, MusicBrainzUnavailable
+from metadata.artists import fetch_artist_singles, fetch_artist_albums
+from metadata.musicbrainz import MusicBrainzUnavailable
+from metadata.releases import resolve_album_release
 from core.settings import get_setting_bool
 from core.utils import authoritative_audio_file, hash_track, spawn_daemon_thread, check_duplicate
 

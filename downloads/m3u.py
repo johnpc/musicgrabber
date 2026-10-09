@@ -76,7 +76,7 @@ def _tag_track_comment(file_path, artist: str, title: str, conn=None) -> None:
                 own.row_factory = sqlite3.Row
                 names = _all_playlist_names_for_track(own, artist, title)
         if names:
-            from metadata import set_playlist_comment
+            from metadata.tags import set_playlist_comment
             set_playlist_comment(p, names)
     except Exception as e:
         print(f"Playlist COMMENT tag failed for {file_path}: {e}")

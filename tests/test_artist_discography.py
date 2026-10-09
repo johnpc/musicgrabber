@@ -38,7 +38,7 @@ KNIFE_PARTY_MBID = "82a8aee6-0772-4399-9238-b5903eab413f"
 
 def _import_metadata_or_skip():
     try:
-        import metadata
+        from package_view import metadata
     except ModuleNotFoundError as exc:
         pytest.skip(f"metadata module dependencies unavailable: {exc.name}")
     return metadata

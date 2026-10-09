@@ -24,7 +24,7 @@ from core.settings import (
     resolve_custom_subdir,
 )
 from core.utils import sanitize_playlist_name, check_duplicate, move_to_trash, set_file_permissions
-from coverart import (
+from metadata.coverart import (
     fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art,
     _fetch_caa_cover,
 )
@@ -54,10 +54,10 @@ from downloads.staging import (
     _rename_with_track_number_if_enabled,
 )
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
-from metadata import (
-    lookup_metadata, lookup_musicbrainz_by_isrc, fetch_lyrics, save_lyrics_file,
-    apply_metadata_to_file,
-)
+from metadata.lookup import lookup_metadata
+from metadata.lyrics import fetch_lyrics, save_lyrics_file
+from metadata.musicbrainz import lookup_musicbrainz_by_isrc
+from metadata.tags import apply_metadata_to_file
 
 
 

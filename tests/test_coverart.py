@@ -1,6 +1,6 @@
 """Focused, offline tests for search-card artwork lookup shape."""
 
-import coverart
+from metadata import coverart
 from toolkit import deezer
 
 

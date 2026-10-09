@@ -36,7 +36,7 @@ import re
 
 from platforms.apple import fetch_apple_music_playlist
 from toolkit.matching import parse_query
-from metadata import match_album_to_musicbrainz
+from metadata.releases import match_album_to_musicbrainz
 
 
 _SPOTIFY_ALBUM_RE = re.compile(

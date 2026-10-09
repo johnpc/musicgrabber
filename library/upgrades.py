@@ -1008,7 +1008,7 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
         # original file before it went to quarantine, so this survives even if
         # the new copy's own tags (or lack thereof) disagree.
         try:
-            from metadata import apply_metadata_to_file
+            from metadata.tags import apply_metadata_to_file
             apply_metadata_to_file(
                 new_path, row["artist"] or "", row["title"] or new_path.stem,
                 album=current_info.get("album") or "",

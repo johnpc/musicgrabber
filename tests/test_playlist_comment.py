@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from metadata import set_playlist_comment
+from metadata.tags import set_playlist_comment
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
 

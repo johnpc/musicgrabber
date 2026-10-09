@@ -19,7 +19,7 @@ from core.constants import (
 )
 from core.settings import get_setting, get_setting_bool
 from downloads.jobs import _update_job
-from metadata import apply_replaygain_tags, read_replaygain_tags
+from metadata.tags import apply_replaygain_tags, read_replaygain_tags
 import sources
 
 

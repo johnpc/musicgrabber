@@ -29,7 +29,7 @@ FIXTURES = ROOT / "tests" / "fixtures"
 CORPUS = FIXTURES / "mb_corpus.json"
 CACHE = FIXTURES / "mb_corpus_cache.json"
 
-from metadata import _score_release_group  # noqa: E402
+from metadata.acoustid import _score_release_group  # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -233,7 +233,7 @@ def select_prod(recs: list[dict], artist: str, scorer, title: str = ""):
     Imported rather than reimplemented, so the harness cannot quietly drift away
     from the code it is supposed to be measuring.
     """
-    from metadata import _score_recording_canonicity, _release_score_for
+    from metadata.musicbrainz import _score_recording_canonicity, _release_score_for
     if not recs:
         return None
     best = max(recs, key=lambda rec: _score_recording_canonicity(rec, artist, title))

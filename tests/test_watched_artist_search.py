@@ -34,7 +34,7 @@ def fresh_db(monkeypatch, tmp_path):
 
 def test_musicbrainz_down_is_a_503_not_a_500(fresh_db, monkeypatch):
     import app
-    from metadata import MusicBrainzUnavailable
+    from metadata.musicbrainz import MusicBrainzUnavailable
 
     def _down(_name):
         raise MusicBrainzUnavailable("three 503s in a row")

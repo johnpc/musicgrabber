@@ -448,7 +448,7 @@ def move_orphans_to_singles(files: list[str], playlists: list[dict]) -> dict:
     else. Artist comes from the file's tags, falling back to the filename's
     "Artist - Title" stem; nothing is ever overwritten at the destination.
     """
-    from metadata import read_artist_title
+    from metadata.tags import read_artist_title
 
     folder_owner: dict[pathlib.Path, str | None] = {}
     for pl in playlists:

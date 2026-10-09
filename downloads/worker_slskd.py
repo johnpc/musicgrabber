@@ -19,7 +19,7 @@ from downloads.finish import (
 )
 from downloads.jobs import _job_was_cancelled, _update_job
 from downloads.staging import _clear_staging_dir, _make_staging_dir, _move_completed_file
-from metadata import read_artist_title
+from metadata.tags import read_artist_title
 from toolkit.slskd import (
     download_from_slskd, extract_track_info_from_path, search_slskd, should_retry_slskd_error,
 )

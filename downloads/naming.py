@@ -14,7 +14,8 @@ from pathlib import Path
 
 from core.settings import get_setting_bool
 from core.utils import sanitize_filename, cap_filename_stem, set_file_permissions
-from metadata import read_existing_track_number, release_group_of
+from metadata.releases import release_group_of
+from metadata.tags import read_existing_track_number
 
 
 def _safe_sanitized_title(title: str, fallback: str) -> str:

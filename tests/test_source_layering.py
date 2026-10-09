@@ -34,8 +34,8 @@ SOURCE_MAY_IMPORT = {"core.constants", "core.settings", "core.utils"}
 SOURCE_MAY_IMPORT_PACKAGES = ("toolkit",)
 
 # Toolkit and lookups sit underneath the sources, so they must not reach up.
-UNDERNEATH_SOURCES = SOURCE_MAY_IMPORT | {"metadata", "coverart", "library.discovery"}
-UNDERNEATH_SOURCES_PACKAGES = SOURCE_MAY_IMPORT_PACKAGES
+UNDERNEATH_SOURCES = SOURCE_MAY_IMPORT | {"library.discovery"}
+UNDERNEATH_SOURCES_PACKAGES = SOURCE_MAY_IMPORT_PACKAGES + ("metadata",)
 
 
 def _in(name: str, modules: set[str], packages: tuple[str, ...]) -> bool:

@@ -18,7 +18,7 @@ from downloads.naming import (
     _numbered_output_stem, _output_stem, _resolve_track_number, album_folder_name,
     existing_album_folder, is_other_album,
 )
-from metadata import apply_metadata_to_file
+from metadata.tags import apply_metadata_to_file
 
 
 def _move_completed_file(source: Path, dest: Path) -> Path:

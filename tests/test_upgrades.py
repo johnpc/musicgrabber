@@ -41,7 +41,7 @@ from library.upgrades import (
     TIER_LOSSY_192,
     TIER_LOSSY_128,
 )
-from metadata import apply_metadata_to_file
+from metadata.tags import apply_metadata_to_file
 
 
 def test_upgrade_scan_yields_to_duplicate_safety_index(monkeypatch):

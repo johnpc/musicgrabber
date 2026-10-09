@@ -177,7 +177,7 @@ def test_live_needs_to_be_a_whole_word():
 
 
 def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeypatch):
-    import metadata
+    from package_view import metadata
     import time
     from core import utils
 

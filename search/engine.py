@@ -26,7 +26,8 @@ from core.constants import (
     TIER_UNKNOWN, TIER_LOSSY_320, TIER_LOSSLESS, kbps_to_tier,
 )
 from core.db import get_blacklisted_video_ids, get_blacklisted_uploaders
-from metadata import fetch_mb_expected_duration, search_artist_mbid, lookup_musicbrainz
+from metadata.artists import search_artist_mbid
+from metadata.musicbrainz import fetch_mb_expected_duration, lookup_musicbrainz
 from toolkit.scoring import format_score_breakdown, _parse_query_artist_title, _query_has_variation
 from core.settings import get_setting_int
 from sources.base import Source

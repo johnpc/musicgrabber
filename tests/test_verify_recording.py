@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_metadata_or_skip():
     try:
-        import metadata
+        from package_view import metadata
     except ModuleNotFoundError as exc:  # pragma: no cover - env guard
         pytest.skip(f"metadata module dependencies unavailable: {exc.name}")
     return metadata

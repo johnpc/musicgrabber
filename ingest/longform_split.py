@@ -26,9 +26,9 @@ from core.constants import (
     TIMEOUT_FFMPEG_CONVERT,
     COVER_ART_TIMEOUT,
 )
-from coverart import ensure_album_cover_files, _guess_cover_mime
+from metadata.coverart import ensure_album_cover_files, _guess_cover_mime
 from core.db import db_conn
-from metadata import apply_metadata_to_file
+from metadata.tags import apply_metadata_to_file
 from core.settings import get_albums_dir
 from core.utils import sanitize_filename, cap_filename_stem, set_file_permissions
 from toolkit.ytdlp import _ytdlp_base_args, run_ytdlp_with_retries
