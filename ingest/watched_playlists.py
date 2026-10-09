@@ -31,7 +31,7 @@ from platforms.amazon import fetch_amazon_playlist
 from platforms.apple import fetch_apple_music_playlist
 from platforms.beatport import fetch_beatport_playlist
 from platforms.tidal import fetch_tidal_playlist
-from downloads import rebuild_watched_playlist_m3u
+from downloads.m3u import rebuild_watched_playlist_m3u
 from core.settings import (
     get_playlists_dir, get_setting, get_setting_bool, get_download_dir,
     resolve_custom_subdir,
@@ -41,7 +41,8 @@ from core.utils import (
     extract_artist_title, hash_track, spawn_daemon_thread, sanitize_filename,
     check_duplicate, sanitize_playlist_name,
 )
-from downloads import check_navidrome_duplicate, check_lidarr_duplicate, _tag_track_comment
+from downloads.m3u import _tag_track_comment
+from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
 from toolkit.ytdlp import (
     _ytdlp_base_args,
     classify_ytdlp_failure,
@@ -496,7 +497,9 @@ def move_orphans_to_singles(files: list[str], playlists: list[dict]) -> dict:
             errors.append({"file": raw, "reason": str(e)})
 
     if moved:
-        from downloads import trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan
+        from downloads.media_servers import (
+            trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
+        )
         for uid in touched_users:
             trigger_navidrome_scan(user_id=uid)
             trigger_jellyfin_scan(user_id=uid)

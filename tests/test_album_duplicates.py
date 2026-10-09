@@ -164,7 +164,7 @@ def _sidecar(folder: Path, **info):
 
 
 def _no_musicbrainz(monkeypatch, answers=None):
-    import downloads
+    from package_view import downloads
     monkeypatch.setattr(downloads, "release_group_of", lambda mbid: (answers or {}).get(mbid))
     monkeypatch.setattr(downloads, "set_file_permissions", lambda *a, **k: None)
 
@@ -217,7 +217,7 @@ def test_a_folder_without_a_sidecar_is_still_matched_by_name(monkeypatch, tmp_pa
 
 def test_an_old_sidecar_learns_its_album_once_and_remembers(monkeypatch, tmp_path):
     import json
-    import downloads
+    from package_view import downloads
 
     root = _album_root(monkeypatch, tmp_path)
     asked = []
@@ -236,7 +236,7 @@ def test_an_old_sidecar_learns_its_album_once_and_remembers(monkeypatch, tmp_pat
 
 def test_unknown_identity_is_not_treated_as_a_different_album(monkeypatch, tmp_path):
     """MusicBrainz down, or a sidecar naming nothing: fall back to the name."""
-    import downloads
+    from package_view import downloads
 
     _no_musicbrainz(monkeypatch)
     folder = tmp_path / "Weezer"
@@ -247,7 +247,7 @@ def test_unknown_identity_is_not_treated_as_a_different_album(monkeypatch, tmp_p
 
 
 def test_auto_routing_passes_over_a_different_album_of_the_same_name(monkeypatch, tmp_path):
-    import downloads
+    from package_view import downloads
 
     _no_musicbrainz(monkeypatch)
     artist_dir = tmp_path / "Weezer"

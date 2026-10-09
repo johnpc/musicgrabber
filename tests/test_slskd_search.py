@@ -243,7 +243,7 @@ def test_the_uploader_name_is_never_accepted_as_the_artist(monkeypatch):
     Passing the peer's username in as the artist must not survive; the path
     knows better and should win.
     """
-    import downloads
+    from package_view import downloads
 
     seen = {}
     monkeypatch.setattr(downloads, "_job_was_cancelled", lambda _j: False)
@@ -276,7 +276,7 @@ def test_the_uploader_name_is_never_accepted_as_the_artist(monkeypatch):
 @pytest.mark.parametrize("path_guess", ["Music (FLAC)", "complete", "Musique", "P"])
 def test_embedded_artist_beats_common_soulseek_container_folders(monkeypatch, path_guess):
     """The four wrong live-search guesses that exposed this bug."""
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(downloads, "read_artist_title", lambda _path: ("Paramore", "Ignorance"))
 
@@ -287,7 +287,7 @@ def test_embedded_artist_beats_common_soulseek_container_folders(monkeypatch, pa
 
 @pytest.mark.parametrize("embedded", [None, "", "  ", "Unknown", "Unknown Artist"])
 def test_unusable_embedded_artist_keeps_the_path_fallback(monkeypatch, embedded):
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(downloads, "read_artist_title", lambda _path: (embedded, "Ignorance"))
 
@@ -297,7 +297,7 @@ def test_unusable_embedded_artist_keeps_the_path_fallback(monkeypatch, embedded)
 
 
 def test_embedded_artist_is_cleaned_before_it_reaches_tags_or_paths(monkeypatch):
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(
         downloads,
@@ -312,7 +312,7 @@ def test_embedded_artist_is_cleaned_before_it_reaches_tags_or_paths(monkeypatch)
 
 def test_real_flac_artist_tag_is_read_before_path_fallback(tmp_path):
     """Do not let a mocked tag reader make the central promise circular."""
-    import downloads
+    from package_view import downloads
     from mutagen.flac import FLAC
 
     audio_path = tmp_path / "Ignorance.flac"
@@ -335,7 +335,7 @@ def test_real_flac_artist_tag_is_read_before_path_fallback(tmp_path):
 
 def test_slskd_stages_file_then_routes_with_embedded_artist(monkeypatch, tmp_path):
     """A weak preflight miss is retried after embedded tags identify the artist."""
-    import downloads
+    from package_view import downloads
 
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -398,7 +398,7 @@ def test_slskd_stages_file_then_routes_with_embedded_artist(monkeypatch, tmp_pat
 
 def test_slskd_known_duplicate_is_skipped_before_transfer(monkeypatch, tmp_path):
     """Known playlist metadata must stop Soulseek before any peer transfer."""
-    import downloads
+    from package_view import downloads
 
     existing = tmp_path / "PinkPantheress - Stateside.opus"
     existing.write_bytes(b"already here")
@@ -451,7 +451,7 @@ def test_slskd_known_duplicate_is_skipped_before_transfer(monkeypatch, tmp_path)
 
 def test_album_mode_bypasses_soulseek_duplicate_checks(monkeypatch, tmp_path):
     """Album imports must not turn a fetched file into an ordinary-library dupe."""
-    import downloads
+    from package_view import downloads
 
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -518,7 +518,7 @@ def test_album_mode_bypasses_soulseek_duplicate_checks(monkeypatch, tmp_path):
 
 def test_album_mode_bypasses_preflight_album_duplicate_check(monkeypatch):
     """The common non-Soulseek path must honour the same album bypass."""
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(downloads, "_job_was_cancelled", lambda _j: False)
     monkeypatch.setattr(

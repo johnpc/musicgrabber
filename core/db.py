@@ -2234,7 +2234,7 @@ def _boot_cleanup():
     cleanup_expired_stream_tokens()
     # Downloads killed mid-flight leave their staging sandbox behind; nothing
     # survives a restart, so anything still there is scrap.
-    from downloads import sweep_staging_dirs
+    from downloads.staging import sweep_staging_dirs
     sweep_staging_dirs()
 
 

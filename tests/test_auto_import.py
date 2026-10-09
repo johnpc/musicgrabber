@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import downloads
+from package_view import downloads
 
 
 def _with_auto_import_dir(monkeypatch, value: str):

@@ -24,7 +24,8 @@ from pathlib import Path
 
 from core.constants import AUDIO_EXTENSIONS
 from core.db import db_conn
-from downloads import album_folder_name, is_other_album, rebuild_album_m3u
+from downloads.m3u import rebuild_album_m3u
+from downloads.naming import album_folder_name, is_other_album
 from metadata import fetch_album_release
 from core.settings import get_albums_dir, get_setting_bool
 from core.utils import clean_title, sanitize_filename, sanitize_playlist_name, set_file_permissions

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ingest import albums
 import app
 from core import db
-import downloads
+from package_view import downloads
 import metadata
 from core.models import AlbumTrackRepairRequest, DownloadRequest
 
@@ -57,7 +57,7 @@ def repair_library(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "fetch_album_tracks", lambda mbid: TRACKS)
     # The sidecar above predates release groups; nobody here should be asking
     # the real MusicBrainz which album it holds.
-    import downloads
+    from package_view import downloads
     monkeypatch.setattr(downloads, "release_group_of", lambda mbid: None)
     from library import library_index
     monkeypatch.setattr(library_index, "move_file", lambda *args, **kwargs: None)

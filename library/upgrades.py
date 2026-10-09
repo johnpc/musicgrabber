@@ -773,7 +773,8 @@ def _download_candidate_to_staging(user_id: str | None, row, staging_dir: Path) 
     a normal Queue history entry instead of vanishing without a trace.
     """
     import uuid as _uuid
-    from downloads import process_download, process_slskd_download
+    from downloads.worker_slskd import process_slskd_download
+    from downloads.worker_ytdlp import process_download
 
     source = row["found_source"]
     video_id = row["found_video_id"] or ""
@@ -1028,7 +1029,9 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
         # poke Navidrome only, so Jellyfin and Plex users were left staring at
         # the old file's tags until their next scheduled scan wandered past.
         try:
-            from downloads import trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan
+            from downloads.media_servers import (
+                trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
+            )
             trigger_navidrome_scan(user_id=user_id)
             trigger_jellyfin_scan(user_id=user_id)
             trigger_plex_scan(user_id=user_id)

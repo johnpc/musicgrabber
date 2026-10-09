@@ -233,7 +233,7 @@ def jobs_db(monkeypatch, tmp_path):
 
 
 def test_a_completed_download_is_indexed_where_it_landed(jobs_db, library):
-    import downloads
+    from package_view import downloads
 
     arrival = library / "Singles" / "Orbital" / "Belfast.flac"
     arrival.write_bytes(b"audio")
@@ -248,7 +248,7 @@ def test_a_completed_download_is_indexed_where_it_landed(jobs_db, library):
 def test_a_failed_download_is_not_indexed(jobs_db, library):
     """final_path on a failure is breadcrumbs, and often points at a file the
     integrity check has already binned."""
-    import downloads
+    from package_view import downloads
 
     wreckage = library / "Singles" / "Orbital" / "Belfast.flac"
     wreckage.write_bytes(b"audio")
@@ -259,7 +259,7 @@ def test_a_failed_download_is_not_indexed(jobs_db, library):
 
 
 def test_a_playlist_job_completing_indexes_nothing(jobs_db, library):
-    import downloads
+    from package_view import downloads
 
     m3u = library / "Singles" / "Sixties Mix.m3u"
     m3u.write_text("#EXTM3U\n")
@@ -270,7 +270,7 @@ def test_a_playlist_job_completing_indexes_nothing(jobs_db, library):
 
 
 def test_a_job_update_that_is_not_a_completion_indexes_nothing(jobs_db, library):
-    import downloads
+    from package_view import downloads
 
     arrival = library / "Singles" / "Orbital" / "Belfast.flac"
     arrival.write_bytes(b"audio")

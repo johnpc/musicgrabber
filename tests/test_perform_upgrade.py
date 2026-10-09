@@ -235,7 +235,7 @@ def upgrade(monkeypatch, tmp_path):
                         lambda user_id=None: harness.scans.append(user_id))
     monkeypatch.setattr(upgrades, "_fix_m3u_references",
                         lambda uid, old, new: harness.m3u_fixes.append((old.name, new.name)))
-    import downloads
+    from package_view import downloads
     for name in ("trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan"):
         monkeypatch.setattr(downloads, name, lambda user_id=None: None)
 

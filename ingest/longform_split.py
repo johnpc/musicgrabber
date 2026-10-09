@@ -260,11 +260,13 @@ def _split_cancelled(split_id: str) -> bool:
 
 def process_longform_split(split_id: str) -> None:
     """Background worker: download the master once, cut it into segments, tag each."""
-    from downloads import (
-        _make_staging_dir, _clear_staging_dir, _validate_audio_integrity,
-        probe_audio_quality, _extract_source_format_from_info,
+    from downloads.audio import probe_audio_quality
+    from downloads.checks import _validate_audio_integrity
+    from downloads.media_servers import (
         trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
     )
+    from downloads.staging import _make_staging_dir, _clear_staging_dir
+    from downloads.ytdlp_command import _extract_source_format_from_info
 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row

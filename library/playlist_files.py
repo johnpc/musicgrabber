@@ -321,7 +321,7 @@ def read_playlist(user_id: str | None, rel: str) -> dict:
 
 def _build_entries(user_id: str | None, m3u_dir: Path, old_entries: list[dict], wanted: list[dict]) -> list[dict]:
     """Turn the client's list of {index} and {file} picks into entries to write."""
-    from downloads import _m3u_entry
+    from downloads.m3u import _m3u_entry
 
     out = []
     for item in wanted:

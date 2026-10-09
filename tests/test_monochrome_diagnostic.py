@@ -10,6 +10,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from package_view import downloads
+
 import pytest
 
 
@@ -29,7 +31,7 @@ def _statuses(report):
 
 def _verify(path):
     """Core's own audio check, as the diagnostic route hands it over."""
-    import downloads
+    from package_view import downloads
     return downloads.verify_downloaded_audio(path)
 
 
@@ -62,8 +64,8 @@ def happy_monochrome(monkeypatch, tmp_path):
         output_path.write_bytes(b"x" * 4096)
 
     monkeypatch.setattr(monochrome, "download_monochrome_track", fake_download)
-    monkeypatch.setattr("downloads._validate_audio_integrity", lambda p: (True, "", 238.0))
-    monkeypatch.setattr("downloads.probe_audio_quality", lambda p, source_info=None: ("FLAC 44.1kHz 16bit", 0))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda p: (True, "", 238.0))
+    monkeypatch.setattr(downloads, "probe_audio_quality", lambda p, source_info=None: ("FLAC 44.1kHz 16bit", 0))
     return monochrome
 
 
@@ -154,7 +156,7 @@ def test_a_network_timeout_is_blamed_on_the_network(happy_monochrome, monkeypatc
 
 
 def test_diagnostic_fails_loudly_when_the_bytes_are_not_audio(happy_monochrome, monkeypatch):
-    monkeypatch.setattr("downloads._validate_audio_integrity", lambda p: (False, "No audio stream found", 0.0))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda p: (False, "No audio stream found", 0.0))
     report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is False
     assert _statuses(report)["Audio verified"] == "fail"

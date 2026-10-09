@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ingest import acquisition
 from ingest import bulk_import
 from core import db
-import downloads
+from package_view import downloads
 from core import notifications
 from search import engine as search
 

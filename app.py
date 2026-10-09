@@ -84,15 +84,17 @@ from library.library_scans import snapshots, scan_playlists, scan_storage
 from search import servicecheck
 import sources
 from toolkit.slskd import slskd_enabled, slskd_handle, search_slskd
-from downloads import (
-    process_acquisition_cycle, process_download, process_playlist_download,
-    process_slskd_download,
-    rebuild_watched_playlist_m3u, _refresh_album_m3u_if_present,
-    trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
-    jellyfin_auth_headers,
+from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.checks import verify_downloaded_audio
+from downloads.jobs import get_job_source_allowlist
+from downloads.m3u import rebuild_watched_playlist_m3u, _refresh_album_m3u_if_present
+from downloads.media_servers import (
+    trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan, jellyfin_auth_headers,
     check_navidrome_duplicate, check_lidarr_duplicate,
-    get_job_source_allowlist, verify_downloaded_audio,
 )
+from downloads.worker_playlist import process_playlist_download
+from downloads.worker_slskd import process_slskd_download
+from downloads.worker_ytdlp import process_download
 from ingest.acquisition import (
     acquisition_candidate_summary,
     attach_job_to_acquisition,
@@ -4105,7 +4107,9 @@ def restore_trash_file(http_request: Request, path: str = ""):
             restored, user_id, False, restored_artist, restored_title
         )
         if restored_job_id:
-            from downloads import _mark_watched_track_downloaded, _mark_watched_artist_track_downloaded
+            from downloads.watched import (
+                _mark_watched_track_downloaded, _mark_watched_artist_track_downloaded,
+            )
             _mark_watched_track_downloaded(restored_job_id, resolved_path=restored, skip_mismatch=True)
             _mark_watched_artist_track_downloaded(restored_job_id, resolved_path=restored)
     except Exception as e:
@@ -4118,7 +4122,7 @@ def restore_trash_file(http_request: Request, path: str = ""):
     # next manual playlist refresh. Read the artist/title off the file and let the
     # shared helper (a no-op when the setting's off) put the playlist names back.
     try:
-        from downloads import _tag_track_comment
+        from downloads.m3u import _tag_track_comment
         if restored_artist and restored_title:
             _tag_track_comment(restored, restored_artist, restored_title)
     except Exception as e:
@@ -5588,7 +5592,7 @@ def tag_all_playlists_comment(http_request: Request):
         raise HTTPException(status_code=400, detail="Enable 'Tag playlist names in COMMENT' in Settings first")
 
     from metadata import set_playlist_comment
-    from downloads import _all_playlist_names_for_track
+    from downloads.m3u import _all_playlist_names_for_track
 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row

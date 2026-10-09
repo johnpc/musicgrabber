@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-import downloads
-from downloads import FinishedTrack, TrackJob, UnwantedVersion, WrongRecording
+from package_view import downloads
+from downloads.finish import FinishedTrack, TrackJob, UnwantedVersion, WrongRecording
 
 
 @pytest.fixture

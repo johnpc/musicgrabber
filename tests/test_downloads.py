@@ -47,7 +47,7 @@ _TEST_PLAYLISTS_SUBDIR = ".musicgrabber-tests"
 def test_numbered_output_stem_pads_to_two_digits_by_default():
     # playlist_routed=True adds the "Artist - " prefix (same as _playlist_stem),
     # which sidesteps the organise_by_artist DB lookup for this unit test.
-    import downloads
+    from package_view import downloads
 
     stem = downloads._numbered_output_stem(
         "Artist", "Track", "fallback", track_number=1, playlist_routed=True,
@@ -56,7 +56,7 @@ def test_numbered_output_stem_pads_to_two_digits_by_default():
 
 
 def test_numbered_output_stem_pads_to_ten_digit_track_when_ten_or_above():
-    import downloads
+    from package_view import downloads
 
     stem = downloads._numbered_output_stem(
         "Artist", "Track", "fallback", track_number=10, playlist_routed=True,
@@ -66,7 +66,7 @@ def test_numbered_output_stem_pads_to_ten_digit_track_when_ten_or_above():
 
 def test_numbered_output_stem_pads_wider_for_large_track_totals():
     # A 120-track box set should get "007", not "07" lost among "112".
-    import downloads
+    from package_view import downloads
 
     stem = downloads._numbered_output_stem(
         "Artist", "Track", "fallback", track_number=7, track_total=120, playlist_routed=True,
@@ -153,7 +153,7 @@ def _mb_skip_if_no_override(job, artist, title):
 
 def _import_downloads_or_skip():
     try:
-        import downloads
+        from package_view import downloads
     except ModuleNotFoundError as exc:
         pytest.skip(f"downloads module dependencies unavailable: {exc.name}")
     return downloads
@@ -1717,7 +1717,7 @@ def test_auto_route_single_still_fills_in_a_missing_track_number(tmp_path, monke
 def _cookie_gate(source_url):
     """The real decision from downloads.py, not a copy of it that could agree
     with a broken implementation."""
-    from downloads import youtube_cookies_apply
+    from downloads.ytdlp_command import youtube_cookies_apply
     return youtube_cookies_apply(source_url)
 
 
@@ -1743,7 +1743,7 @@ def test_other_url_backed_sources_still_get_no_youtube_cookies():
 
 def test_download_command_carries_cookies_for_a_youtube_source_url(tmp_path, monkeypatch):
     """End to end on the command builder, which is what actually runs."""
-    import downloads
+    from package_view import downloads
     from toolkit import ytdlp
 
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", **kw: default)
@@ -1772,7 +1772,7 @@ def test_download_command_carries_cookies_for_a_youtube_source_url(tmp_path, mon
 
 def test_per_user_cookie_file_is_actually_reached(tmp_path, monkeypatch):
     """user_id was in scope at every call site and passed at none of them."""
-    import downloads
+    from package_view import downloads
     from toolkit import ytdlp
 
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", **kw: default)

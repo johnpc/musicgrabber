@@ -20,7 +20,8 @@ from core.constants import (
     TIER_LOSSLESS,
 )
 from core.db import db_conn, upsert_album_track_lock
-from downloads import process_acquisition_cycle, create_bulk_playlist
+from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.m3u import create_bulk_playlist
 from ingest.acquisition import (
     acquisition_candidate_summary,
     begin_acquisition_cycle,

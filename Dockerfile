@@ -102,6 +102,7 @@ COPY search /app/search/
 COPY platforms /app/platforms/
 COPY library /app/library/
 COPY ingest /app/ingest/
+COPY downloads /app/downloads/
 COPY static /app/static/
 COPY entrypoint.sh /app/
 
