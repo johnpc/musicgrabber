@@ -243,6 +243,9 @@ def accept_mismatch(mismatch_id: int, http_request: Request):
         ).fetchone()
         if not mismatch:
             raise HTTPException(status_code=404, detail="Mismatch not found")
+        # A dict, not a Row: the routing lookup below asks it .get(), which a
+        # Row does not have, and every Force Download died there for months.
+        mismatch = dict(mismatch)
 
         job_id = mismatch["job_id"]
         job = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -279,9 +282,6 @@ def accept_mismatch(mismatch_id: int, http_request: Request):
                     (job_id, mismatch["playlist_id"], track_hash)
                 )
             job = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
-
-        # Clean up the mismatch record since we're dealing with it
-        conn.execute("DELETE FROM watched_match_mismatches WHERE id = ?", (mismatch_id,))
         conn.commit()
 
     # Re-queue the download
@@ -347,5 +347,12 @@ def accept_mismatch(mismatch_id: int, http_request: Request):
             skip_dupe_check=bool(job.get("override_dir")),
             attempted_ids=attempted,
         )
+
+    # Only now is it dealt with. Should anything above fall over, the entry
+    # stays in the log to try again, rather than vanishing along with any
+    # sign that the job was ever re-queued.
+    with db_conn() as conn:
+        conn.execute("DELETE FROM watched_match_mismatches WHERE id = ?", (mismatch_id,))
+        conn.commit()
 
     return {"status": "queued", "job_id": job_id}
