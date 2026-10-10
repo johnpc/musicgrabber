@@ -57,7 +57,7 @@ if [ "$PUID" != "0" ] || [ "$PGID" != "0" ]; then
     fi
 
     # Ensure ownership of key directories
-    chown -R "$PUID:$PGID" /app /data 2>/dev/null || true
+    chown -R "$PUID:$PGID" /opt/musicgrabber /app /data 2>/dev/null || true
 
     # Run as the specified user
     echo "=========================================="

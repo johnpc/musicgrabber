@@ -88,31 +88,36 @@ RUN ARCH=$(dpkg --print-architecture) && \
         chmod a+rwx /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/uc_driver; \
     fi
 
-# Create app directory
-WORKDIR /app
+# The code lives in /opt/musicgrabber, not /app. /app/downloads has been one of
+# the places we look for slskd's finished files since Soulseek support arrived,
+# so people mount their downloads there; once the downloads package existed,
+# that mount quietly replaced it and the app died on import. /app stays as the
+# runtime user's home directory and is otherwise left to whatever you mount.
+RUN mkdir -p /app
+WORKDIR /opt/musicgrabber
 
 # Copy application files
 # One COPY per package: COPY of a directory copies its contents, so naming
-# several on one line would tip them all into /app in a heap.
-COPY *.py /app/
-COPY core /app/core/
-COPY toolkit /app/toolkit/
-COPY sources /app/sources/
-COPY search /app/search/
-COPY platforms /app/platforms/
-COPY library /app/library/
-COPY ingest /app/ingest/
-COPY metadata /app/metadata/
-COPY downloads /app/downloads/
-COPY routes /app/routes/
-COPY static /app/static/
-COPY entrypoint.sh /app/
+# several on one line would tip them all into one directory in a heap.
+COPY *.py /opt/musicgrabber/
+COPY core /opt/musicgrabber/core/
+COPY toolkit /opt/musicgrabber/toolkit/
+COPY sources /opt/musicgrabber/sources/
+COPY search /opt/musicgrabber/search/
+COPY platforms /opt/musicgrabber/platforms/
+COPY library /opt/musicgrabber/library/
+COPY ingest /opt/musicgrabber/ingest/
+COPY metadata /opt/musicgrabber/metadata/
+COPY downloads /opt/musicgrabber/downloads/
+COPY routes /opt/musicgrabber/routes/
+COPY static /opt/musicgrabber/static/
+COPY entrypoint.sh /opt/musicgrabber/
 
 # Create data directory for SQLite
 RUN mkdir -p /data
 
 # Make entrypoint executable
-RUN chmod +x /app/entrypoint.sh
+RUN chmod +x /opt/musicgrabber/entrypoint.sh
 
 # Expose port (default; override with LISTEN_PORT env var)
 EXPOSE 8080
@@ -132,4 +137,4 @@ ENV PYTHONUNBUFFERED=1
 ENTRYPOINT ["/usr/bin/tini", "--"]
 
 # Run the application
-CMD ["/app/entrypoint.sh"]
+CMD ["/opt/musicgrabber/entrypoint.sh"]
