@@ -1,7 +1,9 @@
 # Music Grabber
-**v4.3.1 (2026-10-08)**
+**v4.4.0 (DEV)**
 
 A self-hosted music acquisition service. Search YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome, and optional Soulseek, tap a result and it downloads the best quality audio straight into your music library. You'll have a choice to convert to a common format, or store as is.
+
+This README follows the code in this checkout, including unreleased development work. The Docker `:latest` tag follows releases; `:dev` follows published development builds and may lag local changes. To run the exact code described here, [build from this checkout](#option-c-build-from-source).
 
 If you find it useful, consider buying me a coffee: https://ko-fi.com/geekphreek
 
@@ -9,7 +11,7 @@ If you find it useful, consider buying me a coffee: https://ko-fi.com/geekphreek
 
 It started as the "I want one song, not a commitment" tool: Lidarr's great for albums, but grabbing a single track you heard on the radio shouldn't require navigating menus or pulling an artist's entire discography. Search, tap, done; that's still the heart of it.
 
-It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking six playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches proper lossless Monochrome and Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
+It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking nine playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches proper lossless Monochrome and Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
 
 ## What this project is not
 
@@ -17,7 +19,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 
 - **A full music manager** (not Lidarr, not a replacement for Navidrome/Jellyfin)
 - **A back-catalogue hoover** (followed artists can opt in to collecting new albums as they are released, but nothing ever retro-downloads a discography; switching that on marks everything already out as seen)
-- **A streaming server/player** (it acquires files; it does not serve or stream your library)
+- **A full library streaming server/player** (completed Queue downloads and trashed audio can be played in the browser; use Navidrome, Jellyfin or another music server to browse and stream your whole library)
 - **A DJ/pro-audio workflow tool** (no Atmos/spatial-audio specialist pipeline)
 - **A custom library templating engine** (no advanced token-based naming/structure rules)
 
@@ -67,7 +69,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **Job queue:** track progress, retry failures, re-download or delete files, see metadata provenance, and sort finished history by outcome while live work stays at the top. A search box narrows the queue by artist, title, album or playlist name, and searches the whole job history rather than only the page on screen, so fixing one wrong track out of a 900-track import does not mean paging through the other 899
 - **Statistics dashboard:** download counts, success rate, daily chart, top artists, search analytics
 - **Release notes modal:** shows once after each update; also accessible from the Settings tab
-- **Update notice:** when a newer release is out, a banner above the search box says so, with a link to the changelog. It checks GitLab's public list of release tags at most twice a day and sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. Builds from `:dev` are always ahead of the latest release, so they never see it
+- **Update notice:** when a newer release is out, a banner above the search box says so, with a link to the changelog. It checks GitLab's public list of release tags, caches successful answers for 12 hours, and retries failed checks after an hour. It sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. The comparison uses the running version number, so a development build ahead of the latest release sees no banner; an older development build can still see one
 - **Preview:** hover a result for 2 seconds on desktop, or tap Preview on mobile
 - **Dark/light theme:** toggle in the header; preference saved per browser
 - **Mobile-friendly UI:** designed for quick searches from your phone
@@ -78,7 +80,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **Spotify cookie support:** upload cookies from `open.spotify.com` to access private playlists, saved albums, and personal library playlists
 - **Minimum bitrate enforcement:** optionally reject downloads below a configurable threshold
 - **PUID/PGID support:** run as a specific user for correct file ownership on NAS/SMB shares
-- **Optional Navidrome/Jellyfin/Lidarr integration:** auto-triggers library rescan after downloads
+- **Optional Navidrome/Jellyfin/Plex integration:** auto-triggers library rescans after downloads; Lidarr integration supplies duplicate lookups
 - **Soulseek integration:** optional slskd support for P2P search and downloads
 - **Report/blacklist:** flag bad results from the queue; blacklisted videos and uploaders are suppressed from future searches
 
@@ -303,6 +305,8 @@ bridge stays out until the report has earned trust with real libraries.
 
 ### Option A: Using Docker Hub (Recommended)
 
+This runs the latest released image. Use `g33kphr33k/musicgrabber:dev` instead for the latest published development image, or build from source below to include local changes.
+
 1. **Create a docker-compose.yml**
    ```yaml
    services:
@@ -324,7 +328,7 @@ bridge stays out until the report has earned trust with real libraries.
          # - ROOT_PATH=/musicgrabber
          - ENABLE_MUSICBRAINZ=true
          # Optional: convert downloads instead of keeping the provider's source format
-         # - DEFAULT_CONVERT_TO_FLAC=true
+         # - DEFAULT_CONVERT_AUDIO=true
          # Optional: Run as specific user (like *arr stack) for correct file permissions
          # - PUID=1000
          # - PGID=1000
@@ -375,7 +379,7 @@ For manual setup, or if you want a reference for the XML config, here's a workin
 <Config Name="MUSIC_DIR" Target="MUSIC_DIR" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">/music</Config>
 <Config Name="DB_PATH" Target="DB_PATH" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">/data/music_grabber.db</Config>
 <Config Name="ENABLE_MUSICBRAINZ" Target="ENABLE_MUSICBRAINZ" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">true</Config>
-<Config Name="DEFAULT_CONVERT_TO_FLAC" Target="DEFAULT_CONVERT_TO_FLAC" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">false</Config>
+<Config Name="DEFAULT_CONVERT_AUDIO" Target="DEFAULT_CONVERT_AUDIO" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">false</Config>
 <Config Name="PUID" Target="PUID" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">99</Config>
 <Config Name="PGID" Target="PGID" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">100</Config>
 ```
@@ -388,6 +392,8 @@ in MusicGrabber's template alone does not change its listening port.
 
 ### Option C: Build from Source
 
+The commands below check out `main`, the released source. Add `--branch dev` to the clone for current development work, which is newer and less tested. If you already have a checkout, build from that directory to include its local edits.
+
 1. **Clone and configure**
    ```bash
    git clone https://gitlab.com/g33kphr33k/musicgrabber.git
@@ -396,7 +402,7 @@ in MusicGrabber's template alone does not change its listening port.
 
 2. **Edit docker-compose.yml**
 
-   Update the music volume path and optionally add Navidrome credentials:
+   Update the music volume path and optionally add Navidrome credentials. If you do not use Soulseek, remove the example `/mnt/music/downloads:/downloads` mount and `SLSKD_DOWNLOADS_PATH` entry. If you do, mount slskd's actual completed-downloads directory, preferably outside the finished library; see [Soulseek integration](#soulseek-integration-optional):
    ```yaml
    volumes:
      - /path/to/your/music:/music  # <-- your music directory
@@ -411,12 +417,14 @@ in MusicGrabber's template alone does not change its listening port.
 
 3. **Build and run**
    ```bash
-   docker compose up -d --build
+   docker compose up -d --build music-grabber
    ```
 
 4. **Access the UI**
 
    Open `http://your-server:38274` on your phone or browser.
+
+After changing application files, rebuild with the same command and wait for `docker compose ps music-grabber` to report **healthy**. The image contains a copy of the source, so a plain restart does not pick up edits.
 
 ### Option D: Windows 10+ (One-Click Setup)
 
@@ -510,7 +518,7 @@ The easiest way to configure MusicGrabber is via the **Settings tab** in the UI.
 - **YouTube**: Upload browser cookies for authenticated downloads and playlist fetching, including watched-playlist refreshes. These use your own cookie file when available, falling back to the shared cookie file otherwise. The fallback is deliberately switched off for account-personalised playlists: borrowing another account's jar there would return a confidently authenticated list of somebody else's songs, so a signed-in user gets their own cookies or a clear error. Account-personalised YouTube Music playlists (Discover Mix, My Supermix, Liked Music and friends) require cookies and will not be enumerated without them, because YouTube answers a logged-out request with somebody else's recommendations rather than an error.
 - **Spotify**: Upload browser cookies to access private playlists, plus the advanced browser timeouts for very large playlists
 - **Apple Music**: Add a user token for private library playlists
-- **Soulseek (slskd)**: URL, credentials, downloads path
+- **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
 - **Monochrome**: a Test Downloads button that proves the whole route end to end
 
 **Notifications**
@@ -628,7 +636,7 @@ alone will not fix that collision.
 | `ENABLE_MUSICBRAINZ` | `true` | Enable MusicBrainz metadata lookups |
 | `ENABLE_DEEZER_METADATA` | `true` | Fill album details from Deezer when MusicBrainz has no suitable release metadata |
 | `ENABLE_LYRICS` | `true` | Enable automatic lyrics fetching from LRClib |
-| `UPDATE_CHECK_ENABLED` | `true` | Check GitLab's public release tags (at most twice a day) and show a banner when a newer release is out. `false` means MusicGrabber never asks |
+| `UPDATE_CHECK_ENABLED` | `true` | Check GitLab's public release tags and show a banner when a newer release is out. Successful answers are cached for 12 hours; failures for one hour. `false` means MusicGrabber never asks |
 | `ACOUSTID_API_KEY` | *(shared built-in)* | AcoustID API key for audio fingerprinting. A shared key is built in but **may hit rate limits**. Register a free key at [acoustid.org](https://acoustid.org/login) and set it here (or via Settings tab) to avoid sharing quota |
 | `DEFAULT_CONVERT_AUDIO` | `false` | Keep the provider's source format by default. Set to `true` to enable conversion to `AUDIO_FORMAT`. Renamed in v4.0.0; the old `DEFAULT_CONVERT_TO_FLAC` still works and never forced FLAC, which is exactly why it was renamed |
 | `AUDIO_FORMAT` | `opus` | Output format when conversion is enabled: `flac`, `alac`, `opus`, or `mp3` |
@@ -658,10 +666,12 @@ alone will not fix that collision.
 | `SINGLES_ONLY_MODE` | `false` | Hide the album browsing surfaces (Artists and Bulk Import) while keeping single-track auto-album routing available |
 | `FILE_PERMISSIONS` | `666` | File mode applied after downloads. `777` is available for stubborn NAS/share setups |
 | `SKIP_DUPES` | `true` | Skip downloads when a matching local file is already found |
+| `REDOWNLOAD_MISSING_FILES` | `true` | Re-download previously acquired watched-playlist and watched-artist tracks whose files have vanished. Watched playlists can override this individually; `false` leaves previously downloaded tracks alone and keeps manual Retry available |
 | `NAVIDROME_DUPE_CHECK` | `true` | Use Navidrome/Subsonic as part of duplicate detection when Navidrome is configured |
 | `WEBHOOK_URL` | - | Generic webhook URL; receives JSON POST on download completion/failure |
 | `YTDLP_PLAYER_CLIENT` | *(empty)* | Override yt-dlp YouTube player client (expert-only, e.g. `android`, `web,android`) |
 | `YTDLP_AUTO_UPDATE` | `true` | Update yt-dlp when the container starts. Bounded to 45s and never fatal; set `false` to pin whatever the image shipped |
+| `YOUTUBE_COOKIES` | *(empty)* | Netscape-format cookie file contents, not a file path. Uploading `cookies.txt` in Settings is usually easier; an environment value overrides account-specific cookies |
 | `YOUTUBE_BOT_BACKOFF_MIN` | `5` | Minimum backoff in seconds before retrying after YouTube bot-detection style failures |
 | `YOUTUBE_BOT_BACKOFF_MAX` | `20` | Maximum backoff in seconds before retrying after YouTube bot-detection style failures |
 | `YOUTUBE_REQUESTED_VIDEO_FALLBACK` | `false` | After confident alternatives fail for a YouTube playlist track, permit the exact upstream video as the final fallback |
@@ -673,7 +683,7 @@ alone will not fix that collision.
 | `PLEX_URL` | - | Plex server URL (e.g., `http://plex:32400`) |
 | `PLEX_TOKEN` | - | Plex authentication token for library refresh |
 | `LIDARR_URL` | - | Lidarr server URL |
-| `LIDARR_API_KEY` | - | Lidarr API key for library refresh |
+| `LIDARR_API_KEY` | - | Lidarr API key for duplicate lookups |
 | `SOURCE_YOUTUBE_ENABLED` | `true` | Enable YouTube search results |
 | `SOURCE_SOUNDCLOUD_ENABLED` | `true` | Enable SoundCloud search results |
 | `SOURCE_ZVU4NO_ENABLED` | `true` | Enable zvu4no search results |
@@ -691,7 +701,8 @@ alone will not fix that collision.
 | `SLSKD_URL` | - | slskd API URL (e.g., `http://slskd:5030`) |
 | `SLSKD_USER` | - | slskd username |
 | `SLSKD_PASS` | - | slskd password |
-| `SLSKD_DOWNLOADS_PATH` | - | Path where slskd downloads are accessible (required for Soulseek downloads) |
+| `SLSKD_DOWNLOADS_PATH` | *(empty)* | Completed-downloads directory as mounted inside MusicGrabber. Set this explicitly for Soulseek downloads; when empty, MusicGrabber tries `/slskd/downloads`, `/app/downloads` and `/downloads` |
+| `SLSKD_MOVE_COMPLETED` | `false` | Move completed files out of slskd instead of copying them. Cross-mount moves verify size and SHA-256 before deleting the source. Requires write access to remove slskd's copy; a read-only mount keeps it. Moving removes that copy from slskd's downloads directory |
 | `SLSKD_REQUIRE_FREE_SLOT` | `true` | Only show Soulseek results from users with free upload slots |
 | `SLSKD_MAX_RETRIES` | `5` | Max retry attempts for failed Soulseek downloads |
 | `SLSKD_MATCH_CONFIDENCE_FLOOR` | `0.55` | Minimum Soulseek filename/path match confidence from `0.0` to `1.0`; lower values allow looser matches |
@@ -720,6 +731,7 @@ alone will not fix that collision.
 | `LOGIN_LOCKOUT_SECONDS` | `900` | Login lockout duration |
 | `LOGIN_ATTEMPT_WINDOW` | `900` | Window for counting failed logins |
 | `DOWNLOAD_TOKEN_TTL_SECONDS` | `60` | Single-use browser download token lifetime |
+| `STREAM_TOKEN_TTL_SECONDS` | `3600` | Reusable browser audio playback token lifetime in seconds |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Internal bulk/watched download-worker limit. Kept out of the normal Settings UI to discourage accidental provider hammering |
 | `SEARCH_ALL_DEADLINE` | `30` | Maximum collection time for one multi-source search before slow sources are left behind. Per-provider admission is bounded by `SEARCH_CONCURRENCY`, so abandoned calls cannot stack without limit |
 | `TIMEOUT_YTDLP_DOWNLOAD` | `300` | Timeout in seconds for yt-dlp to download a single track. Increase for long mixes or slow connections |
@@ -781,9 +793,9 @@ environment:
 
 Get your token via Plex's own "Finding an authentication token" support article. Plex scopes rescans to a library section rather than the whole server, so MusicGrabber asks Plex which sections exist and refreshes every one it finds tagged as a music library; no separate section ID setting is needed.
 
-### Lidarr Auto-Rescan
+### Lidarr Duplicate Detection
 
-MusicGrabber can also poke Lidarr after downloads so it notices new files sooner:
+MusicGrabber can check Lidarr's library for existing tracks and show duplicate warnings in search. Automatic downloads can reuse an existing path when Lidarr reports one MusicGrabber can access:
 
 ```yaml
 environment:
@@ -791,7 +803,7 @@ environment:
   - LIDARR_API_KEY=your-api-key-here
 ```
 
-This is a refresh nudge, not a promise that Lidarr will suddenly become reasonable about singles. We can hope, though.
+Lidarr is used for duplicate lookups only. MusicGrabber does not trigger a Lidarr rescan after downloads; configure scanning in Lidarr itself.
 
 ### Monochrome Source (Optional)
 
@@ -885,7 +897,7 @@ environment:
 
 When slskd finishes downloading a track, it saves it to a folder on your server. MusicGrabber needs to be able to see that same folder so it can pick the file up, validate it, and copy the finished version into your music library. The two applications are separate Docker containers, so they cannot see each other's files by default. You have to give them both access to the same staging folder on your server.
 
-You do that by adding the same folder to the `volumes:` section of **both** containers in your `docker-compose.yml`. The path on the **left** of the `:` is the folder on your server. The path on the **right** is where that folder appears inside the container. The right-hand path must be the same in both containers.
+You do that by adding the same host folder to the `volumes:` section of **both** containers in your `docker-compose.yml`. The path on the **left** of the `:` is the folder on your server. The path on the **right** is where that folder appears inside that container. The container-side paths can differ; `SLSKD_DOWNLOADS_PATH` must match the path inside MusicGrabber, while slskd's downloads setting must match its own mount.
 
 Keep the three jobs in separate host directories:
 
@@ -921,7 +933,9 @@ services:
       - SLSKD_DOWNLOADS_PATH=/downloads   # must match the right-hand path above
 ```
 
-The right-hand paths (`:/downloads`) match, so both containers are looking at the same staging folder. `SLSKD_DOWNLOADS_PATH` tells MusicGrabber where to find it. MusicGrabber copies the chosen file into `/music`, then performs its integrity, conversion, and metadata work there; the unverified staging copy is never part of the library or the deliberate share. You can set the downloads path in the MusicGrabber Settings tab instead of using the environment variable.
+Both containers mount the same host staging folder, using `/downloads` inside each for convenience. `SLSKD_DOWNLOADS_PATH` tells MusicGrabber where to find it. MusicGrabber copies the chosen file into its private per-job staging directory under `/music/.mg_staging/`, checks audio integrity and reads the embedded artist before moving it to its destination for conversion and metadata work. The unverified slskd copy is never part of the finished library or the deliberate share. You can set the downloads path in the MusicGrabber Settings tab instead of using the environment variable.
+
+Copying is the default, so slskd's original stays put. **Move completed files** in Settings (`SLSKD_MOVE_COMPLETED=true`) removes that copy when the mount permits it. On the same mount this uses a rename; across mounts it copies, verifies the size and SHA-256, then deletes the source. A read-only mount leaves slskd's copy in place and logs the failed removal without failing an otherwise successful delivery. Enable moving only if you want MusicGrabber to remove completed files from slskd's downloads directory.
 
 **If slskd runs on a different machine**, expose only its downloads directory over NFS or SMB and mount that read-only in MusicGrabber. Keep the slskd share directories separate and unmounted.
 
@@ -950,15 +964,15 @@ Bulk Import also accepts **MusicBrainz release URLs**, which are handled differe
 - **Amazon Music**: Playwright bootstraps Amazon's anonymous web session, then reads the complete ordered playlist from the app's JSON response. This avoids the rendered page's virtualised scrolling on long playlists; DOM scraping remains as a fallback
 - **Spotify small playlists (under ~100 tracks)**: Uses Spotify's embed endpoint to quickly fetch track data
 - **Spotify large playlists (100+ tracks)**: Automatically falls back to headless browser scraping
-- **Tidal playlists**: Direct scrape of Tidal's embed player (`embed.tidal.com/playlists/UUID`), which server-renders the full track list. Downloads can use any enabled source
+- **Tidal playlists**: Fetches Tidal's public API in pages of 100 items, using the public token from its embed player and refreshing that token on an authentication failure. If the API is unavailable, falls back to the embed page, which only exposes the first 50 tracks; that fallback can therefore produce a partial import. Downloads can use any enabled source
 - **Beatport playlists**: Top 100, genre charts, and editorial charts read straight from the page's server-rendered JSON. Folder names are derived from the URL (`/top-100` becomes "Beatport Top 100", `/genre/techno/6/top-100` becomes "Techno Top 100")
-- **Monochrome playlists**: Public `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they are read through Tidal's embed player exactly like a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
+- **Monochrome playlists**: Public `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
 
 **MusicBrainz album URLs:**
 
 Paste a `https://musicbrainz.org/release/<mbid>` or `https://musicbrainz.org/release-group/<mbid>` link into the Bulk Import URL box and MusicGrabber queues it as a proper album download rather than a flat track list. Files land in `Albums/Artist/Album/` with cover art, an `.albuminfo` sidecar, and track numbers from the release itself; tracks you already own are skipped.
 
-The MBID is already in the URL, so there is no scraping and no fuzzy matching to get wrong. Release-group URLs (what MusicBrainz search links to) are resolved to the earliest official pressing in the group. If "Create playlist" is ticked, the album M3U name comes from the playlist name field.
+The MBID is already in the URL, so there is no scraping or fuzzy name matching. Release-group URLs (what MusicBrainz search links to) prefer an official pressing, then the largest tracklist, then the greatest number of discs, with the earliest date breaking ties. A direct release URL can also resolve to a more complete official pressing from the same group when MusicBrainz supplies enough information to prove the difference; otherwise the selected release is retained. The group's canonical title and artist credit are used when available. If "Create playlist" is ticked, the album M3U name comes from the playlist name field.
 
 **Streaming service album URLs:**
 
@@ -1200,7 +1214,7 @@ Downloads are organised as:
 ├── Singles/
 │   ├── Artist Name/              # When "Organise by Artist" is on (default)
 │   │   ├── Track Title.flac
-│   │   └── 1 - Track Title.flac  # With "Include Track Number in Filename" on
+│   │   └── 01 - Track Title.flac # With "Include Track Number in Filename" on
 │   ├── Artist Name - Track Title.flac  # When "Organise by Artist" is off
 │   └── Playlist Name.m3u
 ├── Playlists/                    # Optional, when PLAYLISTS_SUBDIR is set
@@ -1311,11 +1325,13 @@ For browser-native file downloads in multi-user mode, the frontend asks `/api/au
 
 | Role | What it can do |
 |------|----------------|
-| `admin` | Full access, global settings, users, stats reset, blacklist, trash emptying |
+| `admin` | Full access, global settings, users, stats reset, and blacklist management |
 | `user` | Own queue, watched playlists/artists, album workflows, personal credentials, notifications, and password |
 | `peon` | Search, Bulk Import, Artists, Queue, and Watched. No Settings or Stats, and conversion/source settings are inherited from admin |
 
 Single-user installs are still admin-equivalent and need no account unless you want multi-user mode.
+
+Every account can browse, play, restore, permanently delete files from, and empty its own Trash. Admin status does not make the normal Trash endpoints a view into other accounts' bins; the admin Watch Mismatches panel separately provides actions on rejected watched-playlist copies as their owner.
 
 ### Additional Security Considerations
 
@@ -1346,7 +1362,7 @@ music.yourdomain.com {
 | `GET` | `/` | Web UI |
 | `GET` | `/favicon.ico` | Favicon |
 | `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`) |
-| `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Cached for 12 hours; never contacts GitLab when the update check is off |
+| `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
 | `GET` | `/api/music-dirs` | List subdirectories of `MUSIC_DIR` (for download path picker; `?recursive=true` for nested) |
 | `GET` | `/api/playlists` | List watched playlists and `.m3u` files (for playlist routing selector) |
 
@@ -1381,6 +1397,7 @@ music.yourdomain.com {
 | `POST` | `/api/settings/test/slskd` | Test slskd connection |
 | `POST` | `/api/settings/test/navidrome` | Test Navidrome connection |
 | `POST` | `/api/settings/test/jellyfin` | Test Jellyfin connection |
+| `POST` | `/api/settings/test/plex` | Test Plex connection and identify music library sections |
 | `POST` | `/api/settings/test/lidarr` | Test Lidarr connection |
 | `POST` | `/api/settings/test/youtube-cookies` | Test YouTube cookie validity |
 | `POST` | `/api/settings/test/spotify-cookies` | Test Spotify cookie validity |
@@ -1403,7 +1420,14 @@ music.yourdomain.com {
 | `POST` | `/api/search/slskd` | Search Soulseek via slskd (if configured); results use the same ranking and quality fields |
 | `GET` | `/api/search/artwork` | Find display artwork for a search result (`?artist=...&title=...` or `?artist=...&album=...`); album lookups use Deezer `/search/album` as the fallback |
 | `GET` | `/api/preview/{video_id}` | Get a streamable audio URL. Monochrome accepts its complete `url` plus optional `artist` and `title` hints for lossless fallback resolution |
-| `POST` | `/api/explore/similar` | Get similar artists via MusicBrainz + ListenBrainz Labs (`{"artist": "...", "mode": "easy", "limit": 25}`) |
+| `POST` | `/api/explore/similar` | Get similar artists via Deezer first, then ListenBrainz Labs (`{"artist": "...", "limit": 25}`); legacy `mode` is accepted but unused |
+
+### Discovery
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/discover/rows` | Get recommendation rows seeded by listening/library history (`?limit=5&per_row=10`); returns `rows` and the seed `signal` |
+| `GET` | `/api/discover/taster` | Get an artist preview track (`?artist=...&deezer_id=...`); 404 when no preview is available |
 
 ### Downloads
 
@@ -1549,7 +1573,7 @@ Artists tab to see these boundaries before following or changing an existing fol
 | `GET` | `/api/watched-artists/{id}/tracks` | List all tracked singles with per-track status |
 | `GET` | `/api/watched-artists/{id}/missing` | List singles with no successful download |
 | `POST` | `/api/watched-artists/{id}/retry-track` | Retry a specific missing single (`{artist, title}`) |
-| `POST` | `/api/watched-artists/{id}/retry-all-missing` | Queue all undownloaded singles as a bulk import |
+| `POST` | `/api/watched-artists/{id}/retry-all-missing` | Queue all missing singles as a bulk import |
 | `POST` | `/api/watched-artists/check-all` | Check all watched artists |
 
 ### Track Upgrades
@@ -1559,9 +1583,14 @@ Artists tab to see these boundaries before following or changing an existing fol
 | `GET` | `/api/upgrades/candidates` | List library files below the configured quality tier |
 | `POST` | `/api/upgrades/candidates/{id}/search` | Find replacement candidates for one file |
 | `POST` | `/api/upgrades/candidates/{id}/dismiss` | Dismiss one upgrade candidate |
-| `POST` | `/api/upgrades/candidates/{id}/upgrade` | Queue the selected replacement for one file |
-| `POST` | `/api/upgrades/upgrade-all` | Queue all currently eligible upgrades |
-| `POST` | `/api/upgrades/rescan` | Start a fresh library quality scan |
+| `POST` | `/api/upgrades/candidates/{id}/upgrade` | Download, verify and swap one proposed replacement synchronously; original goes to quarantine |
+| `POST` | `/api/upgrades/upgrade-all` | Start a background run of eligible upgrade proposals |
+| `POST` | `/api/upgrades/rescan` | Run a fresh library quality scan (admin only; returns scan totals) |
+| `GET` | `/api/upgrades/upgrade-all/status` | Progress of the current user's background Upgrade All run |
+| `GET` | `/api/upgrades/quarantine` | List replaced originals; admins also see untracked quarantine files |
+| `POST` | `/api/upgrades/quarantine/{entry_id}/restore` | Restore an original and quarantine its replacement |
+| `DELETE` | `/api/upgrades/quarantine/{entry_id}` | Permanently delete one quarantined original; no undo |
+| `DELETE` | `/api/upgrades/quarantine/orphaned` | Permanently delete an untracked quarantine file (`?filename=...`, admin only) |
 
 ### Audio Provenance Audit
 
@@ -1608,6 +1637,7 @@ already in Trash. MusicBrainz must be reachable to validate the selected pressin
 | `GET` | `/api/albums/search-artist` | Search MusicBrainz for an artist by name (`?q=Artist+Name`) |
 | `GET` | `/api/albums/artist/{mbid}/albums` | Fetch studio albums for a MusicBrainz artist MBID |
 | `GET` | `/api/albums/release/{release_mbid}/tracks` | Fetch tracklist for a MusicBrainz release |
+| `GET` | `/api/albums/release-group/{release_group_mbid}/tracks` | Resolve a representative pressing and return its `release_mbid` plus tracklist |
 | `POST` | `/api/albums/release/{release_mbid}/match-track` | Match a candidate song to a specific album track |
 | `GET` | `/api/albums/release/{release_mbid}/missing` | Check which tracks are already on disk; returns the actual `album_dir`, stored `release_mbid`, and tracks with disc/track context |
 | `POST` | `/api/albums/repair-track` | Prepare replacement (`{artist, album_title, release_mbid, track_index, album_dir?, track_title?, disc_number?, track_number?, trash_existing?}`). `track_index` is zero-based in the flattened release tracklist. Moving a present copy to Trash requires `trash_existing: true`. Returns validated `selection`, `context` and `trashed`; pass `selection` as `album_repair` to `/api/download` |
@@ -1617,17 +1647,17 @@ already in Trash. MusicBrainz must be reachable to validate the selected pressin
 | `POST` | `/api/albums/resolve-url` | Resolve a MusicBrainz release or release-group URL to artist/title/MBID for the album pipeline |
 | `GET` | `/api/albums/search-release` | Search MusicBrainz for an album by name (`?q=Album+Name`, optional `&artist=`). No artist required, so soundtracks and various-artists releases work. `release_mbid` comes back null; resolve the chosen one below |
 | `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
-| `POST` | `/api/albums/resolve-album-url` | Identify a Spotify or Apple Music album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
+| `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal or Monochrome album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
 | `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing |
 
 ### Trash Bin
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/trash` | List all files in the trash bin (with sizes and modification times) |
+| `GET` | `/api/trash` | List files in the caller's trash bin (with sizes and modification times) |
 | `GET` | `/api/trash/stream` | Stream a trashed audio file for in-browser playback (`?path=relative/path.flac`) |
 | `POST` | `/api/trash/restore` | Restore a file from trash to its original library location (`?path=relative/path.flac`) |
-| `DELETE` | `/api/trash` | Permanently empty the entire trash bin (admin only) |
+| `DELETE` | `/api/trash` | Permanently empty the caller's trash bin; available to every account |
 | `DELETE` | `/api/trash/file` | Permanently delete a single file from trash (`?path=relative/path.flac`) |
 
 ## Updating yt-dlp
@@ -1738,8 +1768,8 @@ docker compose up -d
 - Ensure `ENABLE_MUSICBRAINZ=true` in environment variables (or enable it in the Settings tab)
 - AcoustID fingerprinting identifies most well-known tracks automatically; MusicBrainz text search is the fallback
 - Both are confidence-gated; low-confidence matches are rejected rather than applied, so no metadata is better than wrong metadata
-- Very short clips (under ~5 seconds) may not fingerprint reliably
-- Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet; metadata will come from YouTube/SoundCloud channel info instead
+- AcoustID lookup is skipped for clips shorter than 30 seconds; MusicBrainz text lookup and source metadata remain available
+- Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet. With `ENABLE_DEEZER_METADATA=true`, Deezer can fill missing album details after a confident artist/title match; cleaned source metadata remains the fallback
 - If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings > Downloads > AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
 
 ## AI Use
