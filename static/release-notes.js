@@ -22,6 +22,7 @@ const RELEASE_NOTES = {
                 items: [
                     "Settings had got long enough to need a packed lunch. It's now split into Downloads, Library, Connections, Notifications and System, and remembers which one you were in. The pills stay at the top as you scroll, so hopping from the bottom of Downloads to Connections no longer needs a run-up. Save still saves everything, and on phones its bar slims down to one row to make room.",
                     "Queue has pills along the top too: Download Queue, Save to Device and Trash. No more scrolling to the bottom to find the bin.",
+                    "On a computer, each download in the Queue now fits on one line, so a whole page of them fits on screen. Less scrolling, same news.",
                     "Stats splits into Statistics and Watch Mismatches, and the Mismatches pill shows a count when there's something worth a look.",
                     "Watch Mismatches lets you listen to the copy that came down, then Restore it if it's right or Retry for another if it isn't. That replaces Force Download, which had been answering every press with an error since April. Sorry about that one.",
                 ]

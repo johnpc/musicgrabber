@@ -4281,6 +4281,7 @@
                 const isClickableUrl = sourceUrl.startsWith('https://');
                 const fileDeleted = Number(job.file_deleted || 0) === 1;
                 const isActive = job.status === 'queued' || job.status === 'downloading';
+                const alreadyInLibrary = (job.error || '').startsWith('Already exists');
                 const activeStage = job.status === 'queued'
                     ? 'Waiting its turn'
                     : (job.progress_stage || 'Getting organised');
@@ -4310,17 +4311,21 @@
                 <div class="job-item ${hasDetails ? 'has-details' : ''} ${isExpanded ? 'expanded' : ''}" data-job-id="${escapeHtml(job.id || '')}" ${hasDetails ? 'onclick="toggleJobDetails(this)"' : ''}>
                     <div class="job-status ${job.status}"></div>
                     <div class="job-info">
-                        <div class="job-title">${escapeHtml(job.artist ? `${job.artist} - ${job.title}` : job.title)}${job.status === 'completed_with_errors' ? '<span class="job-warning-badge">ISSUES</span>' : ''}${job.download_type === 'upgrade' ? '<span class="job-upgrade-badge">UPGRADE</span>' : ''}</div>
-                        <div class="job-meta">
-                            <span class="job-status-label">${escapeHtml(formatJobStatus(job.status))}</span>
-                            ${isActive ? `<span class="job-progress-stage">${escapeHtml(activeStage)}</span>${elapsedHtml}` : ''}
-                            <span class="job-date">· ${formatTime(job.created_at)}</span>
+                        <div class="job-head">
+                            <div class="job-title">${escapeHtml(job.artist ? `${job.artist} - ${job.title}` : job.title)}${job.status === 'completed_with_errors' ? '<span class="job-warning-badge">ISSUES</span>' : ''}${job.download_type === 'upgrade' ? '<span class="job-upgrade-badge">UPGRADE</span>' : ''}</div>
+                            <div class="job-meta">
+                                <span class="job-status-label">${escapeHtml(formatJobStatus(job.status))}</span>
+                                ${isActive ? `<span class="job-progress-stage">${escapeHtml(activeStage)}</span>${elapsedHtml}` : ''}
+                                <span class="job-date">· ${formatTime(job.created_at)}</span>
+                            </div>
+                            ${alreadyInLibrary ? '<div class="job-error job-note">Already in library</div>' : ''}
+                            <span class="source-badge job-source-badge ${job.source || 'youtube'}">${getSourceBadge(job.source || 'youtube')}</span>
                         </div>
-                        ${job.error ? (job.error.startsWith('Already exists') ? '<div class="job-error job-note">Already in library</div>' : `<div class="job-error">${escapeHtml(job.error)}</div>`) : ''}
+                        ${job.error && !alreadyInLibrary ? `<div class="job-error">${escapeHtml(job.error)}</div>` : ''}
                         ${hasDetails ? `
                         <div class="job-details" style="display:${isExpanded ? 'block' : 'none'};">
                             ${qualityDetailRows(job.audio_quality)}
-                            ${job.error && job.error.startsWith('Already exists') ? `<div class="job-details-row"><span class="job-details-label">Path:</span> <span class="job-details-url">${escapeHtml(job.error.replace(/^Already exists(?: in [^:]+)?:\s*/, '').replace(/ \(added to playlist\)$/, ''))}</span></div>` : ''}
+                            ${alreadyInLibrary ? `<div class="job-details-row"><span class="job-details-label">Path:</span> <span class="job-details-url">${escapeHtml(job.error.replace(/^Already exists(?: in [^:]+)?:\s*/, '').replace(/ \(added to playlist\)$/, ''))}</span></div>` : ''}
                             <div class="job-details-row"><span class="job-details-label">Source:</span> ${escapeHtml(sourceLabel)}</div>
                             ${journeyHtml ? `<div class="job-details-row job-journey"><span class="job-details-label">Journey:</span> ${journeyHtml}</div>` : ''}
                             ${job.acquisition_attempt_count ? `<div class="job-details-row"><span class="job-details-label">Acquisition:</span> ${escapeHtml(String(job.acquisition_cycle_count || 0))} cycle${Number(job.acquisition_cycle_count || 0) === 1 ? '' : 's'} · ${escapeHtml(String(job.acquisition_attempt_count))} source attempt${Number(job.acquisition_attempt_count) === 1 ? '' : 's'}${job.acquisition_last_attempt_at ? ` · last ${formatTime(job.acquisition_last_attempt_at)}` : ''}</div>` : ''}
@@ -4354,7 +4359,6 @@
                             </div>
                         </div>` : ''}
                     </div>
-                    <span class="source-badge job-source-badge ${job.source || 'youtube'}">${getSourceBadge(job.source || 'youtube')}</span>
                 </div>`;
             }).join('');
 

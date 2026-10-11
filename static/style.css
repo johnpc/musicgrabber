@@ -1804,6 +1804,61 @@ h1 {
     opacity: 0.8;
 }
 
+/* Desktop: title, note, status, date and source share one line. The column
+   widened in v4.2.3 and the cards simply got wider with it, so the Queue showed
+   no more jobs than before, just longer ones. Real errors keep their own line;
+   they are long, and they are the bit you actually need to read. */
+@media (min-width: 1024px) {
+    #queueTab {
+        gap: var(--space-2);
+    }
+
+    .job-item {
+        padding: var(--space-2) var(--space-3);
+    }
+
+    .job-head {
+        display: flex;
+        align-items: center;
+    }
+
+    .job-head .job-title {
+        flex: 1;
+        min-width: 0;
+        margin-right: var(--space-3);
+    }
+
+    .job-head .job-meta {
+        order: 1;
+        flex-shrink: 0;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .job-head .job-note {
+        flex-shrink: 0;
+        margin-top: 0;
+        white-space: nowrap;
+    }
+
+    /* Real spaces, so this dot matches the one inside .job-meta */
+    .job-head .job-note::after {
+        content: "\00a0·\00a0";
+    }
+
+    /* Out of the corner and into the row, at one width so the dates line up */
+    .job-head .job-source-badge {
+        order: 2;
+        position: static;
+        flex-shrink: 0;
+        min-width: 4.5em;
+        margin-left: var(--space-3);
+        padding: var(--space-1) var(--space-1-5);
+        border-radius: 3px;
+        text-align: center;
+    }
+}
+
 .empty-state {
     text-align: center;
     padding: 60px var(--space-4-5);
