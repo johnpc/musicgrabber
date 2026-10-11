@@ -3192,6 +3192,11 @@
             ?.addEventListener('pillchange', (e) => {
                 showPillMode(settingsTabContainer, e.detail.value);
                 try { localStorage.setItem(SETTINGS_MODE_KEY, e.detail.value); } catch {}
+                // The pills stick to the top of the screen, so a switch from
+                // halfway down Downloads would land halfway down Connections.
+                // Start the new group from its top instead; the pills stay put.
+                const tabTop = settingsTabContainer.getBoundingClientRect().top;
+                if (tabTop < 0) window.scrollBy(0, tabTop);
             });
         try {
             const savedSettingsMode = localStorage.getItem(SETTINGS_MODE_KEY);

@@ -498,7 +498,7 @@ which large Spotify playlists need.
 
 ### Settings Tab (Recommended)
 
-The easiest way to configure MusicGrabber is via the **Settings tab** in the UI. It is split into five pills, and your browser remembers which one you were last in. Every setting stays in the page whichever pill is showing, so **Save Settings** always saves the lot:
+The easiest way to configure MusicGrabber is via the **Settings tab** in the UI. It is split into five pills, which stay at the top of the screen as you scroll, and your browser remembers which one you were last in. Every setting stays in the page whichever pill is showing, so **Save Settings** always saves the lot:
 
 **Downloads**
 - **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek is disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative

@@ -5123,10 +5123,33 @@ h1 {
     max-width: var(--container-max);
 }
 
+/* Only stands in for its label on phones, below. */
+.floating-bar-icon {
+    display: none;
+}
+
+/* Phones get one row, not three. Stacked, the bar took 150px of a 640px
+   screen, and with the Settings pills pinned to the top as well, the settings
+   themselves were left fighting over the middle. Save keeps its words and the
+   width; the coffee and the release notes keep their tooltips. */
 @media (max-width: 600px) {
     .settings-floating-bar-inner {
-        flex-direction: column;
         gap: var(--space-2);
+    }
+
+    #settingsFloatingBar .donation-link,
+    #settingsFloatingBar .release-notes-btn {
+        flex: 0 0 auto;
+        width: auto;
+        padding: var(--space-3) var(--space-4);
+    }
+
+    #settingsFloatingBar .floating-bar-label {
+        display: none;
+    }
+
+    #settingsFloatingBar .floating-bar-icon {
+        display: inline-block;
     }
 }
 
@@ -5982,6 +6005,34 @@ h1 {
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
+}
+
+/* Settings pills stay on screen. Downloads alone runs to several screens, and
+   getting to Connections from the bottom of it meant scrolling all the way
+   back up first. The strip of page background keeps settings from showing
+   through either side of the pills as they pass underneath; the negative
+   margin leaves the pills exactly where they sat before they learnt to stick. */
+#settingsTabContainer > .queue-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin-top: calc(-1 * var(--space-2));
+    padding-top: var(--space-2);
+    background: var(--bg-primary);
+}
+
+/* Fades settings out as they slide under the pills rather than slicing them
+   off. At rest it sits over the header's own bottom margin, which is empty
+   page, so it is invisible until there is something to fade. */
+#settingsTabContainer > .queue-header::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: var(--space-3);
+    background: linear-gradient(var(--bg-primary), transparent);
+    pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------
