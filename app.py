@@ -15,6 +15,7 @@ from core.constants import VERSION, DB_PATH, ROOT_PATH, SEARCH_LOG_RETENTION_DAY
 from core.db import init_db, start_stale_job_monitor, cleanup_old_search_logs
 from core.middleware import AuthMiddleware
 from core.settings import get_singles_dir, migrate_trash_to_per_user
+from downloads.staging import sweep_staging_dirs
 from ingest.watched_artists import start_artist_scheduler
 from ingest.watched_playlists import start_scheduler
 from library.library_index import start_library_index_scheduler
@@ -42,6 +43,11 @@ async def _lifespan(_app: FastAPI):
     # Initialise database and start background monitors
     init_db()
     migrate_trash_to_per_user()  # Reshape the bin if the account count has changed
+    # Downloads killed mid-flight leave their staging sandbox behind, and nothing
+    # survives a restart, so anything still there is scrap. Swept here, before
+    # the schedulers or the first request can start a download whose sandbox
+    # this would otherwise bin from under it.
+    sweep_staging_dirs()
     cleanup_old_search_logs(SEARCH_LOG_RETENTION_DAYS)
     start_stale_job_monitor()
     start_scheduler()

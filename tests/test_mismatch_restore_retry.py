@@ -159,16 +159,12 @@ def test_restore_without_a_copy_points_at_retry(fresh_db, tmp_path):
 
 def test_retry_bins_a_library_copy_first_and_keeps_the_name_check(fresh_db, tmp_path, retries):
     mismatch_id, path, _ = _seed(fresh_db, tmp_path, "job-1", "Wrong Song", status="completed_with_errors", where="library")
-    with fresh_db.db_conn() as conn:
-        conn.execute("UPDATE jobs SET skip_mismatch_check = 1 WHERE id = 'job-1'")
-        conn.commit()
 
     stats.retry_mismatch(mismatch_id, ADMIN)
 
     binned = settings.get_trash_dir("alice") / path.relative_to(tmp_path / "music")
     assert not path.exists() and binned.exists(), "otherwise the duplicate check finds it and calls it done"
     assert retries == ["job-1"]
-    assert _row(fresh_db, "SELECT skip_mismatch_check FROM jobs WHERE id = 'job-1'") == (0,)
     assert _row(fresh_db, "SELECT COUNT(*) FROM watched_match_mismatches") == (0,)
 
 

@@ -365,9 +365,6 @@ def retry_mismatch(mismatch_id: int, http_request: Request):
         if where == "library" and move_to_trash(copy, user_id=job.get("user_id")) is None:
             raise HTTPException(status_code=500, detail="Could not move the rejected copy to the Trash")
         job_id, owner = job["id"], job.get("user_id")
-        with db_conn() as conn:
-            conn.execute("UPDATE jobs SET skip_mismatch_check = 0 WHERE id = ?", (job_id,))
-            conn.commit()
     else:
         # Cleared from the Queue since, so start again from what the playlist
         # asked for, as the failed download it was, and retry that.

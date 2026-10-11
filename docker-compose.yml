@@ -3,7 +3,7 @@ services:
     build: .
     container_name: music-grabber
     restart: unless-stopped
-    # Browser fallbacks need shared memory: Spotify playlists and Monochrome authentication can fail without this.
+    # Browser fallbacks need shared memory: Spotify playlists and Amazon Music playlists and albums can fail without this.
     shm_size: '2gb'
     ports:
       - "38274:8080"
@@ -53,8 +53,8 @@ services:
 #   - TELEGRAM_WEBHOOK_URL
 #   - SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_TO, SMTP_TLS
 #   - NOTIFY_ON (singles,playlists,bulk,errors)
-#   - ENABLE_MUSICBRAINZ, ENABLE_LYRICS, DEFAULT_CONVERT_TO_FLAC
+#   - ENABLE_MUSICBRAINZ, ENABLE_LYRICS, DEFAULT_CONVERT_AUDIO
 #   - API_KEY (for authentication)
 #
 # When an env var is set, that setting will be locked in the UI.
-#      - DEFAULT_CONVERT_TO_FLAC=true
+#      - DEFAULT_CONVERT_AUDIO=true

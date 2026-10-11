@@ -200,10 +200,9 @@ def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = No
                 source, slskd_username, slskd_filename, slskd_size, convert_audio,
                 source_url, user_id, override_dir, album_release_mbid, album_name,
                 album_track_title, album_track_number, album_track_total,
-                skip_mismatch_check, acquisition_target_id, acquisition_cycle,
-                progress_stage)
+                acquisition_target_id, acquisition_cycle, progress_stage)
                VALUES (?, ?, ?, ?, 'queued', 'single', ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, 'Finding next option')""",
+                       ?, ?, ?, ?, ?, ?, ?, 'Finding next option')""",
             (
                 new_job_id, video_id, job.get("target_title") or job.get("title") or "",
                 job.get("target_artist") or job.get("artist") or "",
@@ -216,7 +215,7 @@ def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = No
                 destination.get("album_release_mbid") or job.get("album_release_mbid"),
                 job.get("album_name"), job.get("album_track_title"),
                 job.get("album_track_number"), job.get("album_track_total"),
-                int(bool(job.get("skip_mismatch_check"))), target_id, cycle,
+                target_id, cycle,
             ),
         )
         if job.get("album_context"):

@@ -34,8 +34,7 @@ def _mark_watched_track_downloaded(job_id: str, resolved_path: Optional[Path] = 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         job = conn.execute(
-            """SELECT artist, title, user_id, skip_mismatch_check
-               FROM jobs WHERE id = ?""",
+            "SELECT artist, title, user_id FROM jobs WHERE id = ?",
             (job_id,),
         ).fetchone()
         if not job:
@@ -53,16 +52,13 @@ def _mark_watched_track_downloaded(job_id: str, resolved_path: Optional[Path] = 
         got_artist_raw = job["artist"] or ""
         got_title_raw = job["title"] or ""
         if link:
-            # User said "I know better, just download it", or the track was found
-            # via duplicate check (already on disk, no fresh file to verify).
-            skip_check = skip_mismatch or bool(job["skip_mismatch_check"])
-            if skip_check:
-                reason = "duplicate-skip" if skip_mismatch else "force-accepted"
-                print(f"Mismatch check skipped for job {job_id} ({reason})")
+            # Found via duplicate check: already on disk, no fresh file to verify.
+            if skip_mismatch:
+                print(f"Mismatch check skipped for job {job_id} (duplicate-skip)")
 
             exp_artist_raw = link["expected_artist"] or ""
             exp_title_raw = link["expected_title"] or ""
-            if not skip_check and not _watched_track_matches_expected(
+            if not skip_mismatch and not _watched_track_matches_expected(
                 exp_artist_raw, exp_title_raw, got_artist_raw, got_title_raw
             ):
                 msg = (

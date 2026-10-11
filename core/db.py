@@ -239,7 +239,6 @@ def init_db():
             album_track_number INTEGER,
             album_track_total INTEGER,
             album_context TEXT,
-            skip_mismatch_check INTEGER DEFAULT 0,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             completed_at TIMESTAMP
         )
@@ -1084,10 +1083,11 @@ def init_db():
         except sqlite3.OperationalError:
             pass
 
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN skip_mismatch_check INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
+        # Force Download was the only thing that ever set this, and it went in
+        # v4.4.0. Rolling back is safe; older versions add it straight back.
+        if "skip_mismatch_check" in {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}:
+            conn.execute("ALTER TABLE jobs DROP COLUMN skip_mismatch_check")
+            print("DB: dropped jobs.skip_mismatch_check, which nothing sets any more")
         try:
             conn.execute("ALTER TABLE jobs ADD COLUMN progress_stage TEXT")
         except sqlite3.OperationalError:
@@ -2232,10 +2232,6 @@ def _boot_cleanup():
     cleanup_expired_sessions()
     cleanup_expired_download_tokens()
     cleanup_expired_stream_tokens()
-    # Downloads killed mid-flight leave their staging sandbox behind; nothing
-    # survives a restart, so anything still there is scrap.
-    from downloads.staging import sweep_staging_dirs
-    sweep_staging_dirs()
 
 
 def _stale_job_monitor():

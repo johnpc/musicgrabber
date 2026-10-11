@@ -1108,7 +1108,6 @@ def _setup_watched_playlist_db(monkeypatch, downloads):
             title TEXT,
             status TEXT,
             error TEXT,
-            skip_mismatch_check INTEGER DEFAULT 0,
             user_id TEXT
         );
         CREATE TABLE watched_playlists (
@@ -1158,8 +1157,8 @@ def test_mark_watched_track_downloaded_rebuilds_m3u_via_missing_tracks_retry(mon
     conn = _setup_watched_playlist_db(monkeypatch, downloads)
 
     conn.execute(
-        "INSERT INTO jobs (id, artist, title, status, skip_mismatch_check) VALUES (?, ?, ?, ?, ?)",
-        ("job-1", "Jawed", "Me at the zoo", "downloading", 1),
+        "INSERT INTO jobs (id, artist, title, status) VALUES (?, ?, ?, ?)",
+        ("job-1", "Jawed", "Me at the zoo", "downloading"),
     )
     conn.execute(
         "INSERT INTO watched_playlists (id, name, make_m3u, use_playlists_dir, sync_mode, user_id) "
@@ -1206,9 +1205,9 @@ def test_manual_download_heals_unlinked_featured_artist_watched_row(
 
     conn.execute(
         """INSERT INTO jobs
-           (id, artist, title, status, skip_mismatch_check, user_id)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        ("manual-1", "The Chemical Brothers", "Go", "downloading", 0, "user-1"),
+           (id, artist, title, status, user_id)
+           VALUES (?, ?, ?, ?, ?)""",
+        ("manual-1", "The Chemical Brothers", "Go", "downloading", "user-1"),
     )
     conn.execute(
         """INSERT INTO watched_playlists
@@ -1261,8 +1260,8 @@ def test_mark_watched_track_downloaded_rebuilds_m3u_via_bulk_import(monkeypatch)
     conn = _setup_watched_playlist_db(monkeypatch, downloads)
 
     conn.execute(
-        "INSERT INTO jobs (id, artist, title, status, skip_mismatch_check) VALUES (?, ?, ?, ?, ?)",
-        ("job-2", "Jawed", "Me at the zoo", "downloading", 1),
+        "INSERT INTO jobs (id, artist, title, status) VALUES (?, ?, ?, ?)",
+        ("job-2", "Jawed", "Me at the zoo", "downloading"),
     )
     conn.execute(
         "INSERT INTO watched_playlists (id, name, make_m3u, use_playlists_dir, sync_mode, user_id) "

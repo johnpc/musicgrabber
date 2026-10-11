@@ -56,8 +56,13 @@ if [ "$PUID" != "0" ] || [ "$PGID" != "0" ]; then
         useradd -u "$PUID" -g "$PGID" -d /app -s /bin/bash musicgrabber
     fi
 
-    # Ensure ownership of key directories
-    chown -R "$PUID:$PGID" /opt/musicgrabber /app /data 2>/dev/null || true
+    # Ensure ownership of key directories. /app is the runtime user's home and
+    # is empty in the image, so only the directory itself needs handing over;
+    # anything the user creates there is theirs already. Recursing into it
+    # would re-own whatever is mounted underneath, slskd's downloads at
+    # /app/downloads included, on every single start.
+    chown -R "$PUID:$PGID" /opt/musicgrabber /data 2>/dev/null || true
+    chown "$PUID:$PGID" /app 2>/dev/null || true
 
     # Run as the specified user
     echo "=========================================="
