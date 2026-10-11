@@ -12007,8 +12007,8 @@
                 : (playlistsSelect ? playlistsSelect.value : '');
             const organise = organiseToggle ? organiseToggle.checked : true;
             const includeTrackNumber = trackNumberToggle ? trackNumberToggle.checked : false;
-            const titleExample = includeTrackNumber ? '1 - Track Title.flac' : 'Track Title.flac';
-            const flatTitleExample = includeTrackNumber ? 'Artist Name - 1 - Track Title.flac' : 'Artist Name - Track Title.flac';
+            const titleExample = includeTrackNumber ? '01 - Track Title.flac' : 'Track Title.flac';
+            const flatTitleExample = includeTrackNumber ? 'Artist Name - 01 - Track Title.flac' : 'Artist Name - Track Title.flac';
 
             const musicRoot = (serverConfig && serverConfig.music_dir) ? serverConfig.music_dir.replace(/\/+$/, '') : '/music';
 
@@ -12029,7 +12029,7 @@
                 } else {
                     let p = musicRoot;
                     if (playlistsVal !== '.') p += '/' + playlistsVal;
-                    p += '/Playlist Name/' + (includeTrackNumber ? 'Artist - 1 - Title.flac' : 'Artist - Title.flac');
+                    p += '/Playlist Name/' + (includeTrackNumber ? 'Artist - 01 - Title.flac' : 'Artist - Title.flac');
                     playlistsEl.textContent = 'Files saved to: ' + p;
                 }
             }
@@ -12040,7 +12040,7 @@
             if (albumsEl) {
                 let p = musicRoot;
                 if (albumsVal && albumsVal !== '.') p += '/' + albumsVal;
-                p += '/Artist/Album/' + (includeTrackNumber ? '1 - Track.flac' : 'Track.flac');
+                p += '/Artist/Album/' + (includeTrackNumber ? '01 - Track.flac' : 'Track.flac');
                 albumsEl.textContent = 'Files saved to: ' + p;
             }
         }
