@@ -22,6 +22,7 @@ from core.constants import (
 from core.db import db_conn, upsert_album_track_lock
 from downloads.acquisition_cycle import process_acquisition_cycle
 from downloads.m3u import create_bulk_playlist
+from downloads.naming import album_lock_title
 from ingest.acquisition import (
     acquisition_candidate_summary,
     begin_acquisition_cycle,
@@ -997,8 +998,14 @@ def process_bulk_import_worker(import_id: str):
                     _od = Path(override_dir)
                     _album_name_lock = _od.name or ""
                     _album_artist_lock = _od.parent.name or ""
+                    # Same context the job will rebuild, so its lock title comes out the same.
+                    _lock_title = album_lock_title({
+                        "release_mbid": album_release_mbid, "track_title": song,
+                        "track_number": track.get("album_track_number") or track.get("line_num"),
+                        "disc_number": track.get("album_disc_number"),
+                    }, song)
                     upsert_album_track_lock(
-                        album_release_mbid, _album_name_lock, _album_artist_lock, song, job_id
+                        album_release_mbid, _album_name_lock, _album_artist_lock, _lock_title, job_id
                     )
                 download_future = _get_download_pool().submit(
                     process_acquisition_cycle,

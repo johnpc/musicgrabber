@@ -73,7 +73,7 @@ def test_context_uses_actual_folder_pressing_performer_year_and_disc(repair_libr
         "album_artist": "Various Artists", "album_name": "Record",
         "track_artist": "Guest Two", "track_title": "Same Song",
         "track_number": 1, "track_total": 1, "disc_number": 2, "disc_total": 2,
-        "year": "2005", "title_unique": False,
+        "year": "2005", "title_unique": False, "stem_unique": False,
     }
 
 
@@ -436,7 +436,9 @@ def test_old_album_import_rows_still_fall_back_to_their_line(repair_library):
 
     context = downloads._get_job_album_context("old-job")
     assert (context["track_number"], context["track_total"], context["disc_number"]) == (3, 3, None)
-    assert downloads._album_repair_output_stem(context, "old-job", None) is None
+    # No disc to put in the name, but "Same Song" repeats on this release, so it
+    # is numbered rather than left to share a filename with its namesake.
+    assert downloads._album_repair_output_stem(context, "old-job", None) == "03 - Same Song"
 
 
 @pytest.mark.parametrize("sidecar,expected", [(None, "Record"), ({"album": "Record Proper"}, "Record Proper")])

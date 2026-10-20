@@ -17,7 +17,6 @@ import os
 import re
 import sqlite3
 import tempfile
-import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -25,10 +24,13 @@ from pathlib import Path
 from core.constants import AUDIO_EXTENSIONS
 from core.db import db_conn
 from downloads.m3u import rebuild_album_m3u
-from downloads.naming import album_folder_name, is_other_album
+from downloads.naming import (
+    _normalise_album_match_text, album_folder_name, album_stem_counts, album_stem_key,
+    album_title_counts, album_title_key, album_title_unique, is_other_album, remember_release_tracks,
+)
 from metadata.releases import fetch_album_release
 from core.settings import get_albums_dir, get_setting_bool
-from core.utils import clean_title, sanitize_filename, sanitize_playlist_name, set_file_permissions
+from core.utils import sanitize_filename, sanitize_playlist_name, set_file_permissions
 
 
 class AlbumTracklistUnavailable(ValueError):
@@ -44,21 +46,9 @@ def _album_track_stem(artist: str, title: str, user_id: str | None = None) -> st
     """Build the expected filename stem for an album track in override_dir mode."""
     safe_title = sanitize_filename(title or "") or "Unknown Title"
     if not get_setting_bool("organise_by_artist", True, user_id=user_id):
-        safe_artist = sanitize_filename(artist or "Unknown Artist")
+        safe_artist = sanitize_filename(artist or "") or "Unknown Artist"
         return f"{safe_artist} - {safe_title}"
     return safe_title
-
-
-def _normalise_album_match_text(text: str) -> str:
-    """Normalise track titles for album-track matching."""
-    t = clean_title(text or "")
-    t = t.replace("’", "'").replace("‘", "'").replace("`", "'")
-    t = unicodedata.normalize("NFKD", t)
-    t = "".join(ch for ch in t if not unicodedata.combining(ch))
-    t = re.sub(r"\b(?:feat\.?|ft\.?|featuring)\b.*$", "", t, flags=re.IGNORECASE)
-    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
-    t = re.sub(r"[^a-z0-9]+", " ", t.lower())
-    return re.sub(r"\s+", " ", t).strip()
 
 
 _ALBUM_FOLDER_DECORATION = {
@@ -163,9 +153,25 @@ def find_existing_album_track(
     album_title: str,
     title: str,
     user_id: str | None = None,
+    track_context: dict | None = None,
 ) -> Path | None:
-    """Find one matching track inside the configured Albums tree only."""
+    """Find one matching track inside the configured Albums tree only.
+
+    track_context, when the caller has the track's place on the release (an
+    album job's context), lets a title that repeats on the release be told from
+    its namesakes: finding "an Interlude" is no use when it is somebody else's.
+    """
+    repeated = bool(track_context) and not album_title_unique(track_context)
     for album_dir in _matching_album_dirs(artist, album_title, user_id=user_id):
+        if repeated:
+            found = album_repair_files({
+                **track_context, "override_dir": str(album_dir), "track_artist": artist,
+                "track_title": title, "title_unique": False,
+                "disc_number": track_context.get("disc_number") or 1,
+            })
+            if found:
+                return found[0]
+            continue
         for file_path in album_dir.iterdir():
             if (
                 file_path.is_file()
@@ -303,7 +309,7 @@ def album_track_status(
         if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
     ]
 
-    title_counts = Counter(_normalise_album_match_text(t.get("title") or "") for t in tracks)
+    title_counts = album_title_counts(tracks)
     track_numbers = album_track_numbers(tracks)
     track_status = []
     for t, track_number in zip(tracks, track_numbers):
@@ -321,12 +327,16 @@ def album_track_status(
             exists_exact
             or any(_album_file_matches_track(path, track_artist, title) for path in audio_files)
         )
-        if (t.get("disc_total") or 1) > 1:
+        title_unique = title_counts[album_title_key(title)] <= 1
+        # Multi-disc stems are numbered, and a title the release repeats (or that
+        # the matcher cannot tell from another: "Song", "Song (Acoustic)") cannot
+        # be found by name alone, so the track number tag decides.
+        if (t.get("disc_total") or 1) > 1 or not title_unique:
             exists = any(album_repair_files({
                 "override_dir": str(folder), "track_artist": track_artist,
                 "track_title": title, "track_number": track_number,
                 "disc_number": t.get("disc_number") or 1,
-                "title_unique": title_counts[_normalise_album_match_text(title)] == 1,
+                "title_unique": title_unique,
             }) for folder in matched_dirs)
         track_status.append({
             "position": t.get("position"),
@@ -407,10 +417,8 @@ def resolve_album_track_repair(
         "track_total": int(track.get("track_total") or len(tracks)),
         "disc_number": resolved_disc, "disc_total": disc_total,
         "year": info.get("year") or release.get("year") or None,
-        "title_unique": sum(
-            _normalise_album_match_text(t["title"]) == _normalise_album_match_text(track["title"])
-            for t in tracks
-        ) == 1,
+        "title_unique": album_title_counts(tracks)[album_title_key(track["title"])] <= 1,
+        "stem_unique": album_stem_counts(tracks)[album_stem_key(track["title"])] <= 1,
     }
 
 
@@ -482,6 +490,8 @@ def queue_album_download(
     album_dir = status["album_dir"]
     missing_tracks = status["missing_tracks"]
     album_dir.mkdir(parents=True, exist_ok=True)
+    # The workers will ask whether each title repeats; they need not ask MusicBrainz.
+    remember_release_tracks(release_mbid, tracks)
 
     # Write a .albuminfo sidecar so the picker can restore MBID context without a DB.
     # Atomic write (mkstemp + rename) so a crash mid-write leaves nothing corrupt.

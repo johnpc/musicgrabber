@@ -13,10 +13,7 @@ from downloads.audio import probe_audio_quality
 from downloads.checks import (
     _AUDIO_RECHECK_MAX_ATTEMPTS, _note_blacklist_entry, _validate_audio_integrity,
 )
-from downloads.fallback import (
-    _AUDIO_RESEARCH_MAX_ALTERNATES, _continue_with_alternate, _find_alternate_search_candidate,
-    _maybe_mark_source_unhealthy,
-)
+from downloads.fallback import FallbackPolicy, _maybe_mark_source_unhealthy, _try_alternate_candidate
 from downloads.finish import (
     TrackJob, UnwantedVersion, WrongRecording, _complete_if_already_have, _complete_single_job,
     _destination, _fail_job, _finish_track, _load_track_job,
@@ -59,72 +56,18 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
     )
     artist = artist_hint or "Unknown"
     title = job.album.get("track_title") or title_hint or "Unknown"
-    attempted_ids = set(attempted_ids or [])
+    policy = FallbackPolicy(
+        attempted_ids=attempted_ids, exclude_sources=fallback_exclude_sources,
+        allowed_sources=fallback_allowed_sources, allow_cross_source=allow_cross_source_fallback,
+    )
     if video_id:
-        attempted_ids.add(video_id)
+        policy.attempted_ids.add(video_id)
 
-    def _try_alternate_candidate(reason: str, exclude_source: str | None = None) -> bool:
-        """Search for an untried candidate and continue the same job with it.
-
-        `exclude_source` drops a whole platform from the running, used when that
-        source is offline rather than just serving one bad track.
-        """
-        if not allow_cross_source_fallback:
-            return False
-        if len(attempted_ids) >= _AUDIO_RESEARCH_MAX_ALTERNATES + 1:
-            return False
-
-        # Carry forward every source we've already written off as offline so the
-        # chain doesn't hop back onto a dead platform via its #2/#3 results.
-        excluded = set(fallback_exclude_sources or set())
-        if exclude_source:
-            excluded.add(exclude_source)
-
-        query = f"{artist} - {title}".strip(" -")
-        alternate = _find_alternate_search_candidate(
-            query, attempted_ids,
-            exclude_sources=excluded or None,
-            expected_artist=artist, expected_title=title,
-            allowed_sources=fallback_allowed_sources,
+    def _try_alternate(reason: str, exclude_source: str | None = None) -> bool:
+        return _try_alternate_candidate(
+            job, policy, artist=artist, title=title, source_label=source_label,
+            reason=reason, exclude_source=exclude_source,
         )
-        if not alternate:
-            return False
-
-        alt_id = (alternate.get("video_id") or "").strip()
-        if not alt_id:
-            return False
-
-        alt_source = alternate.get("source", "youtube")
-        alt_source_url = alternate.get("source_url")
-        print(
-            f"{source_label} fallback: {reason}; trying alternate source "
-            f"{alt_source} {alt_id}"
-        )
-        _update_job(
-            job_id,
-            source=alt_source,
-            video_id=alt_id,
-            source_url=alt_source_url,
-            error=f"{reason} Trying alternate source: {alt_source} {alt_id}",
-        )
-        _continue_with_alternate(
-            job_id,
-            alternate,
-            convert_audio,
-            artist=artist, title=title,
-            playlist_name=playlist_name,
-            use_playlists_dir=use_playlists_dir,
-            attempted_ids=attempted_ids,
-            integrity_attempt=1,
-            user_id=user_id,
-            override_dir=job.override_dir,
-            skip_dupe_check=skip_dupe_check,
-            custom_subdir=custom_subdir,
-            fallback_exclude_sources=excluded,
-            fallback_allowed_sources=fallback_allowed_sources,
-            allow_cross_source_fallback=allow_cross_source_fallback,
-        )
-        return True
 
     staging = None  # set once we get as far as downloading; cleared in the finally
 
@@ -176,7 +119,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 video_id=video_id or None,
                 uploader=artist,
             )
-            if _try_alternate_candidate(f"{source_label} integrity failure: {integrity_reason}"):
+            if _try_alternate(f"{source_label} integrity failure: {integrity_reason}"):
                 return
             raise Exception(f"{source_label} download failed integrity checks: {integrity_reason}")
 
@@ -186,7 +129,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         # setting; off means the job fails loudly on this source.
         if download_failed_reason:
             if get_setting_bool("source_offline_fallback", True, user_id=user_id):
-                if _try_alternate_candidate(download_failed_reason, exclude_source=source_label):
+                if _try_alternate(download_failed_reason, exclude_source=source_label):
                     return
             raise Exception(download_failed_reason)
 
@@ -211,7 +154,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 stem_fallback=job_id,
             )
         except WrongRecording as wrong:
-            if _try_alternate_candidate(str(wrong)):
+            if _try_alternate(str(wrong)):
                 return
             raise
         except UnwantedVersion as unwanted:

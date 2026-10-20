@@ -10,12 +10,26 @@ import json
 import os
 import re
 import tempfile
+import unicodedata
+from collections import Counter
 from pathlib import Path
 
 from core.settings import get_setting_bool
-from core.utils import sanitize_filename, cap_filename_stem, set_file_permissions
-from metadata.releases import release_group_of
+from core.utils import clean_title, sanitize_filename, cap_filename_stem, set_file_permissions
+from metadata.releases import fetch_album_release, release_group_of
 from metadata.tags import read_existing_track_number
+
+
+def _normalise_album_match_text(text: str) -> str:
+    """Normalise track titles for album-track matching."""
+    t = clean_title(text or "")
+    t = t.replace("’", "'").replace("‘", "'").replace("`", "'")
+    t = unicodedata.normalize("NFKD", t)
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    t = re.sub(r"\b(?:feat\.?|ft\.?|featuring)\b.*$", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
+    t = re.sub(r"[^a-z0-9]+", " ", t.lower())
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def _safe_sanitized_title(title: str, fallback: str) -> str:
@@ -38,7 +52,7 @@ def _output_stem(artist: str, title: str, fallback: str, user_id: str | None = N
     """
     safe_title = _safe_sanitized_title(title, fallback)
     if not get_setting_bool("organise_by_artist", True, user_id=user_id):
-        safe_artist = sanitize_filename(artist or "Unknown Artist")
+        safe_artist = sanitize_filename(artist or "") or "Unknown Artist"
         return cap_filename_stem(f"{safe_artist} - {safe_title}")
     return cap_filename_stem(safe_title)
 
@@ -49,7 +63,7 @@ def _playlist_stem(artist: str, title: str, fallback: str) -> str:
     Always flat  -  no organise_by_artist logic needed since the playlist folder
     itself provides the organisational context.
     """
-    safe_artist = sanitize_filename(artist or "Unknown Artist")
+    safe_artist = sanitize_filename(artist or "") or "Unknown Artist"
     safe_title = _safe_sanitized_title(title, fallback)
     return cap_filename_stem(f"{safe_artist} - {safe_title}")
 
@@ -89,7 +103,7 @@ def _numbered_output_stem(
     if disc_number and (disc_total or 1) > 1:
         numbered_title = f"{disc_number:02d}-{numbered_title}"
     if playlist_routed or not get_setting_bool("organise_by_artist", True, user_id=user_id):
-        safe_artist = sanitize_filename(artist or "Unknown Artist")
+        safe_artist = sanitize_filename(artist or "") or "Unknown Artist"
         return cap_filename_stem(f"{safe_artist} - {numbered_title}")
     return cap_filename_stem(numbered_title)
 
@@ -185,14 +199,126 @@ def _derive_names_from_override_dir(override_dir: str | None) -> tuple[str | Non
         return None, None
 
 
+# What each release's tracklist says about repeated titles, remembered so the
+# per-track questions (what is this file called, which lock is mine) do not each
+# cost MusicBrainz a round trip. Seeded by the album queuer, which has the
+# tracklist in hand anyway; anything else fetches on a miss. Two counts per
+# release, because two different questions get asked of it (see below).
+_RELEASE_TITLE_COUNTS: dict[str, tuple[Counter, Counter]] = {}
+_RELEASE_TITLE_COUNTS_MAX = 64
+
+
+def album_title_key(title: str) -> str:
+    """How two titles are judged the same track when looking for its file.
+
+    The matcher's own normalisation: "Interlude", "interlude" and "Interlude
+    (Reprise)" are one title as far as finding a track on disk goes. Titles that
+    normalise to nothing ("???") fall back to themselves rather than all
+    counting as each other.
+    """
+    return _normalise_album_match_text(title or "") or (title or "").strip().casefold()
+
+
+def album_stem_key(title: str) -> str:
+    """How two titles are judged the same filename: sanitised, case-insensitively.
+
+    Case-insensitive because NAS shares and Windows are, so "Interlude" and
+    "interlude" would be one file there. "Song" and "Song (Acoustic)" are two.
+    """
+    return _safe_sanitized_title(title, "").casefold()
+
+
+def album_title_counts(tracks: list[dict]) -> Counter:
+    """How many times each title appears on a release, by album_title_key."""
+    return Counter(album_title_key(t.get("title") or "") for t in tracks)
+
+
+def album_stem_counts(tracks: list[dict]) -> Counter:
+    """How many times each filename stem appears on a release, by album_stem_key."""
+    return Counter(album_stem_key(t.get("title") or "") for t in tracks)
+
+
+def remember_release_tracks(release_mbid: str | None, tracks: list[dict]) -> None:
+    """Keep a release's title counts for album_title_unique and album_stem_unique."""
+    if not release_mbid or not tracks:
+        return
+    if len(_RELEASE_TITLE_COUNTS) >= _RELEASE_TITLE_COUNTS_MAX:
+        _RELEASE_TITLE_COUNTS.pop(next(iter(_RELEASE_TITLE_COUNTS)), None)
+    _RELEASE_TITLE_COUNTS[release_mbid] = (album_title_counts(tracks), album_stem_counts(tracks))
+
+
+def _repeats_on_release(context: dict, flag: str, which: int, key) -> bool:
+    """Does this track's title repeat on its release, by one of the two counts?
+
+    A context that already says (its `flag`, set by a repair or the album page)
+    is believed; otherwise the release's tracklist is consulted. If MusicBrainz
+    cannot be reached, or there is no release to ask about, nothing repeats,
+    which is how every album has always been treated.
+    """
+    if flag in context:
+        return not context[flag]
+    release_mbid, title = context.get("release_mbid"), context.get("track_title")
+    if not (release_mbid and title):
+        return False
+    counts = _RELEASE_TITLE_COUNTS.get(release_mbid)
+    if counts is None:
+        try:
+            remember_release_tracks(release_mbid, fetch_album_release(release_mbid)["tracks"])
+        except Exception as exc:
+            print(f"Could not check {release_mbid} for repeated titles: {exc}")
+            return False
+        counts = _RELEASE_TITLE_COUNTS.get(release_mbid)
+    return counts is not None and counts[which][key(title)] > 1
+
+
+def album_title_unique(context: dict) -> bool:
+    """Is this track's title the only one of its kind, as far as finding its file goes?
+
+    The presence rule. When it is not, a file's name cannot say which track it
+    is (the matcher takes "Song (Acoustic)" for "Song"), so the comparison also
+    checks the track number tag. It changes no filename.
+    """
+    return not _repeats_on_release(context, "title_unique", 0, album_title_key)
+
+
+def album_stem_unique(context: dict) -> bool:
+    """Would this track's plain filename stem be its own, with no namesake on the release?
+
+    The naming rule. A track whose stem is shared gets its track number in the
+    name; every other track keeps the plain name it has always had. The lock
+    key follows the same rule, so a lock and its file always agree.
+    """
+    return not _repeats_on_release(context, "stem_unique", 1, album_stem_key)
+
+
+def album_lock_title(context: dict, title: str) -> str:
+    """The title an album track's lock is filed under.
+
+    Unique stems use the title itself, exactly as locks always have. A stem that
+    repeats on the release gets its place appended, so three "Interlude"s hold
+    three locks instead of sharing one.
+    """
+    number = context.get("track_number")
+    if not number or album_stem_unique({**context, "track_title": context.get("track_title") or title}):
+        return title
+    return f"{title} #{context.get('disc_number') or 1}.{number}"
+
+
 def _album_repair_output_stem(context: dict, fallback: str, user_id: str | None) -> str | None:
-    """Keep repeated multi-disc titles from sharing one output filename."""
-    if (context.get("disc_total") or 1) <= 1:
+    """Keep repeated titles from sharing one output filename.
+
+    A multi-disc release, or a track whose filename would collide with another
+    on the release, gets its track number (and disc, where there is more than
+    one) in the stem. Every other album track keeps the plain stem it has always
+    had.
+    """
+    if (context.get("disc_total") or 1) <= 1 and album_stem_unique(context):
         return None
     return _numbered_output_stem(
-        context["track_artist"], context["track_title"], fallback,
-        context["track_number"], context["track_total"], user_id=user_id,
-        disc_number=context["disc_number"], disc_total=context["disc_total"],
+        context.get("track_artist") or context.get("album_artist") or "",
+        context.get("track_title") or "", fallback,
+        context.get("track_number"), context.get("track_total"), user_id=user_id,
+        disc_number=context.get("disc_number"), disc_total=context.get("disc_total"),
     )
 
 

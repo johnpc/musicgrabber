@@ -17,6 +17,8 @@ from core.models import DownloadRequest
 from core.settings import get_albums_dir, get_setting
 from core.utils import hash_track, sanitize_filename, spawn_daemon_thread
 from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.jobs import _get_job_album_context
+from downloads.naming import album_lock_title
 from downloads.worker_playlist import process_playlist_download
 from ingest.acquisition import (
     attach_job_to_acquisition, begin_acquisition_cycle, ensure_acquisition_target,
@@ -93,6 +95,8 @@ def download(body: DownloadRequest, http_request: Request):
             album_track_number = None
         if album_track_total is not None and album_track_total <= 0:
             album_track_total = None
+        album_disc_number = body.album_disc_number if (body.album_disc_number or 0) > 0 else None
+        album_disc_total = body.album_disc_total if (body.album_disc_total or 0) > 0 else None
         override_dir = None
 
         album_fields_present = any([album_release_mbid, album_artist, album_name, album_track_title, album_track_number, album_track_total])
@@ -197,6 +201,16 @@ def download(body: DownloadRequest, http_request: Request):
             conn.execute("UPDATE jobs SET album_context = ? WHERE id = ?", (json.dumps(repair_context), job_id))
         conn.commit()
 
+    # The jobs row has no disc columns, so a track that knows its disc keeps the
+    # context the worker would have built, with the disc added, as its album_context.
+    if override_dir and not repair_context and (album_disc_number or album_disc_total):
+        album_context = _get_job_album_context(job_id)
+        if album_context:
+            album_context.update(disc_number=album_disc_number, disc_total=album_disc_total)
+            with db_conn() as conn:
+                conn.execute("UPDATE jobs SET album_context = ? WHERE id = ?", (json.dumps(album_context), job_id))
+                conn.commit()
+
     acquisition_target_id = None
     acquisition_cycle = None
     selected_candidate = None
@@ -236,7 +250,14 @@ def download(body: DownloadRequest, http_request: Request):
     # can skip dupe check without relying on the transient skip_dupe_check flag.
     if override_dir and album_track_title:
         _route_artist = album_artist or (artist or "").strip()
-        upsert_album_track_lock(album_release_mbid, album_name or "", _route_artist, album_track_title, job_id)
+        _lock_context = repair_context or {
+            "release_mbid": album_release_mbid, "track_title": album_track_title,
+            "track_number": album_track_number, "disc_number": album_disc_number,
+        }
+        upsert_album_track_lock(
+            album_release_mbid, album_name or "", _route_artist,
+            album_lock_title(_lock_context, album_track_title), job_id,
+        )
 
     # Queue the download based on source
     if body.download_type == "playlist":

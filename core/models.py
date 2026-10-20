@@ -121,6 +121,10 @@ class DownloadRequest(BaseModel):
     album_track_title: Optional[str] = None
     album_track_number: Optional[int] = None
     album_track_total: Optional[int] = None
+    # Which disc that track is on, so repeated titles and multi-disc releases get
+    # the right filename and lock. Absent means "unknown", as it always did.
+    album_disc_number: Optional[int] = None
+    album_disc_total: Optional[int] = None
     # An explicit album rescue selection; metadata and destination are resolved
     # again by the server rather than trusting a candidate's album tags.
     album_repair: Optional[AlbumTrackSelection] = None

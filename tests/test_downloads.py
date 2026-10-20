@@ -1884,15 +1884,16 @@ def test_a_soulseek_alternate_goes_to_the_slskd_worker(monkeypatch):
     monkeypatch.setattr(downloads, "process_download", lambda *a, **k: calls.append(("url", a, k)))
     monkeypatch.setattr(downloads, "process_slskd_download", lambda *a, **k: calls.append(("slskd", a, k)))
 
+    from downloads.finish import TrackJob
+    from downloads.fallback import FallbackPolicy
+    job = TrackJob(job_id="job-1", convert_audio=True, user_id="u1",
+                   override_dir="/music/Albums/Radiohead/OK Computer", skip_dupe_check=True)
     downloads._continue_with_alternate(
-        "job-1",
+        job,
         {"source": "soulseek", "video_id": "slskd_abc", "source_url": "soulseek://peer/Music/x.flac",
          "slskd_username": "peer", "slskd_filename": r"Music\x.flac", "slskd_size": 31_000_000},
-        True, artist="Radiohead", title="Airbag",
-        playlist_name=None, use_playlists_dir=False, attempted_ids={"a"}, integrity_attempt=1,
-        user_id="u1", override_dir="/music/Albums/Radiohead/OK Computer", skip_dupe_check=True,
-        custom_subdir=None, fallback_exclude_sources=None, fallback_allowed_sources=None,
-        allow_cross_source_fallback=True,
+        FallbackPolicy(attempted_ids={"a"}, allow_cross_source=True),
+        artist="Radiohead", title="Airbag", error="Trying",
     )
 
     assert [c[0] for c in calls] == ["slskd"]
@@ -1909,12 +1910,24 @@ def test_a_url_alternate_still_goes_to_process_download(monkeypatch):
     monkeypatch.setattr(downloads, "process_download", lambda *a, **k: calls.append((a, k)))
     monkeypatch.setattr(downloads, "process_slskd_download", lambda *a, **k: pytest.fail("wrong pipeline"))
 
+    updates = []
+    monkeypatch.setattr(downloads, "_update_job", lambda job_id, **fields: updates.append(fields))
+
+    from downloads.finish import TrackJob
+    from downloads.fallback import FallbackPolicy
     downloads._continue_with_alternate(
-        "job-1",
+        TrackJob(job_id="job-1", convert_audio=False, user_id="u1"),
         {"source": "jiosaavn", "video_id": "js_1", "source_url": "https://aac.saavncdn.com/x_320.mp4"},
-        False, artist="A", title="T", user_id="u1", attempted_ids={"a"},
+        FallbackPolicy(attempted_ids={"a"}),
+        artist="A", title="T", error="Trying",
     )
 
     (args, kwargs), = calls
     assert args == ("job-1", "js_1", False)
-    assert kwargs == {"source_url": "https://aac.saavncdn.com/x_320.mp4", "user_id": "u1", "attempted_ids": {"a"}}
+    # The card follows the job to the alternate, whichever pipeline that is.
+    assert updates == [{"source": "jiosaavn", "video_id": "js_1",
+                        "source_url": "https://aac.saavncdn.com/x_320.mp4", "error": "Trying"}]
+    assert kwargs["source_url"] == "https://aac.saavncdn.com/x_320.mp4"
+    assert kwargs["user_id"] == "u1"
+    assert kwargs["attempted_ids"] == {"a"}
+    assert kwargs["allow_cross_source_fallback"] is False

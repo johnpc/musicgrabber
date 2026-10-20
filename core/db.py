@@ -1749,6 +1749,10 @@ def upsert_album_track_lock(
 
     Safe to call multiple times for the same track; subsequent calls just update
     the job_id and bump status to 'downloading'.
+
+    track_title is the lock's key, not necessarily the song's title: a title the
+    release repeats arrives already carrying its place (downloads.naming.
+    album_lock_title), so the unique indexes never need to know.
     """
     with db_conn() as conn:
         if release_mbid:

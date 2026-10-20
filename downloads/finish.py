@@ -51,7 +51,7 @@ from downloads.media_servers import (
 )
 from downloads.naming import (
     _album_repair_output_stem, _display_path, _output_stem, _playlist_album_tags,
-    _playlist_stem, _resolve_track_number,
+    _playlist_stem, _resolve_track_number, album_lock_title,
 )
 from downloads.staging import place_in_library, plan_final_path
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
@@ -199,7 +199,7 @@ def _complete_if_already_have(job: TrackJob, artist: str, title: str) -> bool:
     if job.album.get("release_mbid") or job.album.get("album_name"):
         lock = get_album_track_lock(
             job.album.get("release_mbid"),
-            job.album.get("track_title") or title,
+            album_lock_title(job.album, job.album.get("track_title") or title),
             job.album.get("album_name"),
         )
         if lock and lock["status"] != "completed":
@@ -257,6 +257,7 @@ def _complete_if_existing_album_track(
             album_name,
             track_title,
             user_id=user_id,
+            track_context=album_ctx,
         )
     except Exception as exc:
         print(f"Album duplicate check failed for {album_artist} - {album_name}: {exc}")
@@ -276,7 +277,7 @@ def _complete_if_existing_album_track(
     _mark_watched_artist_track_downloaded(job_id, resolved_path=existing)
     complete_album_track_lock(
         album_ctx.get("release_mbid"),
-        track_title,
+        album_lock_title(album_ctx, track_title),
         album_name,
     )
     print(f"Album duplicate: retained existing track {existing}")
@@ -565,7 +566,7 @@ def _complete_single_job(job: TrackJob, done: FinishedTrack, source: str) -> boo
     if job.album.get("release_mbid") or job.album.get("album_name"):
         complete_album_track_lock(
             job.album.get("release_mbid"),
-            job.album.get("track_title") or done.title,
+            album_lock_title(job.album, job.album.get("track_title") or done.title),
             job.album.get("album_name") or "",
         )
 

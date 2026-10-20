@@ -8,6 +8,7 @@ yt-dlp here and handed to the shared finish.
 
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
 
@@ -20,15 +21,13 @@ from downloads.checks import (
     _AUDIO_RECHECK_MAX_ATTEMPTS, _find_downloaded_audio_or_raise, _note_blacklist_entry,
     _validate_audio_integrity,
 )
-from downloads.fallback import (
-    _AUDIO_RESEARCH_MAX_ALTERNATES, _continue_with_alternate, _find_alternate_search_candidate,
-)
+from downloads.fallback import FallbackPolicy, _try_alternate_candidate
 from downloads.finish import (
     UnwantedVersion, WrongRecording, _complete_if_already_have,
     _complete_if_existing_album_track, _complete_single_job, _destination, _fail_job,
     _finish_track, _load_track_job,
 )
-from downloads.jobs import _job_was_cancelled, _normalise_source_allowlist, _update_job
+from downloads.jobs import _job_was_cancelled, _update_job
 from downloads.staging import _cleanup_temp_files, _clear_staging_dir, _make_staging_dir
 from downloads.worker_direct import _process_direct_mp3_download
 from downloads.ytdlp_command import (
@@ -87,10 +86,12 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         print(f"[download] Refused unrecognised source_url for job {job_id}")
         return
 
-    fallback_allowed_sources = _normalise_source_allowlist(fallback_allowed_sources)
-
-    attempted_ids = set(attempted_ids or [])
-    attempted_ids.add(video_id)
+    policy = FallbackPolicy(
+        attempted_ids=attempted_ids, exclude_sources=fallback_exclude_sources,
+        allowed_sources=fallback_allowed_sources, allow_cross_source=allow_cross_source_fallback,
+        integrity_attempt=integrity_attempt,
+    )
+    policy.attempted_ids.add(video_id)
     job = _load_track_job(
         job_id, user_id=user_id, convert_audio=convert_audio,
         playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
@@ -121,14 +122,14 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         _process_direct_mp3_download(
             job_id, source_url, artist_hint, title_hint,
             convert_audio, playlist_name, use_playlists_dir,
-            video_id=video_id, attempted_ids=attempted_ids, user_id=user_id,
+            video_id=video_id, attempted_ids=policy.attempted_ids, user_id=user_id,
             override_dir=override_dir, skip_dupe_check=skip_dupe_check,
             custom_subdir=custom_subdir,
             source_label=direct_label,
             download_fn=direct_fn,
-            fallback_exclude_sources=fallback_exclude_sources,
-            fallback_allowed_sources=fallback_allowed_sources,
-            allow_cross_source_fallback=allow_cross_source_fallback,
+            fallback_exclude_sources=policy.exclude_sources,
+            fallback_allowed_sources=policy.allowed_sources,
+            allow_cross_source_fallback=policy.allow_cross_source,
             job=job,
         )
         return
@@ -138,14 +139,23 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
     target_url = source_url or f"https://www.youtube.com/watch?v={video_id}"
     staging = None  # set once we get as far as downloading; cleared in the finally
 
+    def _try_alternate(reason: str, exclude_source: str | None = None) -> bool:
+        return _try_alternate_candidate(
+            job, policy, artist=artist, title=title, source_label=source_label,
+            reason=reason, exclude_source=exclude_source,
+        )
+
+    # Defaults in case extraction fails before artist/title are assigned. Set
+    # before the try, so the failure handler can read them even when the very
+    # first check raises; otherwise it fell over itself and the job sat in the
+    # Queue for ever, failed in every sense but the one recorded.
+    artist = None
+    title = video_id
+    has_cookies = False
+
     try:
         if not is_url_source and not is_valid_youtube_id(video_id):
             raise Exception("Invalid YouTube video ID")
-
-        # Defaults in case extraction fails before artist/title are assigned
-        artist = None
-        title = video_id
-        has_cookies = False
 
         # Update status to downloading
         _update_job(job_id, status="downloading", progress_stage="Fetching info")
@@ -289,15 +299,11 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                     source_url=source_url,
                     playlist_name=playlist_name,
                     use_playlists_dir=use_playlists_dir,
-                    attempted_ids=attempted_ids,
-                    integrity_attempt=integrity_attempt + 1,
                     user_id=user_id,
                     override_dir=override_dir,
                     skip_dupe_check=skip_dupe_check,
                     custom_subdir=custom_subdir,
-                    fallback_exclude_sources=fallback_exclude_sources,
-                    fallback_allowed_sources=fallback_allowed_sources,
-                    allow_cross_source_fallback=allow_cross_source_fallback,
+                    **replace(policy, integrity_attempt=integrity_attempt + 1).worker_kwargs(),
                 )
 
             _note_blacklist_entry(
@@ -309,39 +315,8 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                 uploader=channel,
             )
 
-            if (allow_cross_source_fallback
-                    and len(attempted_ids) < _AUDIO_RESEARCH_MAX_ALTERNATES + 1):
-                query = f"{artist} - {title}".strip(" -")
-                alternate = _find_alternate_search_candidate(
-                    query, attempted_ids,
-                    expected_artist=artist, expected_title=title,
-                    allowed_sources=fallback_allowed_sources,
-                )
-                if alternate:
-                    alt_id = alternate.get("video_id")
-                    alt_source_url = alternate.get("source_url")
-                    alt_source = alternate.get("source", "youtube")
-                    print(
-                        f"Retrying with alternate source after corruption: "
-                        f"{alt_source} {alt_id}"
-                    )
-                    return _continue_with_alternate(
-                        job_id,
-                        alternate,
-                        convert_audio,
-                        artist=artist, title=title,
-                        playlist_name=playlist_name,
-                        use_playlists_dir=use_playlists_dir,
-                        attempted_ids=attempted_ids,
-                        integrity_attempt=1,
-                        user_id=user_id,
-                        override_dir=override_dir,
-                        skip_dupe_check=skip_dupe_check,
-                        custom_subdir=custom_subdir,
-                        fallback_exclude_sources=fallback_exclude_sources,
-                        fallback_allowed_sources=fallback_allowed_sources,
-                        allow_cross_source_fallback=allow_cross_source_fallback,
-                    )
+            if _try_alternate(f"{source_label} integrity failure: {integrity_reason}"):
+                return
 
             raise Exception(
                 f"Downloaded audio failed integrity checks and no alternate candidate succeeded: {integrity_reason}"
@@ -363,46 +338,8 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                 stem_fallback=video_id,
             )
         except WrongRecording as wrong:
-            if (allow_cross_source_fallback
-                    and len(attempted_ids) < _AUDIO_RESEARCH_MAX_ALTERNATES + 1):
-                query = f"{artist} - {title}".strip(" -")
-                alternate = _find_alternate_search_candidate(
-                    query, attempted_ids,
-                    expected_artist=artist, expected_title=title,
-                    allowed_sources=fallback_allowed_sources,
-                )
-                if alternate:
-                    alt_id = alternate.get("video_id")
-                    alt_source_url = alternate.get("source_url")
-                    alt_source = alternate.get("source", "youtube")
-                    print(f"Retrying with alternate source after duration mismatch: {alt_source} {alt_id}")
-                    # Re-point the job at whoever we're actually asking now. Skip
-                    # this and the finished download wears the badge and URL of
-                    # the take we just threw in the bin, which makes for a card
-                    # that confidently contradicts the file sitting next to it.
-                    _update_job(
-                        job_id,
-                        source=alt_source,
-                        video_id=alt_id,
-                        source_url=alt_source_url,
-                    )
-                    return _continue_with_alternate(
-                        job_id,
-                        alternate,
-                        convert_audio,
-                        artist=artist, title=title,
-                        playlist_name=playlist_name,
-                        use_playlists_dir=use_playlists_dir,
-                        attempted_ids=attempted_ids,
-                        integrity_attempt=1,
-                        user_id=user_id,
-                        override_dir=override_dir,
-                        skip_dupe_check=skip_dupe_check,
-                        custom_subdir=custom_subdir,
-                        fallback_exclude_sources=fallback_exclude_sources,
-                        fallback_allowed_sources=fallback_allowed_sources,
-                        allow_cross_source_fallback=allow_cross_source_fallback,
-                    )
+            if _try_alternate(str(wrong)):
+                return
             raise Exception(str(wrong))
         except UnwantedVersion as unwanted:
             _fail_job(job_id, str(unwanted), final_path=unwanted.path)
@@ -418,52 +355,10 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         # outright. Same gate and exclusion logic as the direct-source path; only fires
         # when the user has the setting on and we genuinely know what we were after.
         usable_query = bool(artist) and bool(title) and title != video_id
-        if (allow_cross_source_fallback
-                and usable_query
-                and len(attempted_ids) < _AUDIO_RESEARCH_MAX_ALTERNATES + 1
-                and get_setting_bool("source_offline_fallback", True, user_id=user_id)):
-            excluded = set(fallback_exclude_sources or set())
-            excluded.add(source_label)
-            query = f"{artist} - {title}".strip(" -")
-            alternate = _find_alternate_search_candidate(
-                query, attempted_ids,
-                exclude_sources=excluded or None,
-                expected_artist=artist, expected_title=title,
-                allowed_sources=fallback_allowed_sources,
-            )
-            if alternate:
-                alt_id = (alternate.get("video_id") or "").strip()
-                alt_source = alternate.get("source", "youtube")
-                alt_source_url = alternate.get("source_url")
-                if alt_id:
-                    print(
-                        f"{source_label} fallback: {e}; trying alternate source "
-                        f"{alt_source} {alt_id}"
-                    )
-                    _update_job(
-                        job_id,
-                        source=alt_source,
-                        video_id=alt_id,
-                        source_url=alt_source_url,
-                        error=f"{source_label} failed. Trying alternate source: {alt_source} {alt_id}",
-                    )
-                    return _continue_with_alternate(
-                        job_id,
-                        alternate,
-                        convert_audio,
-                        artist=artist, title=title,
-                        playlist_name=playlist_name,
-                        use_playlists_dir=use_playlists_dir,
-                        attempted_ids=attempted_ids,
-                        integrity_attempt=1,
-                        user_id=user_id,
-                        override_dir=override_dir,
-                        skip_dupe_check=skip_dupe_check,
-                        custom_subdir=custom_subdir,
-                        fallback_exclude_sources=excluded,
-                        fallback_allowed_sources=fallback_allowed_sources,
-                        allow_cross_source_fallback=allow_cross_source_fallback,
-                    )
+        if (usable_query
+                and get_setting_bool("source_offline_fallback", True, user_id=user_id)
+                and _try_alternate(f"{source_label} failed.", exclude_source=source_label)):
+            return
 
         _update_job(job_id, status="failed", error=str(e), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
 

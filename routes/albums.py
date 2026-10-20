@@ -19,10 +19,11 @@ from core.models import (
 from core.settings import get_setting, get_albums_dir
 from core.utils import sanitize_filename
 from downloads.m3u import _refresh_album_m3u_if_present
+from downloads.naming import remember_release_tracks
 from ingest.album_urls import resolve_album_url
 from ingest.albums import (
     album_track_status, resolve_album_track_repair, album_repair_files, queue_album_download,
-    album_on_disk, AlbumTracklistUnavailable, _normalise_album_match_text,
+    album_on_disk, AlbumTracklistUnavailable, _normalise_album_match_text, album_track_numbers,
 )
 from library.audio_provenance import prioritise_over_audio_audit
 from metadata.artists import search_artist_mbid, fetch_artist_albums
@@ -182,8 +183,16 @@ def albums_repair_track(body: AlbumTrackRepairRequest, request: Request):
     return {"selection": selection, "context": context, "trashed": bool(files)}
 
 
-def _match_album_track(tracks: list[dict], candidate_title: str) -> dict | None:
-    """Return a single best album track match for a candidate title."""
+def _match_album_track(
+    tracks: list[dict], candidate_title: str,
+    track_number: int | None = None, disc_number: int | None = None,
+) -> dict | None:
+    """Return a single best album track match for a candidate title.
+
+    A title the album repeats has no single best match, so it needs the caller to
+    say which one: track_number (and disc_number, where there is more than one
+    disc) pick among the namesakes. Without them, the answer is still None.
+    """
     cand = _normalise_album_match_text(candidate_title)
     if not cand:
         return None
@@ -192,7 +201,15 @@ def _match_album_track(tracks: list[dict], candidate_title: str) -> dict | None:
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
-        return None
+        if not track_number:
+            return None
+        numbers = dict(zip(map(id, tracks), album_track_numbers(tracks)))
+        placed = [
+            t for t in exact
+            if numbers[id(t)] == track_number
+            and (not disc_number or (t.get("disc_number") or 1) == disc_number)
+        ]
+        return placed[0] if len(placed) == 1 else None
 
     cand_tokens = set(cand.split())
     fuzzy = []
@@ -238,10 +255,29 @@ def albums_match_track(release_mbid: str, body: dict):
     tracks = fetch_album_tracks(release_mbid.strip())
     if not tracks:
         raise HTTPException(status_code=404, detail="No tracks found for this release")
+    # The download that follows asks whether the title repeats; answer from here.
+    remember_release_tracks(release_mbid.strip(), tracks)
 
-    matched = _match_album_track(tracks, title)
+    def _position(key: str) -> int | None:
+        try:
+            value = int(body.get(key) or 0)
+        except (TypeError, ValueError):
+            return None
+        return value if value > 0 else None
+
+    matched = _match_album_track(tracks, title, _position("track_number"), _position("disc_number"))
     if not matched:
-        raise HTTPException(status_code=422, detail=f"No album-track match found for '{title}'")
+        repeats = sum(
+            _normalise_album_match_text(t.get("title") or "") == _normalise_album_match_text(title)
+            for t in tracks
+        ) > 1
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"'{title}' appears more than once on this album; choose the track by hand"
+                if repeats else f"No album-track match found for '{title}'"
+            ),
+        )
 
     try:
         track_number = int((matched.get("position") or "").strip())
@@ -253,6 +289,8 @@ def albums_match_track(release_mbid: str, body: dict):
         "track_title": (matched.get("title") or "").strip(),
         "track_number": track_number,
         "track_total": len(tracks),
+        "disc_number": matched.get("disc_number") or 1,
+        "disc_total": matched.get("disc_total") or 1,
     }
 
 

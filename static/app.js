@@ -589,7 +589,10 @@
             } else {
                 trackNum = idx + 1;
             }
-            return { ...base, mode: 'manual', track_title: track.title, track_number: trackNum };
+            return {
+                ...base, mode: 'manual', track_title: track.title, track_number: trackNum,
+                disc_number: track.disc_number || null, disc_total: track.disc_total || null,
+            };
         }
 
         function _resetDestination() {
@@ -3836,6 +3839,8 @@
                                 track_title: albumRoute.track_title,
                                 track_number: albumRoute.track_number,
                                 track_total: albumRoute.track_total,
+                                disc_number: albumRoute.disc_number,
+                                disc_total: albumRoute.disc_total,
                             };
                         } else {
                             const matchResp = await apiFetch(`/api/albums/release/${encodeURIComponent(albumRoute.release_mbid)}/match-track`, {
@@ -3862,6 +3867,11 @@
                         payload.album_track_title = matchedTrack.track_title || queuedTitle;
                         payload.album_track_number = matchedTrack.track_number || null;
                         payload.album_track_total = matchedTrack.track_total || albumRoute.track_total || null;
+                        // Only a multi-disc release needs the disc said; one disc is the default.
+                        if ((matchedTrack.disc_total || 1) > 1) {
+                            payload.album_disc_number = matchedTrack.disc_number || null;
+                            payload.album_disc_total = matchedTrack.disc_total;
+                        }
                     }
                 }
 
