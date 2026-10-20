@@ -390,8 +390,9 @@ def _gather_files(root: Path, excluded_roots: set[Path]) -> tuple[list[Path], in
         for dirname in dirnames:
             # NAS-generated bins live inside the share itself, so they pass every
             # "is it under the music root?" test with flying colours. Name check
-            # first, before we waste a resolve() on somebody's deleted albums.
-            if is_excluded_scan_dir(dirname):
+            # first, before we waste a resolve() on somebody's deleted albums. The
+            # plain bin names only count at the top, or ZZ Top's Recycler goes missing.
+            if is_excluded_scan_dir(dirname, top_level=(current_path == Path(root))):
                 excluded_count += 1
                 continue
             child = current_path / dirname

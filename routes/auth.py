@@ -15,7 +15,7 @@ from core.auth import (
 )
 from core.constants import DOWNLOAD_TOKEN_TTL_SECONDS, STREAM_TOKEN_TTL_SECONDS
 from core.db import db_conn
-from core.middleware import invalidate_users_cache
+from core.middleware import _get_client_ip, invalidate_users_cache
 from core.models import (
     LoginRequest, ChangePasswordRequest, CreateUserRequest, SetUserPasswordRequest,
     SetUserRoleRequest, DownloadTokenRequest,
@@ -27,19 +27,26 @@ router = APIRouter()
 
 
 @router.post("/api/auth/login")
-def login(body: LoginRequest):
-    allowed, _retry_after = is_login_allowed(body.username)
+def login(body: LoginRequest, request: Request):
+    client_ip = _get_client_ip(request)
+    allowed, retry_after = is_login_allowed(body.username, client_ip)
     if not allowed:
-        # Keep the same generic response to avoid leaking account state.
-        raise HTTPException(status_code=401, detail="Invalid username or password")
+        # Checked before the password is even looked at, so a locked-out caller
+        # learns nothing about whether they had it right.
+        minutes = max(1, -(-retry_after // 60))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many attempts, try again in {minutes} minute{'s' if minutes != 1 else ''}",
+            headers={"Retry-After": str(retry_after)},
+        )
 
     user = get_user_by_username(body.username)
     password_ok = verify_password(body.password, password_hash_for_timing(user))
     if not user or not user.get("is_active") or not password_ok:
-        record_failed_login(body.username)
+        record_failed_login(body.username, client_ip)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    clear_failed_login(body.username)
+    clear_failed_login(body.username, client_ip)
     token = create_session(user["id"])
     return {
         "token": token,

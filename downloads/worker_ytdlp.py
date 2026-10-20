@@ -29,9 +29,7 @@ from downloads.finish import (
     _finish_track, _load_track_job,
 )
 from downloads.jobs import _job_was_cancelled, _normalise_source_allowlist, _update_job
-from downloads.staging import (
-    _cleanup_temp_files, _clear_staging_dir, _make_staging_dir, _promote_from_staging,
-)
+from downloads.staging import _cleanup_temp_files, _clear_staging_dir, _make_staging_dir
 from downloads.worker_direct import _process_direct_mp3_download
 from downloads.ytdlp_command import (
     _build_ytdlp_download_cmd, _extract_source_format_from_info, _format_info_lookup_error,
@@ -203,10 +201,12 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         if _complete_if_already_have(job, artist, title):
             return
 
-        artist_dir, safe_title = _destination(job, artist, title, stem_fallback=video_id)
+        _folder, safe_title = _destination(job, artist, title, stem_fallback=video_id)
 
         # Download with best audio quality, into this job's own staging directory
         # so a concurrent download of the same track cannot trample our temp files.
+        # The file stays in there for everything, and only _finish_track's last
+        # step puts it in the library.
         _update_job(job_id, progress_stage="Downloading audio")
         staging = _make_staging_dir(job_id, user_id=user_id)
         output_template = str(staging / f"{safe_title}.%(ext)s")
@@ -271,10 +271,6 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
 
         if not audio_file:
             audio_file = _find_downloaded_audio_or_raise(staging, safe_title)
-
-        # Out of the sandbox and into the library. Everything downstream expects
-        # the file to be sitting in its final directory.
-        audio_file = _promote_from_staging(audio_file, artist_dir)
 
         # Integrity gate: if the file is corrupted/truncated, retry once then pivot.
         _update_job(job_id, progress_stage="Checking integrity")

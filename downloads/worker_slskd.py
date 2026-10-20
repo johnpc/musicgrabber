@@ -18,7 +18,7 @@ from downloads.finish import (
     _complete_single_job, _destination, _fail_job, _finish_track, _load_track_job,
 )
 from downloads.jobs import _job_was_cancelled, _update_job
-from downloads.staging import _clear_staging_dir, _make_staging_dir, _move_completed_file
+from downloads.staging import _clear_staging_dir, _make_staging_dir
 from metadata.tags import read_artist_title
 from toolkit.slskd import (
     download_from_slskd, extract_track_info_from_path, search_slskd, should_retry_slskd_error,
@@ -54,8 +54,8 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
 
     What is this worker's own: working out the artist from a peer's path and
     then the file's own tags, retrying across peers with a fresh search, and
-    staging the untrusted bytes away from the library until they check out.
-    Everything after that is _finish_track's.
+    staging the untrusted bytes away from the library. They stay there, for the
+    whole of _finish_track, until it places the finished file.
     """
     if _job_was_cancelled(job_id):
         return
@@ -202,7 +202,7 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
             return
 
         stem_fallback = Path(filename).stem or job_id
-        artist_dir, sanitized_title = _destination(job, artist, title, stem_fallback=stem_fallback)
+        _destination(job, artist, title, stem_fallback=stem_fallback)
 
         # Probe the source file BEFORE conversion so we know the real quality.
         # FLAC needs no probe to know it's lossless; the extension already says so.
@@ -213,13 +213,9 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
             if src_quality_str:
                 source_format_info = (src_quality_str.split()[0], src_bitrate)
 
-        final_file = artist_dir / f"{sanitized_title}{source_ext}"
-        if downloaded_file != final_file:
-            _move_completed_file(downloaded_file, final_file)
-
         try:
             done = _finish_track(
-                job, final_file,
+                job, downloaded_file,
                 artist=artist, title=title, source="soulseek",
                 # No stable per-file id: a wrong recording is not the peer's whole
                 # catalogue's fault, so only truncated files blacklist the peer.

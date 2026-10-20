@@ -598,126 +598,12 @@ def test_maybe_mark_source_unhealthy_ignores_a_source_that_is_gone(monkeypatch):
     assert calls == []
 
 
-def _album_routing_on(monkeypatch, downloads, tmp_path, m3u_disabled=False, folder_year=False):
-    monkeypatch.setattr(downloads, "_update_job", lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads, "set_file_permissions", lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: tmp_path / "Singles")
-    monkeypatch.setattr(downloads, "get_albums_dir", lambda user_id=None: tmp_path / "Albums")
-    monkeypatch.setattr(downloads, "_watched_playlist_m3u_disabled",
-                        lambda name, user_id: m3u_disabled)
-    monkeypatch.setattr(
-        downloads,
-        "get_setting_bool",
-        lambda key, default=False, user_id=None: {
-            "auto_album_singles": True,
-            "organise_by_artist": False,
-            "album_folder_year": folder_year,
-        }.get(key, default),
-    )
-
-
-def test_auto_route_single_goes_to_albums_under_the_album_artist(tmp_path, monkeypatch):
-    downloads = _import_downloads_or_skip()
-    _album_routing_on(monkeypatch, downloads, tmp_path)
-
-    source_dir = tmp_path / "Singles" / "Luis Fonsi, Daddy Yankee, Justin Bieber"
-    source_dir.mkdir(parents=True)
-    audio_file = source_dir / "Despacito (Remix).flac"
-    audio_file.write_bytes(b"not real audio")
-
-    routed, did_route = downloads._auto_route_to_album(
-        audio_file,
-        "Luis Fonsi, Daddy Yankee, Justin Bieber",
-        "Despacito (Remix)",
-        {"album": "Vida", "album_artist": "Luis Fonsi"},
-        "job-id",
-        None,
-    )
-
-    assert did_route is True
-    assert routed == tmp_path / "Albums" / "Luis Fonsi" / "Vida" / "Luis Fonsi - Despacito (Remix).flac"
-    assert routed.exists()
-    assert not source_dir.exists()  # the emptied artist folder is tidied away
-
-
-@pytest.mark.parametrize("folder_year,existing,expected", [
-    (True, None, "Vida (2019)"),            # new folder, year on
-    (False, None, "Vida"),                  # new folder, year off
-    (False, "Vida (2019)", "Vida (2019)"),  # Lidarr's folder reused with the setting off
-    (True, "Vida", "Vida"),                 # an older yearless folder reused with it on
-    (True, "Vida (2017)", "Vida (2017)"),   # a different year is still the same album folder
-])
-def test_auto_route_names_and_reuses_year_folders(tmp_path, monkeypatch, folder_year, existing, expected):
-    downloads = _import_downloads_or_skip()
-    _album_routing_on(monkeypatch, downloads, tmp_path, folder_year=folder_year)
-    if existing:
-        (tmp_path / "Albums" / "Luis Fonsi" / existing).mkdir(parents=True)
-    source_dir = tmp_path / "Singles" / "Luis Fonsi"
-    source_dir.mkdir(parents=True)
-    audio_file = source_dir / "Despacito.flac"
-    audio_file.write_bytes(b"not real audio")
-
-    routed, did_route = downloads._auto_route_to_album(
-        audio_file, "Luis Fonsi", "Despacito",
-        {"album": "Vida", "album_artist": "Luis Fonsi", "year": "2019-02-01"}, "job-id", None,
-    )
-
-    assert did_route is True
-    assert routed.parent == tmp_path / "Albums" / "Luis Fonsi" / expected
-    assert sorted(p.name for p in (tmp_path / "Albums" / "Luis Fonsi").iterdir()) == [expected]
-
-
 @pytest.mark.parametrize("year", [None, "", "19", "unknown"])
 def test_album_folder_name_ignores_a_missing_or_odd_year(monkeypatch, year):
     downloads = _import_downloads_or_skip()
     monkeypatch.setattr(downloads, "get_setting_bool", lambda key, default=False, user_id=None: True)
     assert downloads.album_folder_name("Vida", year) == "Vida"
     assert downloads.album_folder_name("Vida", "2019") == "Vida (2019)"
-
-
-def test_auto_route_playlist_track_goes_to_albums_not_the_playlist_folder(tmp_path, monkeypatch):
-    downloads = _import_downloads_or_skip()
-    _album_routing_on(monkeypatch, downloads, tmp_path)
-
-    playlist_dir = tmp_path / "Playlists" / "Test"
-    playlist_dir.mkdir(parents=True)
-    audio_file = playlist_dir / "Luis Fonsi, Daddy Yankee, Justin Bieber - Despacito (Remix).flac"
-    audio_file.write_bytes(b"not real audio")
-
-    routed, did_route = downloads._auto_route_to_album(
-        audio_file,
-        "Luis Fonsi, Daddy Yankee, Justin Bieber",
-        "Despacito (Remix)",
-        {"album": "Vida", "album_artist": "Luis Fonsi"},
-        "job-id",
-        None,
-        playlist_name="Test",
-    )
-
-    assert did_route is True
-    assert routed == tmp_path / "Albums" / "Luis Fonsi" / "Vida" / "Luis Fonsi - Despacito (Remix).flac"
-    assert routed.exists()
-
-
-def test_auto_route_leaves_a_playlist_without_an_m3u_alone(tmp_path, monkeypatch):
-    """No M3U means the folder is the playlist; moving tracks out would lose it."""
-    downloads = _import_downloads_or_skip()
-    _album_routing_on(monkeypatch, downloads, tmp_path, m3u_disabled=True)
-
-    playlist_dir = tmp_path / "Playlists" / "Test"
-    playlist_dir.mkdir(parents=True)
-    audio_file = playlist_dir / "Ramones - Blitzkrieg Bop.flac"
-    audio_file.write_bytes(b"not real audio")
-
-    routed, did_route = downloads._auto_route_to_album(
-        audio_file, "Ramones", "Blitzkrieg Bop",
-        {"album": "Ramones", "album_artist": "Ramones"},
-        "job-id", None, playlist_name="Test",
-    )
-
-    assert did_route is False
-    assert routed == audio_file and audio_file.exists()
-    assert not (tmp_path / "Albums").exists()
 
 
 def test_m3u_entries_are_relative_to_the_m3u_unless_from_outside_the_library(tmp_path, monkeypatch):
@@ -1578,22 +1464,6 @@ def test_clear_staging_dir_tolerates_none_and_missing(tmp_path, monkeypatch):
     downloads._clear_staging_dir(tmp_path / ".mg_staging" / "never-existed")
 
 
-def test_promote_from_staging_moves_the_finished_file(tmp_path, monkeypatch):
-    downloads = _import_downloads_or_skip()
-    monkeypatch.setattr(downloads, "get_setting", lambda k, d=None, **kw: str(tmp_path))
-
-    staging = downloads._make_staging_dir("job-a")
-    src = staging / "Track.flac"
-    src.write_bytes(b"audio")
-    dest = tmp_path / "Singles" / "Artist"
-
-    final = downloads._promote_from_staging(src, dest)
-
-    assert final == dest / "Track.flac"
-    assert final.read_bytes() == b"audio"
-    assert not src.exists()
-
-
 def test_sweep_staging_dirs_clears_abandoned_sandboxes(tmp_path, monkeypatch):
     downloads = _import_downloads_or_skip()
     monkeypatch.setattr(downloads, "get_setting", lambda k, d=None, **kw: str(tmp_path))
@@ -1610,97 +1480,6 @@ def test_staging_dir_name_is_excluded_from_library_scans():
     """A hidden working folder inside the music root must not show up as library."""
     from core.constants import EXCLUDED_SCAN_DIR_NAMES, STAGING_DIR_NAME
     assert STAGING_DIR_NAME in EXCLUDED_SCAN_DIR_NAMES
-
-
-def _tagged_flac(path, **tags):
-    """A real, if brief, FLAC. Mocked tag readers cannot catch a clobbering bug."""
-    import subprocess
-    from mutagen.flac import FLAC
-    subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-         "-f", "lavfi", "-i", "sine=frequency=440:duration=0.1", str(path)],
-        check=True,
-    )
-    audio = FLAC(str(path))
-    for key, value in tags.items():
-        audio[key] = value
-    audio.save()
-    return path
-
-
-def test_auto_route_single_does_not_overwrite_the_files_own_track_number(tmp_path, monkeypatch):
-    """The 2026-08-09 bug: a correct "2 of 14" came out the other side as "15 of 16".
-
-    The main tagging pass already respects existing tags; routing into the album
-    folder then retagged straight from MusicBrainz and undid it.
-    """
-    downloads = _import_downloads_or_skip()
-    from mutagen.flac import FLAC
-
-    monkeypatch.setattr(downloads, "_update_job", lambda *a, **k: None)
-    monkeypatch.setattr(downloads, "set_file_permissions", lambda *a, **k: None)
-    monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: tmp_path / "Singles")
-    monkeypatch.setattr(downloads, "get_albums_dir", lambda user_id=None: tmp_path / "Albums")
-    monkeypatch.setattr(
-        downloads, "get_setting_bool",
-        lambda key, default=False, user_id=None: {
-            "auto_album_singles": True,
-            "organise_by_artist": False,
-        }.get(key, default),
-    )
-
-    source_dir = tmp_path / "Singles" / "Paramore"
-    source_dir.mkdir(parents=True)
-    audio_file = _tagged_flac(
-        source_dir / "Ignorance.flac",
-        ARTIST="Paramore", TITLE="Ignorance",
-        ALBUM="Brand New Eyes (Deluxe Edition)",
-        TRACKNUMBER="2", TRACKTOTAL="14",
-    )
-
-    routed, _ = downloads._auto_route_to_album(
-        audio_file, "Paramore", "Ignorance",
-        # MusicBrainz, having found the track on a radio promo compilation
-        {"album": "Brand New Eyes", "album_artist": "Paramore",
-         "track_number": 15, "track_total": 16},
-        "job-id", None,
-    )
-
-    assert routed.exists()
-    tags = FLAC(str(routed))
-    assert tags["TRACKNUMBER"] == ["2"], "the file's own track number must survive routing"
-    assert tags.get("TRACKTOTAL") == ["14"]
-
-
-def test_auto_route_single_still_fills_in_a_missing_track_number(tmp_path, monkeypatch):
-    """Respecting existing tags must not mean refusing to tag an untagged file."""
-    downloads = _import_downloads_or_skip()
-    from mutagen.flac import FLAC
-
-    monkeypatch.setattr(downloads, "_update_job", lambda *a, **k: None)
-    monkeypatch.setattr(downloads, "set_file_permissions", lambda *a, **k: None)
-    monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: tmp_path / "Singles")
-    monkeypatch.setattr(downloads, "get_albums_dir", lambda user_id=None: tmp_path / "Albums")
-    monkeypatch.setattr(
-        downloads, "get_setting_bool",
-        lambda key, default=False, user_id=None: {
-            "auto_album_singles": True,
-            "organise_by_artist": False,
-        }.get(key, default),
-    )
-
-    source_dir = tmp_path / "Singles" / "Paramore"
-    source_dir.mkdir(parents=True)
-    audio_file = _tagged_flac(source_dir / "Ignorance.flac", ARTIST="Paramore", TITLE="Ignorance")
-
-    routed, _ = downloads._auto_route_to_album(
-        audio_file, "Paramore", "Ignorance",
-        {"album": "brand new eyes", "album_artist": "Paramore",
-         "track_number": 2, "track_total": 11},
-        "job-id", None,
-    )
-
-    assert FLAC(str(routed))["TRACKNUMBER"] == ["2"]
 
 
 # ---------------------------------------------------------------------------
@@ -1916,6 +1695,8 @@ def test_enforce_target_format_still_converts_a_lossless_source(tmp_path, monkey
         "audio_format": "mp3", "convert_lossless_only": True, "mp3_bitrate": "v2",
     })
     monkeypatch.setattr(downloads, "probe_audio_quality", lambda path, **kw: ("FLAC", 0))
+    # The encode is checked before it replaces the original; this one is fine.
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda path: (True, "", 1.0))
 
     def _fake_run(cmd, **kw):
         pathlib.Path(cmd[-1]).write_bytes(b"converted")

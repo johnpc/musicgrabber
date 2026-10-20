@@ -44,8 +44,10 @@ def verify_password(plaintext: str, hashed: str) -> bool:
         return False
 
 
-def _login_key(username: str) -> str:
-    return (username or "").strip().casefold()
+def _login_key(username: str, client_ip: str = "") -> str:
+    """Lockouts are per username *and* address, so a stranger hammering `admin`
+    from elsewhere locks themselves out and not the owner."""
+    return f"{(username or '').strip().casefold()}|{client_ip or ''}"
 
 
 def _prune_login_state(now: float) -> None:
@@ -66,10 +68,10 @@ def _prune_login_state(now: float) -> None:
     _login_last_cleanup = now
 
 
-def is_login_allowed(username: str) -> tuple[bool, int]:
-    """Return whether login attempts are allowed for this username."""
+def is_login_allowed(username: str, client_ip: str = "") -> tuple[bool, int]:
+    """Return whether this client may try this username; if not, how many seconds remain."""
     now = time.time()
-    key = _login_key(username)
+    key = _login_key(username, client_ip)
     with _login_lock:
         _prune_login_state(now)
         locked_until = _login_lockouts.get(key, 0.0)
@@ -80,11 +82,11 @@ def is_login_allowed(username: str) -> tuple[bool, int]:
         return True, 0
 
 
-def record_failed_login(username: str) -> int:
+def record_failed_login(username: str, client_ip: str = "") -> int:
     """Record a failed attempt; returns lockout seconds if lockout was applied."""
     now = time.time()
     window_start = now - LOGIN_ATTEMPT_WINDOW
-    key = _login_key(username)
+    key = _login_key(username, client_ip)
     with _login_lock:
         _prune_login_state(now)
         attempts = [t for t in _login_failures.get(key, []) if t > window_start]
@@ -97,8 +99,8 @@ def record_failed_login(username: str) -> int:
     return 0
 
 
-def clear_failed_login(username: str) -> None:
-    key = _login_key(username)
+def clear_failed_login(username: str, client_ip: str = "") -> None:
+    key = _login_key(username, client_ip)
     with _login_lock:
         _login_failures.pop(key, None)
         _login_lockouts.pop(key, None)

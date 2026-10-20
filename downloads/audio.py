@@ -189,12 +189,51 @@ def _probe_codec_label(path: Path) -> str | None:
     return quality.split()[0] if quality else None
 
 
+def _m4a_codec(path: Path) -> str | None:
+    """The audio codec inside an .m4a, lower case ("aac", "alac"), or None if unreadable.
+
+    The extension says nothing: AAC and Apple Lossless both wear .m4a.
+    """
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0",
+             "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=10,
+        )
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    return (result.stdout.strip().splitlines() or [""])[0].strip().lower() or None
+
+
+def _already_in_target_format(audio_file: Path, codec: str, target_ext: str) -> bool:
+    """Whether this file is already what the conversion would produce.
+
+    Extension decides, except for .m4a: a target of real ALAC must not wave an
+    AAC through just because both are called .m4a, and an AAC target must not
+    re-encode a perfectly good ALAC file only to land back where it started.
+    """
+    if audio_file.suffix.lower() != target_ext:
+        return False
+    if target_ext != ".m4a":
+        return True
+    have = _m4a_codec(audio_file)
+    # Unreadable is the integrity check's problem, not a reason to re-encode.
+    return have is None or have == codec
+
+
 def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str | None = None) -> Path:
     """If the downloaded file isn't in the target format, convert it.
 
     yt-dlp usually handles conversion via --audio-format, but if post-processing
     fails and we recover the raw file (e.g. Opus when user wants MP3), this catches it.
     Returns the path to the final file (may be different from audio_file).
+
+    Runs on a file in staging: ffmpeg writes to a scratch name beside it, the
+    result has to pass the integrity check, and only then does it replace the
+    original. Every way that can go wrong (ffmpeg failing, timing out, producing
+    something undecodable) deletes the scratch file and keeps the original.
     """
     if not convert_audio:
         return audio_file
@@ -204,35 +243,44 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
         target_fmt = "opus"
 
     codec, extra_args, target_ext = _get_lossy_codec_args(target_fmt, user_id=user_id)
-    if audio_file.suffix.lower() == target_ext:
+    if _already_in_target_format(audio_file, codec, target_ext):
         return audio_file  # Already the right format
 
     if _skip_lossy_to_lossy(_probe_codec_label(audio_file), target_fmt, user_id=user_id):
         return audio_file  # Lossy source, lossy target: declined per "Convert lossless sources only"
 
+    # An .m4a becoming an .m4a (AAC to ALAC or back) cannot write over itself.
     converted_path = audio_file.with_suffix(target_ext)
+    scratch_path = audio_file.with_name(f"{audio_file.stem}.converting{target_ext}")
     convert_cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-i", str(audio_file),
         "-c:a", codec,
         *extra_args,
-        str(converted_path),
+        str(scratch_path),
     ]
     try:
         result = subprocess.run(convert_cmd, capture_output=True, text=True, timeout=TIMEOUT_FFMPEG_CONVERT)
-        if result.returncode == 0 and converted_path.exists():
-            audio_file.unlink(missing_ok=True)
-            print(f"Post-download format fix: {audio_file.suffix} -> {target_ext}")
-            return converted_path
-        print(f"Post-download format conversion failed: {(result.stderr or '').strip()}")
+        if result.returncode != 0 or not scratch_path.exists():
+            print(f"Post-download format conversion failed: {(result.stderr or '').strip()}")
+        else:
+            # Imported here because checks imports this module for probe_audio_quality.
+            from downloads.checks import _validate_audio_integrity
+            valid, reason, _secs = _validate_audio_integrity(scratch_path)
+            if valid:
+                scratch_path.replace(converted_path)
+                if converted_path != audio_file:
+                    audio_file.unlink(missing_ok=True)
+                print(f"Post-download format fix: {audio_file.suffix} -> {target_ext}")
+                return converted_path
+            print(f"Post-download format conversion produced a bad file ({reason}); keeping the original")
     except subprocess.TimeoutExpired:
         print(f"Post-download format conversion timed out ({audio_file.name})")
-        converted_path.unlink(missing_ok=True)
     except Exception as e:
         print(f"Post-download format conversion error: {e}")
-        converted_path.unlink(missing_ok=True)
 
     # Conversion failed; keep the original file rather than losing the download entirely
+    scratch_path.unlink(missing_ok=True)
     return audio_file
 
 
@@ -315,6 +363,31 @@ def _measure_loudness(audio_file: Path) -> dict | None:
         return None
 
 
+def _m4a_loudnorm_args(audio_file: Path) -> tuple[str, list] | None:
+    """ffmpeg codec arguments that re-encode an .m4a as what it already is.
+
+    ALAC stays ALAC. AAC stays AAC at about its own bitrate (256k when the file
+    will not say). None for anything else, which is left alone.
+    """
+    codec = _m4a_codec(audio_file)
+    if codec == "alac":
+        return "alac", []
+    if codec != "aac":
+        return None
+    kbps = 256
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0",
+             "-show_entries", "stream=bit_rate", "-of", "csv=p=0", str(audio_file)],
+            capture_output=True, text=True, timeout=10,
+        )
+        if probe.returncode == 0 and probe.stdout.strip().isdigit():
+            kbps = max(64, int(probe.stdout.strip()) // 1000)
+    except Exception:
+        pass
+    return "aac", ["-b:a", f"{kbps}k"]
+
+
 def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = None, job_id: str | None = None) -> None:
     """Bake EBU R128 loudness normalisation into a lossy-web download (opt-in).
 
@@ -339,7 +412,13 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
     elif suffix in (".mp3", ".opus"):
         codec, extra_args, _ext = _get_lossy_codec_args(suffix.lstrip("."), user_id=user_id)
     elif suffix == ".m4a":
-        codec, extra_args, _ext = _get_lossy_codec_args("alac", user_id=user_id)
+        # Keep whatever is inside: an AAC download re-encoded as ALAC would swell
+        # to many times its size for no gain in quality whatsoever.
+        m4a_args = _m4a_loudnorm_args(audio_file)
+        if not m4a_args:
+            print(f"Loudness normalisation skipped for {audio_file.name}: unrecognised .m4a codec")
+            return
+        codec, extra_args = m4a_args
     else:
         print(f"Loudness normalisation skipped for {audio_file.name}: unsupported container {suffix}")
         return

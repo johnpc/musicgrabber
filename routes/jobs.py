@@ -7,7 +7,10 @@ rationale, and clearing history.
 """
 
 import json
+import os
 import sqlite3
+import time
+from pathlib import Path as _Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -28,7 +31,7 @@ from downloads.worker_ytdlp import process_download
 from library import library_index
 from metadata.musicbrainz import guess_musicbrainz_tags
 from metadata.tags import apply_metadata_to_file
-from routes.common import _AUDIO_MIME_TYPES, _expose_conversion_intent, _user_scope
+from routes.common import _AUDIO_MIME_TYPES, _expose_conversion_intent, _user_scope, bin_library_file
 from search.engine import search_all
 import sources
 
@@ -193,9 +196,42 @@ def _attach_acquisition_summaries(conn, jobs: list[dict]) -> None:
             job["acquisition_superseded_by"] = winning_job_id
 
 
+# The Queue polls every 1.5s and used to stat every completed row each time, which on
+# a NAS is a lot of knocking on doors that were open a moment ago. A file seen
+# present is trusted for a minute; one seen missing is persisted as file_deleted
+# and never statted again. Only the web UI notices the minute, and only if a file
+# vanishes behind MusicGrabber's back; deleting through the app flags it at once.
+_FILE_EXISTS_TTL = 60.0
+_FILE_EXISTS_CACHE_MAX = 4096
+_file_exists_seen: dict[str, float] = {}
+
+
+def _file_still_there(path: str) -> bool:
+    now = time.monotonic()
+    seen = _file_exists_seen.get(path)
+    if seen is not None and now - seen < _FILE_EXISTS_TTL:
+        return True
+    if _Path(path).exists():
+        if len(_file_exists_seen) >= _FILE_EXISTS_CACHE_MAX:
+            _file_exists_seen.clear()
+        _file_exists_seen[path] = now
+        return True
+    _file_exists_seen.pop(path, None)
+    return False
+
+
+# Columns static/app.js never reads from a job (checked by test_queue_poll_and_panels).
+# Opt-in via ?slim=1 so API clients keep the full row.
+_SLIM_DROP_FIELDS = (
+    "completed_tracks", "failed_tracks", "skipped_tracks", "m3u_path", "final_path",
+    "override_dir", "album_context", "search_query", "user_id", "progress_at",
+    "acquisition_target_id", "acquisition_cycle",
+)
+
+
 @router.get("/api/jobs")
 def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None,
-             status: str | None = None, http_request: Request = None):
+             status: str | None = None, slim: bool = False, http_request: Request = None):
     """Get recent jobs.
 
     import_id scopes the result to one bulk import's tracks instead of the
@@ -212,8 +248,11 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
     status narrows to one exact job status, also across the whole table, which
     is how the Stats tab's Failed count lands on the failures themselves rather
     than on whichever few happen to be among the newest 250.
+
+    slim=1 leaves out the columns the web UI never reads (see _SLIM_DROP_FIELDS).
+    The Queue's background poll asks for it; the default response is unchanged
+    for API clients.
     """
-    from pathlib import Path as _Path
     user_id = http_request.state.user_id if http_request else None
     is_admin = http_request.state.is_admin if http_request else True
 
@@ -287,7 +326,7 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
                     and not job.get('file_deleted')
                     and job.get('artist') and job.get('title')):
                 known_path = job.get('final_path') or resolved_paths.get(job['id'])
-                if known_path and _Path(known_path).is_absolute() and not _Path(known_path).exists():
+                if known_path and _Path(known_path).is_absolute() and not _file_still_there(known_path):
                     job['file_deleted'] = 1
                     stale_ids.append(job['id'])
 
@@ -302,6 +341,13 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
             conn.commit()
 
         _attach_acquisition_summaries(conn, jobs)
+
+        # Dropped only now: the stat check and the enrichment above need
+        # final_path, acquisition_target_id and acquisition_cycle.
+        if slim:
+            for job in jobs:
+                for field in _SLIM_DROP_FIELDS:
+                    job.pop(field, None)
 
         # Live counts for the whole queue, never narrowed by q, status, or the newest-N
         # window. The tab's "3 on the workbench" banner and the queue-size guard
@@ -648,42 +694,41 @@ def delete_job_file(job_id: str, http_request: Request):
     if not artist or not title:
         raise HTTPException(status_code=400, detail="Job has no artist/title metadata")
 
-    from core.utils import check_duplicate, move_to_trash
-    existing = authoritative_audio_file(job.get("final_path"), user_id)
-    if existing is None:
-        existing = check_duplicate(artist, title, user_id=user_id)
+    # Only a path MusicGrabber recorded for this job, and only if it still vets.
+    # Matching on artist and title instead would bin whatever now answers to the
+    # name: Lidarr's copy, or somebody else's in a shared root.
+    with db_conn() as conn:
+        recorded = [job.get("final_path")]
+        for table in ("watched_playlist_tracks", "watched_artist_tracks"):
+            rp = conn.execute(
+                f"SELECT resolved_path FROM {table} WHERE job_id = ? AND resolved_path IS NOT NULL LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            if rp:
+                recorded.append(rp[0])
+    existing = next(
+        (found for found in (authoritative_audio_file(p, user_id) for p in recorded) if found),
+        None,
+    )
     if not existing:
-        # File already gone, just mark it and move on
+        if any(p and os.path.lexists(p) for p in recorded):
+            raise HTTPException(
+                status_code=409,
+                detail="That file is no longer somewhere MusicGrabber can safely delete from, so it has been left alone",
+            )
+        # Nothing of ours left on disk, just mark it and move on
         with db_conn() as conn:
             conn.execute("UPDATE jobs SET file_deleted = 1 WHERE id = ?", (job_id,))
             conn.commit()
-        return {"deleted": [], "job_id": job_id, "trashed": False}
+        return {
+            "deleted": [], "job_id": job_id, "trashed": False,
+            "message": "The file MusicGrabber downloaded is no longer there, so nothing was moved",
+        }
 
     # Move the file to the trash bin. Covers both playlist-owned and library files;
     # the whole point of the trash is that nothing gets permanently nuked, so the
-    # user can restore without re-downloading.
-    trashed_files = []
-    trash_result = move_to_trash(existing, user_id=user_id)
-    if trash_result:
-        trashed_files.append(existing.name)
-        lrc_trash = trash_result.with_suffix(".lrc")
-        if lrc_trash.exists():
-            trashed_files.append(lrc_trash.name)
-    else:
-        # Trash failed; fall back to permanent delete so we don't leave the user stuck
-        try:
-            existing.unlink()
-            trashed_files.append(existing.name)
-            lrc_file = existing.with_suffix(".lrc")
-            if lrc_file.exists():
-                lrc_file.unlink()
-                trashed_files.append(lrc_file.name)
-            # Clean up empty parent directory
-            track_dir = existing.parent
-            if track_dir.exists() and not any(track_dir.iterdir()):
-                track_dir.rmdir()
-        except OSError as e:
-            raise HTTPException(status_code=500, detail=f"Failed to delete: {e}")
+    # user can restore without re-downloading. If the bin says no, so do we.
+    trashed_files = bin_library_file(existing, user_id)
 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
@@ -785,18 +830,20 @@ def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
     if not old_artist or not old_title:
         raise HTTPException(status_code=400, detail="Job has no artist/title metadata")
 
-    # Resolve the file on disk, same priority order as delete_job_file
-    from core.utils import check_duplicate
+    # Resolve the file on disk, same priority order as delete_job_file. Only a
+    # path MusicGrabber recorded, and only if it still vets: a name lookup could
+    # land on Lidarr's copy and retag or rename that instead.
     file_path = authoritative_audio_file(job.get("final_path"), user_id)
     for rp_row in (rp_playlist, rp_artist):
         if file_path is not None:
             break
         if rp_row:
             file_path = authoritative_audio_file(rp_row["resolved_path"], user_id)
-    if file_path is None:
-        file_path = check_duplicate(old_artist, old_title, user_id=user_id)
     if not file_path or not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found on disk")
+        raise HTTPException(
+            status_code=404,
+            detail="The file MusicGrabber downloaded is no longer where it left it, so there is nothing to edit",
+        )
 
     # Work out whether we need to rename (artist or title changed)
     needs_rename = (new_artist != old_artist) or (new_title != old_title)
@@ -916,15 +963,12 @@ def get_job_musicbrainz_guess(job_id: str, artist: str, title: str, http_request
     if row["file_deleted"]:
         raise HTTPException(status_code=400, detail="File has been deleted")
 
-    from core.utils import check_duplicate
-
+    # The file only sharpens the guess (duration and the like), so a missing one
+    # is not an error; it just is not guessed against. What it must never be is
+    # whichever file a name lookup happens to turn up.
     file_path = authoritative_audio_file(row["final_path"], user_id)
-    if file_path is None:
-        candidate = check_duplicate(artist, title, user_id=user_id)
-        if candidate and candidate.exists():
-            file_path = candidate
 
-    guess = guess_musicbrainz_tags(artist, title, offset=offset, file_path=file_path)
+    guess =guess_musicbrainz_tags(artist, title, offset=offset, file_path=file_path)
     if not guess:
         raise HTTPException(status_code=404, detail="No more suitable MusicBrainz matches found")
 

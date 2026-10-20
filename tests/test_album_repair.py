@@ -466,7 +466,7 @@ def test_direct_sources_get_the_unwanted_version_backstop_too(repair_library, mo
     """The Soulseek and yt-dlp workers always binned a confidently identified
     live take or reject-listed version; the direct worker (Monochrome, JioSaavn
     and friends) never asked. It does now, before fetching lyrics for it."""
-    _folder, selection = repair_library
+    folder, selection = repair_library
     source = make_audio(tmp_path / "source.m4a")
     monkeypatch.setattr(app, "spawn_daemon_thread", lambda *args, **kwargs: None)
     result = app.download(DownloadRequest(video_id="abcdefghijk", title="Provider song", album_repair=selection, convert_audio=False), REQUEST)
@@ -495,4 +495,6 @@ def test_direct_sources_get_the_unwanted_version_backstop_too(repair_library, mo
     assert job["status"] == "failed"
     assert job["error"] == "live_version"
     assert asked == [{"artist": "Guest Two", "title": "Same Song", "video_id": "js_123",
-                      "source": "jiosaavn", "user_id": None}]
+                      "source": "jiosaavn", "user_id": None,
+                      # Never left staging, so it is binned where it would have lived.
+                      "bin_as": folder / "02-01 - Same Song.m4a"}]

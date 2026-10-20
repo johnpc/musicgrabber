@@ -64,7 +64,8 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **Synced lyrics:** automatic lyrics fetching from LRClib, saved as `.lrc` files
 - **Auto-organise:** `Singles/Artist/Title.flac` (or flat `Singles/Artist - Title.flac` with "Organise by Artist" off). Optional track-number filenames produce `Singles/Artist/01 - Title.flac` when metadata includes a track number, zero-padded so track 10 doesn't jump the queue. Album mode uses `Albums/Artist/Album/Track.flac`, or `Albums/Artist/Album (2004)/` with "Year on album folders" on, reusing whichever folder an album already has; tracks on a multi-disc album always get a disc and track prefix (`02-01 - Track.flac`), so the same title on two discs cannot land on one filename
 - **Duplicate detection:** local filesystem check plus optional Navidrome Subsonic API check
-- **Trash bin:** deleted files move to `/data/.trash/` instead of being permanently removed; restore with one click to skip re-downloading. Restoring a rejected download also marks its failed Queue row completed, because you have chosen that version after all. Files that fail mismatch or duration checks also land in the trash so you can listen before they vanish
+- **Trash bin:** deleted files move to `/data/.trash/` instead of being permanently removed; restore with one click to skip re-downloading. Restoring a rejected download also marks its failed Queue row completed, because you have chosen that version after all. Files that fail mismatch or duration checks also land in the trash so you can listen before they vanish, and so does a file that a new download replaces (an album retry, say). Nothing in the bin is ever overwritten: a second copy of the same name becomes `Title (2)`, and Restore refuses rather than replace a file that is back in its old spot
+- **Downloads arrive whole or not at all:** every download is fetched, converted, checked and tagged in a private staging folder, and only reaches the library in one final move. A download that fails, is rejected, or is interrupted by a restart leaves no half-made file or empty folder behind
 - **In-queue playback:** play button on completed queue cards and trashed files for instant preview without leaving the tab
 - **Job queue:** track progress, retry failures, re-download or delete files, see metadata provenance, and sort finished history by outcome while live work stays at the top. A search box narrows the queue by artist, title, album or playlist name, and searches the whole job history rather than only the page on screen, so fixing one wrong track out of a 900-track import does not mean paging through the other 899
 - **Statistics dashboard:** download counts, success rate, daily chart, top artists, search analytics
@@ -237,7 +238,11 @@ directories are excluded, as are NAS-generated bins (`@Recycle`, `#recycle`,
 same exclusion list is shared by the track-upgrades scan and the Stats storage
 figure, so none of them count files you deleted weeks ago that the NAS has
 quietly held on to. Album folders genuinely named *Trash* are unaffected; only
-the hidden bin names above are skipped. A new result only becomes current when the whole scan
+the hidden bin names above are skipped. The undotted NAS names (`@Recycle`,
+`#recycle`, `$RECYCLE.BIN`, `Recycler`, `System Volume Information`,
+`lost+found`) only count at the top of the music folder, where NAS firmware
+puts them, so ZZ Top's *Recycler* three folders down is read like any other
+album. Dotted names and `@eaDir` are skipped at any depth. A new result only becomes current when the whole scan
 has completed, so a failed scan cannot replace the last complete report.
 Interactive library views take priority over the background reader, so a large
 NAS audit waits its turn rather than making the rest of the UI seize up.
@@ -725,6 +730,7 @@ alone will not fix that collision.
 | `SMTP_TLS` | `true` | Use STARTTLS |
 | `API_KEY` | - | API key for authentication (see Security section) |
 | `HTTPS_ONLY` | `false` | Reject non-HTTPS API requests. Useful behind a correctly configured reverse proxy |
+| `TRUSTED_PROXIES` | `127.0.0.1,::1` | Comma-separated IPs and/or CIDRs of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` MusicGrabber believes. Needed when the proxy runs in another container; see [Reverse Proxy](#reverse-proxy-caddy-example). Malformed entries are logged and skipped |
 | `HSTS_MAX_AGE` | `31536000` | HSTS max-age sent on HTTPS responses |
 | `ALLOW_API_KEY_QUERY_PARAM` | `false` | Allow `?api_key=` fallback for legacy scripts. Prefer headers unless you enjoy secrets in logs |
 | `LOGIN_MAX_ATTEMPTS` | `5` | Failed login attempts before temporary lockout |
@@ -933,7 +939,7 @@ services:
       - SLSKD_DOWNLOADS_PATH=/downloads   # must match the right-hand path above
 ```
 
-Both containers mount the same host staging folder, using `/downloads` inside each for convenience. `SLSKD_DOWNLOADS_PATH` tells MusicGrabber where to find it. MusicGrabber copies the chosen file into its private per-job staging directory under `/music/.mg_staging/`, checks audio integrity and reads the embedded artist before moving it to its destination for conversion and metadata work. The unverified slskd copy is never part of the finished library or the deliberate share. You can set the downloads path in the MusicGrabber Settings tab instead of using the environment variable.
+Both containers mount the same host staging folder, using `/downloads` inside each for convenience. `SLSKD_DOWNLOADS_PATH` tells MusicGrabber where to find it. MusicGrabber copies the chosen file into its private per-job staging directory under `/music/.mg_staging/`, checks audio integrity, reads the embedded artist, and does all the conversion, checking and tagging there, so the file only reaches the library in one final move once it has passed everything. The unverified slskd copy is never part of the finished library or the deliberate share. You can set the downloads path in the MusicGrabber Settings tab instead of using the environment variable.
 
 Copying is the default, so slskd's original stays put. **Move completed files** in Settings (`SLSKD_MOVE_COMPLETED=true`) removes that copy when the mount permits it. On the same mount this uses a rename; across mounts it copies, verifies the size and SHA-256, then deletes the source. A read-only mount leaves slskd's copy in place and logs the failed removal without failing an otherwise successful delivery. Enable moving only if you want MusicGrabber to remove completed files from slskd's downloads directory.
 
@@ -1121,6 +1127,15 @@ music.yourdomain.com {
 }
 ```
 
+When Caddy (or nginx, or Traefik) runs in a separate container, MusicGrabber sees it connecting from a Docker bridge address rather than localhost, so by default it ignores the forwarded headers. Every visitor then shares the proxy's one rate-limit bucket, login lockouts land on everyone at once, and `HTTPS_ONLY=true` turns everybody away. Tell MusicGrabber which proxy to believe:
+
+```yaml
+environment:
+  - TRUSTED_PROXIES=172.16.0.0/12   # or the proxy's exact IP, or your compose network's subnet
+```
+
+Entries can be single IPs or CIDRs, comma-separated. Only list proxies you control: anything listed here can claim to be any client address. Forwarded addresses are read from the right, skipping trusted proxies, so a client cannot simply prepend somebody else's address.
+
 ### Reverse Proxy Subpath (`/musicgrabber`)
 
 If you want to serve MusicGrabber from a subpath instead of a subdomain, set:
@@ -1196,7 +1211,7 @@ Supports various dash formats: `-`, `–`, `--`
 - **Why this result?:** automated downloads record the scorer's reasoning, including the winning score and a few near misses
 - **Watch Mismatches:** a watched-playlist download whose artist or title disagrees with what the playlist asked for goes to the Trash rather than into the playlist. Admins see them all on the Stats tab's **Watch Mismatches** pill, with a count whenever there is something in it: play the copy, then **Restore** to keep it (it goes into the playlist and the track is done) or **Retry** to fetch another, with the name check still on. Everyone can do the same with their own: the copy is in the Queue's Trash pill, and Retry is on its Queue card
 - **Trash:** move audio files (and lyrics) to `/data/.trash/` instead of permanently deleting them. Trashed files can be played and restored from the Queue tab's Trash pill
-- **Trash bin:** lists all trashed files with per-file Play, Restore, and permanent Delete buttons. "Empty Trash" clears your own bin in one go. Files that fail mismatch or duration checks during download also land here automatically
+- **Trash bin:** lists all trashed files with per-file Play, Restore, and permanent Delete buttons. "Empty Trash" clears your own bin in one go. Files that fail mismatch or duration checks during download also land here automatically, under the path they would have had in the library, so Restore puts them in the right place. Restore will not overwrite: if something already sits at the original path, it says so and leaves both alone
 - **Retry failed:** automatic failures offer **Retry next option** and **Choose version**; manually selected tracks retain the ordinary source-pinned re-download action
 - **Queue history is retained:** completed and failed rows remain available for
   inspection until someone deliberately uses **Clear Queue**. The browser asks
@@ -1294,7 +1309,7 @@ When enabled:
 - Single-user API requests require the `X-API-Key` header
 - In multi-user mode, normal browser/API clients should use `Authorization: Bearer <session-token>`
 - `X-API-Key` remains available for automation and is treated as admin access
-- Rate limiting applies: 200 requests per minute per IP address
+- Rate limiting applies: 200 requests per minute per IP address (the real client's, when it comes through a proxy listed in `TRUSTED_PROXIES`)
 
 **Setting up:**
 
@@ -1340,7 +1355,10 @@ Every account can browse, play, restore, permanently delete files from, and empt
 - Rate limiting helps prevent abuse but isn't a substitute for proper access control
 - Download and preview URLs are checked against a per-source hostname allowlist before MusicGrabber fetches them, so a request can't redirect the server into fetching an arbitrary internal address
 - Custom playlist/Singles/Playlists/Albums folder paths are rejected if they resolve outside your configured music directory, `..` included
-- The trash bin is per-account on multi-user installs; nobody can browse, restore, or empty another user's bin
+- The trash bin is per-account on multi-user installs; nobody can browse, restore, or empty another user's bin. Single-user installs and the `X-API-Key` identity use a bin of their own (`/data/.trash/_shared`), so a script emptying the Trash only ever empties that one
+- Delete, tag editing and renaming only act on the file MusicGrabber recorded for that download. If it has since moved, nothing else that happens to share its name is touched
+- Login lockout (`LOGIN_MAX_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`) counts per username and client address, so a stranger cannot keep your account locked out, and a locked-out login says how long to wait
+- Before login, `/api/config` only says what the login screen needs; the music path and listen address wait until you are signed in
 
 **Example: Adding basic auth with Caddy (in addition to API key):**
 
@@ -1361,7 +1379,7 @@ music.yourdomain.com {
 |--------|----------|-------------|
 | `GET` | `/` | Web UI |
 | `GET` | `/favicon.ico` | Favicon |
-| `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`) |
+| `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`). On installs that need a login, an unauthenticated caller only gets `version`, `root_path`, `auth_required`, `auth_mode` and `users_exist`; send a Bearer token or `X-API-Key` for the rest |
 | `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
 | `GET` | `/api/music-dirs` | List subdirectories of `MUSIC_DIR` (for download path picker; `?recursive=true` for nested) |
 | `GET` | `/api/playlists` | List watched playlists and `.m3u` files (for playlist routing selector) |
@@ -1434,7 +1452,7 @@ music.yourdomain.com {
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/download` | Queue download (`{"video_id": "...", "title": "...", "source": "youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/soulseek", "download_type": "single/playlist"}`). The Tracks UI also returns its valid `search_token` and numeric `selected_duration_secs`; together they enable manual-result completeness checking. For an album replacement, include the `album_repair` selection returned by `/api/albums/repair-track`; the server validates and preserves its destination and metadata |
-| `GET` | `/api/jobs` | List recent jobs, including metadata provenance plus persistent acquisition cycle/attempt summaries and the latest 20 attempt records for linked tracks. `q` searches artist, title, album or playlist name before applying `limit` (default 20). `?import_id=...` instead returns every job belonging to one bulk import, in input order and unlimited; it can be combined with `q`. `status` keeps one exact job status (for example `failed`), also before `limit`, and combines with `q`. Results respect user visibility. `queue_totals` counts all visible jobs by status regardless of the search, status filter or limit, and is `null` when scoped to an import |
+| `GET` | `/api/jobs` | List recent jobs, including metadata provenance plus persistent acquisition cycle/attempt summaries and the latest 20 attempt records for linked tracks. `q` searches artist, title, album or playlist name before applying `limit` (default 20). `?import_id=...` instead returns every job belonging to one bulk import, in input order and unlimited; it can be combined with `q`. `status` keeps one exact job status (for example `failed`), also before `limit`, and combines with `q`. Results respect user visibility. `queue_totals` counts all visible jobs by status regardless of the search, status filter or limit, and is `null` when scoped to an import. `slim=1` leaves out twelve columns the web UI never reads (`final_path`, `override_dir`, `album_context`, `search_query`, `m3u_path`, `user_id`, `progress_at`, the bulk track counters and the acquisition ids); the Queue's background refresh uses it, and without it every column is returned as before |
 | `GET` | `/api/jobs/downloadable` | Paginated list of completed jobs available to save to device (`?page=1&per_page=50`) |
 | `GET` | `/api/jobs/{id}` | Get job status, metadata/source provenance, and persistent acquisition attempt history |
 | `GET` | `/api/jobs/{id}/download` | Download the audio file to browser (completed jobs only; use bearer auth, a short-lived `download_token`, or `X-API-Key`) |
@@ -1447,7 +1465,7 @@ music.yourdomain.com {
 | `PATCH` | `/api/jobs/{id}/tags` | Correct artist/title/album/year/track tags and rename the file |
 | `GET` | `/api/jobs/{id}/musicbrainz-guess` | Get a MusicBrainz tag suggestion for the tag editor (`?artist=...&title=...&offset=0`) |
 | `GET` | `/api/jobs/{id}/score-rationale` | Explain why an automated search picked this result |
-| `DELETE` | `/api/jobs/{id}/file` | Move downloaded file to trash bin (was permanent delete before v2.5.3) |
+| `DELETE` | `/api/jobs/{id}/file` | Move downloaded file to trash bin (was permanent delete before v2.5.3). Only the file recorded for the job is touched: `409` if it no longer sits inside your library, `500` if the bin refuses (the file stays put), and a `message` when it had already gone |
 | `DELETE` | `/api/jobs/cleanup?confirm=true` | Deliberately delete Queue history (`status=completed/failed/stale/both`; omitted means completed and failed). Admins clear all users' rows, standard users clear their own, and peons cannot clear it |
 
 ### Bulk Import
@@ -1656,7 +1674,7 @@ already in Trash. MusicBrainz must be reachable to validate the selected pressin
 |--------|----------|-------------|
 | `GET` | `/api/trash` | List files in the caller's trash bin (with sizes and modification times) |
 | `GET` | `/api/trash/stream` | Stream a trashed audio file for in-browser playback (`?path=relative/path.flac`) |
-| `POST` | `/api/trash/restore` | Restore a file from trash to its original library location (`?path=relative/path.flac`) |
+| `POST` | `/api/trash/restore` | Restore a file from trash to its original library location (`?path=relative/path.flac`); `409` if something already sits there |
 | `DELETE` | `/api/trash` | Permanently empty the caller's trash bin; available to every account |
 | `DELETE` | `/api/trash/file` | Permanently delete a single file from trash (`?path=relative/path.flac`) |
 

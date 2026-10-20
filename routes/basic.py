@@ -5,6 +5,7 @@ The page itself, its favicon, the configuration the frontend boots with, and
 the update check.
 """
 
+import hmac
 import os
 from pathlib import Path
 
@@ -73,9 +74,27 @@ def _is_volume_mounted() -> bool:
         return True
 
 
+def _caller_is_authenticated(request: Request, api_key: str) -> bool:
+    """A valid session token or API key on a route the middleware leaves public."""
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            from core.auth import get_session_user
+            if get_session_user(token):
+                return True
+    request_key = request.headers.get("x-api-key", "")
+    return bool(api_key and request_key and hmac.compare_digest(request_key, api_key))
+
+
 @router.get("/api/config")
 def get_config(request: Request):
-    """Expose server configuration and version for the UI"""
+    """Expose server configuration and version for the UI.
+
+    Public, because the login screen needs it. Before login, on an install that
+    asks for one, that means only what the login screen needs: not the music
+    folder, not the listen address. The full payload follows once authenticated.
+    """
     api_key = get_setting("api_key", "")
     organise_by_artist = get_setting_bool("organise_by_artist", True)
     configured_music_dir = Path(get_setting("music_dir", str(MUSIC_DIR)))
@@ -105,6 +124,15 @@ def get_config(request: Request):
     # Multi-user mode kicks in only when there are 2+ accounts. A single-user
     # install with one account (the owner) stays login-free, same as no-account mode.
     users_exist = user_count >= 2
+
+    if (users_exist or api_key) and not _caller_is_authenticated(request, api_key):
+        return {
+            "version": VERSION,
+            "root_path": _request_root_path(request),
+            "auth_required": bool(api_key),
+            "auth_mode": "session",
+            "users_exist": users_exist,
+        }
 
     default_convert_audio = get_setting_bool("default_convert_audio", False)
     return {

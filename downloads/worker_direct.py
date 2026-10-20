@@ -22,6 +22,7 @@ from downloads.finish import (
     _destination, _fail_job, _finish_track, _load_track_job,
 )
 from downloads.jobs import _job_was_cancelled, _update_job
+from downloads.staging import _clear_staging_dir, _make_staging_dir
 import sources
 
 
@@ -125,18 +126,23 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         )
         return True
 
+    staging = None  # set once we get as far as downloading; cleared in the finally
+
     try:
         _update_job(job_id, status="downloading", title=title, artist=artist, uploader=artist, progress_stage="Checking for duplicates")
         if _complete_if_already_have(job, artist, title):
             return
 
-        artist_dir, safe_title = _destination(job, artist, title, stem_fallback=job_id)
+        _folder, safe_title = _destination(job, artist, title, stem_fallback=job_id)
 
         # Direct sources mostly serve MP3, but each says what it actually serves,
         # so keep the staging suffix honest when the user keeps the source format.
+        # The bytes go to this job's own staging folder, never to the library path
+        # itself, where a dropped stream would have truncated whatever was there.
         _update_job(job_id, progress_stage="Downloading audio")
         source_ext = registered.download_ext if registered else ".mp3"
-        source_path = artist_dir / f"{safe_title}{source_ext}"
+        staging = _make_staging_dir(job_id, user_id=user_id)
+        source_path = staging / f"{safe_title}{source_ext}"
 
         integrity_reason = ""
         actual_duration_secs = 0.0
@@ -227,3 +233,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
             error=str(e),
             user_id=user_id,
         )
+
+    finally:
+        # Whatever happened, this job's sandbox goes.
+        _clear_staging_dir(staging)

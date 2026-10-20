@@ -15,7 +15,7 @@ from downloads.finish import FinishedTrack, TrackJob, UnwantedVersion, WrongReco
 @pytest.fixture
 def stages(monkeypatch, tmp_path):
     """Stub every external step of _finish_track and record what it was asked."""
-    calls = {"updates": [], "tags": [], "blacklist": [], "trash": [], "relocated": [], "lyrics": []}
+    calls = {"updates": [], "tags": [], "blacklist": [], "trash": [], "planned": [], "placed": [], "lyrics": []}
     mb = {"value": None}
 
     def _set(name, fn):
@@ -34,28 +34,36 @@ def stages(monkeypatch, tmp_path):
     _set("fetch_cover_art", lambda *a, **k: None)
     _set("_resolve_track_number", lambda *a, **k: (None, None))
     _set("apply_metadata_to_file", lambda path, artist, title, album, year, **k: calls["tags"].append((artist, title, album, year)))
-    _set("_relocate_for_normalised_artist", lambda path, old, new, **k: calls["relocated"].append((old, new)) or path)
-    _set("_auto_route_to_album", lambda path, *a, **k: (path, False))
+    # Where files go is staging.plan_final_path's business (see test_staging_placement);
+    # here we only care that it is asked, and that the track is placed where it says.
+    def _plan(job, staged, **k):
+        calls["planned"].append(k)
+        return job.dest_dir / f"{job.stem}{staged.suffix}", None, None
+    _set("plan_final_path", _plan)
+    _set("place_in_library", lambda staged, final, user_id=None: calls["placed"].append((staged, final)) or final)
+    _set("ensure_album_cover_files", lambda *a, **k: None)
     _set("_update_job", lambda job_id, **fields: calls["updates"].append(fields))
-    _set("_rename_with_track_number_if_enabled", lambda path, *a, **k: path)
     _set("_reject_if_unwanted_version", lambda *a, **k: None)
     _set("fetch_lyrics", lambda artist, title: calls["lyrics"].append((artist, title)) or None)
     _set("_apply_replaygain", lambda *a, **k: None)
 
-    audio = tmp_path / "Singles" / "radiohead" / "radiohead - airbag.flac"
+    audio = tmp_path / ".mg_staging" / "job-1" / "radiohead - airbag.flac"
     audio.parent.mkdir(parents=True)
     audio.write_bytes(b"audio")
     return calls, mb, audio
 
 
 def _finish(audio, job=None, **overrides):
+    job = job or TrackJob(job_id="job-1", convert_audio=False)
+    job.dest_dir = job.dest_dir or audio.parent.parent.parent / "Singles" / "radiohead"
+    job.stem = job.stem or "airbag"
     kwargs = dict(
         artist="radiohead", title="airbag", source="monochrome",
         result_id="mono_123", uploader="radiohead",
         duration_secs=284.0, stem_fallback="job-1",
     )
     kwargs.update(overrides)
-    return downloads._finish_track(job or TrackJob(job_id="job-1", convert_audio=False), audio, **kwargs)
+    return downloads._finish_track(job, audio, **kwargs)
 
 
 def test_a_metadata_match_is_recorded_as_one_not_as_a_guess(stages):
@@ -82,26 +90,37 @@ def test_an_isrc_asks_musicbrainz_the_exact_question_first(stages):
     assert calls["isrc"] == "GBAYE9700070"
 
 
-def test_a_single_follows_musicbrainz_spelling_of_the_artist(stages):
-    """The direct worker used to tag the canonical name and leave the file
-    filed under whatever the search result had called the artist."""
+def test_the_planner_is_told_both_the_requested_and_the_identified_artist(stages):
+    """Following MusicBrainz's spelling of the artist is the planner's job, and it
+    can only do it if it is handed both spellings."""
     calls, mb, audio = stages
     mb["value"] = {"artist": "Radiohead", "title": "Airbag", "metadata_source": "musicbrainz_text"}
 
     _finish(audio)
 
-    assert calls["relocated"] == [("radiohead", "Radiohead")]
+    assert calls["planned"][0]["artist"] == "radiohead"
+    assert calls["planned"][0]["tag_artist"] == "Radiohead"
 
 
-@pytest.mark.parametrize("job", [
-    TrackJob(job_id="job-1", convert_audio=False, playlists_dir=Path("/music/Playlists"), playlist_name="Mix"),
-    TrackJob(job_id="job-1", convert_audio=False, override_dir="/music/Albums/Radiohead/OK Computer"),
-])
-def test_playlist_and_album_tracks_stay_where_they_were_put(stages, job):
+def test_the_track_is_placed_last_and_the_result_is_where_it_ended_up(stages, tmp_path):
     calls, mb, audio = stages
     mb["value"] = {"artist": "Radiohead", "title": "Airbag", "metadata_source": "musicbrainz_text"}
-    _finish(audio, job=job)
-    assert calls["relocated"] == []
+
+    done = _finish(audio)
+
+    final = tmp_path / "Singles" / "radiohead" / "airbag.flac"
+    assert calls["placed"] == [(audio, final)]
+    assert done.path == final
+
+
+def test_nothing_is_placed_when_the_track_is_rejected(stages, monkeypatch):
+    calls, _mb, audio = stages
+    with pytest.raises(WrongRecording):
+        _finish(audio, duration_secs=1200.0)
+    monkeypatch.setattr(downloads, "_reject_if_unwanted_version", lambda *a, **k: "live_version")
+    with pytest.raises(UnwantedVersion):
+        _finish(audio)
+    assert calls["placed"] == []
 
 
 def test_wrong_length_is_binned_blacklisted_and_handed_back(stages):
@@ -132,8 +151,10 @@ def test_an_unwanted_version_stops_before_lyrics(stages, monkeypatch):
         _finish(audio)
 
     assert str(rejected.value) == "live_version"
-    assert rejected.value.path == audio
+    # The file never left staging; the exception says where it would have lived.
+    assert rejected.value.path == audio.parent.parent.parent / "Singles" / "radiohead" / "airbag.flac"
     assert calls["lyrics"] == []
+    assert calls["tags"] == []  # nor was it tagged on the way out
 
 
 def test_the_fallback_album_is_each_workers_own_call(stages):

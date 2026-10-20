@@ -9,6 +9,8 @@ that lists every playlist a track belongs to.
 import os
 import re
 import sqlite3
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -21,6 +23,46 @@ from core.utils import sanitize_playlist_name, check_duplicate, set_file_permiss
 from downloads.checks import _watched_track_matches_expected
 from downloads.media_servers import check_lidarr_duplicate, check_navidrome_duplicate
 from downloads.naming import _playlist_stem
+
+
+# One lock per M3U, so an append cannot interleave with a rebuild (or another
+# append) of the same file. Keyed on the resolved path; the registry only ever
+# holds one small lock per playlist file, which is not worth pruning.
+_M3U_LOCKS: dict[str, threading.Lock] = {}
+_M3U_LOCKS_GUARD = threading.Lock()
+
+
+def m3u_lock(path) -> threading.Lock:
+    """The lock guarding writes to this M3U. Not reentrant: hold it around a write, not around a rebuild's thinking."""
+    key = os.path.realpath(path)
+    with _M3U_LOCKS_GUARD:
+        return _M3U_LOCKS.setdefault(key, threading.Lock())
+
+
+def write_m3u(m3u_path: Path, lines: list[str]) -> None:
+    """Write a whole M3U via a temp file and a rename, under the file's lock.
+
+    A truncating open() leaves an empty or half-written playlist for anything
+    that looks mid-write (a Navidrome scan, a crash). This leaves the old file
+    in place until the new one is complete. Permissions go on the temp file
+    first, so the playlist is never briefly unreadable to anyone else.
+    """
+    data = ("\n".join(lines) + "\n").encode("utf-8")
+    with m3u_lock(m3u_path):
+        fd, tmp = tempfile.mkstemp(dir=m3u_path.parent, prefix=f".{m3u_path.stem}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            set_file_permissions(Path(tmp))
+            os.replace(tmp, m3u_path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
 
 def _all_playlist_names_for_track(conn, artist: str, title: str) -> list[str]:
@@ -154,13 +196,12 @@ def rebuild_album_m3u(album_dir: Path, playlist_name: str | None = None) -> Path
             playlist_base = playlist_base[:-4]
         safe_playlist = sanitize_playlist_name(playlist_base, album_dir.name)
         m3u_path = album_dir / f"{safe_playlist}.m3u"
-        with open(m3u_path, 'w', encoding='utf-8') as f:
-            f.write("#EXTM3U\n")
-            for p in audio_files:
-                _, duration, display, _ = meta_cache[p]
-                f.write(f"#EXTINF:{duration},{display}\n")
-                f.write(f"{p.name}\n")
-        set_file_permissions(m3u_path)
+        lines = ["#EXTM3U"]
+        for p in audio_files:
+            _, duration, display, _ = meta_cache[p]
+            lines.append(f"#EXTINF:{duration},{display}")
+            lines.append(p.name)
+        write_m3u(m3u_path, lines)
         return m3u_path
     except Exception as e:
         print(f"Warning: failed to rebuild album M3U in {album_dir}: {e}")
@@ -278,11 +319,7 @@ def create_bulk_playlist(
         m3u_path = m3u_dir / f"{safe_playlist}.m3u"
         if playlists_dir:
             playlists_dir.mkdir(parents=True, exist_ok=True)
-        with open(m3u_path, 'w', encoding='utf-8') as f:
-            f.write("#EXTM3U\n")
-            for file_path in playlist_files:
-                f.write(f"{file_path}\n")
-        set_file_permissions(m3u_path)
+        write_m3u(m3u_path, ["#EXTM3U", *playlist_files])
 
 
 def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playlists_dir: bool = False, sync_mode: str = "append", user_id: str | None = None, custom_subdir: str | None = None) -> Path | None:
@@ -555,11 +592,7 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
     if playlists_dir:
         playlists_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(m3u_path, 'w', encoding='utf-8') as f:
-        f.write("#EXTM3U\n")
-        for file_path in playlist_files:
-            f.write(f"{file_path}\n")
-    set_file_permissions(m3u_path)
+    write_m3u(m3u_path, ["#EXTM3U", *playlist_files])
 
     # Persist stale path count so the frontend can warn the user
     stale_count = len(stale_navidrome_rows)
@@ -670,15 +703,19 @@ def _append_to_physical_m3u(audio_file: Path, playlist_name: str, use_playlists_
     relative_path = _m3u_entry(audio_file, m3u_path.parent, user_id=user_id)
 
     try:
-        # Write header if new file; avoid duplicate entries if it already exists
-        is_new = not m3u_path.exists()
-        if not is_new:
-            existing = m3u_path.read_text(encoding="utf-8")
-            if relative_path in existing.splitlines():
-                return
-        with m3u_path.open("a", encoding="utf-8") as f:
-            if is_new:
-                f.write("#EXTM3U\n")
-            f.write(f"{relative_path}\n")
+        # Under the file's lock, so two first arrivals cannot both write the
+        # header or both pass the duplicate check, and a rebuild cannot land
+        # between the check and the append.
+        with m3u_lock(m3u_path):
+            # Write header if new file; avoid duplicate entries if it already exists
+            is_new = not m3u_path.exists()
+            if not is_new:
+                existing = m3u_path.read_text(encoding="utf-8")
+                if relative_path in existing.splitlines():
+                    return
+            with m3u_path.open("a", encoding="utf-8") as f:
+                if is_new:
+                    f.write("#EXTM3U\n")
+                f.write(f"{relative_path}\n")
     except Exception as e:
         print(f"Warning: could not update {m3u_path}: {e}")

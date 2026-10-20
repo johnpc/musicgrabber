@@ -14,21 +14,19 @@ from core.constants import (
 from core.notifications import send_notification
 from core.settings import get_setting, get_singles_dir, get_download_dir, get_playlists_dir
 from core.utils import (
-    sanitize_playlist_name, extract_artist_title, check_duplicate, set_file_permissions,
+    sanitize_playlist_name, extract_artist_title, check_duplicate,
 )
 from downloads.checks import (
     _find_downloaded_audio_or_raise, _note_blacklist_entry, _validate_audio_integrity,
 )
 from downloads.finish import TrackJob, UnwantedVersion, WrongRecording, _finish_track
 from downloads.jobs import _job_was_cancelled, _local_final_path, _update_job
-from downloads.m3u import _m3u_entry
+from downloads.m3u import _m3u_entry, write_m3u
 from downloads.media_servers import (
     _copy_to_auto_import, trigger_jellyfin_scan, trigger_navidrome_scan, trigger_plex_scan,
 )
 from downloads.naming import _output_stem, _playlist_album_tags, _playlist_stem
-from downloads.staging import (
-    _cleanup_temp_files, _clear_staging_dir, _make_staging_dir, _promote_from_staging,
-)
+from downloads.staging import _cleanup_temp_files, _clear_staging_dir, _make_staging_dir
 from downloads.ytdlp_command import (
     _build_ytdlp_download_cmd, _extract_source_format_from_info, _is_permission_error,
     _recover_from_ytdlp_postprocess_failure, _retry_ytdlp_without_thumbnail,
@@ -121,6 +119,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
 
         for video in videos:
             track_label = video.get("title", "Unknown")
+            staging = None  # this track's sandbox; cleared in the finally below
             try:
                 video_id = video["id"]
 
@@ -164,13 +163,13 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                     downloaded_files.append(_m3u_entry(existing_file, m3u_dir, user_id=user_id))
                     continue
 
-                # Create download directory
+                # Work out where the track will live. Nothing is created until it
+                # has been finished and placed.
                 if playlists_dir:
-                    artist_dir = playlist_track_dir
+                    track_dir = playlist_track_dir
                     safe_title = _playlist_stem(artist, title, video_id)
                 else:
-                    artist_dir = get_download_dir(artist, user_id=user_id)
-                    artist_dir.mkdir(parents=True, exist_ok=True)
+                    track_dir = get_download_dir(artist, user_id=user_id)
                     safe_title = _output_stem(artist, title, video_id, user_id=user_id)
                 # Own staging directory per track, so two playlists grabbing the
                 # same song at once don't fight over each other's temp files.
@@ -230,21 +229,15 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                         failed_tracks += 1
                         continue
 
-                # Out of the sandbox and into the library before anything downstream
-                # goes looking for it.
-                audio_file = _promote_from_staging(audio_file, artist_dir)
-                _clear_staging_dir(staging)
-
                 valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(audio_file)
                 if not valid_audio:
                     audio_file.unlink(missing_ok=True)
                     print(
                         f"Playlist track integrity failed for {video_id}, retrying once: {integrity_reason}"
                     )
-                    # The retry gets a fresh staging directory and is promoted out of
-                    # it like the first attempt. It used to download into the staging
-                    # directory just deleted above and then look for the result in
-                    # the library, so a corrupt playlist track could never recover.
+                    # The retry gets a fresh staging directory (the dodgy file went
+                    # with the old one) and is finished from it like the first attempt.
+                    _clear_staging_dir(staging)
                     staging = _make_staging_dir(f"{job_id}-{video_id}", user_id=user_id)
                     download_result, download_timed_out = _run_ytdlp_with_retries(
                         download_cmd,
@@ -254,14 +247,10 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                     try:
                         if download_timed_out or not download_result or download_result.returncode != 0:
                             raise Exception("retry download failed")
-                        audio_file = _promote_from_staging(
-                            _find_downloaded_audio_or_raise(staging, safe_title), artist_dir
-                        )
+                        audio_file = _find_downloaded_audio_or_raise(staging, safe_title)
                     except Exception:
                         failed_tracks += 1
                         continue
-                    finally:
-                        _clear_staging_dir(staging)
                     valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(audio_file)
                     if not valid_audio:
                         audio_file.unlink(missing_ok=True)
@@ -281,6 +270,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                     playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
                     playlists_dir=playlists_dir, pl_album=pl_album,
                     pl_album_artist=pl_album_artist, pl_compilation=pl_compilation,
+                    dest_dir=track_dir, stem=safe_title,
                     # One job row stands for the whole playlist.
                     reports_progress=False,
                 )
@@ -310,6 +300,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                 print(f"Playlist track failed: {track_label} - {track_error}")
                 failed_tracks += 1
             finally:
+                _clear_staging_dir(staging)
                 _update_job(
                     job_id,
                     completed_tracks=completed_tracks,
@@ -323,11 +314,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                 m3u_path = playlists_dir / f"{safe_playlist}.m3u"
             else:
                 m3u_path = get_singles_dir(user_id=user_id) / f"{safe_playlist}.m3u"
-            with open(m3u_path, 'w', encoding='utf-8') as f:
-                f.write("#EXTM3U\n")
-                for file_path in downloaded_files:
-                    f.write(f"{file_path}\n")
-            set_file_permissions(m3u_path)
+            write_m3u(m3u_path, ["#EXTM3U", *downloaded_files])
 
             configured_music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
             try:

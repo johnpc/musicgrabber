@@ -21,7 +21,7 @@ from core.constants import (
     AUDIO_EXTENSIONS, MAX_FILENAME_LENGTH, MUSIC_DIR,
     LIBRARY_SCAN_TTL_SECONDS, LIBRARY_SCAN_RETRY_SECONDS,
     MAX_FILENAME_BYTES, FILENAME_STEM_RESERVE_BYTES,
-    EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES,
+    EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES, EXCLUDED_SCAN_DIR_ROOT_ONLY,
 )
 from core.settings import get_singles_dir, get_albums_dir, get_download_dir, get_playlists_dir, get_trash_dir, get_setting
 from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE
@@ -71,15 +71,29 @@ _UNICODE_DASH_TRANSLATION = str.maketrans({
 })
 
 
+_CONTROL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f-\x9f]')
+
+
 def sanitize_filename(name: str) -> str:
-    """Remove/replace characters that are problematic in filenames"""
+    """Remove/replace characters that are problematic in filenames.
+
+    Returns an empty string for a name that is nothing but dots and whitespace,
+    so `.` and `..` can never reach a path join and walk out of the library.
+    Callers build paths with `base / sanitize_filename(x)`, which with an empty
+    component simply stays in `base`. Leading and trailing dots are left alone
+    on purpose: `R.E.M.` is a real folder, and so is `...And You Will Know Us`.
+    """
     name = name.translate(_UNICODE_DASH_TRANSLATION)
     name = re.sub(r'[<>:"/\\|?*]', '', name)
-    name = re.sub(r'\s+', ' ', name).strip()
+    name = re.sub(r'\s+', ' ', name)
+    name = _CONTROL_CHARS_RE.sub('', name).strip()
     name = name[:MAX_FILENAME_LENGTH]
     # NAME_MAX is a byte budget; a MAX_FILENAME_LENGTH-char multi-byte name can
     # still overflow it, so trim directory/standalone components to bytes too.
-    return truncate_to_bytes(name, MAX_FILENAME_BYTES)
+    name = truncate_to_bytes(name, MAX_FILENAME_BYTES)
+    if not name.strip(' .'):
+        return ""
+    return name
 
 
 def _fallback_name_from_url(value: str) -> str:
@@ -359,7 +373,7 @@ def extract_artist_title(full_title: str, channel: str) -> tuple[str, str]:
     return artist.strip() or "Unknown Artist", fallback_title
 
 
-def is_excluded_scan_dir(name: str) -> bool:
+def is_excluded_scan_dir(name: str, *, top_level: bool = True) -> bool:
     """True if a directory of this name should never be walked by a library scan.
 
     Deleted files do not always leave the building. Synology, QNAP and Windows
@@ -367,13 +381,18 @@ def is_excluded_scan_dir(name: str) -> bool:
     recursive walk happily counts last month's deletions as part of the library
     and, worse, offers to upgrade them.
 
-    Matches on the bare directory name, case-insensitively, at any depth.
+    Matches on the bare directory name, case-insensitively. The NAS bins sit at
+    the top of the share and nowhere else, so the plain names (`Recycler`,
+    `lost+found`, `#recycle` and friends) only count when `top_level` is true;
+    otherwise ZZ Top's *Recycler* would vanish from `Albums/ZZ Top/`. Dot-names,
+    the staging folder and Synology's `@eaDir` (which turns up in every folder)
+    match at any depth. A caller with no idea of depth gets the cautious answer.
     """
     if not name:
         return False
     lowered = name.strip().lower()
     if lowered in EXCLUDED_SCAN_DIR_NAMES:
-        return True
+        return top_level or lowered not in EXCLUDED_SCAN_DIR_ROOT_ONLY
     return lowered.startswith(EXCLUDED_SCAN_DIR_PREFIXES)
 
 
@@ -384,12 +403,22 @@ def path_has_excluded_scan_dir(path: Path, root: Path | None = None) -> bool:
     that legitimately lives under, say, /volume1/#recycle-archive/Music is not
     excluded on the strength of its parents. Nobody should do that. Somebody
     will.
+
+    Depth matters (see `is_excluded_scan_dir`). Below a root, or for a relative
+    path (which the library index passes, already root-relative), the first
+    component is the top level. An absolute path with no root gives no clue where
+    the top is, so every component is judged as if it were.
     """
+    top_known = root is not None or not path.is_absolute()
     try:
         relative = path.relative_to(root) if root else path
     except ValueError:
         relative = path
-    return any(is_excluded_scan_dir(part) for part in relative.parts)
+        top_known = not path.is_absolute()
+    return any(
+        is_excluded_scan_dir(part, top_level=(i == 0 or not top_known))
+        for i, part in enumerate(relative.parts)
+    )
 
 
 class LibraryFile(NamedTuple):
@@ -448,7 +477,7 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
                         if entry.is_symlink():
                             continue
                         if entry.is_dir(follow_symlinks=False):
-                            if not is_excluded_scan_dir(entry.name):
+                            if not is_excluded_scan_dir(entry.name, top_level=(current == root)):
                                 queue.append(Path(entry.path))
                             continue
                         if os.path.splitext(entry.name)[1].lower() not in exts:
@@ -747,43 +776,83 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
         return None
 
 
-def move_to_trash(file_path: Path, user_id: str | None = None) -> Path | None:
+def prune_empty_parents(start: Path, stop_at: Path) -> None:
+    """Remove `start` and each parent above it while empty, never `stop_at` or beyond.
+
+    Containment is judged by path components, so `/music-flac/x` is not inside
+    `/music`. Stops at the first folder that still has something in it.
+    """
+    stop_at = Path(stop_at)
+    parent = Path(start)
+    while parent != stop_at and parent.is_relative_to(stop_at):
+        try:
+            if parent.exists():
+                if any(parent.iterdir()):
+                    break
+                parent.rmdir()
+        except OSError:
+            break
+        parent = parent.parent
+
+
+def _first_free_bin_slot(dest: Path, with_sidecar: bool) -> Path:
+    """`dest`, or `Name (2).ext`, `Name (3).ext` and so on until nothing is in the way.
+
+    The bin exists so that nothing is lost, so a second binned copy of the same
+    track must not flatten the first. When a .lrc is travelling too, its slot
+    has to be free as well, or the sidecar would overwrite an older one.
+    """
+    def taken(path: Path) -> bool:
+        return path.exists() or path.is_symlink()
+
+    candidate = dest
+    n = 2
+    while taken(candidate) or (with_sidecar and taken(candidate.with_suffix(".lrc"))):
+        candidate = dest.with_name(f"{dest.stem} ({n}){dest.suffix}")
+        n += 1
+    return candidate
+
+
+def move_to_trash(file_path: Path, user_id: str | None = None, as_path: Path | None = None) -> Path | None:
     """Move a file to the trash directory, preserving its relative path.
 
     Returns the trash path on success, None on failure. Also moves the
-    matching .lrc sidecar if one exists.
+    matching .lrc sidecar if one exists. If the bin already holds a file of that
+    name it is kept and the newcomer becomes `Title (2).opus`.
+
+    `as_path` is for a file that never reached the library, such as a download
+    rejected while still in staging: it is binned where it would have lived, so
+    Restore puts it back at its library path rather than in a staging folder.
+    Only the bin position comes from `as_path`; the file, its sidecar and the
+    empty-folder tidy-up are all about the real `file_path`.
     """
     try:
         music_dir = Path(get_setting("music_dir", str(Path(os.getenv("MUSIC_DIR", "/music"))), user_id=user_id))
         trash_dir = get_trash_dir(user_id=user_id)
-        rel = file_path.relative_to(music_dir)
-        dest = trash_dir / rel
+        rel = (as_path or file_path).relative_to(music_dir)
+        lrc = file_path.with_suffix(".lrc")
+        has_lrc = lrc.exists()
+        dest = _first_free_bin_slot(trash_dir / rel, has_lrc)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(file_path), str(dest))
         set_file_permissions(dest)
 
         # Drag the lyrics along for the ride
-        lrc = file_path.with_suffix(".lrc")
-        if lrc.exists():
+        if has_lrc:
             lrc_dest = dest.with_suffix(".lrc")
             shutil.move(str(lrc), str(lrc_dest))
             set_file_permissions(lrc_dest)
 
         # Tidy up empty parent directories back to music_dir
-        parent = file_path.parent
-        while parent != music_dir and str(parent).startswith(str(music_dir)):
-            try:
-                if parent.exists() and not any(parent.iterdir()):
-                    parent.rmdir()
-            except OSError:
-                break
-            parent = parent.parent
+        prune_empty_parents(file_path.parent, music_dir)
 
         # The bin sits under /data, outside every library root, so the index
         # reads this as a departure rather than a rename. It works that out for
-        # itself; we just tell it both ends of the journey.
-        from library.library_index import move_file
-        move_file(file_path, dest)
+        # itself; we just tell it both ends of the journey. A file that was
+        # never in the library has no row to depart.
+        if not as_path:
+            from library.library_index import move_file
+            move_file(file_path, dest)
 
         return dest
     except Exception as e:
@@ -791,36 +860,40 @@ def move_to_trash(file_path: Path, user_id: str | None = None) -> Path | None:
         return None
 
 
+def trash_restore_target(trash_path: Path, user_id: str | None = None) -> Path:
+    """Where a binned file would go back to. Raises ValueError if it is not in the bin."""
+    trash_dir = get_trash_dir(user_id=user_id)
+    music_dir = Path(get_setting("music_dir", str(Path(os.getenv("MUSIC_DIR", "/music"))), user_id=user_id))
+    return music_dir / trash_path.relative_to(trash_dir)
+
+
 def restore_from_trash(trash_path: Path, user_id: str | None = None) -> Path | None:
     """Restore a file from trash back to its original library location.
 
-    Returns the restored path on success, None on failure.
+    Returns the restored path on success, None on failure. Never overwrites:
+    if something already sits at the original path (a fresh download of the same
+    track, say) it is left alone and this returns None. Callers that want to tell
+    the user why can check `trash_restore_target(...).exists()` first.
     """
     try:
         trash_dir = get_trash_dir(user_id=user_id)
-        music_dir = Path(get_setting("music_dir", str(Path(os.getenv("MUSIC_DIR", "/music"))), user_id=user_id))
-        rel = trash_path.relative_to(trash_dir)
-        dest = music_dir / rel
+        dest = trash_restore_target(trash_path, user_id=user_id)
+        if dest.exists() or dest.is_symlink():
+            print(f"[trash] Not restoring {trash_path}: {dest} is already occupied")
+            return None
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(trash_path), str(dest))
         set_file_permissions(dest)
 
-        # Restore lyrics sidecar too
+        # Restore lyrics sidecar too, unless a newer one has taken its place
         lrc_trash = trash_path.with_suffix(".lrc")
-        if lrc_trash.exists():
-            lrc_dest = dest.with_suffix(".lrc")
+        lrc_dest = dest.with_suffix(".lrc")
+        if lrc_trash.exists() and not lrc_dest.exists():
             shutil.move(str(lrc_trash), str(lrc_dest))
             set_file_permissions(lrc_dest)
 
         # Tidy up empty trash subdirectories
-        parent = trash_path.parent
-        while parent != trash_dir and str(parent).startswith(str(trash_dir)):
-            try:
-                if parent.exists() and not any(parent.iterdir()):
-                    parent.rmdir()
-            except OSError:
-                break
-            parent = parent.parent
+        prune_empty_parents(trash_path.parent, trash_dir)
 
         # And back the other way: an arrival, so the index reads the file once
         # here rather than leaving the next upgrade scan to rediscover it.
@@ -889,7 +962,7 @@ def set_file_permissions(file_path: Path):
     try:
         music_root = Path(get_setting("music_dir", str(Path(os.getenv("MUSIC_DIR", "/music")))))
         parent = file_path.parent if file_path.is_file() else file_path
-        while parent != music_root and str(parent).startswith(str(music_root)):
+        while parent != music_root and parent.is_relative_to(music_root):
             os.chmod(parent, dir_mode)
             parent = parent.parent
     except OSError:

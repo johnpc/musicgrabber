@@ -199,10 +199,11 @@ class TestTrashIsolation:
         # Neither may sit inside the other, or listing one would walk the other.
         assert alice not in bob.parents and bob not in alice.parents
 
-    def test_single_user_mode_keeps_the_shared_root(self):
-        """No user_id means one account, so there is nobody to hide from."""
+    def test_single_user_mode_gets_a_named_shared_bin(self):
+        """No user_id means one account, or the API key. Never TRASH_ROOT itself,
+        which holds every other account's bin as a subfolder."""
         from core.settings import get_trash_dir, TRASH_ROOT
-        assert get_trash_dir(user_id=None) == TRASH_ROOT
+        assert get_trash_dir(user_id=None) == TRASH_ROOT / "_shared"
 
     def test_move_merges_files_without_nesting_directories(self, tmp_path):
         from core.settings import _move_trash_files

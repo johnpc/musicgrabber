@@ -7,6 +7,7 @@ Per-user settings layer sits between env vars and global DB values.
 
 import contextlib
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -431,6 +432,18 @@ def get_playlists_dir(user_id: str | None = None) -> Path | None:
 
 TRASH_ROOT = DB_PATH.parent / ".trash"
 
+# The bin for requests with no account behind them: single-user mode, and the
+# API key in multi-user mode. Named, so that no identity ever resolves to
+# TRASH_ROOT itself (which holds everyone else's bins as subfolders).
+SHARED_TRASH_NAME = "_shared"
+
+# Dropped in TRASH_ROOT while the install is single-user, so a later second
+# account can tell "the old single-user bin" from "the API key's bin".
+_TRASH_SINGLE_USER_MARKER = ".single-user-bin"
+
+# User ids are the first eight hex digits of a uuid.
+_USER_ID_SHAPE = re.compile(r"^[0-9a-f]{8}$")
+
 
 def get_trash_dir(user_id: str | None = None) -> Path:
     """Get the trash directory for a user.
@@ -441,13 +454,14 @@ def get_trash_dir(user_id: str | None = None) -> Path:
     Each account gets its own bin. It used to be one shared heap, which meant
     anyone with an account could browse, play, restore or permanently delete
     somebody else's deleted music; restoring was the really cheeky one, since it
-    dropped their file into your library. In single-user mode there is no
-    user_id and no one to hide from, so the root itself is used, exactly as
-    before. migrate_trash_to_per_user() sorts out installs that grew a second
-    account after the fact.
+    dropped their file into your library. Single-user mode and the API key have
+    no user_id, so they share `_shared`. It is deliberately not TRASH_ROOT: that
+    folder holds every account's bin, and the API key emptying it would empty
+    all of them. migrate_trash_to_per_user() sorts out installs that predate
+    this, or that grew a second account after the fact.
     """
     if not user_id:
-        return TRASH_ROOT
+        return TRASH_ROOT / SHARED_TRASH_NAME
     return TRASH_ROOT / str(user_id)
 
 
@@ -480,23 +494,51 @@ def _move_trash_files(src: Path, dst: Path) -> int:
     return moved
 
 
+def _move_trash_entries(entries: list[Path], dst: Path, *, strip_top: bool = False) -> int:
+    """Move top-level bin entries (folders or loose files) into dst. Returns files moved.
+
+    A loose `Singles/` keeps its name, because the path below the bin root is
+    what Restore maps back into the library. A folder that was only ever a bin
+    (a user's, or `_shared`) is `strip_top`: its contents move, its name does not.
+    """
+    total = 0
+    for child in entries:
+        if child.is_dir():
+            total += _move_trash_files(child, dst if strip_top else dst / child.name)
+            with contextlib.suppress(OSError):
+                child.rmdir()
+        elif child.is_file():
+            target = dst / child.name
+            if not target.exists():
+                dst.mkdir(parents=True, exist_ok=True)
+                with contextlib.suppress(OSError):
+                    shutil.move(str(child), str(target))
+                    total += 1
+    return total
+
+
 def migrate_trash_to_per_user() -> None:
     """Reshape the trash bin to match how many accounts the install has.
 
-    The bin used to be one shared pile. Now it is per-account, which leaves two
-    installs needing a nudge, both idempotent and both cheap enough to run at
+    The bin used to be one shared pile, and before that the no-account identity
+    used TRASH_ROOT itself. Now every identity has a named folder under it, which
+    leaves installs needing a nudge, all idempotent and cheap enough to run at
     every boot:
 
-    * grew a second account: loose files at the root predate the split and have
+    * single-user: loose entries at the root predate the `_shared` folder, and
+      any per-account folders are left over from a time with more accounts. All
+      of it goes into `_shared`, which is where single-user requests look.
+    * grew a second account: loose entries at the root predate the split and have
       no owner recorded anywhere, so they go to the first admin. The alternative
       is leaving them on disk but invisible to every single user, which looks
-      exactly like MusicGrabber ate them.
-    * shrank back to one account: single-user mode has no user_id, so a bin
-      tucked under one would be unreachable and restore paths would sprout a
-      stray ID folder. Flatten it back to the root.
+      exactly like MusicGrabber ate them. The same goes for `_shared` if this
+      install was single-user at its last boot (see the marker file); otherwise
+      `_shared` is the API key's bin and is left well alone.
+
+    Per-account bins are told apart from artist folders by id: a folder named
+    for a known account is theirs, and anything shaped like an id (eight hex
+    digits) belongs to somebody, so is not touched either.
     """
-    if not TRASH_ROOT.exists():
-        return
     try:
         with db_conn() as conn:
             # Every account, active or not, deliberately: middleware decides
@@ -510,16 +552,33 @@ def migrate_trash_to_per_user() -> None:
         return
 
     user_ids = {str(row[0]) for row in users}
+    shared = TRASH_ROOT / SHARED_TRASH_NAME
+    marker = TRASH_ROOT / _TRASH_SINGLE_USER_MARKER
+
+    def loose_entries() -> list[Path]:
+        if not TRASH_ROOT.exists():
+            return []
+        return sorted(
+            child for child in TRASH_ROOT.iterdir()
+            if child.name not in user_ids
+            and child.name not in (SHARED_TRASH_NAME, _TRASH_SINGLE_USER_MARKER)
+            and not _USER_ID_SHAPE.match(child.name)
+        )
 
     if len(users) <= 1:
         # Single-user mode: everything belongs to the one account anyway.
-        for child in TRASH_ROOT.iterdir():
-            if child.is_dir() and child.name in user_ids:
-                moved = _move_trash_files(child, TRASH_ROOT)
-                with contextlib.suppress(OSError):
-                    child.rmdir()
-                if moved:
-                    print(f"[trash] Flattened {moved} file(s) back to the shared bin")
+        if TRASH_ROOT.exists():
+            moved = _move_trash_entries(
+                [child for child in sorted(TRASH_ROOT.iterdir()) if child.is_dir() and child.name in user_ids],
+                shared,
+                strip_top=True,
+            )
+            moved += _move_trash_entries(loose_entries(), shared)
+            if moved:
+                print(f"[trash] Moved {moved} file(s) into the shared bin")
+        with contextlib.suppress(OSError):
+            TRASH_ROOT.mkdir(parents=True, exist_ok=True)
+            marker.touch()
         return
 
     # Prefer an admin who can actually log in to come and collect them.
@@ -528,27 +587,15 @@ def migrate_trash_to_per_user() -> None:
     if not admin_id:
         return
     admin_dir = TRASH_ROOT / admin_id
-    orphans = [
-        child for child in TRASH_ROOT.iterdir()
-        if child.name not in user_ids and not child.name.startswith(".")
-    ]
-    if not orphans:
-        return
-    admin_dir.mkdir(parents=True, exist_ok=True)
-    total = 0
-    for child in orphans:
-        if child.is_dir():
-            total += _move_trash_files(child, admin_dir)
-            with contextlib.suppress(OSError):
-                child.rmdir()
-        elif child.is_file():
-            target = admin_dir / child.name
-            if not target.exists():
-                with contextlib.suppress(OSError):
-                    shutil.move(str(child), str(target))
-                    total += 1
+    was_single_user = marker.exists()
+    total = _move_trash_entries(loose_entries(), admin_dir)
+    if was_single_user and shared.is_dir():
+        total += _move_trash_entries([shared], admin_dir, strip_top=True)
     if total:
         print(f"[trash] Moved {total} unowned file(s) into the admin's bin")
+    if was_single_user:
+        with contextlib.suppress(OSError):
+            marker.unlink()
 
 
 def get_albums_dir(user_id: str | None = None) -> Path:

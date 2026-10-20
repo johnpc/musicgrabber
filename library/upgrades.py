@@ -20,6 +20,7 @@ Ground rules (see docs/upgrades-design.md):
 - Albums are deliberately out of scope; we only walk Singles + playlist folders.
 """
 
+import os
 import sqlite3
 import threading
 import time
@@ -31,6 +32,7 @@ from library import library_index
 import sources
 from library.audio_probe import probe_file
 from core.constants import (
+    MUSIC_DIR,
     UPGRADE_SCAN_INTERVAL_HOURS,
     UPGRADE_SCAN_WRITE_BATCH,
     UPGRADE_SEARCH_TTL_SECONDS,
@@ -720,6 +722,23 @@ def _quarantine_dir() -> Path:
     return d
 
 
+def _quarantine_path_for(name: str) -> Path:
+    """Where a file called `name` goes in quarantine: stamped, and never onto an earlier arrival.
+
+    The stamp is per second, so two same-named files bumped in one second would
+    otherwise land on each other and shutil.move would quietly pick a winner.
+    """
+    from datetime import datetime
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    folder = _quarantine_dir()
+    candidate = folder / f"{stamp}__{name}"
+    n = 2
+    while candidate.exists():
+        candidate = folder / f"{stamp}_{n}__{name}"
+        n += 1
+    return candidate
+
+
 def _fpcalc_raw(path: Path) -> tuple[float, list[int]] | None:
     """(duration, raw Chromaprint fingerprint ints) for a file, or None."""
     import json
@@ -826,30 +845,97 @@ def _download_candidate_to_staging(user_id: str | None, row, staging_dir: Path) 
     return None, job_id
 
 
+def _m3u_files_to_check(user_id: str | None, track: Path) -> list[Path]:
+    """The M3Us that can point at a library file, found without walking the library.
+
+    They live in the Playlists folder (anywhere under it, as the playlist editor
+    sees it, unless it is the music root itself, where only the top level counts),
+    at the top of Singles, in any watched playlist's custom folder, and beside the
+    track (album M3Us sit in their album folder).
+    """
+    from core.settings import resolve_custom_subdir
+
+    music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+    found: dict[str, Path] = {}
+
+    def _add(folder: Path | None, recursive: bool = False) -> None:
+        if not folder or not folder.is_dir():
+            return
+        if recursive:
+            for dirpath, _dirs, names in os.walk(folder):
+                for name in names:
+                    if name.lower().endswith(".m3u"):
+                        found.setdefault(os.path.normpath(os.path.join(dirpath, name)), Path(dirpath) / name)
+        else:
+            for m3u in folder.glob("*.m3u"):
+                found.setdefault(os.path.normpath(m3u), m3u)
+
+    playlists_dir = get_playlists_dir(user_id)
+    _add(playlists_dir, recursive=bool(playlists_dir) and os.path.normpath(playlists_dir) != os.path.normpath(music_dir))
+    _add(get_singles_dir(user_id))
+    _add(track.parent)
+    try:
+        with db_conn() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT custom_subdir, user_id FROM watched_playlists "
+                "WHERE custom_subdir IS NOT NULL AND custom_subdir != '' "
+                "AND (user_id IS ? OR user_id IS NULL)",
+                (user_id,),
+            ).fetchall()
+        for custom_subdir, owner in rows:
+            try:
+                _add(resolve_custom_subdir(custom_subdir, user_id=owner))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return [m for m in found.values() if m.is_file() and not m.is_symlink()]
+
+
 def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> None:
-    """Best-effort: rewrite playlist .m3u entries when an upgrade changed the file's name."""
+    """Best-effort: repoint playlist entries at an upgraded file whose name changed.
+
+    Only a line that actually resolves to old_path is touched, and only its
+    filename part, so `Home.mp3` in somebody else's folder and `The Home.mp3`
+    are left alone and relative stays relative. The rest of the file goes back
+    byte for byte (encoding, BOM, line endings), via a temp file and a rename.
+    """
     if old_path.name == new_path.name:
         return
     try:
-        roots = []
-        pl = get_playlists_dir(user_id)
-        if pl:
-            roots.append(pl)
-        roots.append(get_singles_dir(user_id).parent)  # music root
-        seen = set()
-        for root in roots:
-            if not root or not root.exists():
+        from urllib.parse import quote, unquote
+        from downloads.m3u import m3u_lock
+        from library.playlist_files import resolve_entry, _atomic_write
+
+        music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+        target = os.path.normpath(old_path)
+        for m3u in _m3u_files_to_check(user_id, old_path):
+            try:
+                with m3u_lock(m3u):
+                    raw = m3u.read_bytes()
+                    text = raw.decode("utf-8", errors="surrogateescape")
+                    lines = text.splitlines(keepends=True)
+                    changed = False
+                    for i, line in enumerate(lines):
+                        body = line.rstrip("\r\n")
+                        stripped = body.strip()
+                        if not stripped or stripped.startswith("#"):
+                            continue
+                        path, _state = resolve_entry(stripped, m3u.parent, music_dir)
+                        if path is None or os.path.normpath(path) != target:
+                            continue
+                        is_url = "://" in stripped
+                        cut = max(body.rfind("/"), body.rfind("\\")) + 1
+                        tail = body[cut:]
+                        if (unquote(tail.strip()) if is_url else tail.strip()) != old_path.name:
+                            continue  # resolved through a form we will not guess at
+                        new_tail = quote(new_path.name) if is_url else new_path.name
+                        lines[i] = body[:cut] + new_tail + line[len(body):]
+                        changed = True
+                    if changed:
+                        _atomic_write(m3u, "".join(lines).encode("utf-8", errors="surrogateescape"))
+            except Exception:
                 continue
-            for m3u in root.rglob("*.m3u"):
-                if m3u in seen:
-                    continue
-                seen.add(m3u)
-                try:
-                    text = m3u.read_text(encoding="utf-8", errors="ignore")
-                    if old_path.name in text:
-                        m3u.write_text(text.replace(old_path.name, new_path.name), encoding="utf-8")
-                except OSError:
-                    continue
     except Exception:
         pass
 
@@ -977,9 +1063,16 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
         # 3) All gates passed. Quarantine the old file, swap the new one into its place.
         new_path = current.with_suffix(staged.suffix)
         import shutil
-        from datetime import datetime
-        stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        quarantined = _quarantine_dir() / f"{stamp}__{current.name}"
+        # A format change lands beside the old file under a new extension. If
+        # something already sits there (a FLAC from Lidarr next to the MP3, say)
+        # the move would overwrite it unquarantined, so refuse before touching anything.
+        if new_path != current and os.path.lexists(new_path) and not (
+            os.path.exists(new_path) and os.path.samefile(new_path, current)
+        ):
+            return {"status": "error",
+                    "reason": f"{new_path.name} already exists beside the original; "
+                              f"swap aborted, nothing was changed"}
+        quarantined = _quarantine_path_for(current.name)
         shutil.move(str(current), str(quarantined))
         try:
             shutil.move(str(staged), str(new_path))
@@ -1266,15 +1359,13 @@ def restore_from_quarantine(user_id: str | None, entry_id: int, is_admin: bool =
         return {"status": "error", "reason": "Quarantined file no longer exists on disk"}
 
     import shutil
-    from datetime import datetime
 
     # Whatever the upgrade put in its place gets bumped into quarantine itself
     # (a format-changing upgrade, e.g. mp3 -> flac, means this is a different
     # file from "original" below, so it needs clearing out of the way either way).
     bumped_path = None
     if replaced_by.exists():
-        stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        bumped_path = _quarantine_dir() / f"{stamp}__{replaced_by.name}"
+        bumped_path = _quarantine_path_for(replaced_by.name)
         shutil.move(str(replaced_by), str(bumped_path))
 
     if original != replaced_by and original.exists():

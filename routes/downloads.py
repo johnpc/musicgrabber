@@ -11,9 +11,10 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
+from core.constants import MUSIC_DIR
 from core.db import db_conn, upsert_album_track_lock
 from core.models import DownloadRequest
-from core.settings import get_albums_dir
+from core.settings import get_albums_dir, get_setting
 from core.utils import hash_track, sanitize_filename, spawn_daemon_thread
 from downloads.acquisition_cycle import process_acquisition_cycle
 from downloads.worker_playlist import process_playlist_download
@@ -107,7 +108,19 @@ def download(body: DownloadRequest, http_request: Request):
             route_artist = album_artist or (artist or "").strip()
             if not route_artist:
                 raise HTTPException(status_code=400, detail="album_artist (or artist) is required for album routing")
-            override_dir = str(get_albums_dir(user_id=user_id) / sanitize_filename(route_artist) / sanitize_filename(album_name))
+            safe_artist = sanitize_filename(route_artist)
+            safe_album = sanitize_filename(album_name)
+            if not safe_artist or not safe_album:
+                raise HTTPException(status_code=400, detail="album_artist and album_name need to be more than dots and whitespace")
+            override_path = get_albums_dir(user_id=user_id) / safe_artist / safe_album
+            # Belt and braces: whatever the names did to it, the folder must still
+            # resolve to somewhere inside this user's music root.
+            music_root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)).resolve()
+            try:
+                override_path.resolve().relative_to(music_root)
+            except (ValueError, OSError):
+                raise HTTPException(status_code=400, detail="Album folder falls outside the music library")
+            override_dir = str(override_path)
             # album_name is the folder picked in "Add to album...", which may be
             # "Album (2004)". The year belongs on the folder, not in the ALBUM tag:
             # take the name from the sidecar, or drop a Lidarr-style year without one.

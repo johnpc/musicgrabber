@@ -27,6 +27,24 @@ const RELEASE_NOTES = {
                     "Watch Mismatches lets you listen to the copy that came down, then Restore it if it's right or Retry for another if it isn't. That replaces Force Download, which had been answering every press with an error since April. Sorry about that one.",
                 ]
             },
+            {
+                heading: "Kinder to your files",
+                items: [
+                    "Downloads now do all their converting, checking and tagging out of sight, and only land in your library once they've passed everything. A download that fails or gets rejected leaves nothing behind: no half-finished file, no empty folder.",
+                    "Retrying an album track, or adding one to an album you already have, puts the old copy in the Trash instead of quietly overwriting it. The Trash itself never overwrites either, and Restore won't replace a file that's back where it used to be.",
+                    "Your reject keywords and Reject Live Versions now actually work on single tracks and playlists. They'd been checking the song against itself. It agreed.",
+                    "Upgrading a track no longer scrambles other playlists that happen to have a song with the same filename.",
+                    "Delete and Edit Tags only ever touch the file MusicGrabber downloaded. If it's moved, they say so rather than going looking for something with the same name.",
+                ]
+            },
+            {
+                heading: "Less fidgeting",
+                items: [
+                    "Watched playlist and artist panels stay open while things refresh, instead of slamming shut every two seconds.",
+                    "The Queue only redraws the cards that changed, so you can copy an error message off a failed download without it vanishing under your cursor. It's lighter on your NAS while it's at it.",
+                    "ZZ Top's Recycler shows up in your library again. It had been mistaken for a recycle bin.",
+                ]
+            },
         ]
     },
     "4.3.1": {

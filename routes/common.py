@@ -7,7 +7,9 @@ requested job against how its source identifies results, showing a job's
 conversion intent, and the MIME types audio is served with. No routes here.
 """
 
-from fastapi import Request
+from pathlib import Path
+
+from fastapi import HTTPException, Request
 
 from core.constants import ROOT_PATH
 from core.settings import get_setting_bool
@@ -43,6 +45,27 @@ def _job_source_url(source_id: str, *, video_id: str | None = None, source_url: 
     if not source_url:
         raise ValueError(f"{registered.label} {what} requires source_url")
     return validate_source_url(source_id, source_url)
+
+
+def bin_library_file(path: Path, user_id: str | None) -> list[str]:
+    """Move a vetted library file (and its lyrics) to the Trash. Returns the names binned.
+
+    The caller vets `path` first (authoritative_audio_file). If the bin cannot take
+    it, this is a 500 and the file stays exactly where it is: "moved to Trash" must
+    never quietly turn into "gone".
+    """
+    from core.utils import move_to_trash
+    trash_path = move_to_trash(path, user_id=user_id)
+    if not trash_path:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not move the file to the Trash, so it has been left where it is",
+        )
+    names = [path.name]
+    lrc_trash = trash_path.with_suffix(".lrc")
+    if lrc_trash.exists():
+        names.append(lrc_trash.name)
+    return names
 
 
 def _request_root_path(request: Request | None = None) -> str:

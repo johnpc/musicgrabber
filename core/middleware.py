@@ -3,6 +3,7 @@ MusicGrabber - Authentication & Rate Limiting Middleware
 """
 
 import hmac
+import ipaddress
 import time
 import threading
 from collections import defaultdict
@@ -17,6 +18,7 @@ from core.constants import (
     HTTPS_ONLY,
     RATE_LIMIT_REQUESTS,
     RATE_LIMIT_WINDOW,
+    TRUSTED_PROXIES,
 )
 from core.settings import get_setting
 
@@ -26,8 +28,27 @@ _rate_limit_store: dict[str, list[float]] = defaultdict(list)
 _rate_limit_lock = threading.Lock()
 _rate_limit_last_cleanup = 0.0
 
-# Only trust X-Forwarded-For from these direct connection IPs (i.e. reverse proxies on localhost)
-_TRUSTED_PROXY_IPS = {"127.0.0.1", "::1"}
+
+def _parse_trusted_proxies(raw: str) -> list:
+    """Turn "10.0.0.5, 172.18.0.0/16" into networks. Bad entries are logged and skipped."""
+    networks = []
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            print(f"[middleware] Ignoring invalid TRUSTED_PROXIES entry {entry!r}")
+    return networks
+
+
+# Only trust X-Forwarded-For / X-Forwarded-Proto from these direct connections
+# (i.e. reverse proxies). Defaults to localhost; set TRUSTED_PROXIES for a proxy
+# in another container.
+_TRUSTED_PROXY_NETWORKS = (
+    _parse_trusted_proxies(TRUSTED_PROXIES) or _parse_trusted_proxies("127.0.0.1,::1")
+)
 
 # Users-exist cache (avoid a DB hit on every single request)
 _users_exist_cache: bool | None = None
@@ -35,15 +56,43 @@ _users_exist_cache_time: float = 0.0
 _USERS_EXIST_CACHE_TTL = 30.0  # seconds
 
 
+def _parse_ip(host: str | None):
+    """An ipaddress object for `host`, or None if it is not an IP at all."""
+    try:
+        addr = ipaddress.ip_address((host or "").strip())
+    except ValueError:
+        return None
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr
+
+
+def _is_trusted_proxy(host: str | None) -> bool:
+    addr = _parse_ip(host)
+    return addr is not None and any(addr in net for net in _TRUSTED_PROXY_NETWORKS)
+
+
 def _get_client_ip(request: Request) -> str:
     """Get client IP. Only trusts X-Forwarded-For when the direct connection is from a
-    known local reverse proxy - prevents external clients spoofing the header to bypass
-    rate limiting."""
+    trusted reverse proxy (TRUSTED_PROXIES) - prevents external clients spoofing the
+    header to bypass rate limiting or the login lockout.
+
+    Reads the header from the right, skipping trusted proxies: a proxy that appends
+    to whatever the client sent (nginx's $proxy_add_x_forwarded_for) leaves the
+    client's own claim on the left, where it is worth exactly nothing."""
     direct_ip = request.client.host if request.client else None
-    if direct_ip in _TRUSTED_PROXY_IPS:
+    if _is_trusted_proxy(direct_ip):
         forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
+        hops = [h.strip() for h in (forwarded or "").split(",") if h.strip()]
+        for hop in reversed(hops):
+            if _is_trusted_proxy(hop):
+                continue
+            if _parse_ip(hop) is not None:
+                return hop
+            break
+        else:
+            if hops and _parse_ip(hops[0]) is not None:
+                return hops[0]
     return direct_ip or "unknown"
 
 
@@ -51,7 +100,7 @@ def _is_https_request(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
     direct_ip = request.client.host if request.client else None
-    if direct_ip in _TRUSTED_PROXY_IPS:
+    if _is_trusted_proxy(direct_ip):
         forwarded_proto = request.headers.get("x-forwarded-proto", "")
         if forwarded_proto:
             return forwarded_proto.split(",")[0].strip().lower() == "https"

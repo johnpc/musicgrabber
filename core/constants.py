@@ -229,7 +229,7 @@ AUDIO_EXTENSIONS = ['.flac', '.opus', '.m4a', '.webm', '.mp3', '.ogg']
 # operating systems love to drop a hidden bin inside the very share you asked
 # them to look after, so a deleted album can sit in @Recycle for weeks looking
 # for all the world like it is still in the library. Matched case-insensitively
-# on the directory name alone, at any depth.
+# on the directory name alone, at any depth (bar the root-only names below).
 #
 # Also covers macOS/Windows metadata dumps, and the fseventsd/Spotlight caches
 # that make a Time Machine volume take a fortnight to scan.
@@ -257,6 +257,21 @@ EXCLUDED_SCAN_DIR_NAMES = frozenset({
 # Per-UID Linux trash folders are `.Trash-1000`, `.Trash-1001`, and so on, so an
 # exact-name set can never catch the lot. Prefix-matched, case-insensitively.
 EXCLUDED_SCAN_DIR_PREFIXES = ('.trash-',)
+
+# The plain, un-dotted names above are bins that NAS firmware puts at the top of
+# a share, and only there. Anywhere deeper they are far more likely to be a
+# band's album (ZZ Top's Recycler, say), so they are matched at the top level
+# only. The dot-names, the staging folder and @eaDir (Synology drops one in every
+# folder it indexes) are still matched at any depth.
+EXCLUDED_SCAN_DIR_ROOT_ONLY = frozenset({
+    '@recycle',
+    '@recycle.bin',
+    '#recycle',
+    '$recycle.bin',
+    'recycler',
+    'system volume information',
+    'lost+found',
+})
 
 # Each download gets its own directory under {music_dir}/.mg_staging/ to work in.
 # yt-dlp writes its .part, .webp and final files there, and only the finished
@@ -295,6 +310,10 @@ STREAM_TOKEN_TTL_SECONDS = int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "3600"))
 # Transport security
 HTTPS_ONLY = os.getenv("HTTPS_ONLY", "false").lower() == "true"
 HSTS_MAX_AGE = int(os.getenv("HSTS_MAX_AGE", "31536000"))
+# Reverse proxies whose X-Forwarded-For and X-Forwarded-Proto we believe: a comma
+# separated list of IPs and/or CIDRs, e.g. "172.18.0.0/16,10.0.0.5". Parsed (and
+# any malformed entry grumbled about and skipped) in core/middleware.py.
+TRUSTED_PROXIES = os.getenv("TRUSTED_PROXIES", "") or "127.0.0.1,::1"
 ALLOW_API_KEY_QUERY_PARAM = os.getenv("ALLOW_API_KEY_QUERY_PARAM", "false").lower() == "true"
 
 # Configuration from environment - structural paths

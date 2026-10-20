@@ -10,6 +10,9 @@ guess. Now each worker does only what is genuinely its own (getting the
 bytes, and deciding what to try next when they are wrong) and hands the rest
 to _finish_track, so a check added here applies to every download.
 _complete_single_job then ends the job.
+
+Everything _finish_track does, it does to a file in staging. The library is
+touched exactly once, at the very end, by place_in_library.
 """
 
 import json
@@ -23,18 +26,19 @@ from core.settings import (
     get_setting, get_setting_bool, get_setting_int, get_download_dir, get_playlists_dir,
     resolve_custom_subdir,
 )
-from core.utils import sanitize_playlist_name, check_duplicate, move_to_trash, set_file_permissions
+from core.utils import sanitize_playlist_name, check_duplicate, move_to_trash
 from metadata.coverart import (
     fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art,
     _fetch_caa_cover,
 )
 from downloads.audio import (
     _FORMAT_CODEC_MAP, _apply_album_replaygain, _apply_replaygain, _cbr_target_kbps,
-    _enforce_target_format, _get_lossy_codec_args, _normalise_loudness, probe_audio_quality,
+    _enforce_target_format, _get_lossy_codec_args, _normalise_loudness, _probe_duration_secs,
+    probe_audio_quality,
 )
 from downloads.checks import (
     _check_duration_against_mb, _check_manual_download_completeness, _note_blacklist_entry,
-    _reject_if_unwanted_version, _validate_audio_integrity,
+    _reject_if_unwanted_version,
 )
 from downloads.jobs import (
     _default_metadata_source, _get_album_track_tag_context, _get_job_album_context,
@@ -49,10 +53,7 @@ from downloads.naming import (
     _album_repair_output_stem, _display_path, _output_stem, _playlist_album_tags,
     _playlist_stem, _resolve_track_number,
 )
-from downloads.staging import (
-    _auto_route_to_album, _relocate_for_normalised_artist,
-    _rename_with_track_number_if_enabled,
-)
+from downloads.staging import place_in_library, plan_final_path
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
 from metadata.lookup import lookup_metadata
 from metadata.lyrics import fetch_lyrics, save_lyrics_file
@@ -75,6 +76,7 @@ class UnwantedVersion(Exception):
 
     Already binned and blacklisted when raised. The job fails quietly, without a
     failure notification, because the retry is expected to find the right one.
+    *path* is where the track would have lived: the file itself never left staging.
     """
 
     def __init__(self, reason: str, path: Path):
@@ -105,6 +107,10 @@ class TrackJob:
     track_total: int | None = None
     art_bytes: bytes | None = None
     art_mime: str | None = None
+    # Where the track will live and what it will be called, settled by
+    # _destination (or by the playlist worker) before the download starts.
+    dest_dir: Path | None = None
+    stem: str | None = None
     playlists_dir: Path | None = None
     pl_album: str | None = None
     pl_album_artist: str | None = None
@@ -156,7 +162,11 @@ def _load_track_job(
     override_dir: str | None = None,
     skip_dupe_check: bool = False,
 ) -> TrackJob:
-    """Gather a single-track job's album context and artwork, and lay out its cover files."""
+    """Gather a single-track job's album context and artwork.
+
+    The album's cover files are not written here: nothing goes into a library
+    folder until the track that earned it has been placed.
+    """
     album = _get_job_album_context(job_id)
     if not override_dir and album.get("override_dir"):
         override_dir = album["override_dir"]
@@ -164,7 +174,6 @@ def _load_track_job(
     art_bytes, art_mime = get_album_art_context(job_id)
     if not art_bytes and override_dir:
         art_bytes, art_mime = _album_art_from_sidecar(override_dir)
-    ensure_album_cover_files(override_dir, art_bytes, art_mime)
     return TrackJob(
         job_id=job_id, user_id=user_id, convert_audio=convert_audio,
         playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
@@ -275,11 +284,13 @@ def _complete_if_existing_album_track(
 
 
 def _destination(job: TrackJob, artist: str, title: str, stem_fallback: str) -> tuple[Path, str]:
-    """The folder a track lands in and the stem it is named by, created if need be.
+    """The folder a track will land in and the stem it is named by.
 
     A custom playlist folder, Playlists/Name/, the album folder, or the ordinary
     Singles/Artist/ layout, in that order. Also settles the playlist album tags,
-    which depend on whether the track is playlist-routed.
+    which depend on whether the track is playlist-routed. Nothing is created:
+    the folder comes into being when the finished track is placed in it, so a
+    download that fails leaves no empty Singles/Artist/ behind.
     """
     user_id = job.user_id
     if job.custom_subdir and job.playlist_name:
@@ -303,7 +314,7 @@ def _destination(job: TrackJob, artist: str, title: str, stem_fallback: str) -> 
         folder = get_download_dir(artist, user_id=user_id)
         stem = _output_stem(artist, forced_title or title, stem_fallback, user_id=user_id)
     stem = _album_repair_output_stem(job.album, job.job_id, user_id) or stem
-    folder.mkdir(parents=True, exist_ok=True)
+    job.dest_dir, job.stem = folder, stem
     return folder, stem
 
 
@@ -342,13 +353,18 @@ def _finish_track(
 ) -> FinishedTrack:
     """Everything that happens to a track once its audio is on disk, for every worker.
 
-    audio_file sits in its destination folder under its final stem, already
-    integrity-checked by the worker that fetched it (each knows how to retry its
-    own kind of acquisition). From here: the manual-pick completeness gate,
-    conversion, loudness, quality, metadata, the MusicBrainz duration check,
-    cover art, tags, artist and album routing, the unwanted-version backstop,
-    lyrics and ReplayGain.
+    audio_file sits in the job's staging folder, already integrity-checked by the
+    worker that fetched it (each knows how to retry its own kind of acquisition),
+    and job.dest_dir / job.stem say where it is going. From here, all of it done
+    in staging: the manual-pick completeness gate, conversion, loudness, quality,
+    metadata, the MusicBrainz duration check, the unwanted-version backstop,
+    cover art, tags, lyrics and ReplayGain. The artist and album routing and the
+    track-number filename only work out the final path. Then, last of all,
+    place_in_library makes the one move, so a track that fails or is rejected
+    leaves nothing in the library, and the returned path is where it really is.
 
+    *artist* and *title* are what was asked for, which is what the unwanted-version
+    backstop must hold the identified recording up against.
     *result_id* is the provider's own id for this exact result, used to blacklist
     it when it turns out wrong; Soulseek has none, and blacklists the peer only
     for corrupt or truncated files. *fallback_album* is the album tag when
@@ -360,6 +376,8 @@ def _finish_track(
     """
     job_id, user_id = job.job_id, job.user_id
     progress_job_id = job_id if job.reports_progress else None
+    if job.dest_dir is None or job.stem is None:
+        raise Exception("Internal error: no destination was settled for this download")
 
     # A manual pick of a specific result came with its own length. Bytes much
     # shorter than that are a preview, not the track, and an explicit choice
@@ -375,18 +393,13 @@ def _finish_track(
 
     job.stage("Converting audio")
     served = audio_file
+    # Validated before it replaces the original, so a bad encode keeps the source.
     audio_file = _enforce_target_format(audio_file, job.convert_audio, user_id=user_id)
     if audio_file != served:
-        # Our own encode gets the same scrutiny as the provider's bytes did.
-        valid, reason, converted_secs = _validate_audio_integrity(audio_file)
-        if not valid:
-            audio_file.unlink(missing_ok=True)
-            raise Exception(f"Converted audio failed its integrity check: {reason}")
-        duration_secs = converted_secs or duration_secs
+        duration_secs = _probe_duration_secs(audio_file) or duration_secs
 
     # Opt-in, and only for sources whose volume is a lottery.
     _normalise_loudness(audio_file, source, user_id=user_id, job_id=progress_job_id)
-    set_file_permissions(audio_file)
 
     job.stage("Probing quality")
     audio_quality, bitrate_kbps = probe_audio_quality(
@@ -409,29 +422,8 @@ def _finish_track(
         mb_metadata = lookup_metadata(artist, title, audio_file)
     metadata_source = (mb_metadata or {}).get("metadata_source") or _default_metadata_source(source)
 
-    # Catches the wrong track that passed every integrity check but is wildly
-    # the wrong length for the recording MusicBrainz knows.
-    dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)
-    if not dur_ok:
-        move_to_trash(audio_file, user_id=user_id)
-        if result_id:
-            _note_blacklist_entry(
-                source=source, reason="wrong_duration", note=dur_reason,
-                job_id=job_id, video_id=result_id, uploader=uploader,
-            )
-        print(dur_reason)
-        raise WrongRecording(dur_reason)
-
-    job.stage("Tagging file")
-    art_bytes, art_mime = job.art_bytes, job.art_mime
-    if not art_bytes:
-        cover = fetch_cover_art(
-            artist, title,
-            release_mbid=job.album.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
-        )
-        if cover:
-            art_bytes, art_mime = cover
-
+    # What the file will be tagged with, and so where it will live. Worked out
+    # now so that a rejection below can say where the track would have gone.
     forced_title = job.album.get("track_title")
     tag_album_artist = job.album.get("album_artist")
     if mb_metadata:
@@ -449,6 +441,50 @@ def _finish_track(
     tag_track_num, tag_track_total = _resolve_track_number(
         audio_file, job.track_number, job.track_total, mb_metadata, compilation=job.pl_compilation
     )
+    final_path, album_dir, routed_album_artist = plan_final_path(
+        job, audio_file,
+        artist=artist, tag_artist=tag_artist, tag_title=tag_title,
+        tag_album_artist=tag_album_artist, mb_metadata=mb_metadata,
+        track_number=tag_track_num, track_total=tag_track_total,
+        stem_fallback=stem_fallback,
+    )
+
+    # Catches the wrong track that passed every integrity check but is wildly
+    # the wrong length for the recording MusicBrainz knows.
+    dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)
+    if not dur_ok:
+        move_to_trash(audio_file, user_id=user_id, as_path=final_path)
+        if result_id:
+            _note_blacklist_entry(
+                source=source, reason="wrong_duration", note=dur_reason,
+                job_id=job_id, video_id=result_id, uploader=uploader,
+            )
+        print(dur_reason)
+        raise WrongRecording(dur_reason)
+
+    # Layer 3 backstop: a confident AcoustID fingerprint says this is a live
+    # take, or a version on the reject list, that nobody asked for. It is held
+    # against what was asked for (artist and title as they came in), not the
+    # identified names, which would have it comparing the recording with itself.
+    # Early, so a rejected file costs no cover art, tagging, or lyrics.
+    rejection = _reject_if_unwanted_version(
+        job_id, audio_file, mb_metadata,
+        artist=artist, title=title,
+        video_id=result_id, source=source, user_id=user_id, bin_as=final_path,
+    )
+    if rejection:
+        raise UnwantedVersion(rejection, final_path)
+
+    job.stage("Tagging file")
+    art_bytes, art_mime = job.art_bytes, job.art_mime
+    if not art_bytes:
+        cover = fetch_cover_art(
+            artist, title,
+            release_mbid=job.album.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
+        )
+        if cover:
+            art_bytes, art_mime = cover
+
     apply_metadata_to_file(
         audio_file, tag_artist, tag_title,
         job.pl_album or tag_album,
@@ -458,61 +494,35 @@ def _finish_track(
         track_total=tag_track_total,
         album_art_bytes=art_bytes,
         album_art_mime=art_mime,
-        album_artist=job.pl_album_artist or tag_album_artist,
+        # A single filed under an album's folder is that album's, by its artist.
+        album_artist=job.pl_album_artist or tag_album_artist or routed_album_artist,
         source=source,
         source_quality=audio_quality,
         compilation=job.pl_compilation,
     )
 
-    routed_to_album = False
-    if mb_metadata:
-        # Playlist tracks stay in their folder and album tracks in their album;
-        # only a plain single follows MusicBrainz's spelling of the artist.
-        if tag_artist != artist and not job.playlists_dir and not job.override_dir:
-            audio_file = _relocate_for_normalised_artist(audio_file, artist, tag_artist, user_id=user_id)
-        # Album routing sends singles and playlist tracks to Albums/Artist/Album/.
-        # Album downloads already sit in their album, and compilation mode keeps
-        # a playlist together as one album of its own.
-        if not job.override_dir and not job.pl_compilation:
-            audio_file, routed_to_album = _auto_route_to_album(
-                audio_file, tag_artist, tag_title, mb_metadata, job_id, user_id,
-                playlist_name=job.playlist_name if job.playlists_dir else None,
-            )
-        if job.reports_progress:
-            _update_job(job_id, artist=tag_artist, title=tag_title)
-    artist, title = tag_artist, tag_title
-
-    audio_file = _rename_with_track_number_if_enabled(
-        audio_file, tag_album_artist or artist, title, stem_fallback,
-        tag_track_num, tag_track_total, user_id=user_id,
-        # Album-routed playlist tracks sit in Artist/Album/, so no artist prefix needed.
-        playlist_routed=bool(job.playlists_dir) and not routed_to_album,
-        disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
-    )
-
-    # Layer 3 backstop: a confident AcoustID fingerprint says this is a live
-    # take, or a version on the reject list, that nobody asked for. Before the
-    # lyrics, so a rejected file does not leave an orphaned .lrc behind.
-    rejection = _reject_if_unwanted_version(
-        job_id, audio_file, mb_metadata,
-        artist=artist, title=title,
-        video_id=result_id, source=source, user_id=user_id,
-    )
-    if rejection:
-        raise UnwantedVersion(rejection, audio_file)
-
     job.stage("Fetching lyrics")
-    lyrics = fetch_lyrics(artist, title)
+    lyrics = fetch_lyrics(tag_artist, tag_title)
     if lyrics:
         save_lyrics_file(audio_file, lyrics)
-        print(f"Saved lyrics for {artist} - {title}")
+        print(f"Saved lyrics for {tag_artist} - {tag_title}")
     else:
-        print(f"No lyrics found for {artist} - {title}")
+        print(f"No lyrics found for {tag_artist} - {tag_title}")
 
     _apply_replaygain(audio_file, user_id=user_id, job_id=progress_job_id)
 
+    # The one move into the library, and the first time anything is written there.
+    job.stage("Saving to library")
+    audio_file = place_in_library(audio_file, final_path, user_id=user_id)
+    ensure_album_cover_files(job.override_dir, job.art_bytes, job.art_mime)
+    if album_dir:
+        _update_job(job_id, override_dir=str(album_dir))
+        print(f"Auto-album routing: {tag_artist} - {tag_title} -> {album_dir.parent.name}/{album_dir.name}/")
+    if mb_metadata and job.reports_progress:
+        _update_job(job_id, artist=tag_artist, title=tag_title)
+
     return FinishedTrack(
-        path=audio_file, artist=artist, title=title,
+        path=audio_file, artist=tag_artist, title=tag_title,
         audio_quality=audio_quality, metadata_source=metadata_source,
     )
 

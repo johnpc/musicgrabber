@@ -1,95 +1,127 @@
 """
 MusicGrabber - Staging and placement
 
-Where a file sits while it is worked on and where it ends up: staging folders,
-promotion into the library, the track-number rename, moving to the canonical
-artist, and auto-routing a single into its album folder.
+Where a file sits while it is worked on and where it ends up. Every download is
+fetched, converted, checked, tagged and given its lyrics inside a private staging
+folder; the final path (normalised artist, auto-routed album, track-number name)
+is merely worked out along the way; and place_in_library then makes the one move
+into the library, last of all, so a track that fails anywhere earlier leaves
+nothing in the library at all.
 """
 
+import os
 import shutil
+import tempfile
+import threading
 from pathlib import Path
 
 from core.constants import MUSIC_DIR, STAGING_DIR_NAME
 from core.settings import get_setting, get_setting_bool, get_download_dir, get_albums_dir
-from core.utils import sanitize_filename, set_file_permissions
-from downloads.jobs import _update_job
+from core.utils import sanitize_filename, set_file_permissions, move_to_trash
 from downloads.m3u import _watched_playlist_m3u_disabled
 from downloads.naming import (
-    _numbered_output_stem, _output_stem, _resolve_track_number, album_folder_name,
-    existing_album_folder, is_other_album,
+    _numbered_output_stem, _output_stem, album_folder_name, existing_album_folder,
+    is_other_album,
 )
-from metadata.tags import apply_metadata_to_file
 
 
-def _move_completed_file(source: Path, dest: Path) -> Path:
-    """Move a completed file, falling back for NAS shares that reject rename()."""
-    if source == dest:
-        return dest
+# One placement at a time: "is something already there?" and "put this there"
+# must not be separated by another job's placement of the same name. The held
+# section is a rename, or at worst a copy, so nobody waits long.
+_placement_lock = threading.Lock()
 
+
+def _stage_beside(source: Path, dest: Path) -> Path:
+    """Bring source into dest's own folder under a scratch name, whole or not at all.
+
+    A rename where the filesystem allows one. Where it will not (staging on
+    another volume, or a NAS share that rejects rename()), a copy whose size is
+    checked against the original (which is left for the caller to remove, once
+    it knows the placement worked). Either way, what comes back is a complete
+    file that can be renamed over dest atomically, because it sits in the same
+    folder; nothing short ever carries dest's name.
+    """
+    fd, scratch_name = tempfile.mkstemp(dir=dest.parent, prefix=".mg-", suffix=".part")
+    os.close(fd)
+    scratch = Path(scratch_name)
     try:
-        source.rename(dest)
-        return dest
-    except OSError as exc:
-        if dest.exists() and not source.exists():
-            return dest
-        if dest.exists():
-            raise
-
-        dest.parent.mkdir(parents=True, exist_ok=True)
         try:
-            shutil.copy2(source, dest)
-            if source.exists() and dest.stat().st_size == source.stat().st_size:
-                source.unlink()
-                print(f"Recovered from rename failure with copy fallback: {source} -> {dest} ({exc})")
-                return dest
-        except OSError:
-            if dest.exists():
-                try:
-                    dest.unlink()
-                except OSError:
-                    pass
+            os.replace(source, scratch)
+            return scratch
+        except OSError as rename_error:
+            shutil.copy2(source, scratch)
+            if scratch.stat().st_size != source.stat().st_size:
+                raise OSError(f"copy of {source.name} came out the wrong size")
+            print(f"Recovered from rename failure with copy fallback: {source} -> {dest} ({rename_error})")
+            return scratch
+    except OSError:
+        scratch.unlink(missing_ok=True)
         raise
 
 
-def _rename_with_track_number_if_enabled(
-    audio_file: Path,
-    artist: str,
-    title: str,
-    fallback: str,
-    track_number: int | None,
-    track_total: int | None = None,
-    user_id: str | None = None,
-    playlist_routed: bool = False,
-    disc_number: int | None = None,
-    disc_total: int | None = None,
-) -> Path:
-    """Rename a tagged file to include its resolved track number, when configured."""
-    if not get_setting_bool("include_track_number_in_filename", False, user_id=user_id):
-        return audio_file
+def _bin_what_is_there(path: Path, user_id: str | None) -> bool:
+    """Move an existing library file (and its lyrics) to the bin, or refuse to go on.
 
-    new_stem = _numbered_output_stem(
-        artist, title, fallback, track_number, track_total,
-        user_id=user_id, playlist_routed=playlist_routed,
-        disc_number=disc_number, disc_total=disc_total,
-    )
-    if not new_stem or audio_file.stem == new_stem:
-        return audio_file
+    Returns whether there was anything to bin.
+    """
+    if not path.exists():
+        return False
+    if move_to_trash(path, user_id=user_id) is None or path.exists():
+        raise Exception(f"Could not bin the existing {path.name} to make way for the new one; left alone")
+    print(f"Placement: existing {path.name} binned to make way for the new download")
+    return True
 
-    new_path = audio_file.with_name(f"{new_stem}{audio_file.suffix}")
-    if new_path.exists():
-        print(f"Track-number rename: target already exists, skipping: {new_path}")
-        return audio_file
 
-    _move_completed_file(audio_file, new_path)
-    set_file_permissions(new_path)
+def place_in_library(staged: Path, final_path: Path, user_id: str | None = None) -> Path:
+    """The last step of every download: staging to the library, in one move.
 
-    old_lrc = audio_file.with_suffix(".lrc")
-    if old_lrc.exists():
-        new_lrc = new_path.with_suffix(".lrc")
-        _move_completed_file(old_lrc, new_lrc)
-        set_file_permissions(new_lrc)
+    If final_path is already taken, the file that is there goes to the bin (with
+    its .lrc) rather than being overwritten, so a re-download costs a Restore,
+    never a library. The exception is the very same file, which is left be.
+    Creates the folders, carries the staged .lrc along, and applies the usual
+    permissions.
 
-    return new_path
+    The new file is first brought alongside its destination under a scratch name,
+    whole or not at all, so the only thing that can go wrong after the old file
+    has been binned is one rename within a folder. Raises if it cannot place the
+    track, with the staged file back in staging.
+    """
+    staged_lrc = staged.with_suffix(".lrc")
+    final_lrc = final_path.with_suffix(".lrc")
+
+    final_path.parent.mkdir(parents=True, exist_ok=True)
+    with _placement_lock:
+        if not (final_path.exists() and os.path.samefile(staged, final_path)):
+            scratch = _stage_beside(staged, final_path)
+            try:
+                _bin_what_is_there(final_path, user_id)
+                if staged_lrc.exists():
+                    _bin_what_is_there(final_lrc, user_id)
+                os.replace(scratch, final_path)
+            except BaseException:
+                # A rename took the newcomer out of staging; put it back, as it is
+                # not to be lost to a placement that did not happen. A copy left
+                # the original there, so the scratch file is all that goes.
+                try:
+                    if staged.exists():
+                        scratch.unlink(missing_ok=True)
+                    else:
+                        os.replace(scratch, staged)
+                except OSError as exc:
+                    print(f"Could not tidy up after a failed placement of {final_path.name}: {exc}")
+                raise
+            staged.unlink(missing_ok=True)
+        if staged_lrc.exists() and not final_lrc.exists():
+            try:
+                os.replace(_stage_beside(staged_lrc, final_lrc), final_lrc)
+                staged_lrc.unlink(missing_ok=True)
+            except OSError as exc:
+                # Words are a nicety; a whole track is not to be failed over them.
+                print(f"Could not place lyrics {final_lrc.name}: {exc}")
+    set_file_permissions(final_path)
+    if final_lrc.exists():
+        set_file_permissions(final_lrc)
+    return final_path
 
 
 def _cleanup_temp_files(artist_dir: Path, sanitized_title: str) -> int:
@@ -117,11 +149,16 @@ def _make_staging_dir(job_id: str, user_id: str | None = None) -> Path:
     unlikely.
 
     Lives under the music root so the finished file moves into the library with
-    a rename rather than a copy. Pair with _clear_staging_dir() in a finally.
+    a rename rather than a copy. Everything is done to the file in here, and
+    place_in_library has the only say in what reaches the library. Pair with
+    _clear_staging_dir() in a finally.
     """
     music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
     staging = music_dir / STAGING_DIR_NAME / job_id
     try:
+        # A job handed on to an alternate source arrives here a second time with
+        # the first attempt's leftovers still in the folder; start clean.
+        shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         # Read-only or unmountable music dir; the download was doomed regardless,
@@ -166,88 +203,25 @@ def sweep_staging_dirs() -> int:
     return removed
 
 
-def _promote_from_staging(audio_file: Path, dest_dir: Path) -> Path:
-    """Move a finished download out of staging and into the library."""
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    final_path = dest_dir / audio_file.name
-    shutil.move(str(audio_file), str(final_path))
-    return final_path
 
 
-def _relocate_for_normalised_artist(audio_file: Path, old_artist: str, new_artist: str, user_id: str | None = None) -> Path:
-    """Move a downloaded file to the correct artist directory after MusicBrainz normalisation.
+def _auto_album_folder(
+    mb_metadata: dict, artist: str, user_id: str | None, playlist_name: str | None,
+) -> tuple[Path, str] | None:
+    """With album routing on, the Albums/Artist/Album/ folder this track belongs in.
 
-    Because MusicBrainz actually knows how to spell, unlike half the uploaders on YouTube.
-    Returns the new file path (or the original if no move was needed).
-    """
-    # Flat directory mode doesn't use artist names  -  nothing to shuffle
-    if not get_setting_bool("organise_by_artist", True, user_id=user_id):
-        return audio_file
-
-    new_dir = get_download_dir(new_artist, user_id=user_id)
-    old_dir = audio_file.parent
-
-    if new_dir == old_dir:
-        return audio_file
-
-    new_dir.mkdir(parents=True, exist_ok=True)
-    new_path = new_dir / audio_file.name
-
-    # Don't trample an existing file  -  paranoia beats regret
-    if new_path.exists():
-        print(f"Artist normalisation: target already exists, skipping move: {new_path}")
-        return audio_file
-
-    _move_completed_file(audio_file, new_path)
-    print(f"Artist normalised: {old_dir.name}/{audio_file.name} -> {new_dir.name}/{audio_file.name}")
-    set_file_permissions(new_path)
-
-    # Relocate any lyrics file that tagged along
-    old_lrc = audio_file.with_suffix(".lrc")
-    if old_lrc.exists():
-        new_lrc = new_path.with_suffix(".lrc")
-        _move_completed_file(old_lrc, new_lrc)
-        set_file_permissions(new_lrc)
-
-    # Tidy up the old directory if it's now gathering dust
-    try:
-        if old_dir.exists() and not any(old_dir.iterdir()):
-            old_dir.rmdir()
-            print(f"Removed empty artist directory: {old_dir.name}")
-    except OSError:
-        pass
-
-    return new_path
-
-
-def _auto_route_to_album(
-    audio_file: Path, artist: str, title: str,
-    mb_metadata: dict, job_id: str, user_id: str | None = None,
-    playlist_name: str | None = None,
-) -> tuple[Path, bool]:
-    """With album routing on, move a finished track into Albums/Artist/Album/.
-
-    Singles and playlist tracks go to the same place an album download would
-    put them, so a song only ever has one home. A playlist track only moves
-    when its playlist keeps an M3U, because the M3U is what remembers the
-    playlist once the audio has gone to live with its album. Without one the
-    playlist folder *is* the playlist, and the track stays in it. Pass
-    playlist_name only for tracks that landed in a playlist folder.
-
-    Callers keep album downloads (override_dir) and compilation playlists out
-    of here: both already know exactly where their tracks belong.
-
-    Returns (path, routed); routed is True when the track is in its album folder.
-    Silent on fallback: new or obscure tracks with no MB album just stay put.
+    Returns (folder, album_artist), or None when routing is off, the playlist
+    keeps no M3U to remember it by, or MusicBrainz knows no album. Works the
+    folder out only; nothing is created until the track is placed.
     """
     if not get_setting_bool("auto_album_singles", False, user_id=user_id):
-        return audio_file, False
+        return None
     if playlist_name and _watched_playlist_m3u_disabled(playlist_name, user_id):
-        return audio_file, False
+        return None
 
     album = (mb_metadata.get("album") or "").strip()
     if not album:
-        return audio_file, False
+        return None
 
     album_artist = (mb_metadata.get("album_artist") or artist or "").strip()
     artist_dir = get_albums_dir(user_id=user_id) / sanitize_filename(album_artist)
@@ -259,49 +233,71 @@ def _auto_route_to_album(
         # The plain name already belongs to a different album with the same
         # title; this one gets its year rather than moving in with it.
         album_dir = artist_dir / f"{sanitize_filename(album)} ({mb_metadata['year']})"
+    return album_dir, album_artist
 
-    if audio_file.parent == album_dir:
-        return audio_file, True
 
-    album_dir.mkdir(parents=True, exist_ok=True)
-    new_stem = _output_stem(album_artist, title, audio_file.stem, user_id=user_id)
-    new_path = album_dir / f"{new_stem}{audio_file.suffix}"
+def plan_final_path(
+    job, staged: Path, *,
+    artist: str, tag_artist: str, tag_title: str, tag_album_artist: str | None,
+    mb_metadata: dict | None, track_number: int | None, track_total: int | None,
+    stem_fallback: str,
+) -> tuple[Path, Path | None, str | None]:
+    """Work out where a staged track will live. Moves nothing and makes nothing.
 
-    if new_path.exists():
-        print(f"Auto-album routing: target already exists, skipping move: {new_path}")
-        return audio_file, False
+    Starts from the folder and stem the job was given, then applies, in order:
+    the canonical artist's folder for a plain single (because MusicBrainz knows
+    how to spell, unlike half the uploaders on YouTube), the Albums/Artist/Album/
+    folder when album routing is on, and the track-number filename. Album
+    downloads and compilation playlists already know where their tracks belong
+    and skip the routing; a playlist track only goes to its album when the
+    playlist keeps an M3U, since the M3U is what remembers the playlist once the
+    audio has gone to live with its album.
 
-    _move_completed_file(audio_file, new_path)
-    set_file_permissions(new_path)
+    Returns (final_path, album_dir, album_artist); the last two are None unless
+    the track was routed into an album folder.
+    """
+    user_id = job.user_id
+    suffix = staged.suffix.lower()
+    final = job.dest_dir / f"{job.stem}{suffix}"
+    album_dir = None
+    album_artist = None
+    routed_path = None
 
-    # Move any .lrc that came along for the ride
-    old_lrc = audio_file.with_suffix(".lrc")
-    if old_lrc.exists():
-        new_lrc = new_path.with_suffix(".lrc")
-        _move_completed_file(old_lrc, new_lrc)
-        set_file_permissions(new_lrc)
+    if mb_metadata:
+        if (tag_artist != artist and not job.playlists_dir and not job.override_dir
+                and get_setting_bool("organise_by_artist", True, user_id=user_id)):
+            final = get_download_dir(tag_artist, user_id=user_id) / final.name
 
-    # Fill in the track position only where the file has nothing to say, same rule
-    # as the main tagging pass. Taking mb_metadata at face value here was how a
-    # source file's honest "2 of 14" became "15 of 16" on the trip into the folder.
-    track_number, track_total = _resolve_track_number(new_path, None, None, mb_metadata)
-    if track_number or track_total:
-        apply_metadata_to_file(
-            new_path, artist, title, album,
-            mb_metadata.get("year"),
-            track_number=track_number,
-            track_total=track_total,
-            album_artist=album_artist,
+        if not job.override_dir and not job.pl_compilation:
+            routed = _auto_album_folder(
+                mb_metadata, tag_artist, user_id,
+                job.playlist_name if job.playlists_dir else None,
+            )
+            if routed:
+                album_dir, album_artist = routed
+                routed_path = final
+                if final.parent != album_dir:
+                    new_stem = _output_stem(album_artist, tag_title, final.stem, user_id=user_id)
+                    routed_path = album_dir / f"{new_stem}{suffix}"
+
+    def numbered(path: Path, routed: bool) -> Path:
+        if not get_setting_bool("include_track_number_in_filename", False, user_id=user_id):
+            return path
+        stem = _numbered_output_stem(
+            tag_album_artist or tag_artist, tag_title, stem_fallback, track_number, track_total,
+            user_id=user_id,
+            # Album-routed playlist tracks sit in Artist/Album/, so no artist prefix needed.
+            playlist_routed=bool(job.playlists_dir) and not routed,
+            disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
         )
+        return path.with_name(f"{stem}{suffix}") if stem and path.stem != stem else path
 
-    # Tidy up the old folder if it's now empty
-    old_dir = audio_file.parent
-    try:
-        if old_dir.exists() and not any(old_dir.iterdir()):
-            old_dir.rmdir()
-    except OSError:
-        pass
-
-    _update_job(job_id, override_dir=str(album_dir))
-    print(f"Auto-album routing: {artist} - {title} → {album_dir.parent.name}/{album_dir.name}/")
-    return new_path, True
+    if routed_path is not None:
+        routed_path = numbered(routed_path, True)
+        # Routing is opportunistic: the album folder may be Lidarr's, or hold an
+        # earlier copy somebody chose. It never displaces anything, so a taken
+        # name means the track stays where it would have been without routing.
+        if not routed_path.exists():
+            return routed_path, album_dir, album_artist
+        print(f"Auto-album routing: {routed_path} already exists, not routing {tag_artist} - {tag_title}")
+    return numbered(final, False), None, None

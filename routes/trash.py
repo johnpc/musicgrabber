@@ -134,7 +134,7 @@ def _complete_restored_failed_job(
 @router.post("/api/trash/restore")
 def restore_trash_file(http_request: Request, path: str = ""):
     """Restore a specific file from the trash to its original library location."""
-    from core.utils import restore_from_trash
+    from core.utils import restore_from_trash, trash_restore_target
     from core.settings import get_trash_dir
     user_id = http_request.state.user_id
     if not path:
@@ -151,6 +151,19 @@ def restore_trash_file(http_request: Request, path: str = ""):
 
     if not trash_path.exists():
         raise HTTPException(status_code=404, detail="File not found in trash")
+
+    # Never overwrite. Bin a track, download it again, restore the old one: the
+    # new copy is the one in the library and it stays there.
+    try:
+        occupied = trash_restore_target(trash_path, user_id=user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    if occupied.exists() or occupied.is_symlink():
+        raise HTTPException(
+            status_code=409,
+            detail=f"Not restored: {occupied.name} already exists in your library. "
+                   "Delete or rename that one first if you want the binned copy back.",
+        )
 
     restored = restore_from_trash(trash_path, user_id=user_id)
     if not restored:
@@ -232,6 +245,7 @@ def empty_trash(http_request: Request):
 def delete_trash_file(http_request: Request, path: str = ""):
     """Permanently delete a single file from the trash. Truly gone this time."""
     from core.settings import get_trash_dir
+    from core.utils import prune_empty_parents
     user_id = http_request.state.user_id
     if not path:
         raise HTTPException(status_code=400, detail="No path specified")
@@ -254,14 +268,7 @@ def delete_trash_file(http_request: Request, path: str = ""):
         if lrc.exists():
             lrc.unlink()
         # Clean up empty directories
-        parent = trash_path.parent
-        while parent != trash_dir and str(parent).startswith(str(trash_dir)):
-            try:
-                if parent.exists() and not any(parent.iterdir()):
-                    parent.rmdir()
-            except OSError:
-                break
-            parent = parent.parent
+        prune_empty_parents(trash_path.parent, trash_dir)
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Failed to delete: {e}")
 

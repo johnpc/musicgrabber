@@ -91,7 +91,7 @@ def _validate_audio_integrity(file_path: Path) -> tuple[bool, str, float]:
         return False, "ffprobe returned invalid JSON", 0.0
 
     streams = info.get("streams") or []
-    audio_streams = [s for s in streams if (s.get("codec_type") == "audio" or s.get("codec_name"))]
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
     if not audio_streams:
         return False, "No audio stream found", 0.0
 
@@ -294,38 +294,26 @@ def _note_blacklist_entry(
     src = (source or "").strip().lower() or "youtube"
     vid = (video_id or "").strip() or None
     upl = (uploader or "").strip() or None
+    if vid:
+        match_sql, match_args = "video_id = ? AND source = ?", (vid, src)
+    elif upl:
+        match_sql = "lower(uploader) = ? AND source = ? AND (video_id IS NULL OR video_id = '')"
+        match_args = (upl.lower(), src)
+    else:
+        return
     try:
         with db_conn() as conn:
-            if vid:
-                existing = conn.execute(
-                    "SELECT id FROM blacklist WHERE video_id = ? AND source = ?",
-                    (vid, src),
-                ).fetchone()
-                if existing:
-                    conn.execute(
-                        "UPDATE blacklist SET reason = ?, note = ?, job_id = COALESCE(?, job_id) WHERE id = ?",
-                        (reason, note, job_id, existing[0]),
-                    )
-                else:
-                    conn.execute(
-                        "INSERT INTO blacklist (video_id, uploader, source, reason, note, job_id) VALUES (?, ?, ?, ?, ?, ?)",
-                        (vid, upl, src, reason, note, job_id),
-                    )
-            elif upl:
-                existing = conn.execute(
-                    "SELECT id FROM blacklist WHERE lower(uploader) = ? AND source = ? AND (video_id IS NULL OR video_id = '')",
-                    (upl.lower(), src),
-                ).fetchone()
-                if existing:
-                    conn.execute(
-                        "UPDATE blacklist SET reason = ?, note = ?, job_id = COALESCE(?, job_id) WHERE id = ?",
-                        (reason, note, job_id, existing[0]),
-                    )
-                else:
-                    conn.execute(
-                        "INSERT INTO blacklist (uploader, source, reason, note, job_id) VALUES (?, ?, ?, ?, ?)",
-                        (upl, src, reason, note, job_id),
-                    )
+            existing = conn.execute(f"SELECT id FROM blacklist WHERE {match_sql}", match_args).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE blacklist SET reason = ?, note = ?, job_id = COALESCE(?, job_id) WHERE id = ?",
+                    (reason, note, job_id, existing[0]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO blacklist (video_id, uploader, source, reason, note, job_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    (vid, upl, src, reason, note, job_id),
+                )
             conn.commit()
         try:
             from search.engine import clear_automated_search_cache
@@ -377,6 +365,7 @@ def _reject_if_unwanted_version(
     video_id: str | None,
     source: str,
     user_id: str | None,
+    bin_as: Path | None = None,
 ) -> str | None:
     """Layer 3 single-flow backstop for unwanted versions.
 
@@ -389,6 +378,9 @@ def _reject_if_unwanted_version(
 
     Two opt-in flavours share that gate: the original live-version check, and
     the user's own keyword list (GitLab #96).
+
+    *bin_as* is where a rejected file would have lived, for a file still in
+    staging: it is binned there, so Restore returns it to its library path.
     """
     # Only act when AcoustID actually fingerprinted the file. Text-search or
     # Deezer metadata is not a reliable identification, so we do not gamble.
@@ -441,7 +433,7 @@ def _reject_if_unwanted_version(
             job_id=job_id,
             video_id=video_id,
         )
-    move_to_trash(audio_file, user_id=user_id)
+    move_to_trash(audio_file, user_id=user_id, as_path=bin_as)
     print(
         f"Rejected {source} download for {artist} - {title}: {verdict} "
         f"(AcoustID said '{identified}'); file binned and blacklisted"
@@ -586,10 +578,7 @@ def _watched_track_matches_expected(expected_artist: str, expected_title: str, a
     # Detect swapped artist/title fields; yt-dlp occasionally reads the video title
     # as the artist and the channel/uploader as the title. If the got fields match the
     # expected fields in the opposite order, accept it rather than failing the whole track.
-    if (
-        _normalise_watched_match_text(got_artist) == _normalise_watched_match_text(exp_title)
-        and _normalise_watched_match_text(got_title) == _normalise_watched_match_text(exp_artist)
-    ):
+    if got_artist == exp_title and got_title == exp_artist:
         return True
 
     et, gt = _strip_version_suffix(exp_title), _strip_version_suffix(got_title)

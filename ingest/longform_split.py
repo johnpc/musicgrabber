@@ -30,7 +30,8 @@ from metadata.coverart import ensure_album_cover_files, _guess_cover_mime
 from core.db import db_conn
 from metadata.tags import apply_metadata_to_file
 from core.settings import get_albums_dir
-from core.utils import sanitize_filename, cap_filename_stem, set_file_permissions
+from core.utils import sanitize_filename, cap_filename_stem
+from library import library_index
 from toolkit.ytdlp import _ytdlp_base_args, run_ytdlp_with_retries
 
 
@@ -265,7 +266,8 @@ def process_longform_split(split_id: str) -> None:
     from downloads.media_servers import (
         trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
     )
-    from downloads.staging import _make_staging_dir, _clear_staging_dir
+    from downloads.naming import album_folder_name, existing_album_folder
+    from downloads.staging import _make_staging_dir, _clear_staging_dir, place_in_library
     from downloads.ytdlp_command import _extract_source_format_from_info
 
     with db_conn() as conn:
@@ -316,7 +318,13 @@ def process_longform_split(split_id: str) -> None:
             raise Exception("Downloaded master file went missing")
         master_path = master_candidates[0]
 
-        override_dir = get_albums_dir(user_id) / sanitize_filename(album_artist) / sanitize_filename(video_title)
+        # Same folder rules as an album download: reuse the folder already there
+        # (yearless or "(Year)"), else name a new one. A video has no release
+        # year to offer, so a new folder is always the plain title.
+        artist_dir = get_albums_dir(user_id) / sanitize_filename(album_artist)
+        override_dir = existing_album_folder(artist_dir, video_title) or artist_dir / album_folder_name(
+            video_title, None, user_id=user_id
+        )
         override_dir.mkdir(parents=True, exist_ok=True)
 
         thumb_bytes, thumb_mime = None, None
@@ -357,24 +365,41 @@ def process_longform_split(split_id: str) -> None:
             stem = cap_filename_stem(f"{str(index + 1).zfill(2)} - {sanitize_filename(title)}")
             segment_path = override_dir / f"{stem}.flac"
 
+            # Splitting the same video again lands on the same names. Whatever is
+            # already in the library stays as it is (it may have been retagged or
+            # upgraded since), the same way a duplicate download is left alone.
+            if segment_path.exists():
+                with db_conn() as conn:
+                    _touch_segment(conn, seg["id"], status="skipped", final_path=str(segment_path),
+                                   error="Already in the library, left as it was")
+                    conn.commit()
+                completed += 1
+                with db_conn() as conn:
+                    _touch_split(conn, split_id, completed_segments=completed, failed_segments=failed)
+                    conn.commit()
+                continue
+
+            # Cut and tag in staging, so a half-made file never sits in the library.
+            cut_path = staging / f"segment-{index}.flac"
+
             try:
                 cut_result = subprocess.run(
                     ["ffmpeg", "-y", "-v", "error", "-i", str(master_path),
                      "-ss", str(seg["start_seconds"]), "-to", str(seg["end_seconds"]),
-                     "-c:a", "flac", str(segment_path)],
+                     "-c:a", "flac", str(cut_path)],
                     capture_output=True, text=True, timeout=TIMEOUT_FFMPEG_CONVERT,
                 )
                 if cut_result.returncode != 0:
                     raise Exception(f"ffmpeg cut failed: {cut_result.stderr.strip()[:300]}")
 
-                ok, reason, _ = _validate_audio_integrity(segment_path)
+                ok, reason, _ = _validate_audio_integrity(cut_path)
                 if not ok:
-                    segment_path.unlink(missing_ok=True)
+                    cut_path.unlink(missing_ok=True)
                     raise Exception(f"Integrity check failed: {reason}")
 
-                quality_label, _ = probe_audio_quality(segment_path, source_info=(source_codec, source_bitrate))
+                quality_label, _ = probe_audio_quality(cut_path, source_info=(source_codec, source_bitrate))
                 apply_metadata_to_file(
-                    segment_path,
+                    cut_path,
                     artist,
                     title,
                     album=video_title,
@@ -389,12 +414,20 @@ def process_longform_split(split_id: str) -> None:
                     source_bitrate_kbps=source_bitrate,
                     compilation=is_compilation,
                 )
-                set_file_permissions(segment_path)
+
+                # Re-checked now the work is done: a rename would quietly replace
+                # a file that turned up while we were busy.
+                if segment_path.exists():
+                    raise Exception("A file with this name appeared in the library meanwhile; left alone")
+                place_in_library(cut_path, segment_path, user_id=user_id)
 
                 with db_conn() as conn:
                     _touch_segment(conn, seg["id"], status="completed", final_path=str(segment_path))
                     conn.commit()
                 completed += 1
+                # Segments never pass through _update_job, which is what normally
+                # tells the index; do it here so duplicate checks see the cut now.
+                library_index.index_file(segment_path)
             except Exception as e:
                 with db_conn() as conn:
                     _touch_segment(conn, seg["id"], status="failed", error=str(e))

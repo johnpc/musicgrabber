@@ -15,7 +15,9 @@ from fastapi.responses import FileResponse
 from core.constants import MUSIC_DIR
 from core.db import db_conn, cleanup_stale_jobs
 from core.settings import get_setting, get_setting_bool, get_singles_dir, get_playlists_dir, get_trash_dir
-from core.utils import authoritative_audio_file, hash_track, move_to_trash, restore_from_trash
+from core.utils import (
+    authoritative_audio_file, hash_track, move_to_trash, restore_from_trash, trash_restore_target,
+)
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
 from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_storage
@@ -316,6 +318,13 @@ def restore_mismatch(mismatch_id: int, http_request: Request):
     if copy is None:
         raise HTTPException(status_code=404, detail="That copy is no longer around, so Retry is the way forward")
     if where == "trash":
+        occupied = trash_restore_target(copy, user_id=job.get("user_id"))
+        if occupied.exists() or occupied.is_symlink():
+            raise HTTPException(
+                status_code=409,
+                detail=f"Not restored: {occupied.name} already exists in the library. "
+                       "Delete or rename that one first if you want this copy back.",
+            )
         copy = restore_from_trash(copy, user_id=job.get("user_id"))
         if copy is None:
             raise HTTPException(status_code=500, detail="Could not restore that copy from the Trash")

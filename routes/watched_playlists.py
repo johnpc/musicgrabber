@@ -5,9 +5,9 @@ Adding, editing and refreshing watched playlists, their tracks and missing
 tracks, orphaned files, and the playlist comment tag.
 """
 
+import os
 import sqlite3
 import uuid
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -33,7 +33,7 @@ from ingest.watched_playlists import (
 )
 from library.audio_provenance import prioritise_over_audio_audit
 from routes.common import (
-    _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
+    bin_library_file, _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
 )
 from search.engine import search_all
 
@@ -603,33 +603,18 @@ def delete_watched_playlist_track_file(
     if not artist or not title:
         raise HTTPException(status_code=400, detail="Track has no artist/title metadata")
 
-    from core.utils import check_duplicate, move_to_trash
+    # Only the path recorded for this track, and only if it still vets. Looking
+    # the name up in the library instead would bin whatever now answers to it.
+    recorded = track["resolved_path"]
+    existing = authoritative_audio_file(recorded, user_id)
+    if existing is None and recorded and os.path.lexists(recorded):
+        raise HTTPException(
+            status_code=409,
+            detail="That file is no longer somewhere MusicGrabber can safely delete from, so it has been left alone",
+        )
 
-    existing = authoritative_audio_file(track["resolved_path"], user_id)
-    if existing is None:
-        existing = check_duplicate(artist, title, user_id=user_id)
-
-    trashed_files = []
-    if existing:
-        trash_result = move_to_trash(existing, user_id=user_id)
-        if trash_result:
-            trashed_files.append(existing.name)
-            lrc_trash = trash_result.with_suffix(".lrc")
-            if lrc_trash.exists():
-                trashed_files.append(lrc_trash.name)
-        else:
-            try:
-                existing.unlink()
-                trashed_files.append(existing.name)
-                lrc_file = existing.with_suffix(".lrc")
-                if lrc_file.exists():
-                    lrc_file.unlink()
-                    trashed_files.append(lrc_file.name)
-                track_dir = existing.parent
-                if track_dir.exists() and not any(track_dir.iterdir()):
-                    track_dir.rmdir()
-            except OSError as e:
-                raise HTTPException(status_code=500, detail=f"Failed to delete: {e}")
+    # If the bin says no, so do we: the file stays and this is an error.
+    trashed_files = bin_library_file(existing, user_id) if existing else []
 
     with db_conn() as conn:
         if track["job_id"]:
@@ -655,12 +640,15 @@ def delete_watched_playlist_track_file(
             custom_subdir=track["custom_subdir"] or None,
         )
 
-    return {
+    result = {
         "deleted": trashed_files,
         "playlist_id": playlist_id,
         "track_hash": track_hash,
         "trashed": bool(trashed_files),
     }
+    if not trashed_files:
+        result["message"] = "The file MusicGrabber downloaded is no longer there, so nothing was moved"
+    return result
 
 
 @router.post("/api/watched-playlists/{playlist_id}/tracks/{track_hash}/match")
@@ -1005,15 +993,18 @@ def tag_all_playlists_comment(http_request: Request):
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            """SELECT DISTINCT artist, title, resolved_path
-               FROM watched_playlist_tracks
-               WHERE downloaded_at IS NOT NULL AND resolved_path IS NOT NULL"""
+            """SELECT DISTINCT wpt.artist, wpt.title, wpt.resolved_path, wp.user_id
+               FROM watched_playlist_tracks wpt
+               JOIN watched_playlists wp ON wp.id = wpt.playlist_id
+               WHERE wpt.downloaded_at IS NOT NULL AND wpt.resolved_path IS NOT NULL"""
         ).fetchall()
 
     tagged = skipped = errors = 0
     for row in rows:
-        audio_file = Path(row["resolved_path"])
-        if not audio_file.exists():
+        # Vetted against the owner's music root; a stored path is not a licence
+        # to write tags to whatever it happens to point at.
+        audio_file = authoritative_audio_file(row["resolved_path"], row["user_id"])
+        if audio_file is None:
             skipped += 1
             continue
         try:

@@ -42,7 +42,7 @@ eval(source.slice(start, end));
     assert(!queueTab.innerHTML.includes('Failed to load queue'));
     assert.equal(pending.length, 2, 'latest search must run as soon as the old request finishes');
     assert.equal(pending[1].url, '/api/jobs?limit=250' + (queueSearchTerm ? `&q=${queueSearchTerm}` : '')
-                 + (queueStatusFilter ? '&status=failed' : ''));
+                 + (queueStatusFilter ? '&status=failed' : '') + '&slim=1');  // a retry is a background poll
     pending[1].resolve({ok: true, json: async () => ({jobs: [{id: 'latest'}], queue_totals: {completed: 1}})});
     await first;
     assert.deepEqual(rendered, [{term: queueSearchTerm, status: queueStatusFilter, jobs: [{id: 'latest'}]}]);

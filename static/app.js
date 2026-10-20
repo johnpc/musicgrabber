@@ -250,7 +250,9 @@
 
             if (response.status === 429) {
                 const data = await response.json().catch(() => ({}));
-                throw new Error(data.detail || 'Rate limit exceeded');
+                const err = new Error(data.detail || 'Rate limit exceeded');
+                err.status = 429;
+                throw err;
             }
 
             return response;
@@ -1019,7 +1021,15 @@
           try {
             let config = null;
             try {
-                const resp = await fetch(withRootPath('/api/config'));
+                // Before login (or with no session) the server sends only what the
+                // login screen needs; a session token gets the full payload. Plain
+                // fetch rather than apiFetch, so a stale token can never bounce
+                // anyone to the login screen from here.
+                const sessionToken = getSessionToken();
+                const resp = await fetch(
+                    withRootPath('/api/config'),
+                    sessionToken ? { headers: { 'Authorization': `Bearer ${sessionToken}` } } : undefined,
+                );
                 if (resp.ok) config = await resp.json();
             } catch {}
 
@@ -3986,6 +3996,8 @@
                 let url = `/api/jobs?limit=${QUEUE_SEARCH_LIMIT}`;
                 if (requestedTerm) url += `&q=${encodeURIComponent(requestedTerm)}`;
                 if (requestedStatus) url += `&status=${encodeURIComponent(requestedStatus)}`;
+                // Background polls drop the columns this tab never reads.
+                if (!showLoading) url += '&slim=1';
                 const response = await apiFetch(url);
                 if (!response.ok) throw new Error('Failed to load jobs');
 
@@ -4004,7 +4016,9 @@
                     queueTab.innerHTML = `
                         <div class="empty-state">
                             <div class="empty-state-icon"><i class="fa-solid fa-circle-exclamation"></i></div>
-                            <p>Failed to load queue</p>
+                            <p>${error && error.status === 429
+                                ? 'Too many requests, so the queue is being rate limited. Give it a moment and try again.'
+                                : 'Failed to load queue'}</p>
                         </div>
                     `;
                 }
@@ -4228,6 +4242,42 @@
             renderQueuePage();
         }
 
+        // Last rendered card per job id, per container: { html, el }.
+        const jobCardCache = new WeakMap();
+
+        function wireJobCard(card) {
+            card.querySelectorAll('.delete-file-btn').forEach((btn) => {
+                btn.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    deleteJobFile(btn.dataset.jobId || '', btn.dataset.trackName || '');
+                });
+            });
+
+            card.querySelectorAll('.report-btn').forEach((btn) => {
+                btn.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    openReportDialog(
+                        btn.dataset.jobId || '',
+                        btn.dataset.videoId || '',
+                        btn.dataset.uploader || '',
+                        btn.dataset.source || 'youtube'
+                    );
+                });
+            });
+
+            card.querySelectorAll('.edit-tags-btn').forEach((btn) => {
+                btn.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    openTagEditor({
+                        jobId: btn.dataset.jobId || '',
+                        artist: btn.dataset.artist || '',
+                        title: btn.dataset.title || '',
+                        album: btn.dataset.album || '',
+                    });
+                });
+            });
+        }
+
         function renderJobs(jobs, container = queueTab) {
             if (!jobs.length) {
                 if (container === queueTab) expandedJobIds.clear();
@@ -4273,9 +4323,8 @@
                 }
             }
 
-            container.innerHTML = jobs.map(job => {
+            const renderCard = job => {
                 const hasDetails = job.status === 'completed' || job.status === 'completed_with_errors' || job.status === 'failed';
-                const isExpanded = hasDetails && expandedJobIds.has(job.id);
                 const sourceLabel = getSourceLabel(job.source || 'youtube');
                 const sourceUrl = job.source_url || '';
                 const isClickableUrl = sourceUrl.startsWith('https://');
@@ -4286,7 +4335,7 @@
                     ? 'Waiting its turn'
                     : (job.progress_stage || 'Getting organised');
                 const elapsedHtml = isActive
-                    ? `<span class="job-elapsed-wrap">for <span class="job-elapsed" data-start="${escapeAttr(job.created_at || '')}">${formatElapsedSeconds(secondsSince(job.created_at))}</span></span>`
+                    ? `<span class="job-elapsed-wrap">for <span class="job-elapsed" data-start="${escapeAttr(job.created_at || '')}"></span></span>`
                     : '';
                 const acquisitionAttempts = Array.isArray(job.acquisition_attempts)
                     ? job.acquisition_attempts.filter(a => a && a.source)
@@ -4308,7 +4357,7 @@
                         </div>`).join('')
                     : '';
                 return `
-                <div class="job-item ${hasDetails ? 'has-details' : ''} ${isExpanded ? 'expanded' : ''}" data-job-id="${escapeHtml(job.id || '')}" ${hasDetails ? 'onclick="toggleJobDetails(this)"' : ''}>
+                <div class="job-item ${hasDetails ? 'has-details' : ''}" data-job-id="${escapeHtml(job.id || '')}" ${hasDetails ? 'onclick="toggleJobDetails(this)"' : ''}>
                     <div class="job-status ${job.status}"></div>
                     <div class="job-info">
                         <div class="job-head">
@@ -4323,7 +4372,7 @@
                         </div>
                         ${job.error && !alreadyInLibrary ? `<div class="job-error">${escapeHtml(job.error)}</div>` : ''}
                         ${hasDetails ? `
-                        <div class="job-details" style="display:${isExpanded ? 'block' : 'none'};">
+                        <div class="job-details" style="display:none;">
                             ${qualityDetailRows(job.audio_quality)}
                             ${alreadyInLibrary ? `<div class="job-details-row"><span class="job-details-label">Path:</span> <span class="job-details-url">${escapeHtml(job.error.replace(/^Already exists(?: in [^:]+)?:\s*/, '').replace(/ \(added to playlist\)$/, ''))}</span></div>` : ''}
                             <div class="job-details-row"><span class="job-details-label">Source:</span> ${escapeHtml(sourceLabel)}</div>
@@ -4360,38 +4409,59 @@
                         </div>` : ''}
                     </div>
                 </div>`;
-            }).join('');
+            };
 
-            container.querySelectorAll('.delete-file-btn').forEach((btn) => {
-                btn.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    deleteJobFile(btn.dataset.jobId || '', btn.dataset.trackName || '');
-                });
+            // Swap only the cards whose markup changed. Rebuilding the whole list
+            // every poll cost you text selection, keyboard focus, and any click
+            // whose press and release straddled a refresh. The elapsed clock is
+            // left empty in the markup (updateLiveQueueTimes fills it), so a
+            // ticking second is not a reason to replace a card.
+            let cards = jobCardCache.get(container);
+            const cachedNodes = cards ? Array.from(cards.values()) : [];
+            if (!cards || container.children.length !== cards.size
+                || cachedNodes.some(c => c.el.parentNode !== container)) {
+                // Something else wrote to the container (spinner, empty state), so
+                // start again from a clean slate rather than trust the cache.
+                container.innerHTML = '';
+                cards = new Map();
+            }
+            const next = new Map();
+            const template = document.createElement('template');
+            jobs.forEach((job, index) => {
+                let key = String(job.id);
+                if (next.has(key)) key += `#${index}`;
+                const html = renderCard(job).trim();
+                const previous = cards.get(key);
+                if (previous && previous.html === html) {
+                    next.set(key, previous);
+                } else {
+                    template.innerHTML = html;
+                    const el = template.content.firstElementChild;
+                    wireJobCard(el);
+                    next.set(key, { html, el });
+                }
+                // Expansion lives in expandedJobIds and the DOM, not in the markup,
+                // so clicking a card open does not make it look "changed".
+                const card = next.get(key).el;
+                const details = card.querySelector('.job-details');
+                if (details) {
+                    const open = expandedJobIds.has(job.id);
+                    details.style.display = open ? 'block' : 'none';
+                    card.classList.toggle('expanded', open);
+                }
             });
-
-            container.querySelectorAll('.report-btn').forEach((btn) => {
-                btn.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    openReportDialog(
-                        btn.dataset.jobId || '',
-                        btn.dataset.videoId || '',
-                        btn.dataset.uploader || '',
-                        btn.dataset.source || 'youtube'
-                    );
-                });
-            });
-
-            container.querySelectorAll('.edit-tags-btn').forEach((btn) => {
-                btn.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    openTagEditor({
-                        jobId: btn.dataset.jobId || '',
-                        artist: btn.dataset.artist || '',
-                        title: btn.dataset.title || '',
-                        album: btn.dataset.album || '',
-                    });
-                });
-            });
+            // Clear out what is gone or replaced first, then slot everything into
+            // order; cards that are already in the right place are never touched.
+            const keep = new Set(Array.from(next.values(), c => c.el));
+            for (const c of cachedNodes) {
+                if (!keep.has(c.el) && c.el.parentNode === container) c.el.remove();
+            }
+            let cursor = container.firstElementChild;
+            for (const { el } of next.values()) {
+                if (el === cursor) cursor = cursor.nextElementSibling;
+                else container.insertBefore(el, cursor);
+            }
+            jobCardCache.set(container, next);
 
             updateLiveQueueTimes();
         }
@@ -4920,7 +4990,9 @@
             try {
                 const response = await apiFetch(`/api/jobs/${jobId}/file`, { method: 'DELETE' });
                 if (!response.ok) {
-                    const data = await response.json();
+                    // 409 (left alone, it no longer vets) and 500 (the bin refused)
+                    // both explain themselves in detail; pass that on as it is.
+                    const data = await response.json().catch(() => ({}));
                     throw new Error(data.detail || 'Delete failed');
                 }
                 const data = await response.json();
@@ -4929,7 +5001,7 @@
                 } else if (data.deleted.length > 0) {
                     showToast(`Deleted ${data.deleted.length} file(s)`);
                 } else {
-                    showToast('File was already missing, marked as deleted');
+                    showToast(data.message || 'File was already missing, marked as deleted');
                 }
                 loadJobs();
                 loadTrash();
@@ -5004,7 +5076,8 @@
             try {
                 const response = await apiFetch(`/api/trash/restore?path=${encodeURIComponent(path)}`, { method: 'POST' });
                 if (!response.ok) {
-                    const data = await response.json();
+                    // 409 means something already sits at the original path.
+                    const data = await response.json().catch(() => ({}));
                     throw new Error(data.detail || 'Restore failed');
                 }
                 const data = await response.json();
@@ -6605,14 +6678,6 @@
             return escapeAttr(String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         }
 
-        // WARNING: jsStr is NOT safe inside double-quoted onclick attributes!
-        // &quot; decoded by the HTML parser terminates the attribute boundary.
-        // For onclick handlers, use escapeJsAttr with single-quoted JS strings:
-        //   onclick="fn('${escapeJsAttr(val)}')"
-        function jsStr(text) {
-            return escapeHtml(JSON.stringify(String(text)));
-        }
-
         // Line counter (no limit)
         function updateLineCounter() {
             const lines = bulkInput.value.split('\n').filter(line => line.trim());
@@ -7929,6 +7994,26 @@
         // Watched Playlists
         // =============================================================================
 
+        // A re-render replaces the list's innerHTML, which would slam every open
+        // Missing/Tracks panel shut and put "Loading..." back. Lift the open ones out
+        // first and drop the same DOM nodes back over their fresh placeholders, so
+        // content, button states, and any fetch still in flight (it holds the node)
+        // all carry on as if nothing happened.
+        function liftOpenPanels(listEl) {
+            const open = [];
+            listEl.querySelectorAll('.watched-card-expanded, .watched-singles-start').forEach(el => {
+                if (el.id && el.style.display !== 'none') open.push(el);
+            });
+            return open;
+        }
+
+        function dropOpenPanelsBack(open) {
+            for (const el of open) {
+                const fresh = document.getElementById(el.id);
+                if (fresh && fresh !== el) fresh.replaceWith(el);
+            }
+        }
+
         async function loadWatchedPlaylists(showLoading = true) {
             if (watchedLoadInFlight) return;
             watchedLoadInFlight = true;
@@ -7992,6 +8077,8 @@
                 return;
             }
 
+            const openPanels = liftOpenPanels(watchedList);
+            const scrollY = window.scrollY;
             watchedList.innerHTML = playlists.map(p => {
                 const refreshState = p.refresh_state || 'idle';
                 const localRefresh = watchedRefreshPending.get(p.id);
@@ -8145,6 +8232,8 @@
                     </div>
                 `;
             }).join('');
+            dropOpenPanelsBack(openPanels);
+            if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
 
             const anyRunning = playlists.some(p => p.refresh_state === 'running') || watchedRefreshPending.size > 0;
             if (currentTab === 'watched' && anyRunning && !watchedRefreshPollInterval) {
@@ -8878,7 +8967,11 @@
                 }
                 const data = await resp.json();
 
-                showToast(`Trashed ${artist} - ${title}. Pick the correct version below.`);
+                // Nothing left on disk to bin is reported in message; say that rather
+                // than claim a trashing that never happened.
+                showToast(!data.trashed && data.message
+                    ? data.message
+                    : `Trashed ${artist} - ${title}. Pick the correct version below.`);
 
                 // Update the row to show missing state with retry/search options
                 if (row) {
@@ -9341,6 +9434,7 @@
         let selectedArtistName = null;
         let artistRefreshPending = new Map(); // artist_id -> {stage, startedAt}
         let artistRefreshPollInterval = null;
+        let artistLoadInFlight = false;
         let watchedArtistsById = new Map(); // artist_id -> full row, so the Albums panel can look up mbid/auto_add_albums
 
         function startArtistRefreshPolling() {
@@ -10426,6 +10520,10 @@
         }
 
         async function loadWatchedArtists(showLoading = true) {
+            // The 2s poll must not stack up behind a slow response. A deliberate
+            // (showLoading) load is let through, so a click is never swallowed.
+            if (artistLoadInFlight && !showLoading) return;
+            artistLoadInFlight = true;
             const listEl = document.getElementById('watchedArtistList');
             if (showLoading) listEl.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
             try {
@@ -10434,6 +10532,8 @@
                 renderWatchedArtists(data.artists || []);
             } catch (e) {
                 listEl.innerHTML = '<div class="empty-state"><p>Failed to load watched artists</p></div>';
+            } finally {
+                artistLoadInFlight = false;
             }
         }
 
@@ -10449,6 +10549,8 @@
             let anyRunning = false;
             watchedArtistsById = new Map(artists.map(a => [a.id, a]));
             const singlesOnlyMode = !!(serverConfig && serverConfig.singles_only_mode);
+            const openPanels = liftOpenPanels(listEl);
+            const scrollY = window.scrollY;
             listEl.innerHTML = artists.map(artist => {
                 // Reconcile the optimistic "pending" flag against backend state.
                 // Once the backend reports the refresh as running it's authoritative,
@@ -10575,6 +10677,8 @@
                     <div id="artist-tracks-${artist.id}" class="watched-card-expanded" style="display:none;"></div>
                 </div>`;
             }).join('');
+            dropOpenPanelsBack(openPanels);
+            if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
 
             if (anyRunning) {
                 startArtistRefreshPolling();
