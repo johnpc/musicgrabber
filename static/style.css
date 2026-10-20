@@ -1804,6 +1804,40 @@ h1 {
     opacity: 0.8;
 }
 
+/* Below desktop width: the source badge sat in the card's bottom corner, on top
+   of whatever happened to be last, which was usually the end of a long "Waiting
+   its turn for 1m 23s · date". It now ends the status line instead, which wraps
+   beside it rather than underneath; the note keeps a line of its own below. */
+@media (max-width: 1023px) {
+    .job-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: var(--space-2);
+    }
+
+    .job-head .job-title {
+        flex: 1 0 100%;
+    }
+
+    .job-head .job-meta {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .job-head .job-source-badge {
+        position: static;
+        flex-shrink: 0;
+        padding: var(--space-1) var(--space-1-5);
+        border-radius: 3px;
+    }
+
+    .job-head .job-note {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+
 /* Desktop: title, note, status, date and source share one line. The column
    widened in v4.2.3 and the cards simply got wider with it, so the Queue showed
    no more jobs than before, just longer ones. Real errors keep their own line;

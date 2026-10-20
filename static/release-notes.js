@@ -43,6 +43,7 @@ const RELEASE_NOTES = {
                     "Watched playlist and artist panels stay open while things refresh, instead of slamming shut every two seconds.",
                     "The Queue only redraws the cards that changed, so you can copy an error message off a failed download without it vanishing under your cursor. It's lighter on your NAS while it's at it.",
                     "ZZ Top's Recycler shows up in your library again. It had been mistaken for a recycle bin.",
+                    "On phones, the little source badge on Queue cards no longer sits on top of the end of the status line.",
                 ]
             },
         ]
