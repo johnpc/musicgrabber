@@ -1,8 +1,8 @@
 # Changelog
 
-## v4.4.0 (DEV)
+## v4.4.0 (2026-10-20)
 
-The big rehoming: every source moves into a place of its own, so losing one stops being an eleven-file emergency, and then everything else follows them out of the flat.
+The big rehoming: every source moves into a place of its own, so losing one stops being an eleven-file emergency, and then everything else follows them out of the flat. Once everyone had unpacked, a code dive went through the download pipeline with a torch: downloads now do all their work in staging and reach your library in one move, nothing already there gets overwritten, and your reject keywords finally work on singles.
 
 ### Added
 - **"Which links work?"** beside the Bulk Import and Watched URL boxes: a tap-to-open note listing every album and playlist link MusicGrabber understands, and pointing growing playlists at Watched, where the best-quality incremental fetching lives. Prompted by the v4.3.0 Reddit thread asking for things that already worked. The old hint was assembled by JavaScript from a list that had stopped at six services and still claimed YouTube, Amazon, Beatport and Monochrome album links were not supported, some while after they were.
