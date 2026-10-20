@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.4.1 (DEV)
+
+The boxes are unpacked and the kettle is on. Nothing to report yet.
+
 ## v4.4.0 (2026-10-20)
 
 The big rehoming: every source moves into a place of its own, so losing one stops being an eleven-file emergency, and then everything else follows them out of the flat. Once everyone had unpacked, a code dive went through the download pipeline with a torch: downloads now do all their work in staging and reach your library in one move, nothing already there gets overwritten, and your reject keywords finally work on singles.
