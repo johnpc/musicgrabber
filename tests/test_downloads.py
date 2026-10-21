@@ -830,6 +830,44 @@ def test_append_to_physical_m3u_appends_to_a_latin1_m3u_without_mangling_it(tmp_
     assert body.count(b"Rock Mix/Track.flac\n") == 1, f"Expected one new entry, got: {body!r}"
 
 
+def _latin1_m3u_and_track(tmp_path, monkeypatch, downloads, track_name):
+    playlists_dir = tmp_path / "Playlists"
+    playlists_dir.mkdir()
+    monkeypatch.setattr(downloads, "get_playlists_dir", lambda user_id=None: playlists_dir)
+    monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: tmp_path / "Singles")
+    monkeypatch.setattr("library.playlist_files.set_file_permissions", lambda path: None)
+    monkeypatch.setattr(downloads, "get_setting",
+                        lambda key, default=None, user_id=None: str(tmp_path) if key == "music_dir" else default)
+    m3u = playlists_dir / "Rock Mix.m3u"
+    m3u.write_bytes(b"#EXTM3U\nRock Mix/Caf\xe9 del Mar.flac\n")
+    audio_file = playlists_dir / "Rock Mix" / track_name
+    audio_file.parent.mkdir(parents=True)
+    audio_file.write_bytes(b"not real audio")
+    return m3u, audio_file
+
+
+def test_append_to_physical_m3u_writes_accents_in_the_files_own_encoding(tmp_path, monkeypatch):
+    """A new accented name goes in as Latin-1 too, and an existing one is recognised."""
+    downloads = _import_downloads_or_skip()
+    m3u, audio_file = _latin1_m3u_and_track(tmp_path, monkeypatch, downloads, "Señor.flac")
+    existing = audio_file.parent / "Café del Mar.flac"
+    existing.write_bytes(b"not real audio")
+
+    downloads._append_to_physical_m3u(audio_file, "Rock Mix", use_playlists_dir=True)
+    downloads._append_to_physical_m3u(existing, "Rock Mix", use_playlists_dir=True)
+
+    assert m3u.read_bytes() == b"#EXTM3U\nRock Mix/Caf\xe9 del Mar.flac\nRock Mix/Se\xf1or.flac\n"
+
+
+def test_append_to_physical_m3u_moves_the_whole_file_to_utf8_when_latin1_cannot_spell_it(tmp_path, monkeypatch):
+    downloads = _import_downloads_or_skip()
+    m3u, audio_file = _latin1_m3u_and_track(tmp_path, monkeypatch, downloads, "東京.flac")
+
+    downloads._append_to_physical_m3u(audio_file, "Rock Mix", use_playlists_dir=True)
+
+    assert m3u.read_text(encoding="utf-8") == "#EXTM3U\nRock Mix/Café del Mar.flac\nRock Mix/東京.flac\n"
+
+
 def test_append_to_physical_m3u_noop_without_playlist_name(tmp_path, monkeypatch):
     downloads = _import_downloads_or_skip()
 

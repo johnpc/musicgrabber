@@ -908,7 +908,7 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
     try:
         from urllib.parse import quote, unquote
         from downloads.m3u import m3u_lock
-        from library.playlist_files import resolve_entry, _atomic_write
+        from library.playlist_files import resolve_entry, _atomic_write, m3u_encoding, encode_m3u
 
         music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
         target = os.path.normpath(old_path)
@@ -916,7 +916,9 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
             try:
                 with m3u_lock(m3u):
                     raw = m3u.read_bytes()
-                    text = raw.decode("utf-8", errors="surrogateescape")
+                    # Decoded in its own encoding, so a Latin-1 Café matches Café.
+                    encoding = m3u_encoding(raw)
+                    text = raw.decode(encoding, errors="surrogateescape")
                     lines = text.splitlines(keepends=True)
                     changed = False
                     for i, line in enumerate(lines):
@@ -936,7 +938,7 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
                         lines[i] = body[:cut] + new_tail + line[len(body):]
                         changed = True
                     if changed:
-                        _atomic_write(m3u, "".join(lines).encode("utf-8", errors="surrogateescape"))
+                        _atomic_write(m3u, encode_m3u("".join(lines), encoding))
             except Exception:
                 continue
     except Exception:

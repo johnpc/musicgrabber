@@ -203,6 +203,21 @@ def test_prune_empty_parents_keeps_a_folder_with_a_real_track_and_a_stale_scratc
     assert (folder / "Track.flac").exists() and scratch.exists()
 
 
+def test_the_library_walk_sweeps_stale_scratch_and_prunes_what_it_emptied(tmp_path):
+    root = tmp_path / "music"
+    abandoned = _scratch(root / "Singles" / "Gone", utils._STALE_SCRATCH_SECONDS + 60)
+    beside_track = _scratch(root / "Singles" / "Artist", utils._STALE_SCRATCH_SECONDS + 60)
+    (root / "Singles" / "Artist" / "Track.flac").write_bytes(b"audio")
+    in_flight = _scratch(root / "Singles" / "Busy", 5)
+
+    walked = [p.name for p, _st in utils.iter_library_audio_files(root)]
+
+    assert walked == ["Track.flac"]
+    assert not abandoned.exists() and not (root / "Singles" / "Gone").exists()
+    assert not beside_track.exists() and (root / "Singles" / "Artist" / "Track.flac").exists()
+    assert in_flight.read_bytes() == b"half a track"
+
+
 def test_prune_empty_parents_stops_at_a_folder_with_company(tmp_path):
     root = tmp_path / "bin"
     (root / "A" / "B").mkdir(parents=True)

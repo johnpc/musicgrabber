@@ -252,6 +252,30 @@ def _atomic_write(path: Path, data: bytes) -> int:
     return path.stat().st_mtime_ns
 
 
+def m3u_encoding(raw: bytes) -> str:
+    """UTF-8 if the bytes decode as it, otherwise Windows-1252, which is what most
+    pre-UTF-8 playlists (Latin-1 included) were written in.
+
+    Decode and encode with errors="surrogateescape" either way, so the odd byte
+    neither explains still goes back exactly as it came.
+    """
+    try:
+        raw.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "cp1252"
+
+
+def encode_m3u(text: str, encoding: str) -> bytes:
+    """Encode a whole M3U back in its own encoding, or as UTF-8 throughout when a
+    new name needs characters the old code page never had. Never a mix of the two.
+    """
+    try:
+        return text.encode(encoding, errors="surrogateescape")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", errors="surrogateescape")
+
+
 def _invalidate_routing_list(user_id: str | None) -> None:
     from library.library_scans import snapshots
     snapshots.forget(("playlists", user_id, str(get_playlists_dir(user_id=user_id))))

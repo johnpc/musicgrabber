@@ -450,6 +450,11 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
     a symlinked file is never yielded. Nothing this walker hands back can
     therefore have left `root` by way of a symlink, so a helpful shortcut to
     /mnt/everything cannot quietly turn a library scan into a whole-NAS scan.
+
+    The one thing it does besides look: a placement scratch file a crash left
+    behind (see `_is_stale_scratch`) is deleted on the way past, and its folder
+    pruned if that empties it. The daily index pass walks everything, so no
+    leftover outlives it by more than a day, at no extra IO.
     """
     if not root:
         return
@@ -470,6 +475,7 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
     queue = deque([root])
     while queue:
         current = queue.popleft()
+        stale_scratch = []
         try:
             with os.scandir(current) as entries:
                 for entry in entries:
@@ -479,6 +485,9 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
                         if entry.is_dir(follow_symlinks=False):
                             if not is_excluded_scan_dir(entry.name, top_level=(current == root)):
                                 queue.append(Path(entry.path))
+                            continue
+                        if entry.name.startswith(".mg-") and _is_stale_scratch(Path(entry.path)):
+                            stale_scratch.append(Path(entry.path))
                             continue
                         if os.path.splitext(entry.name)[1].lower() not in exts:
                             continue
@@ -494,6 +503,15 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
             if strict:
                 raise exc
             continue
+        # Swept once the folder has been read, not while scandir still has it open.
+        for scratch in stale_scratch:
+            try:
+                scratch.unlink()
+                print(f"Library walk: removed crash leftover {scratch}")
+            except OSError:
+                pass
+        if stale_scratch:
+            prune_empty_parents(current, root)
 
 
 def _find_audio_match_in_dir(directory: Path, stems: list[str]) -> Optional[Path]:

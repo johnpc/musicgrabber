@@ -100,6 +100,16 @@ def test_entry_style_survives_and_untouched_bytes_go_back_exactly(library):
     assert m3u.read_bytes() == expected
 
 
+def test_an_accented_entry_in_a_latin1_m3u_is_repointed_in_latin1(library):
+    old = library / "Singles" / "Artist" / "Café.mp3"
+    new = library / "Singles" / "Artist" / "Café.flac"
+    new.write_bytes(b"x")
+    m3u = library / "Playlists" / "Mix.m3u"
+    m3u.write_bytes(b"#EXTM3U\n../Singles/Artist/Caf\xe9.mp3\n")
+    upgrades._fix_m3u_references(None, old, new)
+    assert m3u.read_bytes() == b"#EXTM3U\n../Singles/Artist/Caf\xe9.flac\n"
+
+
 def test_a_file_url_entry_is_repointed_and_requoted(library):
     old, new = _swap_files(library)
     m3u = library / "Playlists" / "Mix.m3u"
