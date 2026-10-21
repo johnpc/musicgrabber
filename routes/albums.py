@@ -374,7 +374,8 @@ def albums_list_artists(request: Request):
 @prioritise_over_audio_audit
 def albums_list_albums(artist: str, request: Request):
     """List album folders within an artist directory."""
-    if ".." in artist:
+    # sanitize_filename() blanks "." and friends, and base / "" is base itself.
+    if ".." in artist or not sanitize_filename(artist):
         raise HTTPException(status_code=400, detail="Invalid artist name")
     user_id = getattr(request.state, "user_id", None)
     base = get_albums_dir(user_id=user_id)
@@ -392,7 +393,7 @@ def albums_list_albums(artist: str, request: Request):
 @prioritise_over_audio_audit
 def albums_dir_info(artist: str, album: str, request: Request):
     """Read .albuminfo sidecar from an album directory and return MB tracklist."""
-    if ".." in artist or ".." in album:
+    if ".." in artist or ".." in album or not sanitize_filename(artist) or not sanitize_filename(album):
         raise HTTPException(status_code=400, detail="Invalid path")
     user_id = getattr(request.state, "user_id", None)
     base = get_albums_dir(user_id=user_id)

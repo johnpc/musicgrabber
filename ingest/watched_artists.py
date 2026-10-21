@@ -99,6 +99,23 @@ def seed_artist_albums(artist_id: str, mbid: str, user_id: str | None = None) ->
     return seeded
 
 
+def _deleted_mid_refresh(conn, artist_id: str, error: Exception) -> bool:
+    """Was this a foreign key failure because the artist was unfollowed mid-refresh?
+
+    Every row we write is keyed to the artist, so deleting them part way through
+    makes the next insert fail. That is not an error worth shouting about; the
+    refresh has simply lost its reason to exist.
+    """
+    if not isinstance(error, sqlite3.IntegrityError):
+        return False
+    gone = conn.execute(
+        "SELECT 1 FROM watched_artists WHERE id = ?", (artist_id,)
+    ).fetchone() is None
+    if gone:
+        print(f"Watched artist {artist_id} was removed mid-refresh; stopping quietly")
+    return gone
+
+
 def _refresh_artist_albums(conn, artist: dict, artist_id: str, user_id: str | None) -> dict:
     """Diff MusicBrainz's current album list against what we already know, and
     queue anything genuinely new via the album pipeline.
@@ -481,6 +498,8 @@ def refresh_watched_artist(artist_id: str) -> dict:
                 try:
                     album_result = _refresh_artist_albums(conn, artist, artist_id, user_id)
                 except Exception as e:
+                    if _deleted_mid_refresh(conn, artist_id, e):
+                        return {"error": "Artist not found", "artist_id": artist_id}
                     print(f"Album auto-add refresh error for {artist.get('name', artist_id)}: {e}")
 
             # Update last_checked and track count
@@ -512,6 +531,8 @@ def refresh_watched_artist(artist_id: str) -> dict:
             }
 
         except Exception as e:
+            if _deleted_mid_refresh(conn, artist_id, e):
+                return {"error": "Artist not found", "artist_id": artist_id}
             error_msg = str(e)
             print(f"Watched artist refresh error for {artist.get('name', artist_id)}: {error_msg}")
             finish_refresh_error(error_msg)

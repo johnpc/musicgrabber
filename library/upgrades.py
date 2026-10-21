@@ -850,8 +850,8 @@ def _m3u_files_to_check(user_id: str | None, track: Path) -> list[Path]:
 
     They live in the Playlists folder (anywhere under it, as the playlist editor
     sees it, unless it is the music root itself, where only the top level counts),
-    at the top of Singles, in any watched playlist's custom folder, and beside the
-    track (album M3Us sit in their album folder).
+    at the top of Singles, in any watched playlist's or bulk import's custom folder,
+    and beside the track (album M3Us sit in their album folder).
     """
     from core.settings import resolve_custom_subdir
 
@@ -874,21 +874,24 @@ def _m3u_files_to_check(user_id: str | None, track: Path) -> list[Path]:
     _add(playlists_dir, recursive=bool(playlists_dir) and os.path.normpath(playlists_dir) != os.path.normpath(music_dir))
     _add(get_singles_dir(user_id))
     _add(track.parent)
-    try:
-        with db_conn() as conn:
-            rows = conn.execute(
-                "SELECT DISTINCT custom_subdir, user_id FROM watched_playlists "
-                "WHERE custom_subdir IS NOT NULL AND custom_subdir != '' "
-                "AND (user_id IS ? OR user_id IS NULL)",
-                (user_id,),
-            ).fetchall()
-        for custom_subdir, owner in rows:
-            try:
-                _add(resolve_custom_subdir(custom_subdir, user_id=owner))
-            except Exception:
-                continue
-    except Exception:
-        pass
+    # Custom folders come from watched playlists and from bulk imports aimed at
+    # one (an import that is not a watched playlist still writes its M3U there).
+    for table in ("watched_playlists", "bulk_imports"):
+        try:
+            with db_conn() as conn:
+                rows = conn.execute(
+                    f"SELECT DISTINCT custom_subdir, user_id FROM {table} "
+                    "WHERE custom_subdir IS NOT NULL AND custom_subdir != '' "
+                    "AND (user_id IS ? OR user_id IS NULL)",
+                    (user_id,),
+                ).fetchall()
+            for custom_subdir, owner in rows:
+                try:
+                    _add(resolve_custom_subdir(custom_subdir, user_id=owner))
+                except Exception:
+                    continue
+        except Exception:
+            pass
     return [m for m in found.values() if m.is_file() and not m.is_symlink()]
 
 

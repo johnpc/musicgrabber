@@ -148,14 +148,14 @@ def _album_file_matches_track(file_path: Path, artist: str, title: str) -> bool:
     )
 
 
-def find_existing_album_track(
+def iter_album_track_matches(
     artist: str,
     album_title: str,
     title: str,
     user_id: str | None = None,
     track_context: dict | None = None,
-) -> Path | None:
-    """Find one matching track inside the configured Albums tree only.
+):
+    """Yield every track-shaped file inside the configured Albums tree, lazily.
 
     track_context, when the caller has the track's place on the release (an
     album job's context), lets a title that repeats on the release be told from
@@ -164,13 +164,11 @@ def find_existing_album_track(
     repeated = bool(track_context) and not album_title_unique(track_context)
     for album_dir in _matching_album_dirs(artist, album_title, user_id=user_id):
         if repeated:
-            found = album_repair_files({
+            yield from album_repair_files({
                 **track_context, "override_dir": str(album_dir), "track_artist": artist,
                 "track_title": title, "title_unique": False,
                 "disc_number": track_context.get("disc_number") or 1,
             })
-            if found:
-                return found[0]
             continue
         for file_path in album_dir.iterdir():
             if (
@@ -178,8 +176,18 @@ def find_existing_album_track(
                 and file_path.suffix.lower() in AUDIO_EXTENSIONS
                 and _album_file_matches_track(file_path, artist, title)
             ):
-                return file_path
-    return None
+                yield file_path
+
+
+def find_existing_album_track(
+    artist: str,
+    album_title: str,
+    title: str,
+    user_id: str | None = None,
+    track_context: dict | None = None,
+) -> Path | None:
+    """Find one matching track inside the configured Albums tree only."""
+    return next(iter_album_track_matches(artist, album_title, title, user_id, track_context), None)
 
 
 def album_audio_file_count(artist: str, album_title: str, user_id: str | None = None) -> int:

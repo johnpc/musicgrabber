@@ -2103,7 +2103,7 @@ def reconcile_deleted_library_files(batch_size: int = 500) -> tuple[int, int]:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             """SELECT id, artist, title, final_path, override_dir,
-                      album_name, album_track_title, user_id
+                      album_name, album_track_title, album_track_number, user_id
                FROM jobs
                WHERE status IN ('completed', 'completed_with_errors')
                  AND COALESCE(file_deleted, 0) = 0
@@ -2154,20 +2154,40 @@ def reconcile_deleted_library_files(batch_size: int = 500) -> tuple[int, int]:
 
         # Pre-final_path album jobs need a safe migration bridge. Search only
         # the configured Albums tree, never the whole music root, and backfill
-        # the exact path as soon as one is found.
+        # the exact path as soon as one is found. A title that matches more than
+        # one file (two "Interlude"s) is narrowed by track number where the row
+        # has one; if it is still ambiguous the row is left alone, not guessed
+        # at, and certainly not declared deleted.
         if row["override_dir"]:
             try:
-                from ingest.albums import find_existing_album_track
-                existing_album_file = find_existing_album_track(
+                from itertools import islice
+                from ingest.albums import iter_album_track_matches
+                album_args = (
                     row["artist"],
                     row["album_name"] or Path(row["override_dir"]).name,
                     row["album_track_title"] or row["title"],
-                    user_id=row["user_id"],
                 )
+                matches = list(islice(
+                    iter_album_track_matches(*album_args, user_id=row["user_id"]), 2
+                ))
+                if len(matches) > 1:
+                    # Several files answer to this title. Settle it by track
+                    # number if the row has one; whatever is left over (nothing,
+                    # or still more than one) is ambiguous, so the row waits.
+                    matches = list(islice(iter_album_track_matches(
+                        *album_args, user_id=row["user_id"],
+                        track_context={
+                            "title_unique": False,
+                            "track_number": row["album_track_number"],
+                            "disc_number": 1,
+                        },
+                    ), 2)) if row["album_track_number"] else []
+                    if len(matches) != 1:
+                        continue
             except Exception:
-                existing_album_file = None
-            if existing_album_file:
-                recovered_paths.append((str(existing_album_file), job_id))
+                matches = []
+            if matches:
+                recovered_paths.append((str(matches[0]), job_id))
                 continue
         # Fall back to walking Singles layout.
         existing_single = check_duplicate(

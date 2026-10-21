@@ -710,10 +710,12 @@ def _append_to_physical_m3u(audio_file: Path, playlist_name: str, use_playlists_
             # Write header if new file; avoid duplicate entries if it already exists
             is_new = not m3u_path.exists()
             if not is_new:
-                existing = m3u_path.read_text(encoding="utf-8")
+                # Not every M3U in the wild is UTF-8 (hello, Latin-1). surrogateescape
+                # carries the stray bytes through untouched, as the upgrade fix-up does.
+                existing = m3u_path.read_bytes().decode("utf-8", errors="surrogateescape")
                 if relative_path in existing.splitlines():
                     return
-            with m3u_path.open("a", encoding="utf-8") as f:
+            with m3u_path.open("a", encoding="utf-8", errors="surrogateescape") as f:
                 if is_new:
                     f.write("#EXTM3U\n")
                 f.write(f"{relative_path}\n")

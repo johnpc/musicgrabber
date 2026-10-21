@@ -35,6 +35,7 @@ from test_perform_upgrade import upgrade  # noqa: F401  (a pytest fixture)
 def wp_conn(monkeypatch):
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE watched_playlists (id TEXT, user_id TEXT, custom_subdir TEXT)")
+    conn.execute("CREATE TABLE bulk_imports (id TEXT, user_id TEXT, custom_subdir TEXT)")
 
     @contextmanager
     def fake_db_conn():
@@ -135,6 +136,25 @@ def test_playlist_singles_album_and_custom_folders_are_all_checked(library, wp_c
     upgrades._fix_m3u_references(None, old, new)
     for path, line in places.items():
         assert path.read_text() == f"#EXTM3U\n{line[:-3]}flac\n", path
+
+
+def test_a_bulk_imports_custom_folder_is_checked_for_its_own_user_only(library, wp_conn):
+    old, new = _swap_files(library)
+    mine = library / "Imports" / "Mine"
+    shared = library / "Imports" / "Shared"
+    theirs = library / "Imports" / "Theirs"
+    for d in (mine, shared, theirs):
+        d.mkdir(parents=True)
+    wp_conn.execute("INSERT INTO bulk_imports VALUES ('b1', 'me', 'Imports/Mine')")
+    wp_conn.execute("INSERT INTO bulk_imports VALUES ('b2', NULL, 'Imports/Shared')")
+    wp_conn.execute("INSERT INTO bulk_imports VALUES ('b3', 'someone-else', 'Imports/Theirs')")
+    line = "../../Singles/Artist/Home.mp3"
+    for folder in (mine, shared, theirs):
+        (folder / "Import.m3u").write_text(f"#EXTM3U\n{line}\n")
+    upgrades._fix_m3u_references("me", old, new)
+    assert (mine / "Import.m3u").read_text() == "#EXTM3U\n../../Singles/Artist/Home.flac\n"
+    assert (shared / "Import.m3u").read_text() == "#EXTM3U\n../../Singles/Artist/Home.flac\n"
+    assert (theirs / "Import.m3u").read_text() == f"#EXTM3U\n{line}\n"
 
 
 def test_the_rest_of_the_library_is_not_walked(library):

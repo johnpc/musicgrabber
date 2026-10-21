@@ -776,19 +776,39 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
         return None
 
 
+# A placement's `.mg-*.part` scratch file lives for the length of one rename (or
+# one copy, on a NAS that will not rename), so one this old was left by a crash.
+_STALE_SCRATCH_SECONDS = 3600
+
+
+def _is_stale_scratch(path: Path) -> bool:
+    """Whether this is a placement scratch file abandoned long ago, not one in flight."""
+    if not (path.name.startswith(".mg-") and path.name.endswith(".part")):
+        return False
+    try:
+        return time.time() - path.stat().st_mtime > _STALE_SCRATCH_SECONDS
+    except OSError:
+        return False
+
+
 def prune_empty_parents(start: Path, stop_at: Path) -> None:
     """Remove `start` and each parent above it while empty, never `stop_at` or beyond.
 
     Containment is judged by path components, so `/music-flac/x` is not inside
-    `/music`. Stops at the first folder that still has something in it.
+    `/music`. Stops at the first folder that still has something in it. A stale
+    placement scratch file left by a crash is not company; it goes, and the
+    folder with it. A fresh one is somebody's placement in flight, so it stays.
     """
     stop_at = Path(stop_at)
     parent = Path(start)
     while parent != stop_at and parent.is_relative_to(stop_at):
         try:
             if parent.exists():
-                if any(parent.iterdir()):
+                contents = list(parent.iterdir())
+                if not all(_is_stale_scratch(child) for child in contents):
                     break
+                for child in contents:
+                    child.unlink()
                 parent.rmdir()
         except OSError:
             break
@@ -831,7 +851,7 @@ def move_to_trash(file_path: Path, user_id: str | None = None, as_path: Path | N
         trash_dir = get_trash_dir(user_id=user_id)
         rel = (as_path or file_path).relative_to(music_dir)
         lrc = file_path.with_suffix(".lrc")
-        has_lrc = lrc.exists()
+        has_lrc = lrc != file_path and lrc.exists()  # binning a bare .lrc is no sidecar's business
         dest = _first_free_bin_slot(trash_dir / rel, has_lrc)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(file_path), str(dest))

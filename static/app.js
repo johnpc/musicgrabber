@@ -389,7 +389,10 @@
                 hideChangePasswordScreen();
                 location.reload();
             } catch (e) {
-                errorDiv.textContent = 'Error changing password.';
+                // apiFetch turns a 429 into a thrown error; say so rather than blaming the password.
+                errorDiv.textContent = e && e.status === 429
+                    ? 'Too many attempts, so password changes are being rate limited. Give it a moment and try again.'
+                    : 'Error changing password.';
                 errorDiv.style.display = 'block';
             }
         }

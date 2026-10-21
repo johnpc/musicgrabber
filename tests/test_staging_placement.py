@@ -136,6 +136,20 @@ def test_a_stale_lyrics_file_is_binned_when_the_new_track_brings_its_own(lib):
     assert (lib.bin / "Track.lrc").read_text() == "orphan"
 
 
+def test_a_stale_lyrics_file_is_binned_even_when_the_new_track_has_none(lib):
+    final = lib.music / "Singles" / "Artist" / "Track.flac"
+    final.parent.mkdir(parents=True)
+    final.with_suffix(".lrc").write_text("orphan")
+    staged = lib.staging / "Track.flac"
+    staged.write_bytes(b"audio")
+
+    downloads.place_in_library(staged, final)
+
+    assert final.read_bytes() == b"audio"
+    assert not final.with_suffix(".lrc").exists()
+    assert (lib.bin / "Track.lrc").read_text() == "orphan"
+
+
 def test_the_very_same_file_is_left_alone(lib):
     final = lib.music / "Singles" / "Artist" / "Track.flac"
     final.parent.mkdir(parents=True)

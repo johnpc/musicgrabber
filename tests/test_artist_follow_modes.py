@@ -148,3 +148,65 @@ def test_albums_only_refresh_leaves_existing_single_counts_alone(fresh_db, monke
         ).fetchone()[0]
     assert count == 3
     assert stored == 3
+
+
+def _unfollow(db_conn, artist_id):
+    with db_conn() as conn:
+        conn.execute("DELETE FROM watched_artists WHERE id = ?", (artist_id,))
+        conn.commit()
+
+
+def test_unfollowing_mid_singles_refresh_stops_quietly(fresh_db, monkeypatch, capsys):
+    """The artist vanishes while MusicBrainz is thinking. The tracks we then try
+    to file under them fail the foreign key; that is a shrug, not an error."""
+    from ingest import watched_artists as wa
+
+    _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1")
+
+    def fetch_then_unfollow(mbid):
+        _unfollow(fresh_db, "a1")
+        return [{"artist": "Radiohead", "title": "Creep", "release_date": "2020-01-01",
+                 "release_mbid": "rel-single"}]
+
+    monkeypatch.setattr(wa, "fetch_artist_singles", fetch_then_unfollow)
+    monkeypatch.setattr(wa, "check_duplicate", lambda artist, title, user_id=None: None)
+    monkeypatch.setattr(wa, "start_bulk_import_for_tracks", lambda *a, **kw: "import-singles")
+
+    result = wa.refresh_watched_artist("a1")
+
+    assert result == {"error": "Artist not found", "artist_id": "a1"}
+    assert "FOREIGN KEY" not in capsys.readouterr().out
+
+
+def test_unfollowing_mid_album_refresh_stops_quietly(fresh_db, monkeypatch, capsys):
+    from ingest import watched_artists as wa
+
+    _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1, watch_singles=0)
+
+    def fetch_then_unfollow(mbid):
+        _unfollow(fresh_db, "a1")
+        return [{"title": "Kid A", "year": "2000", "release_mbid": "rel-2",
+                 "release_group_mbid": "rg-2"}]
+
+    monkeypatch.setattr(wa, "fetch_artist_albums", fetch_then_unfollow)
+    monkeypatch.setattr(wa.albums, "queue_album_download", lambda *a, **kw: {"import_id": "imp-1"})
+
+    result = wa.refresh_watched_artist("a1")
+
+    assert result == {"error": "Artist not found", "artist_id": "a1"}
+    assert "FOREIGN KEY" not in capsys.readouterr().out
+
+
+def test_a_genuine_integrity_error_for_a_live_artist_is_still_reported(fresh_db, monkeypatch):
+    from ingest import watched_artists as wa
+
+    _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1")
+
+    def explode(mbid):
+        raise sqlite3.IntegrityError("something else entirely")
+
+    monkeypatch.setattr(wa, "fetch_artist_singles", explode)
+
+    result = wa.refresh_watched_artist("a1")
+
+    assert result["error"] == "something else entirely"

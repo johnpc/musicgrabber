@@ -9,7 +9,17 @@
 const RELEASE_NOTES = {
     "4.4.1": {
         title: "What's New in v4.4.1",
-        sections: []
+        sections: [
+            {
+                heading: "Small fixes",
+                items: [
+                    "Re-downloading a track no longer leaves the old one's lyrics behind to caption the wrong recording.",
+                    "Playlists saved in a custom folder now follow a track when it's upgraded to a better copy.",
+                    "Adding to an older playlist file with accented names in it works again, instead of failing with a warning.",
+                    "Hit the limit changing your password? It now says so, rather than implying you've forgotten how typing works.",
+                ]
+            },
+        ]
     },
     "4.4.0": {
         title: "What's New in v4.4.0",

@@ -160,6 +160,49 @@ def test_prune_empty_parents_respects_component_boundaries(tmp_path):
     assert (sibling / "A" / "B").exists()
 
 
+def _scratch(folder, age_seconds):
+    import time
+    folder.mkdir(parents=True, exist_ok=True)
+    scratch = folder / ".mg-abc123.part"
+    scratch.write_bytes(b"half a track")
+    then = time.time() - age_seconds
+    os.utime(scratch, (then, then))
+    return scratch
+
+
+def test_prune_empty_parents_clears_a_stale_scratch_file_and_the_folder(tmp_path):
+    root = tmp_path / "music"
+    folder = root / "Singles" / "Artist"
+    scratch = _scratch(folder, utils._STALE_SCRATCH_SECONDS + 60)
+
+    utils.prune_empty_parents(folder, root)
+
+    assert not scratch.exists()
+    assert not (root / "Singles").exists()
+    assert root.exists()
+
+
+def test_prune_empty_parents_leaves_a_fresh_scratch_file_alone(tmp_path):
+    root = tmp_path / "music"
+    folder = root / "Singles" / "Artist"
+    scratch = _scratch(folder, 5)
+
+    utils.prune_empty_parents(folder, root)
+
+    assert scratch.read_bytes() == b"half a track"
+
+
+def test_prune_empty_parents_keeps_a_folder_with_a_real_track_and_a_stale_scratch(tmp_path):
+    root = tmp_path / "music"
+    folder = root / "Singles" / "Artist"
+    scratch = _scratch(folder, utils._STALE_SCRATCH_SECONDS + 60)
+    (folder / "Track.flac").write_bytes(b"audio")
+
+    utils.prune_empty_parents(folder, root)
+
+    assert (folder / "Track.flac").exists() and scratch.exists()
+
+
 def test_prune_empty_parents_stops_at_a_folder_with_company(tmp_path):
     root = tmp_path / "bin"
     (root / "A" / "B").mkdir(parents=True)
@@ -248,6 +291,19 @@ def test_an_old_lyrics_file_in_the_bin_is_not_overwritten_by_a_new_one(library_a
     assert binned.name == "Title (2).opus"
     assert stale.read_text() == "stale lyrics"
     assert binned.with_suffix(".lrc").read_text() == "fresh lyrics"
+
+
+def test_a_bare_lyrics_file_can_be_binned_on_its_own(library_and_bin):
+    music, bin_dir = library_and_bin
+    lrc = music / "Singles" / "Artist" / "Title.lrc"
+    lrc.parent.mkdir(parents=True)
+    lrc.write_text("orphan words")
+
+    binned = utils.move_to_trash(lrc)
+
+    assert binned == bin_dir / "Singles" / "Artist" / "Title.lrc"
+    assert binned.read_text() == "orphan words"
+    assert not lrc.exists()
 
 
 def test_binning_prunes_the_emptied_library_folders(library_and_bin):

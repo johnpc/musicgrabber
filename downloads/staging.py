@@ -95,8 +95,9 @@ def place_in_library(staged: Path, final_path: Path, user_id: str | None = None)
             scratch = _stage_beside(staged, final_path)
             try:
                 _bin_what_is_there(final_path, user_id)
-                if staged_lrc.exists():
-                    _bin_what_is_there(final_lrc, user_id)
+                # Whatever lyrics sit there belong to the old track, not the new
+                # one, whether or not the newcomer brings words of its own.
+                _bin_what_is_there(final_lrc, user_id)
                 os.replace(scratch, final_path)
             except BaseException:
                 # A rename took the newcomer out of staging; put it back, as it is

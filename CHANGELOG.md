@@ -2,7 +2,17 @@
 
 ## v4.4.1 (DEV)
 
-The boxes are unpacked and the kettle is on. Nothing to report yet.
+The boxes are unpacked and the kettle is on. First job in the new place: sweeping up the small bugs the v4.4.0 code dive left in the corners.
+
+### Fixed
+- **Re-downloads no longer leave the old lyrics behind**: a replacement with no `.lrc` of its own left the old track's lyrics sat beside it, cheerfully captioning a different recording. The old `.lrc` now goes to the bin with the old track; a newcomer's own lyrics still win. Along the way, binning a lone `.lrc` turned out to fail the whole placement (it tried to move its own sidecar, which was itself), and that is fixed too.
+- **Crash leftovers no longer squat in empty folders**: a crash between staging and the final rename could leave a `.mg-*.part` scratch file that stopped an emptied folder being tidied away. Scratch files over an hour old are now swept up with the folder when it is pruned; younger ones might be a download in flight, so they are left alone.
+- **Appending to a Latin-1 M3U works**: it used to fail with a warning because the file was read strictly as UTF-8, so the track never made it in. The file's existing bytes are now left exactly as they were. A newly appended name with accents is written as UTF-8, so that one line differs from its neighbours.
+- **Upgrades repoint bulk-import playlists in custom folders**: after an upgrade renamed a file, the M3U fix-up looked in watched playlists' custom folders but not in those of plain bulk imports, so their playlists kept pointing at the old name.
+- **Repeated track titles stop swapping files in old jobs**: reconciling pre-`final_path` album jobs matched by title alone, so the three Interludes could each claim the first one's file. A tie is now settled by track number, and anything still ambiguous is left alone rather than guessed at.
+- **Unfollowing an artist mid-refresh is quiet**: the refresh used to trip over its own missing artist and log `FOREIGN KEY constraint failed`. It now notices the artist has gone and leaves without a fuss.
+- **Change Password admits to rate limiting**: a 429 showed the generic "Error changing password.", which suggested the problem was you. It now says you are being rate limited and to try again shortly.
+- **`/api/albums/dirs/.` is refused**: `.` cleaned up to an empty name, so the album folder browser listed the whole Albums root as if it were an artist. Names that clean up to nothing now get a 400, on the album info route too.
 
 ## v4.4.0 (2026-10-20)
 

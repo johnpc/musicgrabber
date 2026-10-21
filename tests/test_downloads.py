@@ -805,6 +805,31 @@ def test_append_to_physical_m3u_does_not_duplicate_entries(tmp_path, monkeypatch
     assert body.count("Rock Mix/Track.flac") == 1, f"Expected one entry, got: {body!r}"
 
 
+def test_append_to_physical_m3u_appends_to_a_latin1_m3u_without_mangling_it(tmp_path, monkeypatch):
+    """A Latin-1 M3U is not valid UTF-8; appending must keep its bytes and still dedupe."""
+    downloads = _import_downloads_or_skip()
+
+    playlists_dir = tmp_path / "Playlists"
+    playlists_dir.mkdir()
+    monkeypatch.setattr(downloads, "get_playlists_dir", lambda user_id=None: playlists_dir)
+    monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: tmp_path / "Singles")
+
+    m3u = playlists_dir / "Rock Mix.m3u"
+    latin1_head = b"#EXTM3U\nRock Mix/Caf\xe9 del Mar.flac\n"  # \xe9 alone is invalid UTF-8
+    m3u.write_bytes(latin1_head)
+
+    audio_file = playlists_dir / "Rock Mix" / "Track.flac"
+    audio_file.parent.mkdir(parents=True)
+    audio_file.write_bytes(b"not real audio")
+
+    downloads._append_to_physical_m3u(audio_file, "Rock Mix", use_playlists_dir=True)
+    downloads._append_to_physical_m3u(audio_file, "Rock Mix", use_playlists_dir=True)
+
+    body = m3u.read_bytes()
+    assert body.startswith(latin1_head), "the Latin-1 bytes must survive untouched"
+    assert body.count(b"Rock Mix/Track.flac\n") == 1, f"Expected one new entry, got: {body!r}"
+
+
 def test_append_to_physical_m3u_noop_without_playlist_name(tmp_path, monkeypatch):
     downloads = _import_downloads_or_skip()
 
