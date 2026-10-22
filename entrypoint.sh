@@ -7,8 +7,8 @@
 # similar to Linuxserver.io containers and the *arr stack.
 # =============================================================================
 
-PUID=${PUID:-0}
-PGID=${PGID:-0}
+PUID=${PUID:-1000}
+PGID=${PGID:-1000}
 LISTEN_ADDR=${LISTEN_ADDR:-0.0.0.0}
 LISTEN_PORT=${LISTEN_PORT:-8080}
 
@@ -42,35 +42,42 @@ if [ "${YTDLP_AUTO_UPDATE:-true}" = "true" ]; then
     fi
 fi
 
-# Only do user/group setup if not running as root (PUID/PGID specified)
-if [ "$PUID" != "0" ] || [ "$PGID" != "0" ]; then
-    echo "  Running as UID: $PUID / GID: $PGID"
-
-    # Create group if it doesn't exist
-    if ! getent group musicgrabber > /dev/null 2>&1; then
-        groupadd -g "$PGID" musicgrabber
+# The entrypoint needs root briefly to repair /data ownership from older images;
+# the server itself runs unprivileged by default. Explicit PUID=0 is an opt-out.
+if [ "$(id -u)" = "0" ]; then
+    for value in "$PUID" "$PGID"; do
+        if ! [[ "$value" =~ ^[0-9]{1,10}$ ]] || (( 10#$value > 2147483647 )); then
+            echo "Error: PUID and PGID must be whole numbers from 0 to 2147483647." >&2
+            exit 1
+        fi
+    done
+    # Strip leading zeroes so account tools and gosu agree about the IDs.
+    PUID=$((10#$PUID))
+    PGID=$((10#$PGID))
+    if [ "$PUID" != "0" ]; then
+        if ! getent group "$PGID" > /dev/null 2>&1; then
+            groupadd -g "$PGID" musicgrabber || exit 1
+        fi
+        if ! getent passwd "$PUID" > /dev/null 2>&1; then
+            useradd -u "$PUID" -g "$PGID" -d /app -s /bin/bash musicgrabber || exit 1
+        fi
+        # Only our state and the home directory change ownership. Never recurse
+        # through /music or /app: either can contain somebody else's mounted files.
+        # Application code stays root-owned and read-only to the runtime user.
+        if ! chown -R --no-dereference "$PUID:$PGID" /data || ! chown "$PUID:$PGID" /app; then
+            echo "Error: cannot prepare /data or /app for UID $PUID / GID $PGID. Fix mount ownership or run with matching PUID/PGID." >&2
+            exit 1
+        fi
+        echo "  Running as UID: $PUID / GID: $PGID"
+        echo "=========================================="
+        echo ""
+        exec gosu "$PUID:$PGID" env HOME=/app uvicorn app:app --host "$LISTEN_ADDR" --port "$LISTEN_PORT"
     fi
-
-    # Create user if it doesn't exist
-    if ! getent passwd musicgrabber > /dev/null 2>&1; then
-        useradd -u "$PUID" -g "$PGID" -d /app -s /bin/bash musicgrabber
-    fi
-
-    # Ensure ownership of key directories. /app is the runtime user's home and
-    # is empty in the image, so only the directory itself needs handing over;
-    # anything the user creates there is theirs already. Recursing into it
-    # would re-own whatever is mounted underneath, slskd's downloads at
-    # /app/downloads included, on every single start.
-    chown -R "$PUID:$PGID" /opt/musicgrabber /data 2>/dev/null || true
-    chown "$PUID:$PGID" /app 2>/dev/null || true
-
-    # Run as the specified user
-    echo "=========================================="
-    echo ""
-    exec gosu musicgrabber uvicorn app:app --host "$LISTEN_ADDR" --port "$LISTEN_PORT"
+    echo "  Running as root (explicit PUID=0 override)"
 else
-    echo "  Running as root (set PUID/PGID for custom user)"
-    echo "=========================================="
-    echo ""
-    exec uvicorn app:app --host "$LISTEN_ADDR" --port "$LISTEN_PORT"
+    # Honour Docker --user without attempting privileged account/ownership work.
+    echo "  Running as Docker user UID: $(id -u) / GID: $(id -g)"
 fi
+echo "=========================================="
+echo ""
+exec uvicorn app:app --host "$LISTEN_ADDR" --port "$LISTEN_PORT"

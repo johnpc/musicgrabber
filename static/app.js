@@ -1,3 +1,154 @@
+        // Only these named actions can run from UI markup. Arguments are JSON
+        // data, never JavaScript; no inline handlers, eval or global-name lookup.
+        const uiActions = Object.freeze({
+            focusLoginPassword: function(event, args) { if(event.key==='Enter') document.getElementById('loginPassword').focus(); },
+            loginOnEnter: function(event, args) { if(event.key==='Enter') doLogin(); },
+            doLogin: function(event, args) { doLogin(); },
+            changePasswordOnEnter: function(event, args) { if(event.key==='Enter') doChangePassword(); },
+            doChangePassword: function(event, args) { doChangePassword(); },
+            doLogout: function(event, args) { doLogout(); },
+            dismissUpdateBanner: function(event, args) { dismissUpdateBanner(); },
+            reloadPage: function(event, args) { location.reload(); },
+            dismissReloadBanner: function(event, args) { dismissReloadBanner(); },
+            upgradeAll: function(event, args) { upgradeAll(); },
+            exportAudioAuditCsv: function(event, args) { exportAudioAudit('csv'); },
+            exportAudioAuditJson: function(event, args) { exportAudioAudit('json'); },
+            runAudioAudit: function(event, args) { runAudioAudit(); },
+            loadM3uFiles: function(event, args) { loadM3uFiles(); },
+            toggleLbRow: function(event, args) { toggleLbRow(); },
+            addListenBrainzPlaylists: function(event, args) { addListenBrainzPlaylists(); },
+            chooseWatchedCustomFolder: function(event, args) { openDestPicker(document.getElementById('watchedCustomSubdir').value, v => { document.getElementById('watchedCustomSubdir').value = v; updateWatchedDestDisplay(); }); },
+            clearWatchedCustomSubdir: function(event, args) { clearWatchedCustomSubdir(); },
+            findPlaylistOrphans: function(event, args) { findPlaylistOrphans(); },
+            audioAuditFiltersChanged: function(event, args) { audioAuditFiltersChanged(); },
+            changeAudioAuditPagePrevious: function(event, args) { changeAudioAuditPage(-1); },
+            changeAudioAuditPageNext: function(event, args) { changeAudioAuditPage(1); },
+            createM3uFile: function(event, args) { createM3uFile(); },
+            changeQueuePagePrevious: function(event, args) { changeQueuePage(-1); },
+            changeQueuePageNext: function(event, args) { changeQueuePage(1); },
+            loadDownloadablePrevious: function(event, args) { loadDownloadable(-1); },
+            loadDownloadableNext: function(event, args) { loadDownloadable(1); },
+            setDefaultConversionModeOff: function(event, args) { setDefaultConversionMode(false); saveSettings(); },
+            setDefaultConversionModeOn: function(event, args) { setDefaultConversionMode(true); saveSettings(); },
+            setAudioFormatFlac: function(event, args) { setAudioFormat('flac'); saveSettings(); },
+            setAudioFormatAlac: function(event, args) { setAudioFormat('alac'); saveSettings(); },
+            setAudioFormatOpus: function(event, args) { setAudioFormat('opus'); saveSettings(); },
+            setAudioFormatMp3: function(event, args) { setAudioFormat('mp3');  saveSettings(); },
+            setMp3BitrateV2: function(event, args) { setMp3Bitrate('v2');  saveSettings(); },
+            setMp3BitrateV0: function(event, args) { setMp3Bitrate('v0');  saveSettings(); },
+            setMp3Bitrate320k: function(event, args) { setMp3Bitrate('320k'); saveSettings(); },
+            setMp3Bitrate256k: function(event, args) { setMp3Bitrate('256k'); saveSettings(); },
+            setMp3Bitrate192k: function(event, args) { setMp3Bitrate('192k'); saveSettings(); },
+            setMp3Bitrate128k: function(event, args) { setMp3Bitrate('128k'); saveSettings(); },
+            setOpusBitrate256k: function(event, args) { setOpusBitrate('256k'); saveSettings(); },
+            setOpusBitrate192k: function(event, args) { setOpusBitrate('192k'); saveSettings(); },
+            setOpusBitrate128k: function(event, args) { setOpusBitrate('128k'); saveSettings(); },
+            setOpusBitrate96k: function(event, args) { setOpusBitrate('96k');  saveSettings(); },
+            setAlacBitrateLossless: function(event, args) { setAlacBitrate('lossless'); saveSettings(); },
+            setAlacBitrate320k: function(event, args) { setAlacBitrate('320k');     saveSettings(); },
+            setAlacBitrate256k: function(event, args) { setAlacBitrate('256k');     saveSettings(); },
+            setAlacBitrate192k: function(event, args) { setAlacBitrate('192k');     saveSettings(); },
+            setAlacBitrate128k: function(event, args) { setAlacBitrate('128k');     saveSettings(); },
+            saveSettings: function(event, args) { saveSettings(); },
+            createUser: function(event, args) { createUser(); },
+            showChangePasswordScreenOff: function(event, args) { showChangePasswordScreen(false); },
+            purgeOrphanedRows: function(event, args) { runMaintenanceAction('purge_orphans'); },
+            runMaintenanceActionReconcile: function(event, args) { runMaintenanceAction('reconcile'); },
+            cleanRebuildLibrary: function(event, args) { runMaintenanceAction('clean_rebuild'); },
+            clearSelectedQueueHistory: function(event, args) { clearSelectedQueueHistory(); },
+            showReleaseNotes: function(event, args) { showReleaseNotes(serverConfig.version); },
+            closeReleaseNotes: function(event, args) { closeReleaseNotes(); },
+            showOlderReleaseNotes: function(event, args) { showOlderReleaseNotes(); },
+            showNewerReleaseNotes: function(event, args) { showNewerReleaseNotes(); },
+            stopPropagation: function(event, args) { event.stopPropagation(); },
+            closeTagEditor: function(event, args) { closeTagEditor(); },
+            closeReportDialog: function(event, args) { closeReportDialog(); },
+            submitReport: function(event, args) { submitReport(); },
+            closeMissingTrackVersionsModal: function(event, args) { closeMissingTrackVersionsModal(); },
+            closeM3uEditor: function(event, args) { closeM3uEditor(); },
+            openLibraryPickerOn: function(event, args) { openLibraryPicker({ onPick: addM3uEntryFromLibrary, keepOpen: true }); },
+            removeMissingM3uEntries: function(event, args) { removeMissingM3uEntries(); },
+            deleteM3uFile: function(event, args) { deleteM3uFile(); },
+            saveM3uAsCopy: function(event, args) { saveM3uAsCopy(); },
+            saveM3uFile: function(event, args) { saveM3uFile(); },
+            closeLibraryPicker: function(event, args) { closeLibraryPicker(); },
+            closeDestPicker: function(event, args) { closeDestPicker(); },
+            destPickerOnCustomInput: function(event, args) { destPickerOnCustomInput(this.value); },
+            confirmDestPicker: function(event, args) { confirmDestPicker(); },
+            toggleJobDetails: function(event, args) { toggleJobDetails(this); },
+            cancelBulkImport: function(event, args) { cancelBulkImport(); },
+            jumpToJobStopped: function(event, args) { event.preventDefault(); event.stopPropagation(); jumpToJob(args[0]); },
+            loadScoreRationaleStopped: function(event, args) { event.preventDefault(); event.stopPropagation(); loadScoreRationale(args[0]); },
+            copyScoreRationaleStopped: function(event, args) { event.stopPropagation(); copyScoreRationale(args[0]); },
+            playJobAudioStopped: function(event, args) { event.stopPropagation(); playJobAudio(args[0], this); },
+            retryNextJobStopped: function(event, args) { event.stopPropagation(); retryNextJob(args[0]); },
+            openJobRescueVersionsStopped: function(event, args) { event.stopPropagation(); openJobRescueVersions(args[0]); },
+            redownloadJobStopped: function(event, args) { event.stopPropagation(); redownloadJob(args[0]); },
+            saveJobToDeviceStopped: function(event, args) { event.stopPropagation(); saveJobToDevice(args[0]); },
+            playTrashAudio: function(event, args) { playTrashAudio(args[0], this); },
+            restoreTrashFile: function(event, args) { restoreTrashFile(args[0]); },
+            deleteTrashFile: function(event, args) { deleteTrashFile(args[0], args[1]); },
+            removeBlacklistEntry: function(event, args) { removeBlacklistEntry(args[0]); },
+            dismissVolumeWarning: function(event, args) { dismissVolumeWarning(this.parentElement); },
+            saveJobToDevice: function(event, args) { saveJobToDevice(args[0]); },
+            updateWatchedPlaylistConversion: function(event, args) { updateWatchedPlaylistConversion(args[0], this.checked); },
+            updateWatchedPlaylistM3u: function(event, args) { updateWatchedPlaylistM3u(args[0], this.checked); },
+            updateWatchedPlaylistUsePlaylists: function(event, args) { updateWatchedPlaylistUsePlaylists(args[0], this.checked); },
+            updateWatchedPlaylistSyncMode: function(event, args) { updateWatchedPlaylistSyncMode(args[0], this.value); },
+            updateWatchedPlaylistRedownloadMissing: function(event, args) { updateWatchedPlaylistRedownloadMissing(args[0], this.value); },
+            updateWatchedPlaylistPrioritySource: function(event, args) { updateWatchedPlaylistPrioritySource(args[0], this.value); },
+            moveOrphan: function(event, args) { moveOrphans([this.closest('.orphan-row').dataset.file]); },
+            moveAllOrphans: function(event, args) { moveOrphans(Array.from(document.querySelectorAll('#orphansResult .orphan-row')).map(r => r.dataset.file)); },
+            browseDestinationRoot: function(event, args) { _destPickerBrowse(''); },
+            browseDestination: function(event, args) { _destPickerBrowse(args[0]); },
+            toggleSourceChip: function(event, args) { toggleSourceChip(this, args[0]); },
+            toggleSourceClasses: function(event, args) { this.classList.toggle('on'); this.classList.toggle('off'); },
+            selectArtist: function(event, args) { selectArtist(args[0],args[1]); },
+            dismissUpgrade: function(event, args) { dismissUpgrade(args[0]); },
+            previewUpgrade: function(event, args) { previewUpgrade(args[0], args[1], this, args[2]); },
+            stopPreview: function(event, args) { stopPreview(); },
+            upgradeOne: function(event, args) { upgradeOne(args[0], this); },
+            forceUpgrade: function(event, args) { forceUpgrade(args[0], this); },
+            restoreQuarantineEntry: function(event, args) { restoreQuarantineEntry(args[0], this); },
+            deleteQuarantineEntry: function(event, args) { deleteQuarantineEntry(args[0], this); },
+            deleteOrphanedQuarantineFile: function(event, args) { deleteOrphanedQuarantineFile(this); },
+            updateArtistSingles: function(event, args) { updateArtistSingles(args[0], this.checked); },
+            updateArtistFromDate: function(event, args) { updateArtistFromDate(args[0], this.value); },
+            updateArtistConversion: function(event, args) { updateArtistConversion(args[0], this.checked); },
+            updateArtistInterval: function(event, args) { updateArtistInterval(args[0], this.value); },
+            confirmArtistSingles: function(event, args) { confirmArtistSingles(args[0]); },
+            cancelArtistSingles: function(event, args) { cancelArtistSingles(args[0]); },
+            loadArtistTrackPage: function(event, args) { loadArtistTrackPage(args[0], args[1]); },
+            showQueueFailures: function(event, args) { showQueueFailures(args[0]); },
+            forcePasswordReset: function(event, args) { forcePasswordReset(args[0], args[1]); },
+            deleteUser: function(event, args) { deleteUser(args[0], args[1]); },
+        });
+
+        function uiAction(name, args, event = 'click') {
+            return `data-ui-${event}="${name}" data-ui-${event}-args="${escapeAttr(JSON.stringify(args))}"`;
+        }
+
+        function dispatchUiAction(event) {
+            // Walk from the clicked control to its parents, preserving the old
+            // stopPropagation behaviour for cards and modal backdrops.
+            for (let element = event.target; element instanceof Element; element = element.parentElement) {
+                const name = element.getAttribute(`data-ui-${event.type}`);
+                if (name && Object.hasOwn(uiActions, name) && !element.matches(':disabled')) {
+                    const args = JSON.parse(element.getAttribute(`data-ui-${event.type}-args`) || '[]');
+                    uiActions[name].call(element, event, args);
+                }
+                if (event.cancelBubble || event.type === 'mouseenter' || event.type === 'mouseleave') break;
+            }
+        }
+
+        for (const event of ['click', 'change', 'input', 'keydown']) {
+            document.addEventListener(event, dispatchUiAction);
+        }
+        // These two events do not bubble. Capture only the element they belong to.
+        for (const event of ['mouseenter', 'mouseleave']) {
+            document.addEventListener(event, dispatchUiAction, true);
+        }
+
         // =============================================================================
         // Release Notes
         // =============================================================================
@@ -119,11 +270,8 @@
         }
 
         const APP_ROOT_PATH = (() => {
-            const injected = typeof window.__MUSICGRABBER_ROOT_PATH__ === 'string'
-                ? window.__MUSICGRABBER_ROOT_PATH__
-                : '';
             const meta = document.querySelector('meta[name="musicgrabber-root-path"]')?.content || '';
-            if (injected || meta) return normaliseRootPath(injected || meta);
+            if (meta) return normaliseRootPath(meta);
             const path = window.location.pathname || '/';
             return normaliseRootPath(path.replace(/\/+$/, ''));
         })();
@@ -4370,7 +4518,7 @@
                         </div>`).join('')
                     : '';
                 return `
-                <div class="job-item ${hasDetails ? 'has-details' : ''}" data-job-id="${escapeHtml(job.id || '')}" ${hasDetails ? 'onclick="toggleJobDetails(this)"' : ''}>
+                <div class="job-item ${hasDetails ? 'has-details' : ''}" data-job-id="${escapeHtml(job.id || '')}" ${hasDetails ? 'data-ui-click="toggleJobDetails"' : ''}>
                     <div class="job-status ${job.status}"></div>
                     <div class="job-info">
                         <div class="job-head">
@@ -4392,32 +4540,32 @@
                             ${journeyHtml ? `<div class="job-details-row job-journey"><span class="job-details-label">Journey:</span> ${journeyHtml}</div>` : ''}
                             ${job.acquisition_attempt_count ? `<div class="job-details-row"><span class="job-details-label">Acquisition:</span> ${escapeHtml(String(job.acquisition_cycle_count || 0))} cycle${Number(job.acquisition_cycle_count || 0) === 1 ? '' : 's'} · ${escapeHtml(String(job.acquisition_attempt_count))} source attempt${Number(job.acquisition_attempt_count) === 1 ? '' : 's'}${job.acquisition_last_attempt_at ? ` · last ${formatTime(job.acquisition_last_attempt_at)}` : ''}</div>` : ''}
                             ${attemptHistoryHtml}
-                            ${job.acquisition_superseded_by ? `<div class="job-details-row job-superseded-note"><i class="fa-solid fa-circle-check"></i> Later succeeded on retry; <a href="#" onclick="event.preventDefault(); event.stopPropagation(); jumpToJob('${escapeJsAttr(job.acquisition_superseded_by)}')">jump to completed entry</a></div>` : ''}
+                            ${job.acquisition_superseded_by ? `<div class="job-details-row job-superseded-note"><i class="fa-solid fa-circle-check"></i> Later succeeded on retry; <a href="#" ${uiAction('jumpToJobStopped', [job.acquisition_superseded_by])}>jump to completed entry</a></div>` : ''}
                             ${job.metadata_source ? `<div class="job-details-row"><span class="job-details-label">Metadata:</span> ${escapeHtml(formatMetadataSource(job.metadata_source))}</div>` : ''}
                             ${job.requested_video_fallback ? '<div class="job-details-row"><span class="job-details-label">Fallback:</span> Used the video from the original YouTube playlist after no confident alternative succeeded.</div>' : ''}
-                            ${sourceUrl ? `<div class="job-details-row"><span class="job-details-label">URL:</span> ${isClickableUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${escapeHtml(sourceUrl)}</a>` : `<span class="job-details-url">${escapeHtml(sourceUrl)}</span>`}</div>` : ''}
+                            ${sourceUrl ? `<div class="job-details-row"><span class="job-details-label">URL:</span> ${isClickableUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener" data-ui-click="stopPropagation">${escapeHtml(sourceUrl)}</a>` : `<span class="job-details-url">${escapeHtml(sourceUrl)}</span>`}</div>` : ''}
                             <div class="job-details-row"><span class="job-details-label">Queued:</span> ${formatTimeFull(job.created_at)}</div>
                             ${job.completed_at ? `<div class="job-details-row"><span class="job-details-label">Completed:</span> ${formatTimeFull(job.completed_at)}</div>` : ''}
                             ${job.completed_at && job.created_at ? `<div class="job-details-row"><span class="job-details-label">Took:</span> ${formatDuration(job.created_at, job.completed_at)}</div>` : ''}
                             ${['failed', 'completed_with_errors'].includes(job.status) || (job.error || '').includes('mismatch') ? `
                             <div id="score-rationale-link-${escapeHtml(job.id || '')}" class="job-details-row" style="margin-top:4px;">
-                                <a href="#" onclick="event.preventDefault(); event.stopPropagation(); loadScoreRationale('${escapeJsAttr(job.id || '')}')" style="font-size:12px; color:var(--accent); text-decoration:none;">Why this result?</a>
-                                <button class="score-rationale-copy" onclick="event.stopPropagation(); copyScoreRationale('${escapeJsAttr(job.id || '')}')" style="margin-left:8px;" title="Copy scoring rationale to clipboard"><i class="fa-solid fa-clipboard"></i> Copy</button>
+                                <a href="#" ${uiAction('loadScoreRationaleStopped', [job.id || ''])} style="font-size:12px; color:var(--accent); text-decoration:none;">Why this result?</a>
+                                <button class="score-rationale-copy" ${uiAction('copyScoreRationaleStopped', [job.id || ''])} style="margin-left:8px;" title="Copy scoring rationale to clipboard"><i class="fa-solid fa-clipboard"></i> Copy</button>
                             </div>
                             <div id="score-rationale-${escapeHtml(job.id || '')}" style="display:none;"></div>
                             ` : ''}
                             <div style="display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
-                                ${job.status !== 'failed' && !fileDeleted ? `<button class="library-play-btn" aria-label="Play or pause" title="Play or pause" onclick="event.stopPropagation(); playJobAudio('${escapeJsAttr(job.id || '')}', this)" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>` : ''}
+                                ${job.status !== 'failed' && !fileDeleted ? `<button class="library-play-btn" aria-label="Play or pause" title="Play or pause" ${uiAction('playJobAudioStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>` : ''}
                                 ${job.status === 'failed' && job.acquisition_mode === 'automatic'
-                                    ? `<button onclick="event.stopPropagation(); retryNextJob('${escapeJsAttr(job.id || '')}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Retry next option</button>
-                                       <button onclick="event.stopPropagation(); openJobRescueVersions('${escapeJsAttr(job.id || '')}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Choose version</button>`
-                                    : (job.download_type === 'upgrade' ? '' : `<button onclick="event.stopPropagation(); redownloadJob('${escapeJsAttr(job.id || '')}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Re-download</button>`)}
-                                <button class="report-btn" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" onclick="event.stopPropagation()" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--warning); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Report</button>
-                                ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" onclick="event.stopPropagation()" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Edit Tags</button>` : ''}
+                                    ? `<button ${uiAction('retryNextJobStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Retry next option</button>
+                                       <button ${uiAction('openJobRescueVersionsStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Choose version</button>`
+                                    : (job.download_type === 'upgrade' ? '' : `<button ${uiAction('redownloadJobStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Re-download</button>`)}
+                                <button class="report-btn" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" data-ui-click="stopPropagation" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--warning); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Report</button>
+                                ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" data-ui-click="stopPropagation" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Edit Tags</button>` : ''}
                                 ${job.status !== 'failed' ? (fileDeleted
                                     ? `<button disabled style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-secondary); color: var(--text-muted); border: 1px solid var(--border); border-radius: 6px; cursor: not-allowed; opacity: 0.8;">Trashed</button>`
-                                    : `<button class="delete-file-btn" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" onclick="event.stopPropagation()" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-trash-can"></i> Trash</button>
-                                      <button onclick="event.stopPropagation(); saveJobToDevice('${escapeJsAttr(job.id || '')}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
+                                    : `<button class="delete-file-btn" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-trash-can"></i> Trash</button>
+                                      <button ${uiAction('saveJobToDeviceStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
                             </div>
                         </div>` : ''}
                     </div>
@@ -5058,9 +5206,9 @@
                                 <div class="job-meta">${escapeHtml(f.path)} &middot; ${formatFileSize(f.size)}</div>
                             </div>
                             <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
-                                <button class="library-play-btn" aria-label="Play or pause" title="Play or pause" onclick="playTrashAudio('${escapeJsAttr(f.path)}', this)" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>
-                                <button onclick="restoreTrashFile('${escapeJsAttr(f.path)}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Restore</button>
-                                <button onclick="deleteTrashFile('${escapeJsAttr(f.path)}', '${escapeJsAttr(f.name)}')" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Delete</button>
+                                <button class="library-play-btn" aria-label="Play or pause" title="Play or pause" ${uiAction('playTrashAudio', [f.path])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>
+                                <button ${uiAction('restoreTrashFile', [f.path])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Restore</button>
+                                <button ${uiAction('deleteTrashFile', [f.path, f.name])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Delete</button>
                             </div>
                         </div>
                     `).join('')}
@@ -5137,24 +5285,37 @@
         // =============================================================================
 
         let _libraryPlayingId = null;
-        let _streamToken = null; // { token, expiresAt }
+        let _streamCookieRefreshAt = 0;
+        let _streamCookieRequest = null;
+        let _streamRefreshTimer = null;
 
-        async function _getStreamToken() {
-            // An <audio> element cannot bolt on an Authorization header, so playback
-            // rides on a short-lived token in the URL instead. Cached until it is
-            // nearly stale, since one token covers a whole listening session.
-            if (_streamToken && Date.now() < _streamToken.expiresAt - 60000) {
-                return _streamToken.token;
+        async function _ensurePlaybackCookie() {
+            // The browser carries the HttpOnly cookie on audio requests. Only its
+            // expiry is visible here; no credential goes into the URL or JS state.
+            if (Date.now() < _streamCookieRefreshAt) return;
+            if (_streamCookieRequest) return _streamCookieRequest;
+            _streamCookieRequest = (async () => {
+                const response = await apiFetch('/api/auth/stream-token', { method: 'POST' });
+                if (!response.ok) throw new Error('Could not authorise playback');
+                const data = await response.json();
+                const ttl = data.expires_in ? data.expires_in * 1000 : 3600000;
+                _streamCookieRefreshAt = Date.now() + ttl * 0.6;
+            })();
+            try {
+                await _streamCookieRequest;
+            } finally {
+                _streamCookieRequest = null;
             }
-            const response = await apiFetch('/api/auth/stream-token', { method: 'POST' });
-            if (!response.ok) throw new Error('Could not authorise playback');
-            const data = await response.json();
-            // Single-user mode hands back an empty token and no expiry; nothing to
-            // refresh there, so just don't ask again for a while.
-            const ttl = data.expires_in ? data.expires_in * 1000 : 3600000;
-            _streamToken = { token: data.token || '', expiresAt: Date.now() + ttl };
-            return _streamToken.token;
         }
+
+        function refreshPlaybackCookie() {
+            if (_libraryPlayingId) _ensurePlaybackCookie().catch(() => {
+                _streamCookieRefreshAt = 0;
+            });
+        }
+
+        // Active audio still emits these when a background tab's timers slow down.
+        previewAudio.addEventListener('timeupdate', refreshPlaybackCookie);
 
         async function _startLibraryStream(id, url, btn) {
             stopPreview();
@@ -5164,9 +5325,8 @@
 
             let src;
             try {
-                const token = await _getStreamToken();
-                const separator = url.includes('?') ? '&' : '?';
-                src = withRootPath(token ? `${url}${separator}stream_token=${encodeURIComponent(token)}` : url);
+                await _ensurePlaybackCookie();
+                src = withRootPath(url);
             } catch (error) {
                 stopLibraryPlayback();
                 showToast('Could not play file', true);
@@ -5185,12 +5345,13 @@
                 if (previewAudio.error && previewAudio.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
                     // Could be an expired token rather than a duff file; bin it so the
                     // next attempt starts with a fresh one.
-                    _streamToken = null;
+                    _streamCookieRefreshAt = 0;
                     stopLibraryPlayback();
                     showToast('Could not play file', true);
                 }
             };
             previewAudio.volume = previewVolume;
+            _streamRefreshTimer = setInterval(refreshPlaybackCookie, 15000);
             previewAudio.src = src;
             previewAudio.load();
         }
@@ -5206,6 +5367,8 @@
         }
 
         function stopLibraryPlayback() {
+            clearInterval(_streamRefreshTimer);
+            _streamRefreshTimer = null;
             if (!_libraryPlayingId) return;
             previewAudio.oncanplay = null;
             previewAudio.onended = null;
@@ -5392,7 +5555,7 @@
                                     <td style="padding:6px 8px;">${escapeHtml(e.source || '')}</td>
                                     <td style="padding:6px 8px;">${escapeHtml(reasonLabel)}</td>
                                     <td style="padding:6px 8px;">${dateStr}</td>
-                                    <td style="padding:6px 8px;"><button onclick="removeBlacklistEntry(${e.id})" style="padding:3px 8px; font-size:11px; font-family:inherit; font-weight:600; background:var(--bg-tertiary); color:var(--error); border:1px solid var(--border); border-radius:4px; cursor:pointer;">Remove</button></td>
+                                    <td style="padding:6px 8px;"><button ${uiAction('removeBlacklistEntry', [e.id])} style="padding:3px 8px; font-size:11px; font-family:inherit; font-weight:600; background:var(--bg-tertiary); color:var(--error); border:1px solid var(--border); border-radius:4px; cursor:pointer;">Remove</button></td>
                                 </tr>`;
                             }).join('')}
                         </tbody>
@@ -5466,7 +5629,7 @@
                     Downloads will be lost when the container restarts.
                     <a href="https://gitlab.com/g33kphr33k/musicgrabber#troubleshooting" target="_blank" rel="noopener">See setup guide</a>
                 </div>
-                <button class="warning-dismiss" onclick="dismissVolumeWarning(this.parentElement)">&times;</button>
+                <button class="warning-dismiss" data-ui-click="dismissVolumeWarning">&times;</button>
             `;
             document.body.insertBefore(banner, document.body.firstChild);
         }
@@ -5656,7 +5819,7 @@
                         <div style="font-size: 14px; font-weight: 600;">Import Progress</div>
                         <div style="display:flex;align-items:center;gap:8px;">
                             <div style="font-size: 12px; color: ${statusColor};">${statusText}</div>
-                            ${!isComplete && data.status !== 'cancelling' ? '<button type="button" class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="cancelBulkImport()">Cancel</button>' : ''}
+                            ${!isComplete && data.status !== 'cancelling' ? '<button type="button" class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" data-ui-click="cancelBulkImport">Cancel</button>' : ''}
                         </div>
                     </div>
 
@@ -6603,7 +6766,7 @@
                     return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;">
                         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(job.artist||'')} - ${escapeHtml(job.title)}">${label}</span>
                         ${date ? `<span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;flex-shrink:0;">${date}</span>` : ''}
-                        <button onclick="saveJobToDevice('${escapeJsAttr(job.id || '')}')" style="flex-shrink:0;padding:4px 10px;font-size:11px;font-family:inherit;font-weight:600;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:6px;cursor:pointer;white-space:nowrap;">
+                        <button ${uiAction('saveJobToDevice', [job.id || ''])} style="flex-shrink:0;padding:4px 10px;font-size:11px;font-family:inherit;font-weight:600;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:6px;cursor:pointer;white-space:nowrap;">
                             <i class="fa-solid fa-download"></i> Save
                         </button>
                     </div>`;
@@ -6681,14 +6844,6 @@
             // value reads back from dataset exactly as it went in. innerHTML
             // leaves `"` alone, which is how Weird "Al" used to arrive as `Weird `.
             return escapeHtml(String(text)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        }
-
-        function escapeJsAttr(text) {
-            // For a single-quoted JS string inside an on* attribute:
-            //   onclick="fn('${escapeJsAttr(val)}')"
-            // JS-escape first, because the HTML parser decodes &#39; back into a
-            // bare ' before the JS ever sees it, and "It's" ended the string early.
-            return escapeAttr(String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         }
 
         // Line counter (no limit)
@@ -8154,14 +8309,14 @@
                             <label class="watched-card-toggle" title="Choose whether new tracks keep their source format or are converted">
                                 ${conversionChoiceLabel(p.convert_audio)}
                                 <div class="toggle-switch">
-                                    <input type="checkbox" ${p.convert_audio ? 'checked' : ''} onchange="updateWatchedPlaylistConversion('${p.id}', this.checked)">
+                                    <input type="checkbox" ${p.convert_audio ? 'checked' : ''} ${uiAction('updateWatchedPlaylistConversion', [p.id], 'change')}>
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
                             <label class="watched-card-toggle" title="Generate and update a .m3u playlist file as tracks are downloaded. Switching this off stops MusicGrabber updating it; any .m3u already written stays where it is, for you to keep or delete. With auto-album routing on, the M3U is also what lets tracks go off to their album folders: without one they stay in the playlist folder.">
                                 M3U
                                 <div class="toggle-switch">
-                                    <input type="checkbox" ${p.make_m3u ? 'checked' : ''} onchange="updateWatchedPlaylistM3u('${p.id}', this.checked)">
+                                    <input type="checkbox" ${p.make_m3u ? 'checked' : ''} ${uiAction('updateWatchedPlaylistM3u', [p.id], 'change')}>
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
@@ -8169,20 +8324,20 @@
                             <label class="watched-card-toggle" title="Save downloaded tracks to the Playlists folder instead of Singles">
                                 Playlists folder
                                 <div class="toggle-switch">
-                                    <input type="checkbox" ${p.use_playlists_dir ? 'checked' : ''} onchange="updateWatchedPlaylistUsePlaylists('${p.id}', this.checked)">
+                                    <input type="checkbox" ${p.use_playlists_dir ? 'checked' : ''} ${uiAction('updateWatchedPlaylistUsePlaylists', [p.id], 'change')}>
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>` : ''}
                             <label class="watched-card-toggle" title="Append: M3U grows as new tracks arrive. Mirror: M3U stays in sync with upstream - removed tracks drop out (audio files kept).">
                                 Sync
-                                <select onchange="updateWatchedPlaylistSyncMode('${p.id}', this.value)" class="watched-card-select">
+                                <select ${uiAction('updateWatchedPlaylistSyncMode', [p.id], 'change')} class="watched-card-select">
                                     <option value="append" ${(p.sync_mode || 'append') === 'append' ? 'selected' : ''}>Append</option>
                                     <option value="mirror" ${p.sync_mode === 'mirror' ? 'selected' : ''}>Mirror</option>
                                 </select>
                             </label>
                             <label class="watched-card-toggle" title="Choose whether this playlist inherits the global missing-file policy, re-downloads vanished files, or leaves downloads alone after an external organiser moves them.">
                                 Missing files
-                                <select onchange="updateWatchedPlaylistRedownloadMissing('${p.id}', this.value)" class="watched-card-select">
+                                <select ${uiAction('updateWatchedPlaylistRedownloadMissing', [p.id], 'change')} class="watched-card-select">
                                     <option value="inherit" ${p.redownload_missing_files == null ? 'selected' : ''}>Global setting</option>
                                     <option value="true" ${p.redownload_missing_files === 1 || p.redownload_missing_files === true ? 'selected' : ''}>Re-download</option>
                                     <option value="false" ${p.redownload_missing_files === 0 || p.redownload_missing_files === false ? 'selected' : ''}>Leave alone</option>
@@ -8196,7 +8351,7 @@
                             </label>
                             <label class="watched-card-toggle" title="Break ties in favour of this source within the same quality tier. Allowed lossless results still come before lossy ones.">
                                 Preferred
-                                <select onchange="updateWatchedPlaylistPrioritySource('${p.id}', this.value)" class="watched-card-select" data-priority-source="${escapeAttr(p.priority_source || '')}">
+                                <select ${uiAction('updateWatchedPlaylistPrioritySource', [p.id], 'change')} class="watched-card-select" data-priority-source="${escapeAttr(p.priority_source || '')}">
                                     ${renderPrioritySourceOptions(p.priority_source || '')}
                                 </select>
                             </label>
@@ -8438,12 +8593,12 @@
                         <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeAttr(o.file)}">${escapeHtml(o.name)}</div>
                         <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(o.playlist)}${o.size_mb ? ` &middot; ${o.size_mb} MB` : ''}</div>
                     </div>
-                    <button class="btn" onclick="moveOrphans([this.closest('.orphan-row').dataset.file])">Move to Singles</button>
+                    <button class="btn" data-ui-click="moveOrphan">Move to Singles</button>
                 </div>`).join('');
             panel.innerHTML = `
                 <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 4px;">
                     <strong>${orphans.length} orphaned track${orphans.length === 1 ? '' : 's'}</strong>
-                    <button class="btn btn-primary" onclick="moveOrphans(Array.from(document.querySelectorAll('#orphansResult .orphan-row')).map(r => r.dataset.file))">Move All to Singles</button>
+                    <button class="btn btn-primary" data-ui-click="moveAllOrphans">Move All to Singles</button>
                 </div>
                 ${rows}`;
         }
@@ -8886,7 +9041,7 @@
                     html += `<div class="track-list-section-header">Downloaded (${sections.downloaded.length})</div>`;
                     html += sections.downloaded.map((t, i) => trackRow(t, `d${i}`, (t, rowId) =>
                         `<span class="track-status-chip track-status-ok">&#10003;</span>
-                         ${t.job_id ? `<button onclick="saveJobToDevice('${escapeJsAttr(t.job_id)}')" title="Save this track to your device" class="track-action-btn">
+                         ${t.job_id ? `<button ${uiAction('saveJobToDevice', [t.job_id])} title="Save this track to your device" class="track-action-btn">
                              <i class="fa-solid fa-download"></i></button>` : ''}
                          <button type="button"
                              data-action="replace-watched-track"
@@ -9170,12 +9325,12 @@
             if (!el) return;
             const musicRoot = (serverConfig?.music_dir || '/music').replace(/\/+$/, '');
             const parts = path ? path.split('/') : [];
-            let html = `<span class="dest-crumb dest-crumb-root" onclick="_destPickerBrowse('')">${escapeHtml(musicRoot)}</span>`;
+            let html = `<span class="dest-crumb dest-crumb-root" data-ui-click="browseDestinationRoot">${escapeHtml(musicRoot)}</span>`;
             let cumulative = '';
             for (const part of parts) {
                 cumulative = cumulative ? `${cumulative}/${part}` : part;
                 const captured = cumulative;
-                html += ` <span class="dest-crumb-sep">/</span> <span class="dest-crumb" onclick="_destPickerBrowse('${escapeJsAttr(captured)}')">${escapeHtml(part)}</span>`;
+                html += ` <span class="dest-crumb-sep">/</span> <span class="dest-crumb" ${uiAction('browseDestination', [captured])}>${escapeHtml(part)}</span>`;
             }
             el.innerHTML = html;
         }
@@ -9214,7 +9369,7 @@
             return sources.map(s => {
                 const on = active.length === 0 || active.includes(s.id);
                 return `<button type="button" class="source-chip ${on ? 'on' : 'off'}" data-source="${escapeAttr(s.id)}"
-                    onclick="toggleSourceChip(this, '${escapeJsAttr(playlistId)}')"
+                    ${uiAction('toggleSourceChip', [playlistId])}
                     title="${escapeAttr(s.label)}">${escapeHtml(s.badge)}</button>`;
             }).join('');
         }
@@ -9241,7 +9396,7 @@
                 const sources = (_cachedSources || []).filter(s => s.enabled);
                 formSel.innerHTML = sources.map(s =>
                     `<button type="button" class="source-chip on" data-source="${escapeAttr(s.id)}"
-                        onclick="this.classList.toggle('on'); this.classList.toggle('off')"
+                        data-ui-click="toggleSourceClasses"
                         title="${escapeAttr(s.label)}">${escapeHtml(s.badge)}</button>`
                 ).join('');
             }
@@ -9504,7 +9659,7 @@
                             <span style="font-size:13px;font-weight:600;color:var(--text-primary);">${escapeHtml(a.name)}</span>
                             ${a.disambiguation ? `<span style="font-size:11px;color:var(--text-secondary);margin-left:6px;">${escapeHtml(a.disambiguation)}</span>` : ''}
                         </div>
-                        <button class="action-btn" style="padding:4px 10px;font-size:12px;" onclick="selectArtist('${escapeJsAttr(a.mbid)}','${escapeJsAttr(a.name)}')">Select</button>
+                        <button class="action-btn" style="padding:4px 10px;font-size:12px;" ${uiAction('selectArtist', [a.mbid, a.name])}>Select</button>
                     </div>
                 `).join('');
             } catch (e) {
@@ -9934,7 +10089,7 @@
                         <span class="upgrade-searching">Checking for a better copy&hellip;</span>
                     </div>
                     <div class="upgrade-actions">
-                        <button class="btn btn-ghost btn-sm" onclick="dismissUpgrade(${item.id})" title="Stop suggesting this one">Dismiss</button>
+                        <button class="btn btn-ghost btn-sm" ${uiAction('dismissUpgrade', [item.id])} title="Stop suggesting this one">Dismiss</button>
                     </div>
                 </div>`;
         }
@@ -9974,9 +10129,9 @@
             const canPreview = item.found_video_id && sourceHasPreview(item.found_source);
             const previewBtn = canPreview
                 ? `<button class="btn btn-ghost btn-sm upgrade-preview"
-                        onmouseenter="previewUpgrade('${item.found_video_id}', '${item.found_source}', this, ${item.id})"
-                        onmouseleave="stopPreview()"
-                        onclick="previewUpgrade('${item.found_video_id}', '${item.found_source}', this, ${item.id})">&#9654; Preview</button>`
+                        ${uiAction('previewUpgrade', [item.found_video_id, item.found_source, item.id], 'mouseenter')}
+                        data-ui-mouseleave="stopPreview"
+                        ${uiAction('previewUpgrade', [item.found_video_id, item.found_source, item.id])}>&#9654; Preview</button>`
                 : '';
             cell.innerHTML = `
                 <span class="upgrade-arrow">&rarr;</span>
@@ -9987,7 +10142,7 @@
                 ${conf ? `<span class="upgrade-conf" title="Match confidence">${conf}</span>` : ''}
                 ${verifiedBadge}
                 ${previewBtn}
-                <button class="btn btn-primary btn-sm upgrade-go" onclick="upgradeOne(${item.id}, this)" title="Download, verify, and swap in this copy">Upgrade</button>`;
+                <button class="btn btn-primary btn-sm upgrade-go" ${uiAction('upgradeOne', [item.id])} title="Download, verify, and swap in this copy">Upgrade</button>`;
         }
 
         // Walk the visible rows one at a time (~1/s) searching for a better copy.
@@ -10060,7 +10215,7 @@
                 } else if (data.status === 'rejected') {
                     // Offer a force override; the old file still goes to quarantine, so it's recoverable.
                     if (cell) cell.innerHTML = `<span class="upgrade-none">Rejected: ${escapeHtml(data.reason || 'failed checks')}</span>
-                        <button class="btn btn-ghost btn-sm upgrade-force" onclick="forceUpgrade(${id}, this)" title="Swap it in anyway. The old file still goes to quarantine, so you can undo it.">Force anyway</button>`;
+                        <button class="btn btn-ghost btn-sm upgrade-force" ${uiAction('forceUpgrade', [id])} title="Swap it in anyway. The old file still goes to quarantine, so you can undo it.">Force anyway</button>`;
                     showToast('Upgrade rejected: ' + (data.reason || 'failed checks'), true);
                 } else {
                     showToast('Upgrade failed: ' + (data.reason || resp.status), true);
@@ -10162,15 +10317,15 @@
             const size = item.file_size ? formatBytes(item.file_size) : '';
             const when = formatDateYmd(item.quarantined_at);
             const restoreBtn = item.restorable
-                ? `<button class="btn btn-primary btn-sm" onclick="restoreQuarantineEntry(${item.id}, this)" title="Put this file back where it lived; whatever replaced it is quarantined in turn">Restore</button>`
+                ? `<button class="btn btn-primary btn-sm" ${uiAction('restoreQuarantineEntry', [item.id])} title="Put this file back where it lived; whatever replaced it is quarantined in turn">Restore</button>`
                 : `<span class="upgrade-none" title="No original library location was recorded for this file">no restore info</span>`;
             // Orphaned entries (no numeric id) carry their filename via a data
             // attribute rather than an inline-JS string argument: filenames routinely
             // contain apostrophes (e.g. "Breakin' Outta Hell"), which would otherwise
-            // break out of the quoted onclick argument.
+            // break out of the quoted data attribute.
             const deleteBtn = item.id != null
-                ? `<button class="btn btn-danger btn-sm" onclick="deleteQuarantineEntry(${item.id}, this)" title="Delete this file for good">Delete</button>`
-                : `<button class="btn btn-danger btn-sm" data-filename="${escapeAttr(filename)}" onclick="deleteOrphanedQuarantineFile(this)" title="Delete this file for good">Delete</button>`;
+                ? `<button class="btn btn-danger btn-sm" ${uiAction('deleteQuarantineEntry', [item.id])} title="Delete this file for good">Delete</button>`
+                : `<button class="btn btn-danger btn-sm" data-filename="${escapeAttr(filename)}" data-ui-click="deleteOrphanedQuarantineFile" title="Delete this file for good">Delete</button>`;
             return `
                 <div class="result-item upgrade-row">
                     <div class="upgrade-current">
@@ -10630,7 +10785,7 @@
                             Singles
                             <div class="toggle-switch">
                                 <input type="checkbox" id="artist-singles-toggle-${artist.id}" ${watchesSingles ? 'checked' : ''}
-                                    onchange="updateArtistSingles('${artist.id}', this.checked)">
+                                    ${uiAction('updateArtistSingles', [artist.id], 'change')}>
                                 <span class="toggle-slider"></span>
                             </div>
                         </label>
@@ -10638,19 +10793,19 @@
                         <label class="watched-card-toggle" title="Singles released before this date are ignored. Move it back to pick up older releases, forward to quieten things down.">
                             From:
                             <input type="date" class="watched-card-date" value="${escapeAttr(artist.from_date || '')}"
-                                onchange="updateArtistFromDate('${artist.id}', this.value)">
+                                ${uiAction('updateArtistFromDate', [artist.id], 'change')}>
                         </label>` : ''}
                         <label class="watched-card-toggle" title="Choose whether new singles keep their source format or are converted">
                             ${conversionChoiceLabel(artist.convert_audio)}
                             <div class="toggle-switch">
                                 <input type="checkbox" ${artist.convert_audio ? 'checked' : ''}
-                                    onchange="updateArtistConversion('${artist.id}', this.checked)">
+                                    ${uiAction('updateArtistConversion', [artist.id], 'change')}>
                                 <span class="toggle-slider"></span>
                             </div>
                         </label>
                         <label class="watched-card-toggle">
                             Check:
-                            <select class="watched-card-select" onchange="updateArtistInterval('${artist.id}', this.value)">
+                            <select class="watched-card-select" ${uiAction('updateArtistInterval', [artist.id], 'change')}>
                                 <option value="0.5" ${artist.refresh_interval_hours == 0.5 ? 'selected' : ''}>Every 30 min</option>
                                 <option value="1" ${artist.refresh_interval_hours == 1 ? 'selected' : ''}>Hourly</option>
                                 <option value="6" ${artist.refresh_interval_hours == 6 ? 'selected' : ''}>Every 6 hours</option>
@@ -10762,9 +10917,9 @@
                 <span class="watched-singles-start-label">Watch singles released from:</span>
                 <input type="date" class="watched-card-date" id="artist-singles-from-${artistId}" value="${today}">
                 <button class="watched-action-btn" type="button"
-                    onclick="confirmArtistSingles('${artistId}')">Start watching</button>
+                    ${uiAction('confirmArtistSingles', [artistId])}>Start watching</button>
                 <button class="watched-action-btn" type="button"
-                    onclick="cancelArtistSingles('${artistId}')">Cancel</button>`;
+                    ${uiAction('cancelArtistSingles', [artistId])}>Cancel</button>`;
             document.getElementById(`artist-singles-from-${artistId}`)?.focus();
         }
 
@@ -10940,9 +11095,9 @@
                 const btnStyle = 'padding:3px 10px;font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;cursor:pointer;';
                 const pager = total > ARTIST_TRACKS_PAGE_SIZE
                     ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;">
-                            <button type="button" ${hasPrev ? '' : 'disabled'} onclick="loadArtistTrackPage('${artistId}', ${offset - ARTIST_TRACKS_PAGE_SIZE})" style="${btnStyle}${hasPrev ? '' : 'opacity:0.4;cursor:default;'}">&larr; Prev</button>
+                            <button type="button" ${hasPrev ? '' : 'disabled'} ${uiAction('loadArtistTrackPage', [artistId, offset - ARTIST_TRACKS_PAGE_SIZE])} style="${btnStyle}${hasPrev ? '' : 'opacity:0.4;cursor:default;'}">&larr; Prev</button>
                             <span style="font-size:11px;color:var(--text-secondary);">${start}&ndash;${end} of ${total}</span>
-                            <button type="button" ${hasNext ? '' : 'disabled'} onclick="loadArtistTrackPage('${artistId}', ${offset + ARTIST_TRACKS_PAGE_SIZE})" style="${btnStyle}${hasNext ? '' : 'opacity:0.4;cursor:default;'}">Next &rarr;</button>
+                            <button type="button" ${hasNext ? '' : 'disabled'} ${uiAction('loadArtistTrackPage', [artistId, offset + ARTIST_TRACKS_PAGE_SIZE])} style="${btnStyle}${hasNext ? '' : 'opacity:0.4;cursor:default;'}">Next &rarr;</button>
                         </div>`
                     : '';
 
@@ -11348,7 +11503,7 @@
                         <div style="font-size: 11px; color: var(--text-secondary);">Completed</div>
                     </div>
                     ${data.failed > 0 ? `
-                    <button type="button" class="stats-card-link" onclick="showQueueFailures(${Number(data.failed)})" title="Open the Queue showing only failed downloads, with their error details">
+                    <button type="button" class="stats-card-link" ${uiAction('showQueueFailures', [Number(data.failed)])} title="Open the Queue showing only failed downloads, with their error details">
                         <div style="font-size: 22px; font-weight: 600; color: var(--error);">${data.failed}</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Failed <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
                     </button>` : `
@@ -13433,8 +13588,8 @@
                         <span style="flex:1; font-weight:${u.id === currentUser?.id ? '600' : '400'};">${escapeHtml(u.username)}</span>
                         <span style="color:var(--text-secondary); font-size:13px;">${u.role}</span>
                         ${u.id !== currentUser?.id
-                            ? `<button class="user-action-btn warning" onclick="forcePasswordReset('${escapeJsAttr(u.id)}', '${escapeJsAttr(u.username)}')">Force reset</button>
-                               <button class="user-action-btn" onclick="deleteUser('${escapeJsAttr(u.id)}', '${escapeJsAttr(u.username)}')">Remove</button>`
+                            ? `<button class="user-action-btn warning" ${uiAction('forcePasswordReset', [u.id, u.username])}>Force reset</button>
+                               <button class="user-action-btn" ${uiAction('deleteUser', [u.id, u.username])}>Remove</button>`
                             : `<span style="color:var(--text-secondary); font-size:13px;">(you)</span>`}
                     </div>
                 `).join('') || '<p style="color:var(--text-secondary); font-size:13px;">No users yet.</p>';

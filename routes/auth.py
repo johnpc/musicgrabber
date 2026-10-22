@@ -5,17 +5,17 @@ Logging in and out, short-lived download and stream tokens, passwords, and the
 admin's user management.
 """
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from core.auth import (
     verify_password, create_session, delete_session, get_user_by_username, get_user_by_id,
     list_users, create_user, update_password, delete_user, clear_failed_login,
     create_download_token, create_stream_token, is_login_allowed, password_hash_for_timing,
-    record_failed_login,
+    record_failed_login, revoke_stream_token,
 )
-from core.constants import DOWNLOAD_TOKEN_TTL_SECONDS, STREAM_TOKEN_TTL_SECONDS
+from core.constants import DOWNLOAD_TOKEN_TTL_SECONDS, STREAM_COOKIE_NAME, STREAM_TOKEN_TTL_SECONDS
 from core.db import db_conn
-from core.middleware import _get_client_ip, invalidate_users_cache
+from core.middleware import _get_client_ip, _is_https_request, invalidate_users_cache
 from core.models import (
     LoginRequest, ChangePasswordRequest, CreateUserRequest, SetUserPasswordRequest,
     SetUserRoleRequest, DownloadTokenRequest,
@@ -60,12 +60,15 @@ def login(body: LoginRequest, request: Request):
 
 
 @router.post("/api/auth/logout")
-def logout(request: Request):
+def logout(request: Request, response: Response):
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         token = auth_header[7:].strip()
         if token:
             delete_session(token)
+    revoke_stream_token(request.cookies.get(STREAM_COOKIE_NAME, ""))
+    response.delete_cookie(STREAM_COOKIE_NAME, path=_app_path("/api", request))
+    response.headers["Cache-Control"] = "no-store"
     return {"ok": True}
 
 
@@ -111,20 +114,20 @@ def issue_download_token(request: Request, body: DownloadTokenRequest):
 
 
 @router.post("/api/auth/stream-token")
-def issue_stream_token(request: Request):
-    """Issue a short-lived reusable token so an <audio> element can play a file.
-
-    The browser cannot bolt an Authorization header onto `audio.src`, so without
-    this every play button gets a cheerful 401 and the UI mutters "Could not play
-    file". The token says who is asking and nothing more; the stream endpoints
-    still scope what they will serve.
-    """
+def issue_stream_token(request: Request, response: Response):
+    """Set a short-lived HttpOnly cookie for headerless audio range requests."""
+    response.headers["Cache-Control"] = "no-store"
     # Single-user mode has no session token in play; the endpoints are open anyway.
     if request.state.user_id is None:
-        return {"token": "", "expires_in": 0}
+        return {"expires_in": 0}
 
     token = create_stream_token(request.state.user_id)
-    return {"token": token, "expires_in": STREAM_TOKEN_TTL_SECONDS}
+    response.set_cookie(
+        STREAM_COOKIE_NAME, token, max_age=STREAM_TOKEN_TTL_SECONDS,
+        path=_app_path("/api", request), httponly=True, samesite="strict",
+        secure=_is_https_request(request),
+    )
+    return {"expires_in": STREAM_TOKEN_TTL_SECONDS}
 
 
 @router.put("/api/auth/password")

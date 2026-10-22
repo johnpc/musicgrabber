@@ -302,10 +302,10 @@ LOGIN_ATTEMPT_WINDOW = int(os.getenv("LOGIN_ATTEMPT_WINDOW", "900"))
 # Download token auth (for browser file downloads without exposing session tokens in URLs)
 DOWNLOAD_TOKEN_TTL_SECONDS = int(os.getenv("DOWNLOAD_TOKEN_TTL_SECONDS", "60"))
 
-# Stream token auth. Same idea, but an <audio> element makes range requests as it
-# plays and seeks, so this one is reusable and has to outlive the longest track
-# anyone is likely to sit through. An hour should cover even the prog rock.
-STREAM_TOKEN_TTL_SECONDS = int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "3600"))
+# Playback credentials live in an HttpOnly cookie, never in an audio URL.
+# The UI renews it while playing so long tracks can still seek after five minutes.
+STREAM_COOKIE_NAME = "musicgrabber_playback"
+STREAM_TOKEN_TTL_SECONDS = max(5, min(300, int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "300"))))
 
 # Transport security
 HTTPS_ONLY = os.getenv("HTTPS_ONLY", "false").lower() == "true"

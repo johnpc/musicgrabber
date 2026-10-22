@@ -80,7 +80,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **YouTube cookie support:** upload browser cookies in Settings to bypass bot detection
 - **Spotify cookie support:** upload cookies from `open.spotify.com` to access private playlists, saved albums, and personal library playlists
 - **Minimum bitrate enforcement:** optionally reject downloads below a configurable threshold
-- **PUID/PGID support:** run as a specific user for correct file ownership on NAS/SMB shares
+- **Unprivileged by default:** the application runs as UID/GID `1000:1000`; set `PUID`/`PGID` for correct file ownership on NAS/SMB shares
 - **Optional Navidrome/Jellyfin/Plex integration:** auto-triggers library rescans after downloads; Lidarr integration supplies duplicate lookups
 - **Soulseek integration:** optional slskd support for P2P search and downloads
 - **Report/blacklist:** flag bad results from the queue; blacklisted videos and uploaders are suppressed from future searches
@@ -336,6 +336,7 @@ This runs the latest released image. Use `g33kphr33k/musicgrabber:dev` instead f
          # Optional: convert downloads instead of keeping the provider's source format
          # - DEFAULT_CONVERT_AUDIO=true
          # Optional: Run as specific user (like *arr stack) for correct file permissions
+         # Default application UID/GID is 1000:1000; override for your shares
          # - PUID=1000
          # - PGID=1000
          # Optional: Custom bind address/port (useful for IPv6 or non-standard setups)
@@ -632,8 +633,8 @@ alone will not fix that collision.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PUID` | `0` | User ID for file ownership (like *arr stack); low NAS service IDs such as TrueNAS `568` are supported |
-| `PGID` | `0` | Group ID for file ownership (like *arr stack); low NAS service IDs such as TrueNAS `568` are supported |
+| `PUID` | `1000` | User ID for file ownership (like *arr stack); low NAS service IDs such as TrueNAS `568` are supported |
+| `PGID` | `1000` | Group ID for file ownership (like *arr stack); low NAS service IDs such as TrueNAS `568` are supported |
 | `LISTEN_ADDR` | `0.0.0.0` | Bind address for the web service (set `::` for IPv6 environments) |
 | `LISTEN_PORT` | `8080` | Internal web bind port, `1` to `65535`; recreate the container after changing it. With shared VPN networking, publish it on the VPN container. See [VPN-container networking](#vpn-container-networking) |
 | `MUSIC_DIR` | `/music` | Music library root inside container |
@@ -738,7 +739,7 @@ alone will not fix that collision.
 | `LOGIN_LOCKOUT_SECONDS` | `900` | Login lockout duration |
 | `LOGIN_ATTEMPT_WINDOW` | `900` | Window for counting failed logins |
 | `DOWNLOAD_TOKEN_TTL_SECONDS` | `60` | Single-use browser download token lifetime |
-| `STREAM_TOKEN_TTL_SECONDS` | `3600` | Reusable browser audio playback token lifetime in seconds |
+| `STREAM_TOKEN_TTL_SECONDS` | `300` | HttpOnly playback cookie lifetime in seconds, clamped to 5–300. Renewed by the UI during playback |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Internal bulk/watched download-worker limit. Kept out of the normal Settings UI to discourage accidental provider hammering |
 | `SEARCH_ALL_DEADLINE` | `30` | Maximum collection time for one multi-source search before slow sources are left behind. Per-provider admission is bounded by `SEARCH_CONCURRENCY`, so abandoned calls cannot stack without limit |
 | `TIMEOUT_YTDLP_DOWNLOAD` | `300` | Timeout in seconds for yt-dlp to download a single track. Increase for long mixes or slow connections |
@@ -1337,6 +1338,14 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
 
 For browser-native file downloads in multi-user mode, the frontend asks `/api/auth/download-token` for a short-lived, single-use download token. The old `?api_key=` download trick is disabled by default because URLs end up in logs, browser history, proxy access logs, and other places secrets should not be having a wander. Set `ALLOW_API_KEY_QUERY_PARAM=true` only if you need backwards compatibility.
 
+Browser audio playback in multi-user mode uses `POST /api/auth/stream-token` to set a reusable `musicgrabber_playback` cookie. It is HttpOnly, SameSite Strict, restricted to the application's `/api` path (including `ROOT_PATH`), and Secure when MusicGrabber sees HTTPS directly or through a trusted proxy. It expires after five minutes at most; the UI renews it during playback so long tracks and seeking keep working. The response contains only `expires_in`, with `Cache-Control: no-store`. Playback cookies authorise only audio GET/HEAD requests, and each stream route still applies its ownership checks. They do not authorise downloads or other API calls. Signing out revokes the browser's current playback cookie; changing a password revokes all of that account's playback cookies. `?stream_token=` is no longer accepted. API clients should continue sending Bearer or `X-API-Key` headers.
+
+### Container user and upgrades
+
+The entrypoint starts as root to update yt-dlp and prepare `/data` and `/app`, then drops to UID/GID `1000:1000` before starting the application. Set `PUID` and `PGID` to match your library's existing owner or NAS service account. Application code stays root-owned. Docker's explicit `user:` override is also honoured, but then you must prepare writable mounts yourself because the entrypoint cannot change ownership.
+
+**Upgrading an existing installation:** `/data` is recursively reassigned to the chosen UID/GID at startup, including the database and its journal files. Mount only MusicGrabber's own state there. `/music`, download-client mounts and files beneath `/app` are never recursively reassigned. Check that your library, slskd downloads and any existing runtime home files grant the chosen UID/GID the access your workflows need; a formerly root-only library can otherwise become unwritable. Set matching `PUID`/`PGID` or adjust the host permissions before upgrading. If a NAS refuses ownership changes on `/data`, prepare it on the host and use Docker's `user:` override. Explicit `PUID=0` opts back into a root application and gives up this protection.
+
 ### Roles
 
 | Role | What it can do |
@@ -1355,7 +1364,8 @@ Every account can browse, play, restore, permanently delete files from, and empt
 - The API allows triggering downloads and file operations, so treat access as administrative
 - Rate limiting helps prevent abuse but isn't a substitute for proper access control
 - Download and preview URLs are checked against a per-source hostname allowlist before MusicGrabber fetches them, so a request can't redirect the server into fetching an arbitrary internal address
-- Custom playlist/Singles/Playlists/Albums folder paths are rejected if they resolve outside your configured music directory, `..` included
+- The web UI sends an enforced Content-Security-Policy: JavaScript comes from the app itself, inline scripts and HTML event handlers are blocked, and plugins, framing and base-URL changes are blocked. Inline styles remain allowed for the existing layouts; HTTPS artwork and audio previews remain allowed. Font Awesome CSS/fonts use cdnjs. The built-in `/docs` and `/redoc` API viewers separately allow their jsDelivr assets and an exact hash of FastAPI's generated bootstrap script; ReDoc also permits its Blob worker for schema parsing. See [MDN's script-src reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src)
+- Custom playlist/Singles/Playlists/Albums folder paths are rejected if they resolve outside your configured music directory, `..` included. The M3U editor also refuses symlinked files and parent folders, including the configured library root, and leaves them out of its file list
 - The trash bin is per-account on multi-user installs; nobody can browse, restore, or empty another user's bin. Single-user installs and the `X-API-Key` identity use a bin of their own (`/data/.trash/_shared`), so a script emptying the Trash only ever empties that one
 - Delete, tag editing and renaming only act on the file MusicGrabber recorded for that download. If it has since moved, nothing else that happens to share its name is touched
 - Login lockout (`LOGIN_MAX_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`) counts per username and client address, so a stranger cannot keep your account locked out, and a locked-out login says how long to wait
@@ -1393,7 +1403,7 @@ music.yourdomain.com {
 | `POST` | `/api/auth/logout` | Invalidate session token |
 | `GET` | `/api/auth/me` | Get current authenticated user info |
 | `POST` | `/api/auth/download-token` | Issue single-use download token for a job file |
-| `POST` | `/api/auth/stream-token` | Issue a short-lived reusable token so an `<audio>` element can play a file (it cannot carry an Authorization header) |
+| `POST` | `/api/auth/stream-token` | Set an HttpOnly playback cookie; returns only `expires_in`. Renew during playback. Query-string playback credentials are refused |
 | `PUT` | `/api/auth/password` | Change own password |
 
 ### User Management (admin only)
@@ -1708,7 +1718,7 @@ docker compose up -d
 - Check inside the container: `docker exec music-grabber ls -la /music/Singles/`
 
 **Files created as root / permission denied?**
-- By default, the container runs as root (UID 0)
+- By default, the application runs as UID/GID `1000:1000`; older releases defaulted to root. The entrypoint repairs `/data` ownership before dropping privileges
 - Set `PUID` and `PGID` to match your host user (like the *arr stack):
   ```yaml
   environment:

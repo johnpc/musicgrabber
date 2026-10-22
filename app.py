@@ -64,7 +64,10 @@ async def _lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Music Grabber", version=VERSION, root_path=ROOT_PATH, lifespan=_lifespan)
+app = FastAPI(
+    title="Music Grabber", version=VERSION, root_path=ROOT_PATH, lifespan=_lifespan,
+    docs_url=None, redoc_url=None,
+)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Register middleware

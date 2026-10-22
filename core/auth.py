@@ -190,7 +190,7 @@ def create_stream_token(user_id: str, ttl_seconds: int = STREAM_TOKEN_TTL_SECOND
     still do their usual ownership checks.
     """
     token = str(uuid.uuid4())
-    ttl = max(5, int(ttl_seconds))
+    ttl = max(5, min(300, int(ttl_seconds)))
     with db_conn() as conn:
         conn.execute(
             "INSERT INTO stream_tokens (token, user_id, expires_at) "
@@ -231,6 +231,12 @@ def cleanup_expired_stream_tokens() -> int:
         deleted = cursor.rowcount
         conn.commit()
     return deleted
+
+
+def revoke_stream_token(token: str) -> None:
+    with db_conn() as conn:
+        conn.execute("DELETE FROM stream_tokens WHERE token = ?", (token,))
+        conn.commit()
 
 
 def get_session_user(token: str) -> dict | None:
@@ -325,6 +331,7 @@ def update_password(user_id: str, new_password: str, keep_session_token: str | N
             "UPDATE users SET password_hash = ?, force_password_change = 0 WHERE id = ?",
             (pw_hash, user_id),
         )
+        conn.execute("DELETE FROM stream_tokens WHERE user_id = ?", (user_id,))
         if keep_session_token:
             conn.execute(
                 "DELETE FROM sessions WHERE user_id = ? AND token != ?",

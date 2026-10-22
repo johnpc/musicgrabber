@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -22,7 +23,7 @@ from core.constants import (
 from platforms.base import Platform, PlaylistRead, read_scraped
 
 _BROWSER_SCRIPT = Path(__file__).parent / "amazonpl.py"
-_ALBUM_SCRIPT = Path(__file__).parent / "amazonalbum.py"
+_ALBUM_SCRIPT = (Path(__file__).parent / "amazonalbum.py").resolve()
 
 
 def fetch_amazon_playlist(url: str) -> dict:
@@ -116,13 +117,17 @@ def fetch_amazon_album_info(url: str) -> dict:
     }
 
     try:
-        result = subprocess.run(
-            ["python3", str(_ALBUM_SCRIPT)],
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_AMAZON_ALBUM_BROWSER,
-            env=env,
-        )
+        # SeleniumBase writes locks and diagnostics relative to its cwd. Keep
+        # those in private scratch space, never beside root-owned application code.
+        with tempfile.TemporaryDirectory(prefix="mg-amazon-album-") as work_dir:
+            result = subprocess.run(
+                ["python3", str(_ALBUM_SCRIPT)],
+                capture_output=True,
+                text=True,
+                timeout=TIMEOUT_AMAZON_ALBUM_BROWSER,
+                env=env,
+                cwd=work_dir,
+            )
     except subprocess.TimeoutExpired:
         raise HTTPException(
             status_code=504,

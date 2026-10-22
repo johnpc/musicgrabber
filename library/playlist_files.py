@@ -61,6 +61,10 @@ def _inside(path: Path | str, directory: Path | str) -> bool:
         return False
 
 
+def _has_symlink(path: Path) -> bool:
+    return any(part.is_symlink() for part in (path, *path.parents))
+
+
 def default_dir(user_id: str | None) -> Path:
     """Where a brand new playlist goes: the same place the downloader would put one."""
     return get_playlists_dir(user_id=user_id) or get_singles_dir(user_id=user_id)
@@ -70,16 +74,22 @@ def _candidate_files(user_id: str | None) -> list[Path]:
     playlists_dir = get_playlists_dir(user_id=user_id)
     singles_dir = get_singles_dir(user_id=user_id)
     found: dict[str, Path] = {}
-    if playlists_dir and playlists_dir.is_dir():
+    if playlists_dir and not _has_symlink(playlists_dir) and playlists_dir.is_dir():
         for dirpath, _dirs, files in os.walk(playlists_dir):
             for name in files:
                 if name.lower().endswith(".m3u"):
                     path = Path(dirpath) / name
                     found.setdefault(_norm(path), path)
-    if singles_dir.is_dir():
+    if not _has_symlink(singles_dir) and singles_dir.is_dir():
         for path in singles_dir.glob("*.m3u"):
             found.setdefault(_norm(path), path)
-    return [p for p in found.values() if p.is_file() and not p.is_symlink()]
+    candidates = []
+    for path in found.values():
+        try:
+            candidates.append(resolve_m3u(user_id, _rel(user_id, path)))
+        except (PlaylistFileError, ValueError):
+            continue
+    return candidates
 
 
 def resolve_m3u(user_id: str | None, rel: str, *, must_exist: bool = True) -> Path:
@@ -101,8 +111,10 @@ def resolve_m3u(user_id: str | None, rel: str, *, must_exist: bool = True) -> Pa
     )
     if not allowed or not _inside(path, music_dir):
         raise PlaylistFileError(400, "That file is outside the playlist folders")
-    if path.is_symlink():
-        raise PlaylistFileError(400, "Symlinked playlists are not editable")
+    # Check each component, including the configured root. Looking only at the
+    # final file lets a symlinked Playlists folder take edits outside the library.
+    if _has_symlink(path):
+        raise PlaylistFileError(400, "Symlinked playlists and parent folders are not editable")
     if must_exist and not path.is_file():
         raise PlaylistFileError(404, "Playlist file not found")
     return path

@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.4.1",
         sections: [
             {
+                heading: "A few locks fitted",
+                items: [
+                    "The app now runs as user 1000 by default. If your NAS uses another account, set PUID and PGID to match; the README covers existing mounts and upgrades.",
+                    "Playback credentials stay out of URLs and expire after five minutes, with automatic renewal while you listen. The browser also blocks inline scripts, and the playlist editor refuses symlinked folders.",
+                ]
+            },
+            {
                 heading: "Small fixes",
                 items: [
                     "Re-downloading a track no longer leaves the old one's lyrics behind to caption the wrong recording.",

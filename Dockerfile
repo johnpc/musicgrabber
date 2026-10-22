@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 # Install system dependencies
-# gosu is used for PUID/PGID support (running as non-root user)
+# gosu drops privileges after the entrypoint prepares /data ownership
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
@@ -51,7 +51,7 @@ RUN pip install --no-cache-dir \
 # is the safety net; <5 keeps out a major rewrite.
 RUN pip install --no-cache-dir "seleniumbase>=4.54,<5"
 
-# Install Playwright browsers into a fixed path so non-root users (PUID/PGID) can find them.
+# Install Playwright browsers into a fixed path so unprivileged users can find them.
 # Without this, Playwright falls back to ~/.cache/ms-playwright which resolves differently per user.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN playwright install chromium --with-deps
@@ -85,8 +85,12 @@ RUN ARCH=$(dpkg --print-architecture) && \
     else \
         cp /usr/bin/chromedriver \
             /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/uc_driver && \
-        chmod a+rwx /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/uc_driver; \
+        chmod 755 /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/uc_driver; \
     fi
+
+# Undetected mode patches its bundled driver on first use. Do that while building
+# so the unprivileged server can launch it without write access to installed code.
+RUN python -c "from pathlib import Path; import seleniumbase; from seleniumbase.undetected.patcher import Patcher; driver = Path(seleniumbase.__file__).parent / 'drivers' / 'uc_driver'; Patcher(executable_path=str(driver)).auto(); driver.chmod(0o755)"
 
 # The code lives in /opt/musicgrabber, not /app. /app/downloads has been one of
 # the places we look for slskd's finished files since Soulseek support arrived,
@@ -113,8 +117,9 @@ COPY routes /opt/musicgrabber/routes/
 COPY static /opt/musicgrabber/static/
 COPY entrypoint.sh /opt/musicgrabber/
 
-# Create data directory for SQLite
-RUN mkdir -p /data
+# Create the state directory and an empty writable library fallback. A real
+# /music mount keeps its own host permissions; this affects only the image.
+RUN mkdir -p /data /music && chmod 777 /music
 
 # Make entrypoint executable
 RUN chmod +x /opt/musicgrabber/entrypoint.sh

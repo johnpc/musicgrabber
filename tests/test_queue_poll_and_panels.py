@@ -452,7 +452,8 @@ def test_real_render_card_markup_ignores_the_ticking_clock():
 const queueTab = new El();
 const expandedJobIds = new Set();
 let queueStatusFilter = '', queueSearchTerm = '';
-const escapeHtml = s => String(s ?? ''), escapeAttr = escapeHtml, escapeJsAttr = escapeHtml;
+const escapeHtml = s => String(s ?? ''), escapeAttr = escapeHtml;
+eval(slice('        function uiAction(', '        function dispatchUiAction('));
 const getSourceLabel = s => s, getSourceBadge = s => s, formatTime = t => t, formatTimeFull = t => t;
 const formatDuration = () => '', formatMetadataSource = s => s, qualityDetailRows = () => '';
 const formatJobStatus = s => s;

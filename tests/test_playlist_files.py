@@ -148,3 +148,38 @@ def test_list_counts_missing_but_not_external(library):
     assert listed["Playlists/Mix.m3u"]["entries"] == 3
     assert listed["Playlists/Mix.m3u"]["missing"] == 1
     assert "Singles/Loose.m3u" in listed
+
+
+@pytest.mark.parametrize("folder", ["Playlists", "Singles", "Playlists/Linked"])
+@pytest.mark.parametrize("must_exist", [True, False])
+def test_m3u_parent_symlinks_are_refused(library, tmp_path, folder, must_exist):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = write(outside / "Mix.m3u", "#EXTM3U\nprivate.flac\n")
+    link = library / folder
+    if link.exists():
+        link.rename(library / (link.name + "-original"))
+    link.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.resolve_m3u(None, f"{folder}/Mix.m3u", must_exist=must_exist)
+    assert err.value.status == 400
+    assert target.read_text() == "#EXTM3U\nprivate.flac\n"
+    assert all(p["path"] != f"{folder}/Mix.m3u" for p in pf.list_playlists(None))
+
+
+def test_creating_playlist_refuses_a_symlinked_default_folder(library, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (library / "Playlists").rename(library / "original-playlists")
+    (library / "Playlists").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(pf.PlaylistFileError):
+        pf.create_playlist(None, "Escaped")
+    assert not list(outside.iterdir())
+
+
+def test_even_symlinks_back_into_the_library_are_refused(library):
+    (library / "Playlists" / "Linked").symlink_to(library / "Playlists" / "Rock")
+    write(library / "Playlists" / "Rock" / "Mix.m3u", "#EXTM3U\n")
+    with pytest.raises(pf.PlaylistFileError):
+        pf.read_playlist(None, "Playlists/Linked/Mix.m3u")

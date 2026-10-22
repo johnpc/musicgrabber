@@ -18,9 +18,19 @@ from core.constants import (
     HTTPS_ONLY,
     RATE_LIMIT_REQUESTS,
     RATE_LIMIT_WINDOW,
+    STREAM_COOKIE_NAME,
     TRUSTED_PROXIES,
 )
 from core.settings import get_setting
+
+
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; script-src 'self'; script-src-attr 'none'; "
+    "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+    "font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' https: data:; "
+    "media-src 'self' https: blob:; connect-src 'self'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+)
 
 
 # In-memory rate limiting store: {ip: [timestamps]}
@@ -134,6 +144,9 @@ def _is_audio_stream_path(path: str) -> bool:
 
 
 def _apply_security_headers(request: Request, response):
+    response.headers.setdefault(
+        "Content-Security-Policy", CONTENT_SECURITY_POLICY,
+    )
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -213,6 +226,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
+        root_path = request.scope.get("root_path", "").rstrip("/")
+        if root_path and path.startswith(root_path + "/"):
+            path = path[len(root_path):]
 
         if HTTPS_ONLY and not _is_https_request(request):
             return _secure_json_response(
@@ -272,13 +288,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     from core.auth import consume_download_token
                     user = consume_download_token(download_token, job_id)
 
-            # Library and trash playback: same headerless <audio> problem as the
-            # download button below, but a player range-requests and seeks its
-            # way through a track, so this token is reusable rather than single
-            # use. It only identifies the caller; the endpoints themselves still
-            # decide what that caller is allowed to hear.
-            if user is None and _is_audio_stream_path(path):
-                stream_token = request.query_params.get("stream_token", "")
+            # The HttpOnly playback cookie is accepted only for audio reads.
+            # Credentials in query strings are deliberately no longer accepted.
+            if user is None and request.method in ("GET", "HEAD") and _is_audio_stream_path(path):
+                stream_token = request.cookies.get(STREAM_COOKIE_NAME, "")
                 if stream_token:
                     from core.auth import resolve_stream_token
                     user = resolve_stream_token(stream_token)
