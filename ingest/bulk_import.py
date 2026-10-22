@@ -421,6 +421,18 @@ def start_bulk_import_for_tracks(
     return import_id
 
 
+def _album_title_from_folder(override_dir: str) -> str:
+    """An album import's title, read back off its folder name.
+
+    The folder is the MusicBrainz title sanitised for the filesystem, which the
+    matchers shrug off, perhaps with "(1987)" on the end from the year-in-folder
+    setting, or "(1987, CD)" from a Lidarr folder being reused. That has to go:
+    Deezer has no album called "Faith (1987)", so Monochrome's whole-album lookup
+    found nothing and every track went its own way.
+    """
+    return re.sub(r"\s*\((?:19|20)\d\d[^)]*\)$", "", Path(override_dir).name).strip()
+
+
 def _resolve_album_up_front(
     import_id: str,
     override_dir: str,
@@ -469,9 +481,7 @@ def _resolve_album_up_front(
         return {}
 
     artist = next((r[1] for r in rows if (r[1] or "").strip()), "")
-    # The folder was named after the MusicBrainz release title, and the matcher
-    # strips punctuation anyway, so sanitisation does no harm on the way back out.
-    album_title = Path(override_dir).name
+    album_title = _album_title_from_folder(override_dir)
     if not (artist and album_title):
         return {}
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.4.2 (2026-10-22)
+
+One fix, found while teaching MusicGrabber to talk to Usenet, and too useful to sit on until v4.5.0.
+
+### Fixed
+- **Monochrome lost whole-album matching with the year in folder names**: album lookups were handed the album folder's name, so with "year in album folder" switched on, Monochrome asked Deezer for an album called "Faith (1987)". Deezer has no such album (zero results, checked), so every album download quietly fell back to finding its tracks one at a time, which is exactly how "Fin." off one RAYE album becomes "Fin." off the other. The year now comes off the folder name before anyone is asked, and so does a reused Lidarr folder's "(1987, CD)". Soulseek's folder matching ignored the bracket all along and was fine. A title that merely contains a year, like Prince's *1999*, keeps it.
+
 ## v4.4.1 (2026-10-22)
 
 The boxes are unpacked and the kettle is on. First job in the new place: sweeping up the small bugs the v4.4.0 code dive left in the corners. Then some locks went on the doors, the Queue learnt to reach past its newest 250 jobs, and Bulk Import started adding to your playlists instead of quietly replacing them.

@@ -7,6 +7,8 @@ import sys
 import threading
 from contextlib import contextmanager
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingest import acquisition
@@ -238,6 +240,38 @@ def test_album_folder_search_honours_a_soulseek_exclusion(monkeypatch):
 
     assert asked == ["monochrome"]
     assert {r["source"] for r in resolved.values()} == {"monochrome"}
+
+
+@pytest.mark.parametrize("folder", [
+    "/music/Albums/George Michael/Faith",
+    # The year-in-folder setting, and a reused Lidarr folder.
+    "/music/Albums/George Michael/Faith (1987)",
+    "/music/Albums/George Michael/Faith (1987, CD)",
+])
+def test_the_album_is_asked_for_without_the_year_on_its_folder(monkeypatch, folder):
+    """Deezer has no album called "Faith (1987)"; asked for one, Monochrome's
+    whole-album lookup found nothing at all."""
+    import dataclasses
+    import sources
+
+    _album_rows(monkeypatch)
+    _album_sources(monkeypatch)
+    asked_for = []
+
+    def record(artist, album, titles):
+        asked_for.append(album)
+        return {}
+    monkeypatch.setitem(sources.SOURCES, "monochrome",
+                        dataclasses.replace(sources.get("monochrome"), resolve_album=record))
+
+    bulk_import._resolve_album_up_front("import-1", folder)
+
+    assert asked_for == ["Faith"]
+
+
+def test_a_title_that_merely_contains_a_year_keeps_it():
+    assert bulk_import._album_title_from_folder("/music/Albums/Prince/1999") == "1999"
+    assert bulk_import._album_title_from_folder("/music/Albums/Bryan Adams/Summer of '69 (Live)") == "Summer of '69 (Live)"
 
 
 def test_album_resolution_survives_a_source_that_falls_over(monkeypatch):

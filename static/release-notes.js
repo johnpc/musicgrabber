@@ -7,6 +7,17 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
+    "4.4.2": {
+        title: "What's New in v4.4.2",
+        sections: [
+            {
+                heading: "One quick fix",
+                items: [
+                    "Album folders named with the year? Monochrome recognises whole albums again, instead of hunting for every track separately and occasionally bringing back the wrong one.",
+                ]
+            },
+        ]
+    },
     "4.4.1": {
         title: "What's New in v4.4.1",
         sections: [
