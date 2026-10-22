@@ -21,7 +21,7 @@ import httpx
 
 from core.constants import TIMEOUT_PROWLARR_API, TIMEOUT_PROWLARR_SEARCH
 from core.settings import get_setting
-from toolkit.matching import normalise_string
+from toolkit.matching import clean_artist, normalise_string
 
 AUDIO_CATEGORY = 3000
 LOSSLESS_CATEGORY = 3040
@@ -117,6 +117,12 @@ _WAVPACK_WORDS = {"wavpack", "wv"}
 _MP3_WORDS = {"mp3", "320", "v0", "320kbps"}
 # A one-file album image, or more channels than two: nothing to import track by track.
 _UNUSABLE_WORDS = {"image", "multichannel", "dts", "sacd", "quad", "atmos"}
+# A concert film or music video disc. Posted in the audio category often enough,
+# and gigabytes of it would download only to hold no audio file to import.
+_VIDEO_WORDS = {
+    "bluray", "mbluray", "bdrip", "bd25", "bd50", "dvd", "dvdrip", "dvd5", "dvd9", "mdvd",
+    "720p", "1080p", "1080i", "2160p", "x264", "x265", "h264", "h265", "hevc",
+}
 # Not the album the user asked for, unless the album's own title says so.
 _VARIANT_WORDS = {
     "live", "remix", "remixes", "rmx", "instrumental", "instrumentals", "acoustic",
@@ -145,7 +151,8 @@ def describe_release(release: dict, artist: str, album_title: str) -> dict | Non
     whether it is a special edition, plus a label for the user to read.
     """
     title_words = _words(release.get("title", ""))
-    artist_words = _words(artist)
+    # An album's first track may be "X featuring Y"; the release is X's.
+    artist_words = _words(clean_artist(artist))
     album_words = _words(album_title)
     if not (artist_words and album_words):
         return None
@@ -158,7 +165,7 @@ def describe_release(release: dict, artist: str, album_title: str) -> dict | Non
         return None
     extra = set(rest[len(album_words):])
 
-    if extra & _UNUSABLE_WORDS or {"5", "1"} <= extra or "channels" in extra:
+    if extra & (_UNUSABLE_WORDS | _VIDEO_WORDS) or {"5", "1"} <= extra or "channels" in extra:
         return None
     if (extra & _VARIANT_WORDS) - set(album_words):
         return None

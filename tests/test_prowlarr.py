@@ -100,6 +100,24 @@ def test_live_remixed_surround_and_image_releases_are_left_out(title):
     assert prowlarr_client.describe_release(_release(title), "George Michael", "Faith") is None
 
 
+@pytest.mark.parametrize("title", [
+    "Eagles.Hotel.California.1976.1080p.PURE.MBluRay.x264-TREBLE",
+    "Eagles.Hotel.California.1976.COMPLETE.MBLURAY-MIDDLE",
+    "Eagles.Hotel.California.40th.Anniversary.BluRay.Music-BD25",
+])
+def test_concert_films_and_video_discs_are_left_out(title):
+    """Real posts from the audio category, 2026-10-22: gigabytes of video with
+    no audio file in them to import."""
+    assert prowlarr_client.describe_release(_release(title), "Eagles", "Hotel California") is None
+
+
+def test_the_artist_is_the_albums_even_when_the_first_track_has_a_guest():
+    assert prowlarr_client.describe_release(
+        _release("Snoop_Doggy_Dogg-Doggystyle-US_Retail-CD-FLAC-1993-THEVOiD"),
+        "Snoop Doggy Dogg featuring Dat Nigga Daz", "Doggystyle",
+    )
+
+
 def test_a_live_album_may_be_live():
     assert prowlarr_client.describe_release(
         _release("Queen-Live_Killers-CD-FLAC-1979-X"), "Queen", "Live Killers",

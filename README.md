@@ -994,7 +994,7 @@ All of it can be set in Settings instead, under Connections, where **Test Prowla
 
 When an album is downloaded:
 
-1. Prowlarr searches for `Artist Album`. Only releases of that artist's album count: "True Faith" is not *Faith*, and live, remixed, instrumental, surround (5.1, DTS, SACD) and one-file image releases are left out unless the album's own title asks for them.
+1. Prowlarr searches for `Artist Album`. Only releases of that artist's album count: "True Faith" is not *Faith*, and live, remixed, instrumental, surround (5.1, DTS, SACD), one-file image and video (Blu-ray, DVD) releases are left out unless the album's own title asks for them.
 2. Each release is labelled CD, WEB or Vinyl, and they are tried in this order: CD and WEB FLAC, then 24-bit FLAC, then MP3, then vinyl rips last. The plain album comes before its special editions.
 3. Prowlarr hands the release to SABnzbd, which keeps Prowlarr's grab history honest, and MusicGrabber watches the job in SABnzbd until it finishes.
 4. The finished folder, subfolders and all, is searched for audio, and each file is matched to the album's tracklist by its tags (or its filename). If a quarter or more of the album is missing, it is the wrong release, or the wrong edition, and counts as a failed attempt.
