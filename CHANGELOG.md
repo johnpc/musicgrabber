@@ -1,8 +1,8 @@
 # Changelog
 
-## v4.4.1 (DEV)
+## v4.4.1 (2026-10-22)
 
-The boxes are unpacked and the kettle is on. First job in the new place: sweeping up the small bugs the v4.4.0 code dive left in the corners.
+The boxes are unpacked and the kettle is on. First job in the new place: sweeping up the small bugs the v4.4.0 code dive left in the corners. Then some locks went on the doors, the Queue learnt to reach past its newest 250 jobs, and Bulk Import started adding to your playlists instead of quietly replacing them.
 
 ### Security
 - **A browser policy with actual teeth**: the UI now enforces Content-Security-Policy, allows scripts only from MusicGrabber itself, and blocks inline scripts and HTML event handlers. Static and generated controls use named JavaScript actions with JSON data arguments. Inline styles, HTTPS artwork/previews and cdnjs icon fonts remain permitted so the furniture stays where it was. FastAPI's API viewers keep their own restricted policy, with a hash for their generated bootstrap.
