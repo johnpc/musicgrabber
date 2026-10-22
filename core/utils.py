@@ -433,7 +433,7 @@ class LibraryFile(NamedTuple):
     stat: os.stat_result
 
 
-def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
+def iter_library_audio_files(root: Path, extensions=None, *, strict=False, skip_dirs=()):
     """Walk `root` yielding audio files, skipping trash bins and symlinks.
 
     The single walker every full-library scan should use. Yields `LibraryFile`
@@ -451,6 +451,10 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
     therefore have left `root` by way of a symlink, so a helpful shortcut to
     /mnt/everything cannot quietly turn a library scan into a whole-NAS scan.
 
+    `skip_dirs` names folders inside `root` that are not walked either, for a
+    caller with its own no-go areas beyond the bins every scan already skips.
+    Paths are compared as built from `root`, so pass them in the same form.
+
     The one thing it does besides look: a placement scratch file a crash left
     behind (see `_is_stale_scratch`) is deleted on the way past, and its folder
     pruned if that empties it. The daily index pass walks everything, so no
@@ -460,6 +464,7 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
         return
     exts = tuple(ext.lower() for ext in (extensions or AUDIO_EXTENSIONS))
     root = Path(root)
+    skip_dirs = {Path(d) for d in skip_dirs}
     try:
         if not root.exists():
             if strict:
@@ -483,8 +488,10 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False):
                         if entry.is_symlink():
                             continue
                         if entry.is_dir(follow_symlinks=False):
-                            if not is_excluded_scan_dir(entry.name, top_level=(current == root)):
-                                queue.append(Path(entry.path))
+                            child = Path(entry.path)
+                            if not is_excluded_scan_dir(entry.name, top_level=(current == root)) \
+                                    and child not in skip_dirs:
+                                queue.append(child)
                             continue
                         if entry.name.startswith(".mg-") and _is_stale_scratch(Path(entry.path)):
                             stale_scratch.append(Path(entry.path))

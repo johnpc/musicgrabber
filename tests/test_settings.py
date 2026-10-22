@@ -10,7 +10,11 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import db
+from core.migrations import MIGRATIONS
 from core.settings import SETTINGS_SCHEMA, get_setting_bool
+
+# Whatever the newest numbered migration is, so a new one needs no edits here.
+LATEST_DB_VERSION = str(MIGRATIONS[-1][0])
 
 
 EXPECTED_KEYS = [
@@ -224,7 +228,7 @@ def test_migration_removes_obsolete_qobuz_proxy_setting(tmp_path, monkeypatch):
                 "SELECT value FROM settings WHERE key = 'db_version'"
             ).fetchone()[0]
         assert row is None
-        assert version == "21"  # migrations run to the latest version in one boot
+        assert version == LATEST_DB_VERSION  # migrations run to the latest version in one boot
     finally:
         _drain(migration_pool)
 
@@ -278,7 +282,7 @@ def test_migration_removes_retired_monochrome_browser_setting(tmp_path, monkeypa
             ).fetchone()[0]
         assert leftovers == 0
         assert neighbour == ("false",)  # somebody's deliberate choice; leave it be
-        assert version == "21"
+        assert version == LATEST_DB_VERSION
     finally:
         _drain(migration_pool)
 
@@ -309,7 +313,7 @@ def test_migration_removes_retired_qbdlx_setting(tmp_path, monkeypatch):
                 "SELECT value FROM settings WHERE key = 'db_version'"
             ).fetchone()[0]
         assert row is None
-        assert version == "21"
+        assert version == LATEST_DB_VERSION
     finally:
         _drain(migration_pool)
 
@@ -343,6 +347,38 @@ def test_migration_removes_retired_albums_dir_switch(tmp_path, monkeypatch):
         _drain(migration_pool)
 
 
+def test_migration_drops_settings_left_behind_by_deleted_users(tmp_path, monkeypatch):
+    """Accounts deleted before foreign keys were enforced kept their settings."""
+    old_db = tmp_path / "pre-orphan-sweep.db"
+    with sqlite3.connect(old_db) as conn:
+        conn.executescript("""
+            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT,
+                                   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
+                                password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user',
+                                is_active INTEGER DEFAULT 1, force_password_change INTEGER DEFAULT 0,
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE user_settings (user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT,
+                                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                                        PRIMARY KEY (user_id, key));
+            INSERT INTO settings (key, value) VALUES ('db_version', '21');
+            INSERT INTO users (id, username, password_hash) VALUES ('still-here', 'karl', 'x');
+            INSERT INTO user_settings (user_id, key, value) VALUES
+                ('still-here', 'singles_subdir', 'Singles'),
+                ('long-gone', 'singles_subdir', 'Ghosts'),
+                ('long-gone', 'smtp_port', '25');
+        """)
+
+    migration_pool = _migrate_old_db(old_db, monkeypatch)
+    try:
+        db.init_db()
+        with db.db_conn() as conn:
+            rows = conn.execute("SELECT user_id, value FROM user_settings").fetchall()
+        assert rows == [("still-here", "Singles")]
+    finally:
+        _drain(migration_pool)
+
+
 def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
     """v14 cleared the dead public defaults and spared self-hosted URLs; v20
     retired the setting outright, so by the end neither survives."""
@@ -371,7 +407,7 @@ def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
                 "SELECT value FROM settings WHERE key = 'db_version'"
             ).fetchone()[0]
         assert row is None
-        assert version == "21"
+        assert version == LATEST_DB_VERSION
     finally:
         _drain(migration_pool)
 

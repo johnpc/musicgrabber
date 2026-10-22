@@ -8,7 +8,6 @@ a lossless-looking file has never met a lossy encoder.
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
 import threading
@@ -22,7 +21,7 @@ from library.audio_probe import AUDIO_EXTENSIONS, probe_file
 from core.constants import DB_PATH, MUSIC_DIR
 from core.db import db_conn
 from core.settings import get_setting, get_trash_dir
-from core.utils import spawn_daemon_thread, is_excluded_scan_dir
+from core.utils import spawn_daemon_thread, iter_library_audio_files
 
 
 CRITERIA_VERSION = "1"
@@ -382,48 +381,17 @@ def _excluded_roots(user_id: str | None, music_root: Path) -> set[Path]:
 
 
 def _gather_files(root: Path, excluded_roots: set[Path]) -> tuple[list[Path], int]:
-    files: list[Path] = []
-    excluded_count = 0
-    for current, dirnames, filenames in os.walk(root, followlinks=False):
-        current_path = Path(current)
-        safe_dirs: list[str] = []
-        for dirname in dirnames:
-            # NAS-generated bins live inside the share itself, so they pass every
-            # "is it under the music root?" test with flying colours. Name check
-            # first, before we waste a resolve() on somebody's deleted albums. The
-            # plain bin names only count at the top, or ZZ Top's Recycler goes missing.
-            if is_excluded_scan_dir(dirname, top_level=(current_path == Path(root))):
-                excluded_count += 1
-                continue
-            child = current_path / dirname
-            try:
-                if child.is_symlink():
-                    excluded_count += 1
-                    continue
-                resolved = child.resolve()
-            except OSError:
-                excluded_count += 1
-                continue
-            if resolved in excluded_roots or not _is_within(resolved, root):
-                excluded_count += 1
-                continue
-            safe_dirs.append(dirname)
-        dirnames[:] = safe_dirs
+    """Every audio file under `root`, and how many of our own folders were skipped.
 
-        for filename in filenames:
-            path = current_path / filename
-            if path.suffix.lower() not in AUDIO_EXTENSIONS:
-                continue
-            try:
-                if path.is_symlink() or not _is_within(path.resolve(), root):
-                    excluded_count += 1
-                    continue
-            except OSError:
-                excluded_count += 1
-                continue
-            files.append(path)
+    The shared library walker does the walking, so the audit skips exactly what
+    every other full scan skips (symlinks, NAS bins, metadata folders), plus the
+    bin, quarantine and staging folders `_excluded_roots` found inside the library.
+    """
+    files = [
+        path for path, _st in iter_library_audio_files(root, AUDIO_EXTENSIONS, skip_dirs=excluded_roots)
+    ]
     files.sort(key=lambda item: str(item).casefold())
-    return files, excluded_count
+    return files, sum(1 for excluded in excluded_roots if excluded.is_dir())
 
 
 def _insert_audit_file(

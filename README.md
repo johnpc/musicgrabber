@@ -135,7 +135,8 @@ Every full-library scan shares one walker, and that walker now reads directory
 entries directly rather than asking the filesystem the same questions repeatedly.
 A pass over 1,675 files went from 16,475 metadata operations to 2,547, which is
 9.84 per file down to 1.52. The scans that benefit are the duplicate tag index,
-Track Upgrades, the Stats storage totals and the admin library rebuild. Nothing
+Track Upgrades, the Stats storage totals, the admin library rebuild and the
+provenance audit. Nothing
 about what they find changes; symlinked files and directories are still skipped
 and NAS bins are still excluded, so nothing a scan returns can have left the
 music root.

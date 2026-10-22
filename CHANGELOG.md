@@ -13,6 +13,11 @@ The boxes are unpacked and the kettle is on. First job in the new place: sweepin
 - **Unfollowing an artist mid-refresh is quiet**: the refresh used to trip over its own missing artist and log `FOREIGN KEY constraint failed`. It now notices the artist has gone and leaves without a fuss.
 - **Change Password admits to rate limiting**: a 429 showed the generic "Error changing password.", which suggested the problem was you. It now says you are being rate limited and to try again shortly.
 - **`/api/albums/dirs/.` is refused**: `.` cleaned up to an empty name, so the album folder browser listed the whole Albums root as if it were an artist. Names that clean up to nothing now get a 400, on the album info route too.
+- **Deleted accounts take their settings with them, even the old ones**: deleting a user has cleared their settings since v2.5.0 switched foreign keys on, but accounts deleted before then left theirs behind, read by nobody. A one-off migration (v22) sweeps them up.
+
+### Changed
+- **Migrations move out of `init_db`**: the run-once database migrations, v1 to v21, sat 1,300 lines into a 1,500-line function, so adding one meant scrolling past the lot. They now live in `core/migrations.py`, one small function each, applied by a single runner that keeps the same `db_version` stamp. A new one goes on the end of that file. Built twice, old way and new, a fresh database comes out identical.
+- **The provenance audit walks with everyone else**: it had its own fifth copy of the library walk. It now uses the shared walker, which learnt to skip a caller's own folders (the audit's bin, quarantine and slskd staging) along the way, so it skips exactly what every other full scan skips.
 
 ## v4.4.0 (2026-10-20)
 

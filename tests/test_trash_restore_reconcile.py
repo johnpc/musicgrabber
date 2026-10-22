@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import db
 from core import constants
+from core.migrations import MIGRATIONS
 
 
 @pytest.fixture
@@ -144,7 +145,7 @@ def test_v17_migration_cleans_existing_dangling_job_links(fresh_db):
             "SELECT value FROM settings WHERE key = 'db_version'"
         ).fetchone()[0]
     assert row == (None,)
-    assert version == "21"
+    assert version == str(MIGRATIONS[-1][0])
 
 
 def test_replace_uses_stable_track_identity_after_job_is_cleared(
