@@ -860,6 +860,12 @@ h1 {
     margin-bottom: var(--space-3);
 }
 
+/* A sentence with a release name in it, not a one-word status: capitalising
+   every word turns "-k4" into "-K4" and "attempt 1 of 3" into "Attempt 1 Of 3". */
+.album-fetch-notice .job-status-label {
+    text-transform: none;
+}
+
 .search-duplicate-notice {
     display: flex;
     align-items: flex-start;
@@ -1254,6 +1260,11 @@ h1 {
 .source-badge.jiosaavn {
     background: #2bc5b4;
     color: #000;
+}
+
+.source-badge.prowlarr {
+    background: #be185d;
+    color: white;
 }
 
 /* Watched Upgrades rows */

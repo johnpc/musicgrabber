@@ -466,23 +466,28 @@ def test_the_queue_lists_albums_busy_before_their_tracks_have_jobs():
 
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.execute("CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT, user_id TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT, album_title TEXT, user_id TEXT, created_at TEXT)")
     conn.execute("CREATE TABLE bulk_import_tracks (import_id TEXT, line_num INTEGER, artist TEXT)")
-    conn.executemany("INSERT INTO bulk_imports VALUES (?, ?, ?, ?, ?, ?)", [
-        ("mine", "processing", "Usenet: downloading Faith, 93%", "/music/Albums/George Michael/Faith (1987)", "karl", "1"),
-        ("theirs", "processing", "Usenet: downloading Bleach, 10%", "/music/Albums/Nirvana/Bleach", "someone", "2"),
-        ("tracks-going", "processing", None, "/music/Albums/X/Y", "karl", "3"),
-        ("finished", "completed", "left behind", "/music/Albums/X/Z", "karl", "4"),
+    conn.executemany("INSERT INTO bulk_imports VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        ("mine", "processing", "Usenet: downloading Faith, 93%", "/music/Albums/George Michael/Faith (1987)", "Faith", "karl", "1"),
+        ("older", "processing", "Looking for the whole album on Soulseek", "/music/Albums/Burial/Rival Dealer", None, "karl", "1"),
+        ("theirs", "processing", "Usenet: downloading Bleach, 10%", "/music/Albums/Nirvana/Bleach", "Bleach", "someone", "2"),
+        ("tracks-going", "processing", None, "/music/Albums/X/Y", "Y", "karl", "3"),
+        ("finished", "completed", "left behind", "/music/Albums/X/Z", "Z", "karl", "4"),
     ])
     conn.executemany("INSERT INTO bulk_import_tracks VALUES (?, ?, ?)", [
         ("mine", 2, "George Michael"), ("mine", 1, "George Michael"), ("theirs", 1, "Nirvana"),
     ])
 
     frag, params = _user_scope("karl", False)
-    assert _album_fetches(conn, frag, params) == [{
-        "import_id": "mine", "artist": "George Michael", "album": "Faith (1987)",
-        "stage": "Usenet: downloading Faith, 93%",
-    }]
+    # Named by its own title, not the folder's "(1987)"; an import from before
+    # titles were stored falls back to the folder.
+    assert _album_fetches(conn, frag, params) == [
+        {"import_id": "mine", "artist": "George Michael", "album": "Faith",
+         "stage": "Usenet: downloading Faith, 93%"},
+        {"import_id": "older", "artist": "", "album": "Rival Dealer",
+         "stage": "Looking for the whole album on Soulseek"},
+    ]
 
 
 def test_the_queue_keeps_polling_briskly_and_draws_the_notice_while_an_album_is_fetched():

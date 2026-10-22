@@ -86,7 +86,7 @@ def test_get_jobs_polls_do_not_restat_and_only_flag_vanished_files_once(tmp_path
             status TEXT, last_attempt_at TEXT, last_error TEXT);
         CREATE TABLE acquisition_attempts (target_id TEXT);
         CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT,
-            user_id TEXT, created_at TEXT);
+            album_title TEXT, user_id TEXT, created_at TEXT);
         CREATE TABLE bulk_import_tracks (import_id TEXT, line_num INT, artist TEXT, job_id TEXT);
     """)
     for job_id, path in (("a", here), ("b", gone)):
@@ -153,7 +153,7 @@ def _realistic_jobs_db(rows=250):
             status TEXT, last_attempt_at TEXT, last_error TEXT);
         CREATE TABLE acquisition_attempts (target_id TEXT);
         CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT,
-            user_id TEXT, created_at TEXT);
+            album_title TEXT, user_id TEXT, created_at TEXT);
         CREATE TABLE bulk_import_tracks (import_id TEXT, line_num INT, artist TEXT, job_id TEXT);
     """)
     for i in range(rows):

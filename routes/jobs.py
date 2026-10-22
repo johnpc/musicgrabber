@@ -419,7 +419,7 @@ def _album_fetches(conn, scope_frag: str, scope_params: tuple) -> list[dict]:
     cards so the Queue never looks idle while work is going on.
     """
     rows = conn.execute(
-        f"""SELECT bi.id, bi.stage, bi.override_dir,
+        f"""SELECT bi.id, bi.stage, bi.override_dir, bi.album_title,
                    (SELECT t.artist FROM bulk_import_tracks t
                     WHERE t.import_id = bi.id ORDER BY t.line_num LIMIT 1) AS artist
             FROM bulk_imports bi
@@ -431,7 +431,8 @@ def _album_fetches(conn, scope_frag: str, scope_params: tuple) -> list[dict]:
         {
             "import_id": row["id"],
             "artist": row["artist"] or "",
-            "album": _Path(row["override_dir"]).name if row["override_dir"] else "",
+            # Its own title; the folder name may carry "(1996)" from the year setting.
+            "album": row["album_title"] or (_Path(row["override_dir"]).name if row["override_dir"] else ""),
             "stage": row["stage"],
         }
         for row in rows

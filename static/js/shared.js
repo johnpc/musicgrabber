@@ -302,12 +302,12 @@
         }
 
         function getSourceBadge(source) {
-            const badges = { youtube: 'YT', mp3phoenix: 'PX', soundcloud: 'SC', zvu4no: 'ZV', freemp3cloud: 'FMC', jiosaavn: 'JS', soulseek: 'SLK', monochrome: 'MONO' };
+            const badges = { youtube: 'YT', mp3phoenix: 'PX', soundcloud: 'SC', zvu4no: 'ZV', freemp3cloud: 'FMC', jiosaavn: 'JS', soulseek: 'SLK', monochrome: 'MONO', prowlarr: 'NZB' };
             return badges[source] || source.toUpperCase().slice(0, 3);
         }
 
         function getSourceLabel(source) {
-            const labels = { youtube: 'YouTube', mp3phoenix: 'MP3Phoenix', soundcloud: 'SoundCloud', zvu4no: 'zvu4no', freemp3cloud: 'FreeMp3Cloud', jiosaavn: 'JioSaavn', soulseek: 'Soulseek', monochrome: 'Monochrome' };
+            const labels = { youtube: 'YouTube', mp3phoenix: 'MP3Phoenix', soundcloud: 'SoundCloud', zvu4no: 'zvu4no', freemp3cloud: 'FreeMp3Cloud', jiosaavn: 'JioSaavn', soulseek: 'Soulseek', monochrome: 'Monochrome', prowlarr: 'Prowlarr' };
             return labels[source] || source;
         }
 
