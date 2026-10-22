@@ -24,10 +24,15 @@ const RELEASE_NOTES = {
                     "While a whole album is still downloading, the Queue says so at the top, percentage and all, so you can tell it's working rather than sulking.",
                 ]
             },
+        ]
+    },
+    "4.4.2": {
+        title: "What's New in v4.4.2",
+        sections: [
             {
-                heading: "Small fixes",
+                heading: "One quick fix",
                 items: [
-                    "Album folders named with the year? Monochrome recognises whole albums again, instead of hunting for every track separately.",
+                    "Album folders named with the year? Monochrome recognises whole albums again, instead of hunting for every track separately and occasionally bringing back the wrong one.",
                 ]
             },
         ]

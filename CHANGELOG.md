@@ -16,11 +16,16 @@ The better things, arriving as advertised. First on the bench: Prowlarr.
   - Tested from a search to 11 of 11 tracks matched on George Michael's *Faith*: the original CD post had been taken down, so the 2010 remaster was next, 46 seconds from asking to matched.
 - **Albums say what they are doing before their tracks have cards**: a Usenet download can take minutes, during which the album had nothing to show in the Queue at all, which is exactly when people reach for the off switch. It now gets a line at the top of the Queue ("Usenet: downloading …, 45%", then unpacking, then matching), in the album panel it was started from, and above the waiting tracks in Bulk Import, and the Queue keeps refreshing briskly while it is there. Soulseek's half-minute whole-album search says so too.
 
-### Fixed
-- **Monochrome lost whole-album matching with the year in folder names**: album lookups were handed the album folder's name, so with "year in album folder" switched on, Monochrome asked Deezer for an album called "Faith (1987)". Deezer has no such album (zero results, checked), so every album download quietly fell back to finding its tracks one at a time, which is exactly how "Fin." off one RAYE album becomes "Fin." off the other. Soulseek's folder matching ignored the bracket and was fine. Album imports now carry the album's own MusicBrainz title (migration v24), and any import still in flight from before loses the year off its folder name instead.
-
 ### Changed
+- **Album imports know their own title**: v4.4.2 stopped album lookups tripping over the year on a folder name by trimming it off. Album imports now carry the album's own MusicBrainz title (migration v24), so nothing asks by a folder name at all, whatever the filesystem or a reused Lidarr folder did to it. Imports from before fall back to the trimmed folder name.
 - **One title matcher for album folders and Usenet releases**: the per-track title match Soulseek's whole-album folders use moves into `toolkit/matching.py` as `album_track_title_score`, so a Usenet release is held to exactly the same rule: exact once punctuation is gone, or very nearly, and never a live or remixed take for the studio one.
+
+## v4.4.2 (2026-10-22)
+
+One fix, found while teaching MusicGrabber to talk to Usenet, and too useful to sit on until v4.5.0.
+
+### Fixed
+- **Monochrome lost whole-album matching with the year in folder names**: album lookups were handed the album folder's name, so with "year in album folder" switched on, Monochrome asked Deezer for an album called "Faith (1987)". Deezer has no such album (zero results, checked), so every album download quietly fell back to finding its tracks one at a time, which is exactly how "Fin." off one RAYE album becomes "Fin." off the other. The year now comes off the folder name before anyone is asked, and so does a reused Lidarr folder's "(1987, CD)". Soulseek's folder matching ignored the bracket all along and was fine. A title that merely contains a year, like Prince's *1999*, keeps it.
 
 ## v4.4.1 (2026-10-22)
 

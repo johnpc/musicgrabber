@@ -423,6 +423,18 @@ def start_bulk_import_for_tracks(
     return import_id
 
 
+def _album_title_from_folder(override_dir: str) -> str:
+    """An album import's title, read back off its folder name.
+
+    The folder is the MusicBrainz title sanitised for the filesystem, which the
+    matchers shrug off, perhaps with "(1987)" on the end from the year-in-folder
+    setting, or "(1987, CD)" from a Lidarr folder being reused. That has to go:
+    Deezer has no album called "Faith (1987)", so Monochrome's whole-album lookup
+    found nothing and every track went its own way.
+    """
+    return re.sub(r"\s*\((?:19|20)\d\d[^)]*\)$", "", Path(override_dir).name).strip()
+
+
 def _set_import_stage(import_id: str, stage: str | None) -> bool:
     """Say what an import is doing, for the user, and whether to carry on.
 
@@ -448,11 +460,8 @@ def _set_import_stage(import_id: str, stage: str | None) -> bool:
 def _album_title_of(import_id: str, override_dir: str) -> str:
     """The album's own title, as MusicBrainz has it.
 
-    Imports since v4.5.0 carry it. Older ones are read off the folder name,
-    which is the title sanitised for the filesystem, perhaps with "(1987)" on
-    the end from the year-in-folder setting or a Lidarr folder being reused.
-    The matchers shrug off the sanitising; the year has to go, or a Usenet
-    release called George_Michael-Faith-CD-FLAC-1987 is not "Faith (1987)".
+    Imports since v4.5.0 carry it; older ones fall back to the folder name,
+    year and all trimmed off (see _album_title_from_folder).
     """
     try:
         with db_conn() as conn:
@@ -461,7 +470,7 @@ def _album_title_of(import_id: str, override_dir: str) -> str:
             return row[0].strip()
     except Exception as exc:
         print(f"Bulk import {import_id}: could not read the album title, using the folder name: {exc}")
-    return re.sub(r"\s*\((?:19|20)\d\d[^)]*\)$", "", Path(override_dir).name).strip()
+    return _album_title_from_folder(override_dir)
 
 
 def _resolve_album_up_front(

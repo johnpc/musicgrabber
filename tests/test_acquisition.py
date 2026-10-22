@@ -334,6 +334,33 @@ def test_the_album_is_asked_for_by_its_title_not_its_folder_name(monkeypatch, st
     assert asked_for == ["Faith"]
 
 
+@pytest.mark.parametrize("folder", [
+    "/music/Albums/George Michael/Faith",
+    # The year-in-folder setting, and a reused Lidarr folder.
+    "/music/Albums/George Michael/Faith (1987)",
+    "/music/Albums/George Michael/Faith (1987, CD)",
+])
+def test_the_album_is_asked_for_without_the_year_on_its_folder(monkeypatch, folder):
+    """Deezer has no album called "Faith (1987)"; asked for one, Monochrome's
+    whole-album lookup found nothing at all."""
+    import dataclasses
+    import sources
+
+    _album_rows(monkeypatch)
+    _album_sources(monkeypatch)
+    asked_for = []
+
+    def record(artist, album, titles):
+        asked_for.append(album)
+        return {}
+    monkeypatch.setitem(sources.SOURCES, "monochrome",
+                        dataclasses.replace(sources.get("monochrome"), resolve_album=record))
+
+    bulk_import._resolve_album_up_front("import-1", folder)
+
+    assert asked_for == ["Faith"]
+
+
 def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatch):
     import dataclasses
     import sources
@@ -352,6 +379,11 @@ def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatc
     assert bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album") == {}
     assert answers == [False]  # told to stop
     assert "soulseek" not in asked  # and nobody else is bothered
+
+
+def test_a_title_that_merely_contains_a_year_keeps_it():
+    assert bulk_import._album_title_from_folder("/music/Albums/Prince/1999") == "1999"
+    assert bulk_import._album_title_from_folder("/music/Albums/Bryan Adams/Summer of '69 (Live)") == "Summer of '69 (Live)"
 
 
 def test_album_resolution_survives_a_source_that_falls_over(monkeypatch):
