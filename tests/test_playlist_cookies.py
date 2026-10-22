@@ -11,6 +11,7 @@ from fastapi import HTTPException
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingest import watched_playlists
+from platforms import youtube
 from toolkit import ytdlp
 
 
@@ -30,7 +31,7 @@ def test_youtube_playlist_cookie_selection(tmp_path, monkeypatch, user_id, perso
         payload = json.dumps({"id": "video123", "title": "Blur - Song 2", "channel": "Blur", "playlist_title": "Favourites"})
         return subprocess.CompletedProcess(cmd, 0, payload, ""), False
 
-    monkeypatch.setattr(watched_playlists, "run_ytdlp_with_retries", fake_run)
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", fake_run)
     tracks, name, warning, ids = watched_playlists.fetch_playlist_tracks(
         "https://www.youtube.com/playlist?list=PLexample", "youtube", user_id=user_id,
     )
@@ -93,7 +94,7 @@ def test_personalised_playlist_keeps_cookies_and_refuses_fallback(tmp_path, monk
         })
         return subprocess.CompletedProcess(cmd, 0, payload, ""), False
 
-    monkeypatch.setattr(watched_playlists, "run_ytdlp_with_retries", fake_run)
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", fake_run)
     tracks, name, _warning, _ids = watched_playlists.fetch_playlist_tracks(
         PERSONALISED_URL, "youtube", user_id=None,
     )
@@ -114,7 +115,7 @@ def test_personalised_playlist_without_cookies_refuses_to_guess(tmp_path, monkey
     def explode(*_args, **_kwargs):
         raise AssertionError("yt-dlp must not run without cookies here")
 
-    monkeypatch.setattr(watched_playlists, "run_ytdlp_with_retries", explode)
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", explode)
 
     with pytest.raises(HTTPException) as excinfo:
         watched_playlists.fetch_playlist_tracks(PERSONALISED_URL, "youtube", user_id=None)
@@ -130,7 +131,7 @@ def test_personalised_playlist_failure_is_an_auth_error(tmp_path, monkeypatch):
         stderr = "ERROR: This playlist does not exist or is private"
         return subprocess.CompletedProcess(cmd, 1, "", stderr), False
 
-    monkeypatch.setattr(watched_playlists, "run_ytdlp_with_retries", fake_run)
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", fake_run)
 
     with pytest.raises(HTTPException) as excinfo:
         watched_playlists.fetch_playlist_tracks(PERSONALISED_URL, "youtube", user_id=None)
@@ -149,7 +150,7 @@ def test_ordinary_playlist_still_allows_the_cookie_fallback(tmp_path, monkeypatc
         payload = json.dumps({"id": "vid1", "title": "Blur - Song 2", "channel": "Blur"})
         return subprocess.CompletedProcess(cmd, 0, payload, ""), False
 
-    monkeypatch.setattr(watched_playlists, "run_ytdlp_with_retries", fake_run)
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", fake_run)
     watched_playlists.fetch_playlist_tracks(
         "https://www.youtube.com/playlist?list=PLexample", "youtube", user_id=None,
     )

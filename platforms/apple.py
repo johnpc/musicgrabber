@@ -21,6 +21,8 @@ import urllib.request
 from fastapi import HTTPException
 
 from core.constants import TIMEOUT_HTTP_SPOTIFY
+from core.settings import get_setting
+from platforms.base import Platform, PlaylistRead, first_track_artist, read_scraped
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
 _HEADERS = {
@@ -477,3 +479,45 @@ def _walk_for_tracks(obj, _seen=None, _depth=0) -> list[str]:
             _walk_for_tracks(item, _seen, _depth + 1)
 
     return _seen
+
+
+# A public catalogue playlist or album (any storefront), or a private library
+# one. The full URL is what gets filed: the storefront is part of the path.
+_PLAYLIST_RE = re.compile(r'https?://music\.apple\.com/[a-z]{2}/(playlist|album)/', re.IGNORECASE)
+_LIBRARY_RE = re.compile(r'https?://music\.apple\.com/library/(playlist|album)/', re.IGNORECASE)
+# Apple Music album URLs are /<storefront>/album/<slug>/<numeric id>, e.g.
+# https://music.apple.com/gb/album/ok-computer/1097864980. A trailing
+# "?i=<track id>" deep-links one track within the album page; the URL still
+# names the whole album, so it stays recognised.
+_ALBUM_RE = re.compile(
+    r'^https?://music\.apple\.com/[a-z]{2}/album/[^/?#]+/(\d+)(?:[/?#].*)?$',
+    re.IGNORECASE,
+)
+
+
+def _match_playlist(url: str) -> str | None:
+    return url if (_PLAYLIST_RE.match(url) or _LIBRARY_RE.match(url)) else None
+
+
+def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
+    music_user_token = get_setting("apple_music_user_token", "", user_id=user_id) or None
+    return read_scraped(fetch_apple_music_playlist(url, music_user_token=music_user_token))
+
+
+def _parse_album(url: str) -> dict | None:
+    found = _ALBUM_RE.match(url)
+    if not found:
+        return None
+    artist, album = None, None
+    try:
+        result = fetch_apple_music_playlist(url)
+        album = result.get("playlist_name") or None
+        artist = first_track_artist(result.get("tracks") or [])
+    except Exception as exc:
+        print(f"Apple Music album scrape failed for {url}: {exc}")
+    return {"id": found.group(1), "artist": artist, "album": album}
+
+
+PLATFORMS = (
+    Platform("apple", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album),
+)

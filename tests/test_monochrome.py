@@ -443,12 +443,13 @@ def test_monochrome_playlist_fetch_uses_tidal_embed_not_hifi_api(monkeypatch):
     # tidal.com link, not hifi-api, which has been dead since Tidal revoked its
     # OAuth client.
     from ingest import watched_playlists
+    from platforms import tidal
 
     def fake_fetch_tidal_playlist(uuid):
         assert uuid == "0dfc3b10-fbdb-4419-bf54-11b90051fa6c"
         return {"tracks": ["Kylie Cantrall - Carrie Bradshaw"], "playlist_name": "Chill Pop", "count": 1}
 
-    monkeypatch.setattr(watched_playlists, "fetch_tidal_playlist", fake_fetch_tidal_playlist)
+    monkeypatch.setattr(tidal, "fetch_tidal_playlist", fake_fetch_tidal_playlist)
 
     tracks, name, warning, original_ids = watched_playlists.fetch_playlist_tracks(
         "https://monochrome.tf/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c", "monochrome",

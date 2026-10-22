@@ -8,6 +8,7 @@ so there's no fast HTML-only path like Spotify -- it's headless or nothing.
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from core.constants import (
     TIMEOUT_AMAZON_ALBUM_BROWSER,
     TIMEOUT_AMAZON_BROWSER,
 )
+from platforms.base import Platform, PlaylistRead, read_scraped
 
 _BROWSER_SCRIPT = Path(__file__).parent / "amazonpl.py"
 _ALBUM_SCRIPT = Path(__file__).parent / "amazonalbum.py"
@@ -157,3 +159,45 @@ def fetch_amazon_album_info(url: str) -> dict:
 
     print(f"Amazon album resolved: {data.get('artist')} - {data.get('album')}")
     return {"artist": data.get("artist"), "album": data.get("album")}
+
+
+# A user or curated playlist, on any regional TLD. No extractable id, so the
+# full URL is what gets filed.
+_PLAYLIST_RE = re.compile(r'https?://music\.amazon\.[a-z.]+/(user-playlists|playlists)/\S+')
+# Albums are /albums/<ASIN> on any regional TLD. A playlist lives at
+# /playlists/ or /user-playlists/ and must not be caught here.
+_ALBUM_RE = re.compile(
+    r'^https?://music\.amazon\.[a-z.]+/albums/([A-Z0-9]{10})(?:[/?#].*)?$',
+    re.IGNORECASE,
+)
+
+
+def _match_playlist(url: str) -> str | None:
+    return url if _PLAYLIST_RE.match(url) else None
+
+
+def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
+    return read_scraped(fetch_amazon_playlist(url))
+
+
+def _parse_album(url: str) -> dict | None:
+    """Name an Amazon album by driving SeleniumBase at its page title.
+
+    The slowest album reader by some way, since it starts a real browser and
+    waits out a consent dialog. Only an Amazon album link ever gets this far.
+    """
+    found = _ALBUM_RE.match(url)
+    if not found:
+        return None
+    artist, album = None, None
+    try:
+        info = fetch_amazon_album_info(url)
+        artist, album = info.get("artist"), info.get("album")
+    except Exception as exc:
+        print(f"Amazon album scrape failed for {url}: {exc}")
+    return {"id": found.group(1).upper(), "artist": artist, "album": album}
+
+
+PLATFORMS = (
+    Platform("amazon", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album),
+)

@@ -32,6 +32,7 @@ from ingest.watched_playlists import (
     fetch_listenbrainz_createdfor, wake_scheduler,
 )
 from library.audio_provenance import prioritise_over_audio_audit
+import platforms
 from routes.common import (
     bin_library_file, _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
 )
@@ -164,9 +165,10 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
         _new_priority = (body.priority_source or "").strip().lower() or None
         if _new_priority in ("any", "all", "none"):
             _new_priority = None
+        _platform_source = getattr(platforms.get(platform), "preferred_source", None)
         _new_preferred_sources = (
-            "soundcloud"
-            if platform == "soundcloud"
+            _platform_source
+            if _platform_source
             and (not body.preferred_sources or body.preferred_sources == "all")
             else (body.preferred_sources or "all")
         )

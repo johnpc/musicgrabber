@@ -19,6 +19,7 @@ import urllib.request
 from fastapi import HTTPException
 
 from core.constants import TIMEOUT_HTTP_SPOTIFY
+from platforms.base import Platform, PlaylistRead, read_scraped
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
 _HEADERS = {
@@ -207,3 +208,41 @@ def _walk(obj, seen: list[str], depth: int) -> None:
     elif isinstance(obj, list):
         for item in obj:
             _walk(item, seen, depth + 1)
+
+
+# Top 100, genre charts, and editorial/user charts.
+_PLAYLIST_RE = re.compile(
+    r'https?://(?:www\.)?beatport\.com/(top-100|genre/[^/]+/\d+/top-100|chart/[^/]+/\d+)',
+    re.IGNORECASE,
+)
+# Beatport calls an album a "release": /release/<slug>/<numeric id>.
+_RELEASE_RE = re.compile(
+    r'^https?://(?:www\.)?beatport\.com/release/[^/?#]+/(\d+)(?:[/?#].*)?$',
+    re.IGNORECASE,
+)
+
+
+def _match_playlist(url: str) -> str | None:
+    return url if _PLAYLIST_RE.match(url) else None
+
+
+def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
+    return read_scraped(fetch_beatport_playlist(url))
+
+
+def _parse_album(url: str) -> dict | None:
+    found = _RELEASE_RE.match(url)
+    if not found:
+        return None
+    artist, album = None, None
+    try:
+        info = fetch_beatport_release_info(url)
+        artist, album = info.get("artist"), info.get("album")
+    except Exception as exc:
+        print(f"Beatport release scrape failed for {url}: {exc}")
+    return {"id": found.group(1), "artist": artist, "album": album}
+
+
+PLATFORMS = (
+    Platform("beatport", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album),
+)

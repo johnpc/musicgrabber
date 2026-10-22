@@ -29,9 +29,9 @@ def _import_album_urls_or_skip():
 
 def test_spotify_album_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    from ingest import watched_playlists
+    from platforms import spotify
     monkeypatch.setattr(
-        watched_playlists, "_fetch_spotify_playlist_embed",
+        spotify, "_fetch_spotify_playlist_embed",
         lambda url, **kw: {
             "playlist_name": "Discovery",
             "tracks": ["Daft Punk - One More Time", "Daft Punk - Aerodynamic"],
@@ -60,8 +60,9 @@ def test_spotify_track_url_is_not_recognised_as_an_album():
 
 def test_apple_music_album_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
+    from platforms import apple
     monkeypatch.setattr(
-        album_urls, "fetch_apple_music_playlist",
+        apple, "fetch_apple_music_playlist",
         lambda url, **kw: {
             "playlist_name": "OK Computer",
             "tracks": ["Radiohead - Airbag", "Radiohead - Paranoid Android"],
@@ -80,8 +81,9 @@ def test_apple_music_album_url_is_recognised(monkeypatch):
 
 def test_apple_music_album_url_with_track_deeplink_still_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
+    from platforms import apple
     monkeypatch.setattr(
-        album_urls, "fetch_apple_music_playlist",
+        apple, "fetch_apple_music_playlist",
         lambda url, **kw: {"playlist_name": "OK Computer", "tracks": ["Radiohead - Airbag"], "count": 1},
     )
     parsed = album_urls.parse_album_url("https://music.apple.com/gb/album/ok-computer/1097864980?i=1097865010")
@@ -257,9 +259,10 @@ def test_amazon_album_title_parsing(title, expected):
 ])
 def test_youtube_music_album_playlists_are_recognised(monkeypatch, url):
     album_urls = _import_album_urls_or_skip()
+    from platforms import youtube
     monkeypatch.setattr(
-        album_urls, "_parse_youtube_album",
-        lambda pid: {"service": "youtube", "id": pid, "artist": "Radiohead", "album": "OK Computer"},
+        youtube, "_name_album",
+        lambda pid: {"id": pid, "artist": "Radiohead", "album": "OK Computer"},
     )
     parsed = album_urls.parse_album_url(url)
     assert parsed["service"] == "youtube"
@@ -281,8 +284,8 @@ def test_non_album_youtube_playlists_are_not_recognised(url):
 def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
     """The playlist title is the album; the first entry's uploader is the artist,
     with YouTube's "- Topic" plumbing stripped off."""
-    album_urls = _import_album_urls_or_skip()
-    from toolkit import ytdlp
+    _import_album_urls_or_skip()
+    from platforms import youtube
 
     class _Result:
         returncode = 0
@@ -291,22 +294,21 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
             "entries": [{"title": "Airbag", "uploader": "Radiohead - Topic"}],
         })
 
-    monkeypatch.setattr(ytdlp, "_ytdlp_base_args", lambda *a, **kw: [])
-    monkeypatch.setattr(ytdlp, "run_ytdlp_with_retries", lambda *a, **kw: (_Result(), False))
+    monkeypatch.setattr(youtube, "_ytdlp_base_args", lambda *a, **kw: [])
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", lambda *a, **kw: (_Result(), False))
 
-    parsed = album_urls._parse_youtube_album("OLAK5uy_abc")
-    assert parsed == {"service": "youtube", "id": "OLAK5uy_abc",
-                      "artist": "Radiohead", "album": "OK Computer"}
+    parsed = youtube._name_album("OLAK5uy_abc")
+    assert parsed == {"id": "OLAK5uy_abc", "artist": "Radiohead", "album": "OK Computer"}
 
 
 def test_youtube_album_lookup_failure_still_recognises_the_url(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    from toolkit import ytdlp
+    from platforms import youtube
 
-    monkeypatch.setattr(ytdlp, "_ytdlp_base_args", lambda *a, **kw: [])
-    monkeypatch.setattr(ytdlp, "run_ytdlp_with_retries", lambda *a, **kw: (None, True))
+    monkeypatch.setattr(youtube, "_ytdlp_base_args", lambda *a, **kw: [])
+    monkeypatch.setattr(youtube, "run_ytdlp_with_retries", lambda *a, **kw: (None, True))
 
-    parsed = album_urls._parse_youtube_album("OLAK5uy_abc")
+    parsed = album_urls.parse_album_url("https://music.youtube.com/playlist?list=OLAK5uy_abc")
     assert parsed == {"service": "youtube", "id": "OLAK5uy_abc", "artist": None, "album": None}
 
 
@@ -378,12 +380,12 @@ def test_spotify_album_scrape_failure_still_recognises_the_url(monkeypatch):
     """A dead link or service hiccup shouldn't make a genuine album url look
     unrecognised; it just comes back with no artist/album scraped."""
     album_urls = _import_album_urls_or_skip()
-    from ingest import watched_playlists
+    from platforms import spotify
 
     def _boom(url, **kw):
         raise RuntimeError("Spotify had a moment")
 
-    monkeypatch.setattr(watched_playlists, "_fetch_spotify_playlist_embed", _boom)
+    monkeypatch.setattr(spotify, "_fetch_spotify_playlist_embed", _boom)
 
     parsed = album_urls.parse_album_url("https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc")
     assert parsed == {"service": "spotify", "id": "2noRn2Aes5aoNVsU6iWThc", "artist": None, "album": None}

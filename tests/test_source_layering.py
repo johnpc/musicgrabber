@@ -5,6 +5,8 @@ modules because knowledge about it had leaked everywhere. These tests stop the
 leak coming back: sources only use toolkit and lookup code, core only reaches
 sources through the registry, and a source that will not load is set aside
 while everything else carries on.
+
+The playlist importers in platforms/ get the same treatment, further down.
 """
 
 import ast
@@ -163,3 +165,76 @@ def test_undeclared_quality_still_ranks_in_the_long_standing_order():
     assert [s.id for s in order] == [
         "freemp3cloud", "jiosaavn", "zvu4no", "soulseek", "soundcloud", "youtube", "monochrome",
     ]
+
+
+# --- The playlist importers (platforms/), held to the same rules ---
+
+
+def _platform_modules() -> list[Path]:
+    return [p for p in (ROOT / "platforms").glob("*.py") if p.stem not in ("__init__", "base")]
+
+
+@pytest.mark.parametrize("path", _platform_modules(), ids=lambda p: p.stem)
+def test_an_importer_uses_only_toolkit_and_lookups(path):
+    for name in _imports(path):
+        if name.split(".")[0] == "platforms":
+            assert name == "platforms.base", f"{path.name} imports another importer ({name})"
+        else:
+            assert _in(name, SOURCE_MAY_IMPORT, SOURCE_MAY_IMPORT_PACKAGES), (
+                f"{path.name} reaches into core ({name})"
+            )
+
+
+@pytest.mark.parametrize(
+    "path", [p for p in PROJECT_FILES if p.parent.name != "platforms"], ids=_module_name,
+)
+def test_ingest_reaches_importers_only_through_the_registry(path):
+    module = _module_name(path)
+    for name in _imports(path):
+        if name.split(".")[0] == "platforms":
+            assert name in ("platforms", "platforms.base"), (
+                f"{module} names an importer directly ({name}); ask the registry instead"
+            )
+
+
+def test_an_importer_that_will_not_load_is_set_aside(monkeypatch):
+    """A broken or deleted importer costs that service's playlists, not the application."""
+    import platforms
+
+    monkeypatch.setattr(platforms, "_MODULES", ("beatport", "deleted_last_tuesday", "soundcloud"))
+    monkeypatch.setattr(platforms, "PLATFORMS", {})
+    monkeypatch.setattr(platforms, "UNAVAILABLE", {})
+
+    platforms._load()
+
+    assert list(platforms.PLATFORMS) == ["beatport", "soundcloud"]
+    assert "ModuleNotFoundError" in platforms.UNAVAILABLE["deleted_last_tuesday"]
+
+
+def test_a_playlist_whose_importer_is_missing_is_unavailable_not_gone(monkeypatch):
+    """A refresh counts 404s towards auto-pausing a playlist as gone; this must not count."""
+    from fastapi import HTTPException
+
+    import platforms
+    from ingest.watched_playlists import fetch_playlist_tracks
+
+    monkeypatch.setattr(
+        platforms, "PLATFORMS", {k: v for k, v in platforms.PLATFORMS.items() if k != "beatport"},
+    )
+    with pytest.raises(HTTPException) as exc:
+        fetch_playlist_tracks("https://www.beatport.com/top-100", "beatport")
+    assert exc.value.status_code == 503
+
+
+def test_every_registered_importer_keeps_the_contract():
+    import platforms
+
+    assert set(platforms.PLATFORMS) == {
+        "spotify", "spotify_likes", "youtube", "apple", "amazon", "listenbrainz",
+        "listenbrainz_user", "soundcloud", "monochrome", "tidal", "beatport",
+    }
+    assert not platforms.UNAVAILABLE
+    for platform in platforms.PLATFORMS.values():
+        assert platform.match_playlist or platform.parse_album
+        if platform.match_playlist:
+            assert callable(platform.read_playlist)

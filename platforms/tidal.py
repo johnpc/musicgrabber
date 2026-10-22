@@ -27,6 +27,7 @@ from core.constants import (
     TIDAL_API_TOKEN,
     TIMEOUT_HTTP_SPOTIFY,
 )
+from platforms.base import Platform, PlaylistRead, read_scraped
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
 _HEADERS = {
@@ -278,3 +279,102 @@ def _extract_tracks(html: str) -> list[str]:
                 tracks.append(f"{artist} - {title}")
 
     return tracks
+
+
+# Monochrome lives here too: its playlist shares, and the older of its two
+# album catalogues, are Tidal ids on Monochrome's own host, so the same embed
+# reads them.
+
+_UUID_RE = re.compile(r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', re.IGNORECASE)
+# Both tidal.com/browse/playlist/UUID and tidal.com/playlist/UUID.
+_PLAYLIST_RE = re.compile(r'https?://tidal\.com/(?:browse/)?playlist/([0-9a-f-]{36})', re.IGNORECASE)
+# Tidal albums, both tidal.com/album/<id> and tidal.com/browse/album/<id>,
+# mirroring how the playlist path accepts both shapes.
+_ALBUM_RE = re.compile(
+    r'^https?://(?:www\.)?tidal\.com/(?:browse/)?album/(\d+)(?:[/?#].*)?$',
+    re.IGNORECASE,
+)
+# Monochrome playlist shares are Tidal playlist UUIDs behind Monochrome's
+# own host; monochrome.st may also spell them /playlist/t/UUID. Its tracks
+# catalogue has no playlists, so there is no second kind to tell apart.
+_MONOCHROME_PLAYLIST_RE = re.compile(
+    r'https?://(?:www\.)?(?:monochrome\.tf|monochrome\.st|monochrome\.samidy\.com)/playlist/(?:t/)?([0-9a-f-]{36})',
+    re.IGNORECASE,
+)
+# Monochrome album shares come in two catalogues. The old ones (monochrome.tf,
+# or /album/t/ on monochrome.st) are Tidal album ids on Monochrome's host. The
+# new monochrome.st ones are 17-20 digit ids from its own tracks catalogue,
+# optionally spelt /album/tracks/, /mono/ or /monochrome/. Tidal ids are nine
+# digits at most, so the length alone tells them apart, as Monochrome's own
+# router does.
+_MONOCHROME_ALBUM_RE = re.compile(
+    r'^https?://(?:www\.)?(?:monochrome\.tf|monochrome\.st|monochrome\.samidy\.com)'
+    r'/album/(?:(t|tracks|mono|monochrome)/)?(\d+)(?:[/?#].*)?$',
+    re.IGNORECASE,
+)
+_MONOCHROME_RELEASE_ID_RE = re.compile(r'^\d{17,20}$')
+
+
+def _match_playlist(url: str) -> str | None:
+    found = _PLAYLIST_RE.match(url)
+    return found.group(1) if found else None
+
+
+def _match_monochrome_playlist(url: str) -> str | None:
+    found = _MONOCHROME_PLAYLIST_RE.match(url)
+    return found.group(1) if found else None
+
+
+def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
+    # A Monochrome playlist share link is a Tidal playlist UUID wearing
+    # Monochrome's hostname; the same embed-page scrape resolves both,
+    # so there's no need for hifi-api (which increasingly means "down").
+    found = _UUID_RE.search(url)
+    if not found:
+        raise HTTPException(status_code=400, detail="Invalid Tidal/Monochrome playlist URL: no UUID found")
+    return read_scraped(fetch_tidal_playlist(found.group(1)))
+
+
+def _name_tidal_album(album_id: str) -> dict:
+    artist, album = None, None
+    try:
+        info = fetch_tidal_album_info(album_id)
+        artist, album = info.get("artist"), info.get("album")
+    except Exception as exc:
+        print(f"Tidal album scrape failed for album {album_id}: {exc}")
+    return {"id": album_id, "artist": artist, "album": album}
+
+
+def _parse_album(url: str) -> dict | None:
+    found = _ALBUM_RE.match(url)
+    return _name_tidal_album(found.group(1)) if found else None
+
+
+def _parse_monochrome_album(url: str) -> dict | None:
+    found = _MONOCHROME_ALBUM_RE.match(url)
+    if not found:
+        return None
+    prefix, album_id = found.group(1), found.group(2)
+    own_catalogue = (prefix or "").lower() in ("tracks", "mono", "monochrome") or (
+        not prefix and _MONOCHROME_RELEASE_ID_RE.match(album_id)
+    )
+    if not own_catalogue:
+        return _name_tidal_album(album_id)
+    # A monochrome.st album from its own catalogue, named by the tracks API.
+    # Imported here, so a broken tracks client cannot take Tidal down with it.
+    from toolkit import monochrome_tracks
+
+    artist, album = None, None
+    try:
+        info = monochrome_tracks.fetch_release_info(album_id)
+        artist, album = info.get("artist"), info.get("album")
+    except Exception as exc:
+        print(f"Monochrome release lookup failed for {album_id}: {exc}")
+    return {"id": album_id, "artist": artist, "album": album}
+
+
+PLATFORMS = (
+    Platform("monochrome", match_playlist=_match_monochrome_playlist, read_playlist=_read_playlist,
+             parse_album=_parse_monochrome_album),
+    Platform("tidal", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album),
+)
