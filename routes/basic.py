@@ -31,15 +31,15 @@ def _static_cache_bust() -> str:
     """Cache-bust token for static assets.
 
     VERSION alone is not enough: within a (DEV) cycle the version stays put while
-    app.js / index.html change repeatedly, so the browser would happily serve a
-    stale cached app.js against the same ?v=. We fold in the newest static-file
-    mtime (set fresh by the Docker COPY on every build) so any change to the
-    served files busts the cache, version bump or not.
+    the scripts and index.html change repeatedly, so the browser would happily
+    serve a stale cached script against the same ?v=. We fold in the newest
+    static-file mtime (set fresh by the Docker COPY on every build) so any change
+    to the served files busts the cache, version bump or not.
     """
     try:
         static_dir = Path("static")
-        names = ("app.js", "index.html", "release-notes.js", "style.css", "quips.js", "theme.js")
-        mtimes = [(static_dir / n).stat().st_mtime for n in names if (static_dir / n).exists()]
+        files = [static_dir / "index.html", *static_dir.glob("**/*.js"), *static_dir.glob("**/*.css")]
+        mtimes = [f.stat().st_mtime for f in files if f.exists()]
         stamp = int(max(mtimes)) if mtimes else 0
         return f"{VERSION}.{stamp}"
     except Exception:

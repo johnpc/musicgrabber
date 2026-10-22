@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from library import library_scans
 from core import utils
+from app_source import app_js
 
 
 def wait_until(predicate):
@@ -352,7 +353,7 @@ def test_playlist_refresh_preserves_new_playlist_choice():
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is needed to execute the browser function')
-    source = (Path(__file__).resolve().parents[1] / 'static/app.js').read_text()
+    source = app_js()
     function = source[source.index('        function _populatePlaylistSelector()'):source.index('        function getSelectedPlaylist()')]
     script = '''
         const assert = require('node:assert/strict');
@@ -380,7 +381,7 @@ def test_late_unauthorised_response_preserves_new_session():
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is needed to execute the browser function')
-    source = (Path(__file__).resolve().parents[1] / 'static/app.js').read_text()
+    source = app_js()
     start = source.index('        async function apiFetch(')
     function = source[start:source.index('        // =============================================================================', start)]
     script = '''

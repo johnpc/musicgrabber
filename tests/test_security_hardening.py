@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from core import auth, middleware
+from app_source import app_js
 from core.constants import STREAM_COOKIE_NAME
 from routes import auth as auth_routes
 
@@ -141,7 +142,7 @@ class MarkupPolicy(HTMLParser):
 
 def test_ui_contains_no_inline_scripts_or_event_handlers():
     MarkupPolicy().feed((ROOT / "static/index.html").read_text())
-    js = (ROOT / "static/app.js").read_text()
+    js = app_js()
     assert not re.search(r'\bon[a-z]+\s*=\s*["\']', js)
     assert not re.search(r'\beval\s*\(|new Function\s*\(', js)
 
@@ -164,7 +165,7 @@ def test_ui_action_arguments_are_data_and_nested_events_keep_their_boundaries():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js is required for browser action unit checks")
-    js = (ROOT / "static/app.js").read_text()
+    js = app_js()
     bindings = js[:js.index('        // Release Notes')]
     harness = r'''
 const assert = require('node:assert/strict');
@@ -275,7 +276,7 @@ def test_playback_cookie_renewal_is_shared_and_happens_before_expiry():
     node = shutil.which('node')
     if not node:
         pytest.skip('Node.js is required for playback renewal checks')
-    js = (ROOT / 'static/app.js').read_text()
+    js = app_js()
     start = js.index('        let _streamCookieRefreshAt = 0;')
     end = js.index('        async function _startLibraryStream', start)
     prelude = r'''

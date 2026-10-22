@@ -14,7 +14,7 @@
     <script src="__ROOT_PATH__/static/theme.js?v=__CACHE_BUST__"></script>
     <style>
         /* Boot panel. Deliberately inline and self-contained: it needs to paint
-           the moment the DOM does, which is a good while before 400KB of app.js
+           the moment the DOM does, which is a good while before 400KB of scripts
            has turned up and populated anything. Without it the first thing you
            see is an empty, uninitialised app shell, which looks convincingly
            like a broken one. */
@@ -1944,6 +1944,19 @@
 
     <script src="__ROOT_PATH__/static/release-notes.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/quips.js?v=__CACHE_BUST__"></script>
-    <script src="__ROOT_PATH__/static/app.js?v=__CACHE_BUST__"></script>
+    <!-- One file per tab, shared foundations first. Order matters: a file may use
+         what an earlier one declares when it loads, and boot.js starts the app. -->
+    <script src="__ROOT_PATH__/static/js/core.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/shared.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/destinations.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/album-browser.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/search.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/queue.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/bulk.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/artists.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/watched.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/stats.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/settings.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/boot.js?v=__CACHE_BUST__"></script>
 </body>
 </html>

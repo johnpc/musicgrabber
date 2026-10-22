@@ -16,7 +16,7 @@ def test_changed_search_discards_old_response_and_fetches_latest(outcome, next_t
     script = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./tests/app_source.js')();
 const start = source.indexOf('        async function loadJobs(');
 const end = source.indexOf('        function secondsSince(', start);
 assert(start >= 0 && end > start);
@@ -68,7 +68,7 @@ def test_stats_failed_click_lands_on_a_failed_filter(stats_count, yours, term, e
     script = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./tests/app_source.js')();
 const start = source.indexOf('        function queueFailedFilterStatus(');
 const end = source.indexOf('        function getSortedQueueJobs(', start);
 assert(start >= 0 && end > start);

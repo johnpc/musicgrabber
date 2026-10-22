@@ -48,7 +48,7 @@ def sources_health():
     """Per-source health snapshot; parked sources carry their cooldown reason.
 
     Also carries the static build token. Every open tab polls this, so it is how
-    a tab left open across a redeploy finds out it is running yesterday's app.js."""
+    a tab left open across a redeploy finds out it is running yesterday's scripts."""
     return {"sources": servicecheck.health_snapshot(), "build": _static_cache_bust()}
 
 

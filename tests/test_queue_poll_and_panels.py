@@ -1,6 +1,6 @@
 """Queue poll cost, queue card diffing, and watched panels that stay open.
 
-The JavaScript checks run the real functions out of static/app.js under Node
+The JavaScript checks run the real functions out of static/js/ under Node
 with a deliberately tiny fake DOM, so no browser, container, or library is
 needed. They prove the logic; they cannot prove it looks right.
 """
@@ -14,8 +14,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from app_source import app_js
+
 ROOT = Path(__file__).resolve().parents[1]
-APP_JS = (ROOT / "static" / "app.js").read_text()
+APP_JS = app_js()
 
 
 # ---------------------------------------------------------------- server side
@@ -243,7 +245,7 @@ def test_app_js_never_reads_a_column_the_slim_poll_drops():
     index = (ROOT / "static" / "index.html").read_text()
     for field in jobs_routes._SLIM_DROP_FIELDS:
         pattern = re.compile(r"\b" + field + r"\b")
-        assert not pattern.search(APP_JS), f"app.js reads {field}; take it off _SLIM_DROP_FIELDS"
+        assert not pattern.search(APP_JS), f"the UI reads {field}; take it off _SLIM_DROP_FIELDS"
         assert not pattern.search(index), f"index.html reads {field}"
 
 
@@ -276,7 +278,7 @@ NODE = shutil.which("node")
 FAKE_DOM = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./tests/app_source.js')();
 const slice = (from, to) => {
     const a = source.indexOf(from), b = source.indexOf(to, a);
     assert(a >= 0 && b > a, from);
@@ -516,7 +518,7 @@ dropOpenPanelsBack([missingOpen]);
 # ---------------------------------------------------------------- server messages
 
 def test_config_fetch_sends_the_session_token_without_using_apifetch():
-    start = APP_JS.index("(async function initApp()")
+    start = APP_JS.index("async function initApp()")
     block = APP_JS[start:start + 1500]
     assert "fetch(\n                    withRootPath('/api/config')" in block
     assert "Bearer ${sessionToken}" in block

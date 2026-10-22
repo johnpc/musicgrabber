@@ -6,10 +6,10 @@ from disappearing; computed behaviour is also exercised in the container's
 installed Chromium during review.
 """
 
-from pathlib import Path
+from app_source import app_js
 
 
-APP_JS = (Path(__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+APP_JS = app_js()
 
 
 def test_preview_requests_are_abortable_and_stale_completions_are_guarded():

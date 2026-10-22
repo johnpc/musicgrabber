@@ -220,7 +220,7 @@ def _file_still_there(path: str) -> bool:
     return False
 
 
-# Columns static/app.js never reads from a job (checked by test_queue_poll_and_panels).
+# Columns the web UI (static/js/) never reads from a job (checked by test_queue_poll_and_panels).
 # Opt-in via ?slim=1 so API clients keep the full row.
 _SLIM_DROP_FIELDS = (
     "completed_tracks", "failed_tracks", "skipped_tracks", "m3u_path", "final_path",
