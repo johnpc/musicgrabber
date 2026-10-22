@@ -111,6 +111,18 @@ TIMEOUT_SLSKD_ALBUM_SEARCH = 30  # Album folder search: more peers worth hearing
 SLSKD_EMPTY_RETRY_DELAY = 1      # Pause before a single retry when Soulseek comes back empty (its distributed search is moody)
 TIMEOUT_SLSKD_DOWNLOAD = 600     # Soulseek download (10 minutes)
 TIMEOUT_SLSKD_API = 30           # slskd API calls
+TIMEOUT_PROWLARR_SEARCH = 30     # Prowlarr asks every indexer; two Usenet ones answer in 2-4s
+TIMEOUT_PROWLARR_API = 15        # Prowlarr's other calls (grab, status, download clients)
+TIMEOUT_SABNZBD_API = 10         # SABnzbd API calls
+PROWLARR_MAX_ATTEMPTS = 3        # Releases tried before an album moves on to the other sources
+PROWLARR_GRAB_APPEAR_SECONDS = 60  # How long a grab gets to turn up in SABnzbd's queue
+PROWLARR_POLL_SECONDS = 2        # How often a release download is checked on
+# A release that has not finished in this long is given up on. SABnzbd fails a
+# hopeless post in seconds, so this only catches a paused queue or a dead mount.
+TIMEOUT_PROWLARR_DOWNLOAD = int(os.getenv("TIMEOUT_PROWLARR_DOWNLOAD", "3600"))
+# More than this share of the album's tracks must be in a release for it to be
+# the album at all. A quarter missing means the wrong edition, or the wrong record.
+PROWLARR_MIN_TRACK_SHARE = 0.75
 TIMEOUT_SPOTIFY_BROWSER = 180    # Headless browser base/floor timeout (3 minutes)
 SPOTIFY_BROWSER_STALL_SECONDS = 30  # No-progress cutoff while scrolling long Spotify playlists
 # Spotify's public page is now a JS shell with no server-rendered track count, so we

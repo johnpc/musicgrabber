@@ -1,7 +1,7 @@
 # Music Grabber
 **v4.5.0 (DEV)**
 
-A self-hosted music acquisition service. Search YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome, and optional Soulseek, tap a result and it downloads the best quality audio straight into your music library. You'll have a choice to convert to a common format, or store as is.
+A self-hosted music acquisition service. Search YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome, and optional Soulseek, tap a result and it downloads the best quality audio straight into your music library. Whole albums can also come from your own Usenet indexers through Prowlarr and SABnzbd. You'll have a choice to convert to a common format, or store as is.
 
 This README follows the code in this checkout, including unreleased development work. The Docker `:latest` tag follows releases; `:dev` follows published development builds and may lag local changes. To run the exact code described here, [build from this checkout](#option-c-build-from-source).
 
@@ -34,7 +34,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **Playlist routing:** pick any watched playlist or existing `.m3u` file from the selector below the search bar; downloads land there instead of Singles
 - **M3U editor:** the Watched tab's M3U Files pill lists your playlist files and lets you reorder, remove and add tracks from your library, prune dead entries, start new playlists and bin old ones; see [editing M3U files](#editing-m3u-files)
 - **Playlist housekeeping:** find audio left behind by mirror-mode playlist removals and move it safely into Singles; optionally stamp watched-playlist names into audio Comment tags for macOS Music smart playlists
-- **Album mode:** browse MusicBrainz artists from either the Artists tab or Bulk Import, pick a release, download the full album into `Albums/Artist/Album/`, tag tracks with album context, write cover files, and optionally generate an album-local M3U. Equivalent folders and numbered/fuzzy track names inside the configured Albums tree are reused rather than downloaded again. Multi-disc and Various Artists groups choose the most complete official release and keep the canonical release-group credit/title. With Soulseek enabled, an album is taken whole from one person's folder when someone shares every missing track in lossless (or, failing that and Monochrome, in MP3 320), so the record arrives as one rip rather than a patchwork; see [whole albums from Soulseek](#whole-albums-from-soulseek). Each track has a **Search replacement** rescue action that keeps its album folder, pressing, numbering and existing M3Us; see [repairing an album track](#repairing-an-album-track)
+- **Album mode:** browse MusicBrainz artists from either the Artists tab or Bulk Import, pick a release, download the full album into `Albums/Artist/Album/`, tag tracks with album context, write cover files, and optionally generate an album-local M3U. Equivalent folders and numbered/fuzzy track names inside the configured Albums tree are reused rather than downloaded again. Multi-disc and Various Artists groups choose the most complete official release and keep the canonical release-group credit/title. With Prowlarr enabled, the album comes first from a Usenet release through SABnzbd; see [Prowlarr and SABnzbd](#prowlarr-and-sabnzbd-optional). With Soulseek enabled, an album is taken whole from one person's folder when someone shares every missing track in lossless (or, failing that and Monochrome, in MP3 320), so the record arrives as one rip rather than a patchwork; see [whole albums from Soulseek](#whole-albums-from-soulseek). Each track has a **Search replacement** rescue action that keeps its album folder, pressing, numbering and existing M3Us; see [repairing an album track](#repairing-an-album-track)
 - **Bulk Import takes almost anything:** playlist URLs, pasted `Artist - Title` lists, MusicBrainz release links, album URLs from Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal and Monochrome, or simply an album name typed in. Anything recognised as an album is routed through the album pipeline rather than flattened into loose singles. Album search does not need an artist first, so soundtracks and various-artists compilations work; uncertain matches ask which release you meant instead of guessing
 - **Split long DJ mixes and compilation uploads into proper tracks:** paste a single YouTube video into the Bulk Import Fetch box and, if it runs over 12 minutes, MusicGrabber offers to cut it up rather than download it as one blob. It never guesses a boundary: it prefers YouTube's own chapters, then a cue sheet hunted out of the description or comments, and otherwise hands you an empty table (or a box to paste your own cue sheet into) to fill in by hand. Either way you get an editable start/end/title/artist preview before a single byte downloads; confirming it downloads the audio once, cuts each segment with ffmpeg, runs the usual integrity check, and tags directly from the table, landing the lot in `Albums/Album Artist/Video Title/` with cover art from the video thumbnail
 - **Auto-album routing:** optional setting that files singles and playlist tracks into `Albums/Artist/Album/` when MusicBrainz resolves an album, the same place a full album download goes. Playlists follow their tracks there through the M3U; a watched playlist with M3U generation off keeps its tracks in its own folder, and compilation playlists always stay together. Album downloads ignore routing altogether and land in their own album folder
@@ -508,7 +508,7 @@ which large Spotify playlists need.
 The easiest way to configure MusicGrabber is via the **Settings tab** in the UI. It is split into five pills, which stay at the top of the screen as you scroll, and your browser remembers which one you were last in. Every setting stays in the page whichever pill is showing, so **Save Settings** always saves the lot:
 
 **Downloads**
-- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek is disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
+- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome, plus Prowlarr for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek and Prowlarr are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
 - **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Deezer metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
 - **Audio**: Keep source or convert to FLAC, ALAC/AAC-in-M4A, Opus, or MP3 (with MP3/Opus/ALAC quality presets), optional loudness normalisation, ReplayGain tags, minimum bitrate, and track upgrades (scan the library for files below the configured quality tier, and how often)
 - **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
@@ -526,6 +526,7 @@ The easiest way to configure MusicGrabber is via the **Settings tab** in the UI.
 - **Spotify**: Upload browser cookies to access private playlists, plus the advanced browser timeouts for very large playlists
 - **Apple Music**: Add a user token for private library playlists
 - **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
+- **Prowlarr and SABnzbd (Usenet albums)**: each one's URL and API key with its own Test button, and SABnzbd's completed folder as MusicGrabber sees it
 - **Monochrome**: a Test Downloads button that proves the whole route end to end
 
 **Notifications**
@@ -698,6 +699,7 @@ alone will not fix that collision.
 | `SOURCE_JIOSAAVN_ENABLED` | `true` | Enable JioSaavn search results (320 kbps AAC, strongest on Indian music) |
 | `SOURCE_SOULSEEK_ENABLED` | `false` | Enable Soulseek/slskd search results. Credentials alone do not enable Soulseek |
 | `SOURCE_MONOCHROME_ENABLED` | `true` | Enable Monochrome search results |
+| `SOURCE_PROWLARR_ENABLED` | `false` | Ask Prowlarr for a Usenet release first whenever an album is downloaded. Albums only; never part of the track search |
 | `SOURCE_OFFLINE_FALLBACK` | `true` | Try another enabled source after a download source fails; watched-playlist and bulk-import source allow-lists are still enforced |
 | `SOURCE_HEALTH_CHECKS_ENABLED` | `true` | Hide unhealthy sources until a background probe confirms recovery |
 | `SOURCE_HEALTH_CHECK_INTERVAL_MINUTES` | `10` | Minutes between scheduled source health probes |
@@ -709,6 +711,12 @@ alone will not fix that collision.
 | `SLSKD_USER` | - | slskd username |
 | `SLSKD_PASS` | - | slskd password |
 | `SLSKD_DOWNLOADS_PATH` | *(empty)* | Completed-downloads directory as mounted inside MusicGrabber. Set this explicitly for Soulseek downloads; when empty, MusicGrabber tries `/slskd/downloads`, `/app/downloads` and `/downloads` |
+| `PROWLARR_URL` | *(empty)* | Prowlarr's address, for example `http://prowlarr:9696` |
+| `PROWLARR_API_KEY` | *(empty)* | Prowlarr's API key (Settings, General, Security in Prowlarr) |
+| `SABNZBD_URL` | *(empty)* | SABnzbd's address, for example `http://sabnzbd:8080` |
+| `SABNZBD_API_KEY` | *(empty)* | SABnzbd's API key (Config, General, Security in SABnzbd) |
+| `SABNZBD_DOWNLOADS_PATH` | *(empty)* | SABnzbd's completed folder as mounted inside MusicGrabber. Imported tracks are moved out of it; nothing in it is ever deleted |
+| `TIMEOUT_PROWLARR_DOWNLOAD` | `3600` | Seconds a Usenet release may take to finish before MusicGrabber gives up on it and tries the next. The job is left in SABnzbd |
 | `SLSKD_MOVE_COMPLETED` | `false` | Move completed files out of slskd instead of copying them. Cross-mount moves verify size and SHA-256 before deleting the source. Requires write access to remove slskd's copy; a read-only mount keeps it. Moving removes that copy from slskd's downloads directory |
 | `SLSKD_REQUIRE_FREE_SLOT` | `true` | Only show Soulseek results from users with free upload slots |
 | `SLSKD_MAX_RETRIES` | `5` | Max retry attempts for failed Soulseek downloads |
@@ -959,6 +967,46 @@ Album downloads (the Albums tab, album links in Bulk Import, and followed artist
 4. Anything still unmatched is searched track by track, as before.
 
 Each track remains its own Queue job, so retry, Choose version and repair work as usual. If one file from the folder fails, that track falls back to another Soulseek peer and then to your other enabled sources; the rest of the album carries on from the folder. The folder search adds about half a minute before the first track starts, which is a fair price for not getting eleven different people's ideas of *Rumours*.
+
+With Prowlarr switched on, a Usenet release is asked for before any of this; see [Prowlarr and SABnzbd](#prowlarr-and-sabnzbd-optional).
+
+### Prowlarr and SABnzbd (Optional)
+
+Whole albums from your own Usenet indexers. [Prowlarr](https://prowlarr.com/) searches them, [SABnzbd](https://sabnzbd.org/) downloads the chosen release, and MusicGrabber files the tracks. It is for albums only: the album downloads in the Albums tab, album links in Bulk Import, and followed artists' new albums. It never takes part in the single-track search.
+
+You need Prowlarr with your Usenet indexers and SABnzbd added under its Download Clients, and SABnzbd's completed folder mounted into MusicGrabber. Mounting it at the same path SABnzbd itself uses is easiest, because SABnzbd's paths then need no translating:
+
+```yaml
+musicgrabber:
+  volumes:
+    - /srv/music:/music
+    - /srv/downloads/complete:/srv/downloads/complete   # SABnzbd's completed folder
+  environment:
+    - SOURCE_PROWLARR_ENABLED=true
+    - PROWLARR_URL=http://prowlarr:9696
+    - PROWLARR_API_KEY=your-prowlarr-api-key
+    - SABNZBD_URL=http://sabnzbd:8080
+    - SABNZBD_API_KEY=your-sabnzbd-api-key
+    - SABNZBD_DOWNLOADS_PATH=/srv/downloads/complete
+```
+
+All of it can be set in Settings instead, under Connections, where **Test Prowlarr** checks that Prowlarr has a Usenet indexer and a client to send grabs to, and **Test SABnzbd** checks the key and that the completed folder is visible and writable. Switch the source on under Downloads, Search Sources.
+
+When an album is downloaded:
+
+1. Prowlarr searches for `Artist Album`. Only releases of that artist's album count: "True Faith" is not *Faith*, and live, remixed, instrumental, surround (5.1, DTS, SACD) and one-file image releases are left out unless the album's own title asks for them.
+2. Each release is labelled CD, WEB or Vinyl, and they are tried in this order: CD and WEB FLAC, then 24-bit FLAC, then MP3, then vinyl rips last. The plain album comes before its special editions.
+3. Prowlarr hands the release to SABnzbd, which keeps Prowlarr's grab history honest, and MusicGrabber watches the job in SABnzbd until it finishes.
+4. The finished folder, subfolders and all, is searched for audio, and each file is matched to the album's tracklist by its tags (or its filename). If a quarter or more of the album is missing, it is the wrong release, or the wrong edition, and counts as a failed attempt.
+5. Each track becomes its own Queue job and is moved out of SABnzbd's folder into MusicGrabber's staging, then checked, tagged and filed like any other download. A track the release lacks is found track by track from your other sources.
+
+A release that fails (old Usenet posts are often taken down, which SABnzbd reports within seconds) moves on to the next one. After three failed releases the album goes to your other sources, the Soulseek folder and Monochrome first; with Prowlarr as the only source switched on, every release gets its turn. An indexer that refuses a grab, for example because a paid membership lapsed, costs nothing and its other releases are skipped. Each attempt is one grab against that indexer's daily limit, followed artists' new albums included.
+
+**MusicGrabber never deletes anything from SABnzbd.** Not a job, not a history entry, not a file. Tracks it imports are moved out of SABnzbd's folder; the nfo, the artwork, and any bonus track the album did not want stay exactly where SABnzbd put them, for you or your own clean-up to deal with. A move on the same mount is a rename; across mounts the copy is checked by size and SHA-256 before SABnzbd's copy is removed, and if the check fails the original stays put.
+
+**What you see while it works:** a Usenet download can take a minute or several before any track has a Queue card, so the album says what it is doing until then: "Usenet: downloading George_Michael-Faith-CD-FLAC-1987, 45%", then unpacking, then matching. It shows at the top of the Queue, in the album panel you downloaded it from, and above the waiting tracks in Bulk Import. A restart halfway through picks the same SABnzbd job back up rather than grabbing the release again.
+
+Not yet: torrents (Prowlarr's torrent results are ignored for now), and releases that arrive still archived or as one file per vinyl side. SABnzbd unpacks rar, zip and 7z itself when its unpacking is switched on, which is the default.
 
 ### Playlist Import
 
@@ -1425,6 +1473,8 @@ music.yourdomain.com {
 | `GET` | `/api/settings` | Get all settings (admin sees global, users see per-user slice) |
 | `PUT` | `/api/settings` | Update settings (per-user or global based on role) |
 | `POST` | `/api/settings/test/slskd` | Test slskd connection |
+| `POST` | `/api/settings/test/prowlarr` | Test Prowlarr: reachable, key accepted, a Usenet indexer and download client present |
+| `POST` | `/api/settings/test/sabnzbd` | Test SABnzbd: reachable, key accepted, completed folder visible and writable |
 | `POST` | `/api/settings/test/navidrome` | Test Navidrome connection |
 | `POST` | `/api/settings/test/jellyfin` | Test Jellyfin connection |
 | `POST` | `/api/settings/test/plex` | Test Plex connection and identify music library sections |
@@ -1464,7 +1514,7 @@ music.yourdomain.com {
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/download` | Queue download (`{"video_id": "...", "title": "...", "source": "youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/soulseek", "download_type": "single/playlist"}`). The Tracks UI also returns its valid `search_token` and numeric `selected_duration_secs`; together they enable manual-result completeness checking. For an album replacement, include the `album_repair` selection returned by `/api/albums/repair-track`; the server validates and preserves its destination and metadata |
-| `GET` | `/api/jobs` | List recent jobs, including metadata provenance plus persistent acquisition cycle/attempt summaries and the latest 20 attempt records for linked tracks. `q` searches artist, title, album or playlist name before applying `limit` (default 20). `?import_id=...` instead returns every job belonging to one bulk import, in input order and unlimited; it can be combined with `q`. `status` keeps one exact job status (for example `failed`), also before `limit`, and combines with `q`. Results respect user visibility. `queue_totals` counts all visible jobs by status regardless of the search, status filter or limit, and is `null` when scoped to an import. `slim=1` leaves out twelve columns the web UI never reads (`final_path`, `override_dir`, `album_context`, `search_query`, `m3u_path`, `user_id`, `progress_at`, the bulk track counters and the acquisition ids); the Queue's background refresh uses it, and without it every column is returned as before. `page` (with `per_page`, default 25, at most 100) returns one page of the whole history instead of the newest `limit`, in the Queue tab's order: downloading, then queued, then the status named by `sort` (default `recent`, none), then newest first; the response adds `total`, `page`, `per_page` and `pages`, and a page past the end comes back as the last one. `find=<job id>` returns whichever page holds that job, with `found` saying whether it was there |
+| `GET` | `/api/jobs` | List recent jobs, including metadata provenance plus persistent acquisition cycle/attempt summaries and the latest 20 attempt records for linked tracks. `q` searches artist, title, album or playlist name before applying `limit` (default 20). `?import_id=...` instead returns every job belonging to one bulk import, in input order and unlimited; it can be combined with `q`. `status` keeps one exact job status (for example `failed`), also before `limit`, and combines with `q`. Results respect user visibility. `queue_totals` counts all visible jobs by status regardless of the search, status filter or limit, and is `null` when scoped to an import. `slim=1` leaves out twelve columns the web UI never reads (`final_path`, `override_dir`, `album_context`, `search_query`, `m3u_path`, `user_id`, `progress_at`, the bulk track counters and the acquisition ids); the Queue's background refresh uses it, and without it every column is returned as before. `page` (with `per_page`, default 25, at most 100) returns one page of the whole history instead of the newest `limit`, in the Queue tab's order: downloading, then queued, then the status named by `sort` (default `recent`, none), then newest first; the response adds `total`, `page`, `per_page` and `pages`, and a page past the end comes back as the last one. `find=<job id>` returns whichever page holds that job, with `found` saying whether it was there. Unless scoped to an import, `album_fetches` lists the visible album imports still busy before any of their tracks has a job, each with `import_id`, `artist`, `album` and `stage` |
 | `GET` | `/api/jobs/downloadable` | Paginated list of completed jobs available to save to device (`?page=1&per_page=50`) |
 | `GET` | `/api/jobs/{id}` | Get job status, metadata/source provenance, and persistent acquisition attempt history |
 | `GET` | `/api/jobs/{id}/download` | Download the audio file to browser (completed jobs only; use bearer auth, a short-lived `download_token`, or `X-API-Key`) |
@@ -1485,7 +1535,7 @@ music.yourdomain.com {
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately) |
-| `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress |
+| `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress. `stage` says what an album import is busy with before its tracks have jobs (a Usenet download, say), and is `null` otherwise |
 | `POST` | `/api/bulk-import/{id}/cancel` | Cancel untouched work; up to two active files may finish and completed files/Queue rows are retained |
 | `GET` | `/api/bulk-imports` | List recent bulk imports |
 

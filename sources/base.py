@@ -75,6 +75,9 @@ class Source:
     download: Callable | None = None
     # direct pipeline: the extension the downloaded bytes arrive as.
     download_ext: str = ".mp3"
+    # direct pipeline: (source_url) -> that extension, for a source whose results
+    # differ (one release is FLAC, the next MP3). download_ext otherwise.
+    download_ext_of: Callable[[str], str] | None = None
     # Its volume is a lottery (uploads range from whisper to jet engine), so the
     # opt-in loudness normalisation applies. Proper masters and rips are never
     # rewritten.
@@ -89,6 +92,16 @@ class Source:
     resolve_isrc: Callable | None = None
     # (artist, album_title, titles) -> {index: result} for the tracks it can pin.
     resolve_album: Callable | None = None
+    # (artist, album_title, titles, *, alone, progress) -> {index: result}, like
+    # resolve_album, but it downloads a whole release before it can answer
+    # (Prowlarr), so it is asked first and may take minutes. alone says no other
+    # source is in play, so it may keep trying past its usual limit. progress(text)
+    # says what it is doing, for the user to see, and returns False once the
+    # import has been cancelled.
+    fetch_album: Callable | None = None
+    # Finds whole albums, never single tracks: left out of the track search and
+    # the search source picker, and asked only when an album is wanted.
+    albums_only: bool = False
     # () -> the Settings "does this actually download" report.
     diagnostic: Callable[..., dict] | None = None
 
@@ -99,6 +112,8 @@ class Source:
             raise ValueError(f"{self.id}: a direct source needs a download function")
         if self.identified_by not in IDENTITIES:
             raise ValueError(f"{self.id}: unknown identity {self.identified_by!r}")
+        if self.albums_only and not (self.fetch_album or self.resolve_album):
+            raise ValueError(f"{self.id}: an albums-only source needs a way to find albums")
 
     def enabled(self, user_id: str | None = None) -> bool:
         return get_setting_bool(f"source_{self.id}_enabled", self.default_enabled, user_id=user_id)

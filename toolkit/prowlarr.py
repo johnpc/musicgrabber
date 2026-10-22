@@ -1,0 +1,227 @@
+"""
+MusicGrabber - Prowlarr client
+
+Prowlarr is the front door to the user's indexers: it searches them all at
+once and, asked to grab a release, hands it to whichever download client it is
+set up with. It does not track the download (it has no queue to ask), which is
+why the SABnzbd client exists.
+
+Results here are releases, whole albums with scene names such as
+`George_Michael-Faith-(EPC_460000_2)-CD-FLAC-1987-YARD`, so most of this module
+is reading those names: is it this artist's copy of this album, CD, WEB or
+vinyl, FLAC or MP3, and in what order to try them.
+
+Usenet only for now. Torrents come through Prowlarr too, and are left out
+until there is a client to collect them with.
+"""
+
+import re
+
+import httpx
+
+from core.constants import TIMEOUT_PROWLARR_API, TIMEOUT_PROWLARR_SEARCH
+from core.settings import get_setting
+from toolkit.matching import normalise_string
+
+AUDIO_CATEGORY = 3000
+LOSSLESS_CATEGORY = 3040
+MP3_CATEGORY = 3010
+
+
+def prowlarr_configured() -> bool:
+    return bool(get_setting("prowlarr_url") and get_setting("prowlarr_api_key"))
+
+
+def _request(method: str, path: str, url: str | None = None, api_key: str | None = None,
+             timeout: float = TIMEOUT_PROWLARR_API, **kwargs) -> httpx.Response:
+    base = (url or get_setting("prowlarr_url") or "").strip().rstrip("/")
+    key = api_key or get_setting("prowlarr_api_key") or ""
+    if not (base and key):
+        raise RuntimeError("Prowlarr is not configured")
+    resp = httpx.request(method, f"{base}{path}", headers={"X-Api-Key": key}, timeout=timeout, **kwargs)
+    resp.raise_for_status()
+    return resp
+
+
+def prowlarr_version() -> str:
+    """The cheapest call that proves Prowlarr is up and the key is right."""
+    return _request("GET", "/api/v1/system/status").json().get("version", "")
+
+
+def search_releases(query: str) -> list[dict]:
+    """Every Usenet release the indexers have for this query, in Prowlarr's order.
+
+    Plain text search in the audio category. Neither of the indexers tried
+    supports Newznab's structured music search, so asking for it returns nothing.
+    """
+    resp = _request(
+        "GET", "/api/v1/search",
+        params={"query": query, "categories": AUDIO_CATEGORY, "type": "search", "limit": 100},
+        timeout=TIMEOUT_PROWLARR_SEARCH,
+    )
+    return [r for r in resp.json() if r.get("protocol") == "usenet" and r.get("guid") and r.get("title")]
+
+
+def grab(release: dict) -> None:
+    """Ask Prowlarr to send this release to its download client.
+
+    Going through Prowlarr rather than straight to SABnzbd keeps its grab
+    history and indexer statistics honest. It answers with nothing useful
+    (no client, no job ID), so the caller finds the job in SABnzbd by name.
+    """
+    _request("POST", "/api/v1/search", json={"guid": release["guid"], "indexerId": release["indexerId"]})
+
+
+def check_connection(url: str, api_key: str) -> tuple[bool, str]:
+    """For the Settings test button: reachable, key right, and able to grab."""
+    try:
+        version = _request("GET", "/api/v1/system/status", url=url, api_key=api_key).json().get("version", "")
+        clients = _request("GET", "/api/v1/downloadclient", url=url, api_key=api_key).json()
+        indexers = _request("GET", "/api/v1/indexer", url=url, api_key=api_key).json()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 401:
+            return False, "Prowlarr refused the API key."
+        return False, f"Prowlarr answered HTTP {exc.response.status_code}."
+    except httpx.HTTPError as exc:
+        return False, f"Could not reach Prowlarr: {exc}"
+
+    usenet_clients = [c for c in clients if c.get("protocol") == "usenet" and c.get("enable")]
+    usenet_indexers = [i for i in indexers if i.get("protocol") == "usenet" and i.get("enable")]
+    if not usenet_clients:
+        return False, (
+            f"Connected to Prowlarr {version}, but it has no Usenet download client switched on. "
+            "Add SABnzbd under Settings, Download Clients in Prowlarr, or it has nowhere to send a grab."
+        )
+    if not usenet_indexers:
+        return False, f"Connected to Prowlarr {version}, but none of its indexers are Usenet ones."
+    names = ", ".join(c.get("name") or c.get("implementation") or "?" for c in usenet_clients)
+    return True, (
+        f"Connected to Prowlarr {version}: {len(usenet_indexers)} Usenet "
+        f"indexer{'' if len(usenet_indexers) == 1 else 's'}, sending grabs to {names}."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reading release names
+# ---------------------------------------------------------------------------
+
+# Words that mean nothing when comparing names: "The Prodigy" is posted as
+# The_Prodigy and Prodigy alike, and "&" comes out as "and" as often as not.
+_FILLER = {"the", "and"}
+
+_VINYL_WORDS = {"lp", "2lp", "3lp", "4lp", "vinyl", "2xvinyl", "vls", "tape", "cassette", "mc"}
+_WEB_WORDS = {"web", "webflac"}
+_CD_WORDS = {"cd", "2cd", "3cd", "4cd", "cdm", "cds", "cda", "eac", "cdr"}
+_LOSSLESS_WORDS = {"flac", "alac", "wav", "ape", "wavpack", "wv", "lossless"}
+_WAVPACK_WORDS = {"wavpack", "wv"}
+_MP3_WORDS = {"mp3", "320", "v0", "320kbps"}
+# A one-file album image, or more channels than two: nothing to import track by track.
+_UNUSABLE_WORDS = {"image", "multichannel", "dts", "sacd", "quad", "atmos"}
+# Not the album the user asked for, unless the album's own title says so.
+_VARIANT_WORDS = {
+    "live", "remix", "remixes", "rmx", "instrumental", "instrumentals", "acoustic",
+    "unplugged", "karaoke", "acapella", "acappella", "drumless", "demos", "bootleg",
+}
+# Still the album, but not the plain one, so tried after it.
+_EDITION_WORDS = {
+    "remaster", "remastered", "deluxe", "anniversary", "expanded", "edition",
+    "reissue", "2cd", "3cd", "4cd", "box", "boxset",
+}
+_YEAR_RE = re.compile(r"^(19|20)\d\d$")
+
+
+def _words(text: str) -> list[str]:
+    # normalise_string turns the scene's _ - . into spaces; commas (as in
+    # "Faith-2026,CD,FLAC") need the same treatment before it drops them.
+    return [w for w in normalise_string((text or "").replace(",", " ")).split() if w not in _FILLER]
+
+
+def describe_release(release: dict, artist: str, album_title: str) -> dict | None:
+    """What a release is, or None when it is not this artist's copy of this album.
+
+    The album has to come straight after the artist (a year between them is
+    allowed), so "George_Michael-True_Faith" is not Faith and "Faithful" is not
+    either. Returns the source (CD, WEB, Vinyl), the format, the bit depth and
+    whether it is a special edition, plus a label for the user to read.
+    """
+    title_words = _words(release.get("title", ""))
+    artist_words = _words(artist)
+    album_words = _words(album_title)
+    if not (artist_words and album_words):
+        return None
+    if title_words[:len(artist_words)] != artist_words:
+        return None
+    rest = title_words[len(artist_words):]
+    if rest and _YEAR_RE.match(rest[0]) and rest[1:1 + len(album_words)] == album_words:
+        rest = rest[1:]
+    if rest[:len(album_words)] != album_words:
+        return None
+    extra = set(rest[len(album_words):])
+
+    if extra & _UNUSABLE_WORDS or {"5", "1"} <= extra or "channels" in extra:
+        return None
+    if (extra & _VARIANT_WORDS) - set(album_words):
+        return None
+
+    categories = {c.get("id") for c in release.get("categories") or []}
+    if extra & _VINYL_WORDS or {"32bit", "wavpack"} & extra:
+        source = "Vinyl"
+    elif extra & _WEB_WORDS:
+        source = "WEB"
+    else:
+        # Untagged posts are old scene CD rips by convention.
+        source = "CD"
+
+    if extra & _WAVPACK_WORDS:
+        fmt = "WavPack"
+    elif extra & _LOSSLESS_WORDS or LOSSLESS_CATEGORY in categories:
+        fmt = "FLAC"
+    elif extra & _MP3_WORDS or MP3_CATEGORY in categories:
+        fmt = "MP3"
+    else:
+        fmt = ""
+
+    if "32bit" in extra or ("32" in extra and "bit" in extra):
+        bits = 32
+    elif "24bit" in extra or "24" in extra or "hires" in extra:
+        bits = 24
+    else:
+        bits = 16
+
+    lossless = fmt in ("FLAC", "WavPack")
+    label = " ".join(part for part in (source, fmt or "audio", f"{bits}-bit" if bits > 16 and lossless else "") if part)
+    return {
+        "source": source,
+        "format": fmt,
+        "lossless": lossless,
+        "bits": bits,
+        "edition": bool(extra & _EDITION_WORDS),
+        "label": label,
+    }
+
+
+def _preference(described: dict) -> tuple:
+    """Smaller tries first: CD and WEB FLAC at 16-bit, then 24-bit, then MP3,
+    then anything of unknown format, and vinyl after all of them. Inside each,
+    the plain album before its special editions."""
+    if described["source"] == "Vinyl":
+        group = 4
+    elif described["lossless"]:
+        group = 0 if described["bits"] == 16 else 1
+    elif described["format"] == "MP3":
+        group = 2
+    else:
+        group = 3
+    return (group, not described["lossless"], described["edition"])
+
+
+def rank_releases(releases: list[dict], artist: str, album_title: str) -> list[dict]:
+    """This album's releases in the order to try them, each with its description
+    under "described". Anything that is not this album is left out."""
+    ranked = []
+    for release in releases:
+        described = describe_release(release, artist, album_title)
+        if described:
+            ranked.append({**release, "described": described})
+    # sorted() is stable, so Prowlarr's own order settles the ties.
+    return sorted(ranked, key=lambda r: _preference(r["described"]))

@@ -25,7 +25,7 @@ from core.settings import get_setting, get_setting_bool
 from toolkit.matching import (
     score_track_against_filename, parse_query,
     normalise_string, is_junk_artist, similarity, split_path_segments,
-    core_string, clean_title, query_requests_variant,
+    query_requests_variant, album_track_title_score,
 )
 
 
@@ -968,12 +968,6 @@ def search_slskd(query: str, timeout_secs: int = TIMEOUT_SLSKD_SEARCH) -> list[d
     return results[:SLSKD_MAX_RESULTS]
 
 
-# How alike two track titles must be, once punctuation has failed to settle it.
-# High on purpose: inside one album folder the right file is nearly always an
-# exact match, and a near miss is far more often a different song.
-_ALBUM_FOLDER_TITLE_FLOOR = 0.9
-
-
 def _album_folder_tier(quality_label: str) -> Optional[str]:
     """'lossless', 'mp3' for MP3 320, or None for anything an album folder may not be."""
     upper = quality_label.upper()
@@ -990,22 +984,6 @@ def _album_folder_key(username: str, filepath: str) -> tuple[str, ...]:
     while folders and _DISC_FOLDER_RE.match(normalise_string(folders[-1])):
         folders = folders[:-1]
     return (username, *folders)
-
-
-def _album_title_score(expected: str, found: str) -> float:
-    """How surely a file's title is this track; 0.0 when it plainly is not.
-
-    Exact once punctuation is gone, or very nearly the same and not a live or
-    remixed take standing in for the studio one.
-    """
-    if not (expected and found):
-        return 0.0
-    if core_string(expected) == core_string(found):
-        return 1.0
-    if query_requests_variant(found) and not query_requests_variant(expected):
-        return 0.0
-    score = similarity(clean_title(expected), clean_title(found))
-    return score if score >= _ALBUM_FOLDER_TITLE_FLOOR else 0.0
 
 
 _BRACKETED_RE = re.compile(r'\s*[\(\[\{][^\)\]\}]*[\)\]\}]')
@@ -1049,7 +1027,7 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
     used: set[int] = set()
     for index, title in enumerate(titles):
         options = [
-            (_album_title_score(title, parsed["title"]), quality_score, n)
+            (album_track_title_score(title, parsed["title"]), quality_score, n)
             for n, (_info, parsed, _label, quality_score) in enumerate(parsed_files)
             if n not in used
         ]

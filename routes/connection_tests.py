@@ -1,11 +1,12 @@
 """
 MusicGrabber - Connection test routes
 
-The Settings tab's "Test" buttons: slskd, Navidrome, Jellyfin, Plex, Lidarr,
-cookies and notifications, each answering whether it can actually talk to the
+The Settings tab's "Test" buttons: slskd, Prowlarr, SABnzbd, Navidrome,
+Jellyfin, Plex, Lidarr, cookies and notifications, each answering whether it can actually talk to the
 thing it is configured for.
 """
 
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -15,7 +16,7 @@ import httpx
 
 from core.constants import COOKIES_FILE, TIMEOUT_YTDLP_INFO
 from core.models import (
-    TestSlskdRequest, TestNavidromeRequest, TestJellyfinRequest, TestPlexRequest,
+    TestSlskdRequest, TestProwlarrRequest, TestSabnzbdRequest, TestNavidromeRequest, TestJellyfinRequest, TestPlexRequest,
     TestLidarrRequest, TestYouTubeCookiesRequest, TestAppriseRequest, TestEmailRequest,
     TestSpotifyCookiesRequest,
 )
@@ -23,6 +24,7 @@ from core.notifications import send_test_email
 from core.settings import get_setting, _get_typed_setting
 from core.utils import subsonic_auth_params
 from downloads.media_servers import jellyfin_auth_headers
+from toolkit import prowlarr, sabnzbd
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _is_ytdlp_403,
     get_cookies_expiry,
@@ -79,6 +81,43 @@ def test_slskd_connection(http_request: Request, body: TestSlskdRequest = None):
     except Exception as e:
         print(f"slskd connection test error: {type(e).__name__}: {e}")
         return {"success": False, "message": "Connection failed  -  check server logs for details"}
+
+
+@router.post("/api/settings/test/prowlarr")
+def test_prowlarr_connection(http_request: Request, body: TestProwlarrRequest = None):
+    """Prowlarr reachable, key right, and with a Usenet client to send grabs to."""
+    if not http_request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    url = (body.url if body and body.url else None) or _get_typed_setting("prowlarr_url")
+    api_key = (body.api_key if body and body.api_key else None) or _get_typed_setting("prowlarr_api_key")
+    if not (url and api_key):
+        return {"success": False, "message": "Prowlarr needs a URL and an API key (Settings, General, Security in Prowlarr)."}
+    ok, message = prowlarr.check_connection(url, api_key)
+    return {"success": ok, "message": message}
+
+
+@router.post("/api/settings/test/sabnzbd")
+def test_sabnzbd_connection(http_request: Request, body: TestSabnzbdRequest = None):
+    """SABnzbd reachable and the key right, then the completed folder visible
+    and writable, since imported tracks are moved out of it."""
+    if not http_request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    url = (body.url if body and body.url else None) or _get_typed_setting("sabnzbd_url")
+    api_key = (body.api_key if body and body.api_key else None) or _get_typed_setting("sabnzbd_api_key")
+    downloads_path = (body.downloads_path if body and body.downloads_path else None) or _get_typed_setting("sabnzbd_downloads_path")
+    if not (url and api_key):
+        return {"success": False, "message": "SABnzbd needs a URL and an API key (Config, General in SABnzbd)."}
+    ok, message = sabnzbd.check_connection(url, api_key)
+    if not ok:
+        return {"success": False, "message": message}
+    if not downloads_path:
+        return {"success": True, "warning": True, "message": f"{message} Now mount SABnzbd's completed folder into MusicGrabber and enter it below, or nothing can be imported."}
+    path = Path(downloads_path)
+    if not path.is_dir():
+        return {"success": True, "warning": True, "message": f"{message} But MusicGrabber cannot see {downloads_path}; check the mount."}
+    if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+        return {"success": True, "warning": True, "message": f"{message} But MusicGrabber cannot write to {downloads_path}, so tracks cannot be moved out of it."}
+    return {"success": True, "message": f"{message} Completed folder visible and writable."}
 
 
 @router.post("/api/settings/test/navidrome")

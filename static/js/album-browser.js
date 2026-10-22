@@ -393,9 +393,11 @@
                 const total = data.total_tracks || 0;
                 const failed = data.failed || 0;
                 const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+                // Until the tracks have jobs, the album as a whole may be busy (a
+                // Usenet release downloading), and 0/11 would look like nothing is.
                 const statusText = data.complete
                     ? `Done: ${done}/${total} tracks${failed ? `, ${failed} failed` : ''}`
-                    : `Downloading: ${done}/${total} tracks…`;
+                    : (data.stage || `Downloading: ${done}/${total} tracks…`);
                 return `<div class="bulk-progress-bar-container"><div class="bulk-progress-bar" style="width:${pct}%"></div></div>`
                     + `<p class="bulk-intro-text">${escapeHtml(statusText)}</p>`;
             }

@@ -1195,9 +1195,15 @@
             return _cachedSources || [];
         }
 
+        // Switched-on sources that can fetch a single track. Albums-only ones
+        // (Prowlarr) have no say in a playlist's tracks or a tie-break between them.
+        function _trackSources() {
+            return (_cachedSources || []).filter(s => s.enabled && !s.albums_only);
+        }
+
         function renderSourceChips(playlistId, preferredSources) {
-            // Only show globally-enabled sources; repopulate once sources load if cache is empty
-            const sources = (_cachedSources || []).filter(s => s.enabled);
+            // Only show globally-enabled track sources; repopulate once sources load if cache is empty
+            const sources = _trackSources();
             const active = preferredSources === 'all' ? [] : preferredSources.split(',').map(s => s.trim());
             return sources.map(s => {
                 const on = active.length === 0 || active.includes(s.id);
@@ -1226,7 +1232,7 @@
             // Populate the add-form selector (only globally-enabled sources, all on by default)
             const formSel = document.getElementById('watchedSourcesSelector');
             if (formSel && formSel.children.length === 0) {
-                const sources = (_cachedSources || []).filter(s => s.enabled);
+                const sources = _trackSources();
                 formSel.innerHTML = sources.map(s =>
                     `<button type="button" class="source-chip on" data-source="${escapeAttr(s.id)}"
                         data-ui-click="toggleSourceClasses"
@@ -1238,7 +1244,7 @@
         }
 
         function populatePrioritySourceDropdowns() {
-            const sources = (_cachedSources || []).filter(s => s.enabled);
+            const sources = _trackSources();
             const targets = ['bulkPrioritySource', 'watchedPrioritySource'];
             for (const id of targets) {
                 const sel = document.getElementById(id);
@@ -1299,7 +1305,7 @@
         }
 
         function renderPrioritySourceOptions(current) {
-            const sources = (_cachedSources || []).filter(s => s.enabled);
+            const sources = _trackSources();
             const cur = (current || '').toLowerCase();
             const opts = [`<option value="" ${cur ? '' : 'selected'}>No preference</option>`];
             for (const s of sources) {

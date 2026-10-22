@@ -85,6 +85,9 @@ def test_get_jobs_polls_do_not_restat_and_only_flag_vanished_files_once(tmp_path
         CREATE TABLE acquisition_targets (id TEXT, mode TEXT, cycle_count INT, attempt_count INT,
             status TEXT, last_attempt_at TEXT, last_error TEXT);
         CREATE TABLE acquisition_attempts (target_id TEXT);
+        CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT,
+            user_id TEXT, created_at TEXT);
+        CREATE TABLE bulk_import_tracks (import_id TEXT, line_num INT, artist TEXT, job_id TEXT);
     """)
     for job_id, path in (("a", here), ("b", gone)):
         conn.execute(
@@ -149,6 +152,9 @@ def _realistic_jobs_db(rows=250):
         CREATE TABLE acquisition_targets (id TEXT, mode TEXT, cycle_count INT, attempt_count INT,
             status TEXT, last_attempt_at TEXT, last_error TEXT);
         CREATE TABLE acquisition_attempts (target_id TEXT);
+        CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT,
+            user_id TEXT, created_at TEXT);
+        CREATE TABLE bulk_import_tracks (import_id TEXT, line_num INT, artist TEXT, job_id TEXT);
     """)
     for i in range(rows):
         uid = f"3f2b6c1e-8d4a-4b7e-9a51-{i:012d}"

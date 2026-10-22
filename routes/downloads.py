@@ -70,6 +70,12 @@ def download(body: DownloadRequest, http_request: Request):
         source = body.source or "youtube"
         if sources.pipeline_of(source) == "slskd" and not (body.slskd_username and body.slskd_filename):
             source = "youtube"  # Fallback if slskd fields missing
+        # An albums-only source's handles name files in a download client's
+        # folder, and only an album import ever hands one out. Nothing a browser
+        # sends here has any business naming one.
+        registered = sources.get(source)
+        if registered is not None and registered.albums_only:
+            raise HTTPException(status_code=400, detail=f"{registered.label} only fetches whole albums; download the album instead")
 
         # Validate against how the source identifies its results, and work out
         # the URL to record. A retired source (MP3Phoenix, most recently) can

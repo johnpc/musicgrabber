@@ -143,6 +143,7 @@ def get_all_settings(user_id: str | None = None) -> dict:
 # Define which settings are sensitive (should be masked in GET response)
 SENSITIVE_SETTINGS = {
     "slskd_pass", "navidrome_pass", "jellyfin_api_key", "plex_token", "lidarr_api_key",
+    "prowlarr_api_key", "sabnzbd_api_key",
     "smtp_pass", "telegram_webhook_url", "api_key", "youtube_cookies",
     "spotify_cookies", "apple_music_user_token",
 }
@@ -251,6 +252,13 @@ SETTINGS_SCHEMA = {
     # Off by default: taking the file out of slskd's completed folder also takes it
     # out of what you share back to Soulseek, which is a decision for the user, not us.
     "slskd_move_completed": {"type": "bool", "default": False, "env": "SLSKD_MOVE_COMPLETED"},
+    # Prowlarr finds album releases on your indexers; SABnzbd downloads them.
+    # Imported tracks are moved out of SABnzbd's folder; nothing is ever deleted.
+    "prowlarr_url": {"type": "str", "default": "", "env": "PROWLARR_URL"},
+    "prowlarr_api_key": {"type": "str", "default": "", "env": "PROWLARR_API_KEY", "sensitive": True},
+    "sabnzbd_url": {"type": "str", "default": "", "env": "SABNZBD_URL"},
+    "sabnzbd_api_key": {"type": "str", "default": "", "env": "SABNZBD_API_KEY", "sensitive": True},
+    "sabnzbd_downloads_path": {"type": "str", "default": "", "env": "SABNZBD_DOWNLOADS_PATH"},
     # Navidrome
     "navidrome_url": {"type": "str", "default": "", "env": "NAVIDROME_URL"},
     "navidrome_user": {"type": "str", "default": "", "env": "NAVIDROME_USER"},
@@ -288,6 +296,7 @@ SETTINGS_SCHEMA = {
     "source_jiosaavn_enabled": {"type": "bool", "default": True, "env": "SOURCE_JIOSAAVN_ENABLED"},
     "source_soulseek_enabled": {"type": "bool", "default": False, "env": "SOURCE_SOULSEEK_ENABLED"},
     "source_monochrome_enabled": {"type": "bool", "default": True, "env": "SOURCE_MONOCHROME_ENABLED"},
+    "source_prowlarr_enabled": {"type": "bool", "default": False, "env": "SOURCE_PROWLARR_ENABLED"},
     "source_offline_fallback": {"type": "bool", "default": True, "env": "SOURCE_OFFLINE_FALLBACK"},
     "youtube_requested_video_fallback": {"type": "bool", "default": False, "env": "YOUTUBE_REQUESTED_VIDEO_FALLBACK"},
     "source_health_checks_enabled": {"type": "bool", "default": True, "env": "SOURCE_HEALTH_CHECKS_ENABLED"},

@@ -398,6 +398,7 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
         # both read these, so searching for one track does not convince the UI
         # that the other 800 have quietly emigrated.
         totals = None
+        album_fetches = []
         if not import_id:
             totals = {
                 row["status"]: row["n"] for row in conn.execute(
@@ -405,8 +406,36 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
                     _scope_params
                 ).fetchall()
             }
+            album_fetches = _album_fetches(conn, _scope_frag, _scope_params)
 
-    return {"jobs": jobs, "queue_totals": totals, **paging}
+    return {"jobs": jobs, "queue_totals": totals, "album_fetches": album_fetches, **paging}
+
+
+def _album_fetches(conn, scope_frag: str, scope_params: tuple) -> list[dict]:
+    """Album imports busy with something before any track has a job to show.
+
+    A Usenet download of the whole album can take minutes, and until it is
+    done the album has nothing in the Queue at all. These are drawn above the
+    cards so the Queue never looks idle while work is going on.
+    """
+    rows = conn.execute(
+        f"""SELECT bi.id, bi.stage, bi.override_dir,
+                   (SELECT t.artist FROM bulk_import_tracks t
+                    WHERE t.import_id = bi.id ORDER BY t.line_num LIMIT 1) AS artist
+            FROM bulk_imports bi
+            WHERE bi.status = 'processing' AND bi.stage IS NOT NULL AND {scope_frag}
+            ORDER BY bi.created_at""",
+        scope_params,
+    ).fetchall()
+    return [
+        {
+            "import_id": row["id"],
+            "artist": row["artist"] or "",
+            "album": _Path(row["override_dir"]).name if row["override_dir"] else "",
+            "stage": row["stage"],
+        }
+        for row in rows
+    ]
 
 
 @router.get("/api/jobs/downloadable")

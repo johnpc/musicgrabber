@@ -9,7 +9,28 @@
 const RELEASE_NOTES = {
     "4.5.0": {
         title: "What's New in v4.5.0",
-        sections: []
+        sections: [
+            {
+                heading: "Albums from your Usenet indexers",
+                items: [
+                    "Got Prowlarr and SABnzbd? Switch Prowlarr on under Search Sources, fill both in under Connections, and album downloads ask your Usenet indexers first. Each release is labelled CD, WEB or Vinyl, and CD-quality FLAC gets first go.",
+                    "MusicGrabber moves the tracks it needs out of SABnzbd's folder and never deletes anything in there. The artwork, the nfo and the bonus disc nobody ordered stay put for you.",
+                    "Old posts often get taken down. When one does, the next release is tried, and after three your other sources take over.",
+                ]
+            },
+            {
+                heading: "No more staring at an empty Queue",
+                items: [
+                    "While a whole album is still downloading, the Queue says so at the top, percentage and all, so you can tell it's working rather than sulking.",
+                ]
+            },
+            {
+                heading: "Small fixes",
+                items: [
+                    "Album folders named with the year? Monochrome recognises whole albums again, instead of hunting for every track separately.",
+                ]
+            },
+        ]
     },
     "4.4.1": {
         title: "What's New in v4.4.1",

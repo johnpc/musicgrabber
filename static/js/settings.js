@@ -147,6 +147,7 @@
             'source_jiosaavn_enabled': 'settingSourceJiosaavn',
             'source_soulseek_enabled': 'settingSourceSoulseek',
             'source_monochrome_enabled': 'settingSourceMonochrome',
+            'source_prowlarr_enabled': 'settingSourceProwlarr',
             'source_offline_fallback': 'settingSourceOfflineFallback',
             'youtube_requested_video_fallback': 'settingYoutubeRequestedVideoFallback',
             'source_health_checks_enabled': 'settingSourceHealthChecks',
@@ -158,6 +159,11 @@
             'slskd_pass': 'settingSlskdPass',
             'slskd_downloads_path': 'settingSlskdDownloads',
             'slskd_move_completed': 'settingSlskdMoveCompleted',
+            'prowlarr_url': 'settingProwlarrUrl',
+            'prowlarr_api_key': 'settingProwlarrApiKey',
+            'sabnzbd_url': 'settingSabnzbdUrl',
+            'sabnzbd_api_key': 'settingSabnzbdApiKey',
+            'sabnzbd_downloads_path': 'settingSabnzbdDownloads',
             'navidrome_url': 'settingNavidromeUrl',
             'navidrome_user': 'settingNavidromeUser',
             'navidrome_pass': 'settingNavidromePass',
@@ -1060,6 +1066,8 @@
                 'youtube-cookies': { btn: 'testYoutubeCookiesBtn', result: 'youtubeCookiesTestResult', label: 'Test Cookies' },
                 'spotify-cookies': { btn: 'testSpotifyCookiesBtn', result: 'spotifyCookiesTestResult', label: 'Test Cookies' },
                 'apprise': { btn: 'testAppriseBtn', result: 'appriseTestResult', label: 'Test Apprise' },
+                'prowlarr': { btn: 'testProwlarrBtn', result: 'prowlarrTestResult', label: 'Test Prowlarr' },
+                'sabnzbd': { btn: 'testSabnzbdBtn', result: 'sabnzbdTestResult', label: 'Test SABnzbd' },
                 'email': { btn: 'testEmailBtn', result: 'emailTestResult', label: 'Send Test Email' },
             };
             const ids = idMap[service] || { btn: `test${service.charAt(0).toUpperCase() + service.slice(1)}Btn`, result: `${service}TestResult`, label: 'Test Connection' };
@@ -1085,6 +1093,17 @@
                     username: document.getElementById('settingSlskdUser').value.trim(),
                     password: document.getElementById('settingSlskdPass').value.trim(),
                     downloads_path: document.getElementById('settingSlskdDownloads').value.trim()
+                };
+            } else if (service === 'prowlarr') {
+                body = {
+                    url: document.getElementById('settingProwlarrUrl').value.trim(),
+                    api_key: document.getElementById('settingProwlarrApiKey').value.trim()
+                };
+            } else if (service === 'sabnzbd') {
+                body = {
+                    url: document.getElementById('settingSabnzbdUrl').value.trim(),
+                    api_key: document.getElementById('settingSabnzbdApiKey').value.trim(),
+                    downloads_path: document.getElementById('settingSabnzbdDownloads').value.trim()
                 };
             } else if (service === 'navidrome') {
                 body = {
@@ -1269,6 +1288,8 @@
         // Settings event listeners
         document.getElementById('saveSettingsBtn').addEventListener('click', saveSettings);
         document.getElementById('testSlskdBtn').addEventListener('click', () => testConnection('slskd'));
+        document.getElementById('testProwlarrBtn').addEventListener('click', () => testConnection('prowlarr'));
+        document.getElementById('testSabnzbdBtn').addEventListener('click', () => testConnection('sabnzbd'));
         document.getElementById('testNavidromeBtn').addEventListener('click', () => testConnection('navidrome'));
         document.getElementById('testJellyfinBtn').addEventListener('click', () => testConnection('jellyfin'));
         document.getElementById('testPlexBtn').addEventListener('click', () => testConnection('plex'));

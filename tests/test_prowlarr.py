@@ -1,0 +1,480 @@
+"""
+Prowlarr and SABnzbd: whole albums from Usenet.
+
+Fast, no-network tests. Prowlarr and SABnzbd are stood in for, and releases
+are folders under tmp_path. The release names are real ones, from a search for
+George Michael's Faith on 2026-10-22, because scene naming is the whole game.
+"""
+
+import errno
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from toolkit import prowlarr as prowlarr_client  # noqa: E402
+from toolkit import sabnzbd  # noqa: E402
+from toolkit.release_files import _title_from_filename, audio_files, match_tracklist  # noqa: E402
+from sources import prowlarr  # noqa: E402
+
+FLAC = [{"id": 3000}, {"id": 3040}]
+MP3 = [{"id": 3000}, {"id": 3010}]
+
+
+def _release(title, categories=FLAC, indexer="omgwtfnzbs.org", indexer_id=12, guid=None):
+    return {
+        "title": title, "categories": categories, "indexer": indexer,
+        "indexerId": indexer_id, "guid": guid or f"guid:{title}", "protocol": "usenet",
+    }
+
+
+FAITH = [
+    _release("George_Michael-Faith-LP-32BIT-WAVPACK-2010-REETKEVER"),
+    _release("George Michael-Faith-2026,CD,FLAC", indexer="NzbPlanet", indexer_id=1),
+    _release("George_Michael-Faith-(651119_6)-VINYL-FLAC-1987-WRE"),
+    _release("George_Michael-True_Faith-WEB-2011-gnvr", categories=MP3),
+    _release("George_Michael-Faith-(EPC_460000_2)-CD-FLAC-1987-YARD"),
+    _release("George_Michael-Faith-(Remastered)-2CD-2010-C4", categories=MP3),
+    _release("George_Michael-Faith-1987-DNR", categories=MP3),
+    _release("George Michael - Faith Remastered 2CD FLAC 2010 PERFECT"),
+    _release("George_Michael-Faith-WEB-1987-ENTiTLED_iNT", categories=MP3),
+]
+
+
+# --- Reading release names ---
+
+def test_releases_are_tried_cd_flac_first_and_vinyl_last():
+    ranked = prowlarr_client.rank_releases(FAITH, "George Michael", "Faith")
+
+    assert [r["title"] for r in ranked] == [
+        # The plain album in CD FLAC, in Prowlarr's own order...
+        "George Michael-Faith-2026,CD,FLAC",
+        "George_Michael-Faith-(EPC_460000_2)-CD-FLAC-1987-YARD",
+        # ...then its special editions, then MP3, and vinyl after everything.
+        "George Michael - Faith Remastered 2CD FLAC 2010 PERFECT",
+        "George_Michael-Faith-1987-DNR",
+        "George_Michael-Faith-WEB-1987-ENTiTLED_iNT",
+        "George_Michael-Faith-(Remastered)-2CD-2010-C4",
+        "George_Michael-Faith-LP-32BIT-WAVPACK-2010-REETKEVER",
+        "George_Michael-Faith-(651119_6)-VINYL-FLAC-1987-WRE",
+    ]
+
+
+def test_another_song_with_the_album_in_its_name_is_not_the_album():
+    assert prowlarr_client.describe_release(FAITH[3], "George Michael", "Faith") is None
+    assert prowlarr_client.describe_release(_release("George_Michael-Faithful-CD-FLAC-1990-X"), "George Michael", "Faith") is None
+
+
+def test_another_artist_is_not_the_album():
+    assert prowlarr_client.describe_release(_release("Faith_No_More-Faith-CD-FLAC-1990-X"), "George Michael", "Faith") is None
+
+
+@pytest.mark.parametrize("title,label", [
+    ("George_Michael-Faith-(EPC_460000_2)-CD-FLAC-1987-YARD", "CD FLAC"),
+    ("George Michael-Faith-2026,CD,FLAC", "CD FLAC"),
+    ("George_Michael-Faith-WEB-FLAC-24BIT-2021-X", "WEB FLAC 24-bit"),
+    ("George_Michael-Faith-LP-32BIT-WAVPACK-2010-REETKEVER", "Vinyl WavPack 32-bit"),
+    ("George_Michael-Faith-(651119_6)-VINYL-FLAC-1987-WRE", "Vinyl FLAC"),
+])
+def test_every_release_says_whether_it_is_cd_web_or_vinyl(title, label):
+    assert prowlarr_client.describe_release(_release(title), "George Michael", "Faith")["label"] == label
+
+
+def test_untagged_posts_are_cd_by_convention():
+    described = prowlarr_client.describe_release(FAITH[6], "George Michael", "Faith")
+    assert (described["source"], described["format"]) == ("CD", "MP3")
+
+
+@pytest.mark.parametrize("title", [
+    "George_Michael-Faith-Live-CD-FLAC-1988-X",
+    "George_Michael-Faith-Remixes-WEB-2011-X",
+    "George_Michael-Faith-Instrumentals-WEB-2011-X",
+    "George_Michael-Faith-5.1-DTS-1987-X",
+    "George_Michael-Faith-6_Channels-SACD-1987-X",
+    "George_Michael-Faith-CD-FLAC-IMAGE-1987-X",
+])
+def test_live_remixed_surround_and_image_releases_are_left_out(title):
+    assert prowlarr_client.describe_release(_release(title), "George Michael", "Faith") is None
+
+
+def test_a_live_album_may_be_live():
+    assert prowlarr_client.describe_release(
+        _release("Queen-Live_Killers-CD-FLAC-1979-X"), "Queen", "Live Killers",
+    ) is not None
+
+
+def test_names_match_whatever_the_poster_did_with_the_and_ampersands():
+    assert prowlarr_client.describe_release(_release("Prodigy-Dig_Your_Own_Hole-CD-FLAC-1997-X"), "The Prodigy", "Dig Your Own Hole")
+    assert prowlarr_client.describe_release(_release("Simon_and_Garfunkel-Bookends-CD-FLAC-1968-X"), "Simon & Garfunkel", "Bookends")
+    assert prowlarr_client.describe_release(_release("George Michael - 1987 - Faith [FLAC]"), "George Michael", "Faith")
+
+
+def test_torrents_are_left_out_until_there_is_a_client_for_them(monkeypatch):
+    class Response:
+        def json(self):
+            return [FAITH[1], {**FAITH[4], "protocol": "torrent"}]
+    monkeypatch.setattr(prowlarr_client, "_request", lambda *a, **k: Response())
+    assert [r["title"] for r in prowlarr_client.search_releases("George Michael Faith")] == [FAITH[1]["title"]]
+
+
+# --- What is in a release ---
+
+def _track(title, n=None, disc=None, lossless=True, path=None):
+    return {"path": Path(path or f"/r/{n or 0:02}-{title}.flac"), "title": title, "track": n,
+            "disc": disc, "lossless": lossless, "seconds": 200, "quality": "FLAC 16/44.1", "album": "", "year": ""}
+
+
+def test_each_title_gets_its_file_and_a_remix_never_stands_in_for_the_original():
+    tracks = [_track("Hard Day (Shep Pettibone Mix)", 3, disc=2), _track("Faith", 1), _track("Hard Day", 5)]
+    picks = match_tracklist(tracks, ["Faith", "Hard Day", "Hard Day (Shep Pettibone remix)"])
+
+    assert {i: t["title"] for i, (t, _c) in picks.items()} == {
+        0: "Faith", 1: "Hard Day", 2: "Hard Day (Shep Pettibone Mix)",
+    }
+
+
+def test_three_interludes_go_by_position():
+    tracks = [_track("Interlude", n, path=f"/r/{n:02}.flac") for n in (2, 4, 6)] + \
+             [_track(t, n) for n, t in ((1, "One"), (3, "Three"), (5, "Five"))]
+    picks = match_tracklist(tracks, ["One", "Interlude", "Three", "Interlude", "Five", "Interlude"])
+
+    assert [picks[i][0]["track"] for i in range(6)] == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_release_carrying_both_takes_the_flac_and_drops_lossy_stragglers():
+    tracks = [_track("One", 1, lossless=False, path="/r/mp3/01.mp3"), _track("One", 1, path="/r/flac/01.flac"),
+              _track("Two", 2, lossless=False, path="/r/mp3/02.mp3")]
+    picks = match_tracklist(tracks, ["One", "Two"])
+
+    assert {i: str(t["path"]) for i, (t, _c) in picks.items()} == {0: "/r/flac/01.flac"}
+
+
+@pytest.mark.parametrize("name,title", [
+    ("01-george_michael-faith.flac", "faith"),
+    ("01 - Faith.flac", "faith"),
+    ("George Michael - 01 - Father Figure.flac", "father figure"),
+])
+def test_untagged_files_are_named_from_their_filenames(name, title):
+    assert _title_from_filename(Path(name), "George Michael") == title
+
+
+def test_only_audio_is_considered_and_symlinks_never(tmp_path):
+    release = tmp_path / "Release"
+    (release / "CD1").mkdir(parents=True)
+    for name in ("CD1/01-one.flac", "02-two.mp3", "release.nfo", "release.sfv", "folder.jpg", "setup.exe"):
+        (release / name).write_bytes(b"x")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "secret.flac").write_bytes(b"x")
+    (release / "sneaky.flac").symlink_to(outside / "secret.flac")
+    (release / "CD2").symlink_to(outside)
+
+    assert [p.relative_to(release).as_posix() for p in audio_files(release)] == ["02-two.mp3", "CD1/01-one.flac"]
+
+
+# --- SABnzbd ---
+
+def test_a_failed_job_never_carries_the_stage_log():
+    """SABnzbd writes the indexer's API key into it."""
+    job = sabnzbd._from_history({
+        "nzo_id": "SABnzbd_nzo_1", "name": "X", "status": "Failed",
+        "fail_message": "Aborted, cannot be completed", "stage_log": [{"actions": ["apikey=secret"]}],
+        "storage": "/complete/X",
+    })
+    assert (job.state, job.fail_message, job.storage) == ("failed", "Aborted, cannot be completed", "")
+    assert "secret" not in repr(job)
+
+
+def test_job_names_match_however_sabnzbd_spaced_them():
+    assert sabnzbd.same_name("George Michael - Faith Remastered 2CD FLAC 2010 PERFECT",
+                             "George_Michael_-_Faith_Remastered_2CD_FLAC_2010_PERFECT")
+
+
+# --- The attempt loop, with Prowlarr and SABnzbd stood in for ---
+
+TITLES = ["One", "Two", "Three", "Four"]
+
+
+@pytest.fixture
+def usenet(monkeypatch, tmp_path):
+    """A fake Prowlarr and SABnzbd. Grabs land as completed jobs whose folders
+    hold whichever tracks the test says that release has."""
+    root = tmp_path / "complete"
+    root.mkdir()
+    state = {"releases": [], "jobs": [], "grabbed": [], "contents": {}, "refuse": set(), "fail": set()}
+
+    monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: True)
+    monkeypatch.setattr(prowlarr.sabnzbd, "sabnzbd_configured", lambda: True)
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+    monkeypatch.setattr(prowlarr, "search_releases", lambda query: state["releases"])
+    monkeypatch.setattr(prowlarr, "PROWLARR_POLL_SECONDS", 0)
+    monkeypatch.setattr(prowlarr, "_claimed", set())
+
+    def grab(release):
+        import httpx
+        if release["indexerId"] in state["refuse"]:
+            raise httpx.HTTPStatusError("429", request=None, response=httpx.Response(429))
+        state["grabbed"].append(release["title"])
+        n = len(state["jobs"])
+        folder = root / f"{release['title']}.{n}"
+        folder.mkdir()
+        for title in state["contents"].get(release["title"], []):
+            (folder / f"{title}.flac").write_bytes(b"x")
+        failed = release["title"] in state["fail"]
+        state["jobs"].append(sabnzbd.SabJob(
+            nzo_id=f"nzo_{n}", name=release["title"], state="failed" if failed else "completed",
+            storage="" if failed else str(folder), fail_message="Aborted, cannot be completed" if failed else "",
+        ))
+
+    monkeypatch.setattr(prowlarr, "grab", grab)
+    monkeypatch.setattr(prowlarr.sabnzbd, "jobs_named",
+                        lambda title: [j for j in state["jobs"] if sabnzbd.same_name(j.name, title)])
+    monkeypatch.setattr(prowlarr.sabnzbd, "job",
+                        lambda nzo_id: next((j for j in state["jobs"] if j.nzo_id == nzo_id), None))
+    monkeypatch.setattr(prowlarr, "read_track", lambda path, artist="": {
+        **_track(path.stem, path=path), "lossless": True,
+    })
+    state["root"] = root
+    return state
+
+
+def _cd(title, indexer_id=12):
+    return _release(f"Artist-Album-{title}-CD-FLAC-2020-X", indexer_id=indexer_id)
+
+
+def test_a_complete_release_comes_back_as_tracks_in_the_completed_folder(usenet):
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+
+    results = prowlarr.fetch_album("Artist", "Album", TITLES)
+
+    assert sorted(results) == [0, 1, 2, 3]
+    assert results[0]["source"] == "prowlarr"
+    assert results[0]["source_url"].startswith("prowlarr://")
+    assert results[0]["channel"] == "omgwtfnzbs.org · CD FLAC"
+    assert prowlarr._release_path(results[0]["source_url"]).name == "One.flac"
+
+
+def test_three_tracks_of_four_is_the_wrong_release(usenet):
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES[:3]}
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES) == {}
+
+
+def test_a_missing_bonus_track_still_counts_as_the_album(usenet):
+    titles = [f"Track {n}" for n in range(1, 14)]
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: titles[:12]}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", titles)) == 12
+
+
+def test_three_failed_releases_and_the_album_moves_on(usenet):
+    usenet["releases"] = [_cd(t) for t in "ABCD"]
+    usenet["fail"] = {_cd(t)["title"] for t in "ABCD"}
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES) == {}
+    assert len(usenet["grabbed"]) == 3
+
+
+def test_alone_it_keeps_going_until_the_releases_run_out(usenet):
+    usenet["releases"] = [_cd(t) for t in "ABCD"]
+    usenet["fail"] = {_cd(t)["title"] for t in "ABC"}
+    usenet["contents"] = {_cd("D")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, alone=True)) == 4
+    assert len(usenet["grabbed"]) == 4
+
+
+def test_a_refused_grab_is_free_and_skips_that_indexers_other_releases(usenet):
+    usenet["releases"] = [_cd("A", indexer_id=1), _cd("B", indexer_id=1), _cd("C"), _cd("D"), _cd("E")]
+    usenet["refuse"] = {1}
+    usenet["fail"] = {_cd(t)["title"] for t in "CD"}
+    usenet["contents"] = {_cd("E")["title"]: TITLES}
+
+    # C and D are two attempts; A and B cost nothing, so E still gets the third.
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert usenet["grabbed"] == [_cd(t)["title"] for t in "CDE"]
+
+
+def test_after_a_failure_a_different_name_goes_next(usenet):
+    same = _cd("A")
+    usenet["releases"] = [same, {**same, "indexer": "NzbPlanet", "indexerId": 1, "guid": "other"}, _cd("B")]
+    usenet["fail"] = {same["title"]}
+    usenet["contents"] = {_cd("B")["title"]: TITLES}
+
+    prowlarr.fetch_album("Artist", "Album", TITLES)
+
+    assert usenet["grabbed"] == [same["title"], _cd("B")["title"]]
+
+
+def test_a_new_job_is_never_one_that_was_there_before_the_grab(usenet):
+    """The same release posted twice shares a name; attempt two must not
+    claim attempt one's failed job."""
+    usenet["jobs"].append(sabnzbd.SabJob(nzo_id="old", name=_cd("A")["title"], state="failed"))
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+
+
+def test_a_release_already_waiting_in_sabnzbd_is_picked_up_not_grabbed_again(usenet):
+    folder = usenet["root"] / "Artist-Album-A-CD-FLAC-2020-X"
+    folder.mkdir()
+    for title in TITLES:
+        (folder / f"{title}.flac").write_bytes(b"x")
+    usenet["jobs"].append(sabnzbd.SabJob(nzo_id="before_restart", name=_cd("A")["title"],
+                                         state="completed", storage=str(folder)))
+    usenet["releases"] = [_cd("A")]
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert usenet["grabbed"] == []
+
+
+def test_cancelling_stops_at_the_next_report(usenet):
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=lambda text: False) == {}
+    assert usenet["grabbed"] == []
+
+
+def test_without_settings_it_declines_politely(monkeypatch):
+    monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: False)
+    assert prowlarr.fetch_album("Artist", "Album", TITLES) == {}
+
+
+# --- Taking a track out of SABnzbd's folder ---
+
+def test_a_track_is_moved_into_staging(tmp_path, monkeypatch):
+    root = tmp_path / "complete"
+    (root / "Release").mkdir(parents=True)
+    (root / "Release" / "01.flac").write_bytes(b"flac bytes")
+    (root / "Release" / "release.nfo").write_bytes(b"nfo")
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+    dest = tmp_path / "staging" / "Track.flac"
+    dest.parent.mkdir()
+
+    prowlarr.download("prowlarr://Release/01.flac", dest)
+
+    assert dest.read_bytes() == b"flac bytes"
+    assert not (root / "Release" / "01.flac").exists()
+    assert (root / "Release" / "release.nfo").exists()  # never ours to touch
+
+
+def test_across_filesystems_the_copy_is_checked_before_the_original_goes(tmp_path, monkeypatch):
+    root = tmp_path / "complete"
+    (root / "Release").mkdir(parents=True)
+    source = root / "Release" / "01.flac"
+    source.write_bytes(b"flac bytes")
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+
+    def cross_device(a, b):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    monkeypatch.setattr(prowlarr.os, "replace", cross_device)
+    dest = tmp_path / "Track.flac"
+
+    monkeypatch.setattr(prowlarr, "verify_copy", lambda a, b: (False, "SHA-256 mismatch"))
+    with pytest.raises(Exception, match="failed its check"):
+        prowlarr.download("prowlarr://Release/01.flac", dest)
+    assert source.exists() and not dest.exists()
+
+    monkeypatch.setattr(prowlarr, "verify_copy", lambda a, b: (True, ""))
+    prowlarr.download("prowlarr://Release/01.flac", dest)
+    assert dest.read_bytes() == b"flac bytes" and not source.exists()
+
+
+@pytest.mark.parametrize("url", [
+    "prowlarr://../music/Albums/x.flac",
+    "prowlarr:///etc/passwd.flac",
+    "prowlarr://Release/release.nfo",
+    "prowlarr://Linked/01.flac",
+    "prowlarr://Release/missing.flac",
+])
+def test_only_audio_inside_the_completed_folder_can_be_taken(tmp_path, monkeypatch, url):
+    root = tmp_path / "complete"
+    (root / "Release").mkdir(parents=True)
+    (root / "Release" / "release.nfo").write_bytes(b"x")
+    library = tmp_path / "music" / "Albums"
+    library.mkdir(parents=True)
+    (library / "x.flac").write_bytes(b"precious")
+    (library / "01.flac").write_bytes(b"precious")
+    (root / "Linked").symlink_to(library)
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+
+    with pytest.raises(Exception):
+        prowlarr.download(url, tmp_path / "out.flac")
+    assert (library / "x.flac").read_bytes() == b"precious"
+    assert (library / "01.flac").read_bytes() == b"precious"
+
+
+def test_a_symlink_on_the_way_is_refused_even_one_pointing_back_inside(tmp_path, monkeypatch):
+    """The playlist editor's rule since v4.4.1: no symlink anywhere on the path,
+    not just none that leads somewhere else."""
+    root = tmp_path / "complete"
+    (root / "Release").mkdir(parents=True)
+    (root / "Release" / "01.flac").write_bytes(b"x")
+    (root / "Alias").symlink_to(root / "Release")
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+
+    with pytest.raises(Exception, match="not a track"):
+        prowlarr.download("prowlarr://Alias/01.flac", tmp_path / "out.flac")
+    assert (root / "Release" / "01.flac").exists()
+
+
+def test_sabnzbds_folder_is_found_at_its_own_path_or_under_the_setting(tmp_path, monkeypatch):
+    root = tmp_path / "complete"
+    (root / "music" / "Release").mkdir(parents=True)
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+
+    # Same mount on both sides.
+    assert prowlarr._local_folder(str(root / "music" / "Release")) == root / "music" / "Release"
+    # SABnzbd's own path, translated: category/release under the setting.
+    assert prowlarr._local_folder("/data/sab/complete/music/Release") == root / "music" / "Release"
+    # Nowhere MusicGrabber can see.
+    assert prowlarr._local_folder("/data/sab/complete/Missing") is None
+
+
+# --- Being visible while it works ---
+
+def test_the_queue_lists_albums_busy_before_their_tracks_have_jobs():
+    import sqlite3
+    from routes.common import _user_scope
+    from routes.jobs import _album_fetches
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE bulk_imports (id TEXT, status TEXT, stage TEXT, override_dir TEXT, user_id TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE bulk_import_tracks (import_id TEXT, line_num INTEGER, artist TEXT)")
+    conn.executemany("INSERT INTO bulk_imports VALUES (?, ?, ?, ?, ?, ?)", [
+        ("mine", "processing", "Usenet: downloading Faith, 93%", "/music/Albums/George Michael/Faith (1987)", "karl", "1"),
+        ("theirs", "processing", "Usenet: downloading Bleach, 10%", "/music/Albums/Nirvana/Bleach", "someone", "2"),
+        ("tracks-going", "processing", None, "/music/Albums/X/Y", "karl", "3"),
+        ("finished", "completed", "left behind", "/music/Albums/X/Z", "karl", "4"),
+    ])
+    conn.executemany("INSERT INTO bulk_import_tracks VALUES (?, ?, ?)", [
+        ("mine", 2, "George Michael"), ("mine", 1, "George Michael"), ("theirs", 1, "Nirvana"),
+    ])
+
+    frag, params = _user_scope("karl", False)
+    assert _album_fetches(conn, frag, params) == [{
+        "import_id": "mine", "artist": "George Michael", "album": "Faith (1987)",
+        "stage": "Usenet: downloading Faith, 93%",
+    }]
+
+
+def test_the_queue_keeps_polling_briskly_and_draws_the_notice_while_an_album_is_fetched():
+    from app_source import app_js_files
+
+    js = {path.name: path.read_text(encoding="utf-8") for path in app_js_files()}
+    queue = js["queue.js"]
+    assert "queueAlbumFetches.length > 0 ||" in queue
+    assert "queueAlbumFetches = data.album_fetches || [];" in queue
+    assert "renderQueueAlbumFetches();\n            renderJobs(allQueueJobs);" in queue
+    # Bulk Import and the album panel say the same thing in their own places.
+    assert "albumFetchNoticeHtml('The whole album', stage)" in js["bulk.js"]
+    assert "(data.stage || `Downloading: ${done}/${total} tracks…`)" in js["album-browser.js"]

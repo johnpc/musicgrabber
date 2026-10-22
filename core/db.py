@@ -370,6 +370,13 @@ def init_db():
             progress_at TIMESTAMP,
             -- How many times this import has been brought back from the dead.
             resume_count INTEGER DEFAULT 0,
+            -- What it is busy with before any track has a job to show for it,
+            -- such as a Usenet download of the whole album. NULL otherwise.
+            stage TEXT,
+            -- An album import's title as MusicBrainz has it. The folder name is
+            -- sanitised and may carry the year, which is no use for asking
+            -- an indexer for the album.
+            album_title TEXT,
             completed_at TIMESTAMP
         )
     """)

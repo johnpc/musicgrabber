@@ -207,6 +207,9 @@ def get_bulk_import_status(import_id: str, http_request: Request):
         "dupe_skipped": dupe_skipped_count,
         "rate_limited": import_row["rate_limited_until"] is not None,
         "error": import_row["error"],
+        # What it is busy with before any track has a job (a Usenet download of
+        # the whole album, say); None the rest of the time.
+        "stage": import_row["stage"],
         "tracks": tracks,
         "complete": all_done
     }

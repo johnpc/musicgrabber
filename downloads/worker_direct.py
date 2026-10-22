@@ -83,7 +83,10 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         # The bytes go to this job's own staging folder, never to the library path
         # itself, where a dropped stream would have truncated whatever was there.
         _update_job(job_id, progress_stage="Downloading audio")
-        source_ext = registered.download_ext if registered else ".mp3"
+        if registered and registered.download_ext_of:
+            source_ext = registered.download_ext_of(download_url)
+        else:
+            source_ext = registered.download_ext if registered else ".mp3"
         staging = _make_staging_dir(job_id, user_id=user_id)
         source_path = staging / f"{safe_title}{source_ext}"
 

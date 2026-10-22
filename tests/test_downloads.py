@@ -1289,6 +1289,17 @@ def test_download_missing_video_id_rejected(api, base_url):
     assert r.status_code in (400, 422), f"Expected 400/422, got {r.status_code}"
 
 
+def test_download_refuses_a_handle_into_a_download_clients_folder(api, base_url):
+    """Prowlarr's handles name files in SABnzbd's folder and only album imports
+    hand them out; a browser asking for one directly gets nothing."""
+    r = api.post(f"{base_url}/api/download", json={
+        "title": "Faith", "artist": "George Michael", "source": "prowlarr",
+        "source_url": "prowlarr://Some_Release/01-faith.flac", "video_id": "prowlarr_x",
+    }, timeout=10)
+    assert r.status_code == 400
+    assert "whole albums" in r.json()["detail"]
+
+
 def test_download_job_shape(api, base_url):
     """Every expected field should be present on a freshly queued job."""
     expected_keys = [

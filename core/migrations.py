@@ -428,6 +428,28 @@ def _v22_drop_orphaned_user_settings(conn):
     return f"removed {gone} setting(s) left behind by deleted users"
 
 
+# v23: an album import can now spend minutes downloading a whole release from
+# Usenet before a single track has a Queue card. stage says what it is doing in
+# the meantime, so nobody force-quits a job that is 93% of the way there.
+def _v23_bulk_import_stage(conn):
+    try:
+        conn.execute("ALTER TABLE bulk_imports ADD COLUMN stage TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already present (fresh DB built from the new schema)
+    return "bulk imports can say what they are doing"
+
+
+# v24: album lookups were handed the album folder's name, which with the
+# year-in-folder setting is "Faith (1987)": nothing on Deezer or Usenet is
+# called that. An album import now carries its own title.
+def _v24_bulk_import_album_title(conn):
+    try:
+        conn.execute("ALTER TABLE bulk_imports ADD COLUMN album_title TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already present (fresh DB built from the new schema)
+    return "album imports know what they are called"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -448,4 +470,6 @@ MIGRATIONS = (
     (20, _v20_drop_hifi_api_and_mp3phoenix),
     (21, _v21_drop_singles_or_albums_switch),
     (22, _v22_drop_orphaned_user_settings),
+    (23, _v23_bulk_import_stage),
+    (24, _v24_bulk_import_album_title),
 )

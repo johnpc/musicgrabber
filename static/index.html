@@ -831,6 +831,7 @@
             <div class="mode-panel" data-mode="queue">
                 <div id="queueLiveSummary" class="queue-live-summary" style="display:none;" role="status" aria-live="polite" aria-atomic="false"></div>
                 <div id="queueSearchStatus" class="queue-search-status" style="display:none;" role="status" aria-live="polite"></div>
+                <div id="queueAlbumFetches" class="results queue-album-fetches" style="display:none;" role="status" aria-live="polite"></div>
                 <div id="queueTab" class="results"></div>
                 <div id="queuePager" style="display:none;" class="downloadable-pager">
                     <button class="btn btn-ghost" id="queuePrevBtn" data-ui-click="changeQueuePagePrevious" disabled>&#8592; Prev</button>
@@ -949,6 +950,13 @@
                                 <span class="source-toggle-text">Monochrome <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Monochrome help"></i></span>
                                 <div class="toggle-switch">
                                     <input type="checkbox" id="settingSourceMonochrome">
+                                    <span class="toggle-slider"></span>
+                                </div>
+                            </label>
+                            <label class="source-toggle-item" title="Whole albums from your Usenet indexers, through Prowlarr and SABnzbd. Asked first whenever an album is downloaded; never part of the track search. Needs both set up under Connections.">
+                                <span class="source-toggle-text">Prowlarr (albums) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Prowlarr help"></i></span>
+                                <div class="toggle-switch">
+                                    <input type="checkbox" id="settingSourceProwlarr">
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
@@ -1496,6 +1504,47 @@
                     </label>
                     <button type="button" class="btn test-btn" id="testSlskdBtn">Test Connection</button>
                     <div id="slskdTestResult" class="test-result"></div>
+                </div>
+            </div>
+
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Prowlarr and SABnzbd (Usenet albums)</h3>
+                <div class="settings-warning">
+                    <strong>Whole albums only, and SABnzbd's completed folder must be mounted here.</strong>
+                    Turn on Prowlarr under Downloads, Search Sources. When an album is downloaded, Prowlarr searches your Usenet indexers first and sends the best release to SABnzbd; once SABnzbd has finished, each track is moved out of its folder and filed like any other download. MusicGrabber never deletes anything from SABnzbd, so the nfo, the artwork and any track the album did not need stay where they are for you to tidy.
+                </div>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingProwlarrUrl">Prowlarr URL</label>
+                        <input type="text" id="settingProwlarrUrl" placeholder="http://192.168.1.100:9696">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingProwlarrApiKey">Prowlarr API Key</label>
+                        <div class="password-field">
+                            <input type="password" id="settingProwlarrApiKey" placeholder="Settings, General, Security in Prowlarr">
+                            <button type="button" class="password-toggle" data-target="settingProwlarrApiKey">Show</button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testProwlarrBtn">Test Prowlarr</button>
+                    <div id="prowlarrTestResult" class="test-result"></div>
+                    <div class="settings-row">
+                        <label for="settingSabnzbdUrl">SABnzbd URL</label>
+                        <input type="text" id="settingSabnzbdUrl" placeholder="http://192.168.1.100:8080">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSabnzbdApiKey">SABnzbd API Key</label>
+                        <div class="password-field">
+                            <input type="password" id="settingSabnzbdApiKey" placeholder="Config, General, Security in SABnzbd">
+                            <button type="button" class="password-toggle" data-target="settingSabnzbdApiKey">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSabnzbdDownloads">Completed Folder</label>
+                        <input type="text" id="settingSabnzbdDownloads" placeholder="/mnt/downloads/complete">
+                        <span class="settings-hint-sm">SABnzbd's completed downloads folder, as MusicGrabber's container sees it. Easiest is to mount it at the same path SABnzbd uses, so its paths need no translating.</span>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testSabnzbdBtn">Test SABnzbd</button>
+                    <div id="sabnzbdTestResult" class="test-result"></div>
                 </div>
             </div>
 

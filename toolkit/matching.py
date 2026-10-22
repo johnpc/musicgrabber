@@ -237,6 +237,29 @@ def query_requests_variant(query: str) -> bool:
     return any(kw in q for kw in _HEAVY_VERSION_KEYWORDS)
 
 
+# How alike two track titles must be, once punctuation has failed to settle it.
+# High on purpose: inside one album's folder the right file is nearly always an
+# exact match, and a near miss is far more often a different song.
+ALBUM_TRACK_TITLE_FLOOR = 0.9
+
+
+def album_track_title_score(expected: str, found: str) -> float:
+    """How surely a file in an album's folder is this track; 0.0 when it plainly is not.
+
+    Exact once punctuation is gone, or very nearly the same and not a live or
+    remixed take standing in for the studio one. Shared by Soulseek's album
+    folders and Usenet releases, which pose the same question.
+    """
+    if not (expected and found):
+        return 0.0
+    if core_string(expected) == core_string(found):
+        return 1.0
+    if query_requests_variant(found) and not query_requests_variant(expected):
+        return 0.0
+    score = similarity(clean_title(expected), clean_title(found))
+    return score if score >= ALBUM_TRACK_TITLE_FLOOR else 0.0
+
+
 def split_path_segments(filename: str) -> list[str]:
     """Split a Soulseek/slskd filename on path separators and the YouTube
     pipe delimiter, drop empty segments, return raw segments (caller normalises)."""

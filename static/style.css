@@ -855,6 +855,11 @@ h1 {
     gap: var(--space-3);
 }
 
+/* Album imports busy before their tracks have cards, sat above the cards. */
+.queue-album-fetches {
+    margin-bottom: var(--space-3);
+}
+
 .search-duplicate-notice {
     display: flex;
     align-items: flex-start;

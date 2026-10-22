@@ -246,6 +246,7 @@ class SettingsUpdate(BaseModel):
     source_jiosaavn_enabled: Optional[bool] = None
     source_soulseek_enabled: Optional[bool] = None
     source_monochrome_enabled: Optional[bool] = None
+    source_prowlarr_enabled: Optional[bool] = None
     source_offline_fallback: Optional[bool] = None
     youtube_requested_video_fallback: Optional[bool] = None
     source_health_checks_enabled: Optional[bool] = None
@@ -258,6 +259,11 @@ class SettingsUpdate(BaseModel):
     slskd_pass: Optional[str] = None
     slskd_downloads_path: Optional[str] = None
     slskd_move_completed: Optional[bool] = None
+    prowlarr_url: Optional[str] = None
+    prowlarr_api_key: Optional[str] = None
+    sabnzbd_url: Optional[str] = None
+    sabnzbd_api_key: Optional[str] = None
+    sabnzbd_downloads_path: Optional[str] = None
     # Duplicate checking
     skip_dupes: Optional[bool] = None
     navidrome_dupe_check: Optional[bool] = None
@@ -338,6 +344,15 @@ class TestSlskdRequest(BaseModel):
     url: Optional[str] = None
     username: Optional[str] = None
     password: Optional[str] = None
+    downloads_path: Optional[str] = None
+
+class TestProwlarrRequest(BaseModel):
+    url: Optional[str] = None
+    api_key: Optional[str] = None
+
+class TestSabnzbdRequest(BaseModel):
+    url: Optional[str] = None
+    api_key: Optional[str] = None
     downloads_path: Optional[str] = None
 
 class TestNavidromeRequest(BaseModel):

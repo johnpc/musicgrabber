@@ -4,6 +4,24 @@
 
 The better things, arriving as advertised. First on the bench: Prowlarr.
 
+### Added
+- **Whole albums from Usenet, through Prowlarr and SABnzbd**: switch Prowlarr on under Search Sources, give it Prowlarr's and SABnzbd's addresses and keys under Connections, mount SABnzbd's completed folder, and every album download asks your Usenet indexers first: the Albums tab, album links in Bulk Import, and followed artists' new albums. Albums only; it never joins the track search.
+  - Release names are read properly. "George_Michael-True_Faith-WEB-2011" is not *Faith*, and nor is anything live, remixed, instrumental, in surround or a one-file image, unless the album's own title says so. Every release is labelled CD, WEB or Vinyl, and they are tried CD and WEB FLAC first, then 24-bit, then MP3, then vinyl rips last, the plain album before its deluxe editions.
+  - Prowlarr does the grab, so its history and stats stay honest, then MusicGrabber finds the job in SABnzbd by name and watches it. Two posts of the same release share a name, so a job that was already there before the grab is never mistaken for the new one.
+  - The finished folder, disc subfolders and all, is searched for audio, and each file is matched to the tracklist by its tags. If a quarter of the album is missing it is the wrong release, or the wrong edition, and counts as a failed attempt. A remix never stands in for the original, and identical titles go by position.
+  - Three failed releases (old posts get taken down; SABnzbd says so in seconds) and the album moves on to the other sources; with Prowlarr the only source on, every release gets its turn. An indexer refusing a grab costs nothing, and its other releases are skipped.
+  - Each track is moved out of SABnzbd's folder and filed like any other download. **Nothing is ever deleted from SABnzbd**: not a job, not a history entry, not the nfo or the sleeve scan or the bonus disc nobody asked for. A move across mounts is checked by size and SHA-256 before the original goes.
+  - A restart halfway through picks up the same SABnzbd job instead of grabbing the release again.
+  - Only an album import hands out a track's handle, and it names a file inside SABnzbd's completed folder or nothing: symlinks on the way are refused, even ones pointing back inside, and `/api/download` turns away anyone asking for one directly.
+  - Tested from a search to 11 of 11 tracks matched on George Michael's *Faith*: the original CD post had been taken down, so the 2010 remaster was next, 46 seconds from asking to matched.
+- **Albums say what they are doing before their tracks have cards**: a Usenet download can take minutes, during which the album had nothing to show in the Queue at all, which is exactly when people reach for the off switch. It now gets a line at the top of the Queue ("Usenet: downloading …, 45%", then unpacking, then matching), in the album panel it was started from, and above the waiting tracks in Bulk Import, and the Queue keeps refreshing briskly while it is there. Soulseek's half-minute whole-album search says so too.
+
+### Fixed
+- **Monochrome lost whole-album matching with the year in folder names**: album lookups were handed the album folder's name, so with "year in album folder" switched on, Monochrome asked Deezer for an album called "Faith (1987)". Deezer has no such album (zero results, checked), so every album download quietly fell back to finding its tracks one at a time, which is exactly how "Fin." off one RAYE album becomes "Fin." off the other. Soulseek's folder matching ignored the bracket and was fine. Album imports now carry the album's own MusicBrainz title (migration v24), and any import still in flight from before loses the year off its folder name instead.
+
+### Changed
+- **One title matcher for album folders and Usenet releases**: the per-track title match Soulseek's whole-album folders use moves into `toolkit/matching.py` as `album_track_title_score`, so a Usenet release is held to exactly the same rule: exact once punctuation is gone, or very nearly, and never a live or remixed take for the studio one.
+
 ## v4.4.1 (2026-10-22)
 
 The boxes are unpacked and the kettle is on. First job in the new place: sweeping up the small bugs the v4.4.0 code dive left in the corners. Then some locks went on the doors, the Queue learnt to reach past its newest 250 jobs, and Bulk Import started adding to your playlists instead of quietly replacing them.

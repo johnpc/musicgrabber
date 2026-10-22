@@ -596,6 +596,7 @@ def queue_album_download(
             album_release_mbid=release_mbid,
             album_total_tracks=len(tracks),
             album_year=album_year,
+            album_title=album_title,
         )
     except sqlite3.IntegrityError:
         # Someone else got there between our check above and this insert. The

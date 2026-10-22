@@ -14,6 +14,9 @@ services:
       - ./data:/data
       # Optional: slskd downloads directory for Soulseek integration
       - /mnt/music/downloads:/downloads
+      # Optional: SABnzbd's completed folder for Prowlarr album downloads. Mounted
+      # at the same path SABnzbd reports, so its paths need no translating.
+      - /mnt/goodies/Downloads/complete:/mnt/goodies/Downloads/complete
     environment:
       # Required paths
       - MUSIC_DIR=/music

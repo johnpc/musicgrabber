@@ -223,7 +223,7 @@
         // (still being searched) has nothing for renderJobs to draw, so it gets
         // a plain placeholder row instead; it swaps for the real card the moment
         // a job_id shows up on the next poll.
-        async function renderBulkImportJobList(importId, tracks) {
+        async function renderBulkImportJobList(importId, tracks, stage = null) {
             if (!bulkImportJobsContainer) return;
             if (!tracks || !tracks.length) {
                 bulkImportJobsContainer.innerHTML = '';
@@ -247,8 +247,12 @@
                 .map(t => jobsById.get(String(t.job_id)));
 
             const pendingLabels = { pending: 'Waiting to search…', searching: 'Searching…', cancelled: 'Cancelled' };
+            // Before any track is searched, the album as a whole may be on its way
+            // (a Usenet release downloading); say so once, above the waiting rows.
+            const stageHtml = stage ? albumFetchNoticeHtml('The whole album', stage) : '';
             const pendingHtml = pending.length ? `
                 <div class="bulk-import-pending-list">
+                    ${stageHtml}
                     ${pending.map(track => `
                         <div class="job-item bulk-import-pending-row">
                             <div class="job-status ${track.status === 'failed' ? 'failed' : 'queued'}"></div>
@@ -288,7 +292,7 @@
 
                     const data = await response.json();
                     showBulkImportProgress(data);
-                    renderBulkImportJobList(importId, data.tracks);
+                    renderBulkImportJobList(importId, data.tracks, data.stage);
 
                     // Stop polling when complete
                     if (data.complete) {
@@ -326,7 +330,7 @@
                 }
                 currentBulkImportId = storedId;
                 showBulkImportProgress(data);
-                renderBulkImportJobList(storedId, data.tracks);
+                renderBulkImportJobList(storedId, data.tracks, data.stage);
                 startBulkImportPolling(storedId);
             } catch {
                 // Transient; leave the stored id alone and try again next load.

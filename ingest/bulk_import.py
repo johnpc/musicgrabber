@@ -9,6 +9,7 @@ import sqlite3
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
@@ -314,6 +315,7 @@ def start_bulk_import_for_tracks(
     track_isrcs: Optional[list[str | None]] = None,
     original_youtube_video_ids: Optional[list[str | None]] = None,
     track_positions: Optional[list[dict | None]] = None,
+    album_title: Optional[str] = None,
 ) -> str:
     """Create a bulk import job from a list of (artist, title) tuples.
 
@@ -343,12 +345,12 @@ def start_bulk_import_for_tracks(
                (id, status, total_tracks, create_playlist, playlist_name, convert_audio,
                 watch_playlist_id, use_playlists_dir, watch_artist_id, user_id, preferred_sources,
                 override_dir, album_release_mbid, album_total_tracks, album_year, custom_subdir,
-                priority_source)
-               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                priority_source, album_title)
+               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (import_id, len(tracks), int(convert_audio), watch_playlist_id,
              int(use_playlists_dir), watch_artist_id, user_id, preferred_sources or "all",
              override_dir, album_release_mbid, album_total_tracks, album_year or None,
-             custom_subdir or None, _priority)
+             custom_subdir or None, _priority, album_title or None)
         )
 
         for line_num, (artist, song) in enumerate(tracks, 1):
@@ -421,6 +423,47 @@ def start_bulk_import_for_tracks(
     return import_id
 
 
+def _set_import_stage(import_id: str, stage: str | None) -> bool:
+    """Say what an import is doing, for the user, and whether to carry on.
+
+    Bumps the heartbeat too, so a Usenet download taking its time is not
+    mistaken for a dead worker. Returns False once the import is cancelled.
+    """
+    try:
+        with db_conn() as conn:
+            conn.execute(
+                "UPDATE bulk_imports SET stage = ?, progress_at = datetime('now') WHERE id = ?",
+                (stage, import_id),
+            )
+            row = conn.execute(
+                "SELECT cancel_requested FROM bulk_imports WHERE id = ?", (import_id,)
+            ).fetchone()
+            conn.commit()
+    except Exception as exc:
+        print(f"Bulk import {import_id}: could not record stage '{stage}': {exc}")
+        return True
+    return not (row and row[0])
+
+
+def _album_title_of(import_id: str, override_dir: str) -> str:
+    """The album's own title, as MusicBrainz has it.
+
+    Imports since v4.5.0 carry it. Older ones are read off the folder name,
+    which is the title sanitised for the filesystem, perhaps with "(1987)" on
+    the end from the year-in-folder setting or a Lidarr folder being reused.
+    The matchers shrug off the sanitising; the year has to go, or a Usenet
+    release called George_Michael-Faith-CD-FLAC-1987 is not "Faith (1987)".
+    """
+    try:
+        with db_conn() as conn:
+            row = conn.execute("SELECT album_title FROM bulk_imports WHERE id = ?", (import_id,)).fetchone()
+        if row and (row[0] or "").strip():
+            return row[0].strip()
+    except Exception as exc:
+        print(f"Bulk import {import_id}: could not read the album title, using the folder name: {exc}")
+    return re.sub(r"\s*\((?:19|20)\d\d[^)]*\)$", "", Path(override_dir).name).strip()
+
+
 def _resolve_album_up_front(
     import_id: str,
     override_dir: str,
@@ -433,27 +476,31 @@ def _resolve_album_up_front(
     free-text query to separate them. Matching the album as a whole settles that
     once, and spares us N chances of catching a provider mid-wobble.
 
-    Every source that can resolve an album (its resolve_album) is asked in
-    registry order. The first complete, lossless answer wins outright, which in
-    practice is one Soulseek peer's FLAC folder: the whole album as one rip.
-    Otherwise lossless beats lossy and more tracks beat fewer, so Monochrome's
-    pins (lossless, perhaps partial) come before a complete MP3 320 folder,
-    which is only taken when nothing lossless matched at all. A Soulseek folder
-    is all or nothing, so an album never ends up half one peer's rip and half
-    another's.
+    A source that downloads a whole release to answer (Prowlarr's fetch_album)
+    is asked first, so a Usenet copy of the album takes priority. Then every
+    source that can resolve an album (its resolve_album), in registry order.
+    The first complete, lossless answer wins outright: one Usenet release, or
+    one Soulseek peer's FLAC folder, the whole album as one rip. Otherwise
+    lossless beats lossy and more tracks beat fewer, so Monochrome's pins
+    (lossless, perhaps partial) come before a complete MP3 320 folder, which is
+    only taken when nothing lossless matched at all. A Soulseek folder is all or
+    nothing, so an album never ends up half one peer's rip and half another's.
+
+    Throughout, the import's stage says which of them is being asked, because
+    until this returns no track has a Queue card to show for itself, and a
+    Usenet download can take minutes.
 
     Returns {bulk_import_tracks.id: result} for whatever matched. Anything absent
     takes the ordinary per-track route, so a complete miss costs only the lookup.
     """
     # A strict source selection must apply before this shortcut as well as
     # during the ordinary search.
-    resolvers = [
+    in_play = [
         source for source in sources.SOURCES.values()
-        if source.resolve_album
-        and (allowed_sources is None or source.id in allowed_sources)
-        and source.enabled()
+        if (allowed_sources is None or source.id in allowed_sources) and source.enabled()
     ]
-    if not resolvers:
+    askers = [s for s in in_play if s.fetch_album] + [s for s in in_play if s.resolve_album and not s.fetch_album]
+    if not askers:
         return {}
 
     try:
@@ -469,31 +516,51 @@ def _resolve_album_up_front(
         return {}
 
     artist = next((r[1] for r in rows if (r[1] or "").strip()), "")
-    # The folder was named after the MusicBrainz release title, and the matcher
-    # strips punctuation anyway, so sanitisation does no harm on the way back out.
-    album_title = Path(override_dir).name
+    album_title = _album_title_of(import_id, override_dir)
     if not (artist and album_title):
         return {}
 
     titles = [r[2] or "" for r in rows]
 
+    cancelled = False
+
+    def report(stage: str) -> bool:
+        nonlocal cancelled
+        cancelled = cancelled or not _set_import_stage(import_id, stage)
+        return not cancelled
+
     best_rank = None
     resolved: dict[int, dict] = {}
-    for source in resolvers:
-        try:
-            found = source.resolve_album(artist, album_title, titles) or {}
-        except Exception as exc:
-            print(f"Bulk import {import_id}: {source.label} album resolution failed: {exc}")
-            continue
-        if not found:
-            continue
-        lossless = all(quality_tier_of_result(r) == TIER_LOSSLESS for r in found.values())
-        if lossless and len(found) == len(titles):
-            resolved = found
-            break  # one complete lossless rip; nobody else need be asked
-        rank = (lossless, len(found))
-        if best_rank is None or rank > best_rank:
-            best_rank, resolved = rank, found
+    try:
+        for source in askers:
+            if source.fetch_album:
+                # Alone means nothing else could fetch the album afterwards, so
+                # it may keep trying past its usual limit.
+                alone = len(in_play) == 1
+                ask = partial(source.fetch_album, alone=alone, progress=report)
+            else:
+                ask = source.resolve_album
+                report(f"Looking for the whole album on {source.label}")
+            if cancelled:
+                return {}
+            try:
+                found = ask(artist, album_title, titles) or {}
+            except Exception as exc:
+                print(f"Bulk import {import_id}: {source.label} album resolution failed: {exc}")
+                continue
+            if cancelled:
+                return {}
+            if not found:
+                continue
+            lossless = all(quality_tier_of_result(r) == TIER_LOSSLESS for r in found.values())
+            if lossless and len(found) == len(titles):
+                resolved = found
+                break  # one complete lossless rip; nobody else need be asked
+            rank = (lossless, len(found))
+            if best_rank is None or rank > best_rank:
+                best_rank, resolved = rank, found
+    finally:
+        _set_import_stage(import_id, None)
 
     return {rows[idx][0]: result for idx, result in resolved.items()}
 

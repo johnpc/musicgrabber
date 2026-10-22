@@ -28,6 +28,10 @@
         // Whole-queue status counts from the server, so the live summary keeps
         // telling the truth while a search has the visible list down to one card.
         let queueTotals = null;
+        // Album imports busy before any of their tracks has a card: a Usenet
+        // release downloading, say. Drawn above the cards so the Queue never
+        // looks idle while something is 93% of the way through.
+        let queueAlbumFetches = [];
         let queuePollInterval = null;
         let queueElapsedInterval = null;
         let queueLoadInFlight = false;
@@ -100,9 +104,9 @@
             if (currentTab !== 'queue' || queueMode !== 'queue') return;
             if (queuePollInterval) clearTimeout(queuePollInterval);
             const activeTotal = activeCountFromTotals();
-            const hasActiveJobs = activeTotal !== null
+            const hasActiveJobs = queueAlbumFetches.length > 0 || (activeTotal !== null
                 ? activeTotal > 0
-                : allQueueJobs.some(job => ['queued', 'downloading'].includes(job.status));
+                : allQueueJobs.some(job => ['queued', 'downloading'].includes(job.status)));
             // Stay snappy while work is moving, then back off when the queue is idle.
             const delay = hasActiveJobs ? 1500 : 5000;
             queuePollInterval = setTimeout(async () => {
@@ -148,6 +152,7 @@
                 if (isOutdated()) return;
                 allQueueJobs = data.jobs;
                 queueTotals = data.queue_totals || null;
+                queueAlbumFetches = data.album_fetches || [];
                 queueTotalMatches = data.total ?? data.jobs.length;
                 // The server clamps a page past the end (jobs cleared under us),
                 // and picks the page itself when it was asked to find a job.
@@ -274,6 +279,7 @@
         }
 
         function renderQueuePage() {
+            renderQueueAlbumFetches();
             renderJobs(allQueueJobs);
 
             const totalPages = Math.max(1, Math.ceil(queueTotalMatches / queuePageSize()));
@@ -292,6 +298,35 @@
             }
 
             renderQueueSearchStatus();
+        }
+
+        function renderQueueAlbumFetches() {
+            const el = document.getElementById('queueAlbumFetches');
+            if (!el) return;
+            // A search or a filter is about jobs, so these only join the plain view.
+            const fetches = queueSearchTerm || queueStatusFilter ? [] : queueAlbumFetches;
+            if (!fetches.length) {
+                el.style.display = 'none';
+                el.innerHTML = '';
+                return;
+            }
+            el.innerHTML = fetches.map(fetch => albumFetchNoticeHtml(
+                [fetch.artist, fetch.album].filter(Boolean).join(' - ') || 'An album', fetch.stage
+            )).join('');
+            el.style.display = '';
+        }
+
+        // One album import's "what I'm doing" line, shared with Bulk Import so
+        // the two say it the same way.
+        function albumFetchNoticeHtml(name, stage) {
+            return `
+                <div class="job-item album-fetch-notice">
+                    <div class="job-status downloading"></div>
+                    <div class="job-info">
+                        <div class="job-title">${escapeHtml(name)}</div>
+                        <div class="job-meta"><span class="job-status-label">${escapeHtml(stage || '')}</span></div>
+                    </div>
+                </div>`;
         }
 
         function renderQueueSearchStatus() {
@@ -428,6 +463,12 @@
                             <small>Try less of the title, or check the spelling. We all do it.</small>
                         </div>
                     `;
+                    return;
+                }
+                // An album on its way has its own notice above; "suspiciously
+                // quiet" underneath it would be a lie.
+                if (container === queueTab && queueAlbumFetches.length) {
+                    container.innerHTML = '';
                     return;
                 }
                 container.innerHTML = `

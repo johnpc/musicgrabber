@@ -7,6 +7,8 @@ import sys
 import threading
 from contextlib import contextmanager
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingest import acquisition
@@ -144,6 +146,8 @@ def _album_rows(monkeypatch, titles=("One", "Two")):
     """An album import's tracks, in an in-memory database."""
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE bulk_import_tracks (id INTEGER PRIMARY KEY, import_id TEXT, line_num INTEGER, artist TEXT, song TEXT)")
+    conn.execute("CREATE TABLE bulk_imports (id TEXT PRIMARY KEY, stage TEXT, album_title TEXT, progress_at TIMESTAMP, cancel_requested INTEGER DEFAULT 0)")
+    conn.execute("INSERT INTO bulk_imports (id) VALUES ('import-1')")
     conn.executemany(
         "INSERT INTO bulk_import_tracks (id, import_id, line_num, artist, song) VALUES (?, 'import-1', ?, 'Artist', ?)",
         [(100 + n, n, title) for n, title in enumerate(titles, 1)],
@@ -154,15 +158,16 @@ def _album_rows(monkeypatch, titles=("One", "Two")):
         yield conn
 
     monkeypatch.setattr(bulk_import, "db_conn", fake_db_conn)
+    return conn
 
 
-def _album_sources(monkeypatch, *, folder=None, monochrome=None):
-    """Stand in for both album resolvers, recording who was asked.
+def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, usenet_lossless=True):
+    """Stand in for every album resolver, recording who was asked.
 
     *folder* is what Soulseek's folder search finds, as (picks, lossless);
-    *monochrome* is what Monochrome pins. Core judges lossless from each
-    result's declared quality, so the picks carry the labels the real sources
-    put on them.
+    *monochrome* is what Monochrome pins; *usenet* is what Prowlarr's release
+    holds. Core judges lossless from each result's declared quality, so the
+    picks carry the labels the real sources put on them.
     """
     import dataclasses
     import sources
@@ -182,10 +187,19 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None):
         asked.append("monochrome")
         return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
+    def fake_usenet(artist, album, titles, *, alone=False, progress=None):
+        asked.append(("prowlarr", alone))
+        if progress is not None:
+            progress("Usenet: downloading Artist-Album-CD-FLAC, 40%")
+        quality = "FLAC 16/44.1" if usenet_lossless else "MP3 320kbps"
+        return {idx: {**pick, "quality": quality} for idx, pick in (usenet or {}).items()}
+
     monkeypatch.setitem(sources.SOURCES, "soulseek",
                         dataclasses.replace(sources.get("soulseek"), resolve_album=fake_folder))
     monkeypatch.setitem(sources.SOURCES, "monochrome",
                         dataclasses.replace(sources.get("monochrome"), resolve_album=fake_monochrome))
+    monkeypatch.setitem(sources.SOURCES, "prowlarr",
+                        dataclasses.replace(sources.get("prowlarr"), fetch_album=fake_usenet))
     monkeypatch.setattr(Source, "enabled", lambda self, user_id=None: True)
     return asked
 
@@ -206,7 +220,7 @@ def test_album_takes_a_complete_lossless_soulseek_folder_first(monkeypatch):
 
     assert {r["source"] for r in resolved.values()} == {"soulseek"}
     assert sorted(resolved) == [101, 102]
-    assert asked == ["soulseek"]
+    assert asked == [("prowlarr", False), "soulseek"]
 
 
 def test_album_prefers_monochrome_over_an_mp3_folder(monkeypatch):
@@ -238,6 +252,106 @@ def test_album_folder_search_honours_a_soulseek_exclusion(monkeypatch):
 
     assert asked == ["monochrome"]
     assert {r["source"] for r in resolved.values()} == {"monochrome"}
+
+
+def test_album_asks_usenet_first_and_a_complete_lossless_release_settles_it(monkeypatch):
+    _album_rows(monkeypatch)
+    asked = _album_sources(
+        monkeypatch, usenet=_picks("prowlarr"),
+        folder=(_picks("soulseek"), True), monochrome=_picks("monochrome"),
+    )
+
+    resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
+
+    assert {r["source"] for r in resolved.values()} == {"prowlarr"}
+    assert asked == [("prowlarr", False)]
+
+
+def test_an_mp3_release_still_gives_way_to_a_lossless_folder(monkeypatch):
+    """Usenet goes first, but the quality rule is the same for everyone."""
+    _album_rows(monkeypatch)
+    _album_sources(monkeypatch, usenet=_picks("prowlarr"), usenet_lossless=False,
+                   folder=(_picks("soulseek"), True))
+
+    resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
+
+    assert {r["source"] for r in resolved.values()} == {"soulseek"}
+
+
+def test_usenet_is_told_when_nothing_else_could_fetch_the_album(monkeypatch):
+    _album_rows(monkeypatch)
+    asked = _album_sources(monkeypatch, usenet={})
+
+    bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album", ["prowlarr"])
+
+    assert asked == [("prowlarr", True)]
+
+
+def test_the_import_says_what_it_is_doing_until_the_album_is_resolved(monkeypatch):
+    conn = _album_rows(monkeypatch)
+    _album_sources(monkeypatch, usenet={})
+    seen = []
+    real_set_stage = bulk_import._set_import_stage
+
+    def recording(import_id, stage):
+        seen.append(stage)
+        return real_set_stage(import_id, stage)
+    monkeypatch.setattr(bulk_import, "_set_import_stage", recording)
+
+    bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
+
+    assert "Usenet: downloading Artist-Album-CD-FLAC, 40%" in seen
+    assert "Looking for the whole album on Soulseek" in seen
+    # Cleared once the tracks are about to get jobs of their own.
+    assert seen[-1] is None
+    assert conn.execute("SELECT stage, progress_at IS NOT NULL FROM bulk_imports").fetchone() == (None, 1)
+
+
+@pytest.mark.parametrize("stored,folder", [
+    ("Faith", "/music/Albums/George Michael/Faith (1987)"),
+    # Imports from before v4.5.0 have only the folder: the year-in-folder
+    # setting's "(1987)", or a reused Lidarr folder's "(1987, CD)", comes off.
+    (None, "/music/Albums/George Michael/Faith (1987)"),
+    (None, "/music/Albums/George Michael/Faith (1987, CD)"),
+])
+def test_the_album_is_asked_for_by_its_title_not_its_folder_name(monkeypatch, stored, folder):
+    import dataclasses
+    import sources
+
+    conn = _album_rows(monkeypatch)
+    conn.execute("UPDATE bulk_imports SET album_title = ?", (stored,))
+    _album_sources(monkeypatch)
+    asked_for = []
+
+    def record(artist, album, titles, *, alone=False, progress=None):
+        asked_for.append(album)
+        return {}
+    monkeypatch.setitem(sources.SOURCES, "prowlarr",
+                        dataclasses.replace(sources.get("prowlarr"), fetch_album=record))
+
+    bulk_import._resolve_album_up_front("import-1", folder)
+
+    assert asked_for == ["Faith"]
+
+
+def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatch):
+    import dataclasses
+    import sources
+
+    conn = _album_rows(monkeypatch)
+    asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), True))
+    answers = []
+
+    def cancelled_mid_download(artist, album, titles, *, alone=False, progress=None):
+        conn.execute("UPDATE bulk_imports SET cancel_requested = 1")
+        answers.append(progress("Usenet: downloading, 93%"))
+        return {}
+    monkeypatch.setitem(sources.SOURCES, "prowlarr",
+                        dataclasses.replace(sources.get("prowlarr"), fetch_album=cancelled_mid_download))
+
+    assert bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album") == {}
+    assert answers == [False]  # told to stop
+    assert "soulseek" not in asked  # and nobody else is bothered
 
 
 def test_album_resolution_survives_a_source_that_falls_over(monkeypatch):

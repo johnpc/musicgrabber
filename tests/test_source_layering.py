@@ -140,6 +140,7 @@ def test_every_registered_source_keeps_the_contract():
 
     assert set(sources.SOURCES) == {
         "youtube", "soundcloud", "zvu4no", "freemp3cloud", "jiosaavn", "soulseek", "monochrome",
+        "prowlarr",
     }
     assert not sources.UNAVAILABLE
     for source in sources.SOURCES.values():
@@ -164,6 +165,7 @@ def test_undeclared_quality_still_ranks_in_the_long_standing_order():
     order = sorted(sources.SOURCES.values(), key=lambda s: s.unknown_quality_rank, reverse=True)
     assert [s.id for s in order] == [
         "freemp3cloud", "jiosaavn", "zvu4no", "soulseek", "soundcloud", "youtube", "monochrome",
+        "prowlarr",  # albums only, so it never has a search result to rank
     ]
 
 

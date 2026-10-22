@@ -363,11 +363,12 @@ def _enabled_sources(include_slow: bool = False) -> dict[str, Source]:
     """The registered sources currently switched on in settings.
 
     Sources too slow for the interactive all-sources search (Soulseek) only join
-    when *include_slow* says the caller can wait for them.
+    when *include_slow* says the caller can wait for them. Albums-only sources
+    (Prowlarr) never join: they have no tracks to offer.
     """
     return {
         source_id: source for source_id, source in sources.SOURCES.items()
-        if (include_slow or source.quick) and source.enabled()
+        if (include_slow or source.quick) and source.enabled() and not source.albums_only
     }
 
 
@@ -383,7 +384,7 @@ def search_source(source: str, query: str, limit: int,
     registered = sources.get(source)
     if registered is None:
         raise ValueError(f"Unknown search source: {source}")
-    if not registered.enabled():
+    if not registered.enabled() or registered.albums_only:
         return []
 
     # Fire MB duration lookup in parallel with the source search so it doesn't
@@ -729,6 +730,7 @@ def get_available_sources() -> list[dict]:
             "enabled": source.enabled(),
             "has_preview": source.preview is not None,
             "pipeline": source.pipeline,
+            "albums_only": source.albums_only,
         }
         for source in sources.SOURCES.values()
     ]
