@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.5.0 (DEV)
+
+The better things, arriving as advertised. First on the bench: Prowlarr.
+
 ## v4.4.1 (2026-10-22)
 
 The boxes are unpacked and the kettle is on. First job in the new place: sweeping up the small bugs the v4.4.0 code dive left in the corners. Then some locks went on the doors, the Queue learnt to reach past its newest 250 jobs, and Bulk Import started adding to your playlists instead of quietly replacing them.

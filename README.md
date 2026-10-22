@@ -1,5 +1,5 @@
 # Music Grabber
-**v4.4.1 (2026-10-22)**
+**v4.5.0 (DEV)**
 
 A self-hosted music acquisition service. Search YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome, and optional Soulseek, tap a result and it downloads the best quality audio straight into your music library. You'll have a choice to convert to a common format, or store as is.
 
