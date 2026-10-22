@@ -18,6 +18,13 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "Bulk Import knows your playlists",
+                items: [
+                    "Ticking Create M3U playlist now suggests the playlists you already have. Pick one to add the import to it, or type a new name, and a line underneath says which you're about to get.",
+                    "Adding to an existing playlist really adds now. It used to replace it with just the new tracks, which was not the plan.",
+                ]
+            },
+            {
                 heading: "A few locks fitted",
                 items: [
                     "The app now runs as user 1000 by default. If your NAS uses another account, set PUID and PGID to match; the README covers existing mounts and upgrades.",

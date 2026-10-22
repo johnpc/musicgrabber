@@ -27,6 +27,7 @@
                 const data = await resp.json();
                 _playlists = data.playlists || [];
                 _populatePlaylistSelector();
+                _populatePlaylistNameSuggestions();
                 const sel = document.getElementById('playlistSelectorInput');
                 if (sel && data.scan_state !== 'ready') {
                     const status = document.createElement('option');
@@ -66,6 +67,19 @@
             if (current && [...sel.options].some(o => o.value === current)) {
                 sel.value = current;
             }
+        }
+
+        // Bulk Import's playlist name box suggests the M3U files it can add to.
+        // Watched playlists stay out: their M3U is rebuilt from the source on every
+        // refresh, so anything added by hand would quietly drop off it again.
+        function _populatePlaylistNameSuggestions() {
+            const list = document.getElementById('playlistNameSuggestions');
+            if (!list) return;
+            list.replaceChildren(..._playlists.filter(pl => !pl.is_watched).map(pl => {
+                const opt = document.createElement('option');
+                opt.value = pl.name;
+                return opt;
+            }));
         }
 
         function getSelectedPlaylist() {

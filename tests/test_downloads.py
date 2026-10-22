@@ -1934,6 +1934,75 @@ def test_bulk_playlist_still_waits_for_tracks_in_flight(bulk_playlist_db, monkey
     assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Good.flac\n"
 
 
+def _on_disk(downloads, monkeypatch, tmp_path, *titles):
+    monkeypatch.setattr(
+        downloads, "check_duplicate",
+        lambda artist, title, user_id=None: tmp_path / f"{artist} - {title}.flac" if title in titles else None,
+    )
+    monkeypatch.setattr(downloads.time, "sleep", lambda _seconds: None)
+
+
+def test_bulk_playlist_named_after_an_existing_one_adds_to_it(bulk_playlist_db, monkeypatch):
+    """It used to replace it: the old tracks stayed in the folder and vanished
+    from the playlist. Pick a name from the dropdown and that is what you got."""
+    downloads, db, tmp_path = bulk_playlist_db
+    (tmp_path / "Mix.m3u").write_text(
+        "#EXTM3U\n#EXTINF:200,Old Band - Old Favourite\nOld Favourite.flac\nBand - Second.flac\n", encoding="utf-8")
+    _add_bulk_job(db, "j1", "Second", "completed")
+    _add_bulk_job(db, "j2", "New", "completed")
+    _on_disk(downloads, monkeypatch, tmp_path, "Second", "New")
+
+    downloads.create_bulk_playlist("imp-1", "Mix")
+
+    assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == (
+        "#EXTM3U\n#EXTINF:200,Old Band - Old Favourite\nOld Favourite.flac\n"
+        "Band - Second.flac\nBand - New.flac\n"
+    ), "old entries keep their place and their #EXTINF; the import follows, each track once"
+
+
+def test_bulk_playlist_still_comes_out_in_import_order(bulk_playlist_db, monkeypatch):
+    """Tracks are appended as they land, fastest first; the finished playlist
+    is in the order they were asked for, as it always was."""
+    downloads, db, tmp_path = bulk_playlist_db
+    (tmp_path / "Mix.m3u").write_text("#EXTM3U\nBand - Second.flac\nBand - First.flac\n", encoding="utf-8")
+    _add_bulk_job(db, "j1", "First", "completed")
+    _add_bulk_job(db, "j2", "Second", "completed")
+    _on_disk(downloads, monkeypatch, tmp_path, "First", "Second")
+
+    downloads.create_bulk_playlist("imp-1", "Mix")
+
+    assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - First.flac\nBand - Second.flac\n"
+
+
+def test_a_new_playlist_from_bulk_import_is_offered_to_the_next_one(bulk_playlist_db, monkeypatch):
+    """The playlist pickers cache the Playlists folder for minutes; the import
+    that made a playlist clears that, so the next import can choose it."""
+    downloads, db, tmp_path = bulk_playlist_db
+    from library.library_scans import snapshots
+    playlists = tmp_path / "Playlists"
+    monkeypatch.setattr(downloads, "get_playlists_dir", lambda user_id=None: playlists)
+    forgotten = []
+    monkeypatch.setattr(snapshots, "forget", forgotten.append)
+    _add_bulk_job(db, "j1", "Good", "completed")
+    _on_disk(downloads, monkeypatch, tmp_path, "Good")
+
+    downloads.create_bulk_playlist("imp-1", "Mix", use_playlists_dir=True, user_id="u1")
+
+    assert (playlists / "Mix.m3u").exists()
+    assert forgotten == [("playlists", "u1", str(playlists))]
+
+
+def test_bulk_playlist_added_to_a_latin1_playlist_stays_latin1(bulk_playlist_db, monkeypatch):
+    downloads, db, tmp_path = bulk_playlist_db
+    (tmp_path / "Mix.m3u").write_bytes("#EXTM3U\nCafé del Mar.flac\n".encode("cp1252"))
+    _add_bulk_job(db, "j1", "Good", "completed")
+    _on_disk(downloads, monkeypatch, tmp_path, "Good")
+
+    downloads.create_bulk_playlist("imp-1", "Mix")
+
+    assert (tmp_path / "Mix.m3u").read_bytes() == "#EXTM3U\nCafé del Mar.flac\nBand - Good.flac\n".encode("cp1252")
+
+
 # ---------------------------------------------------------------------------
 # Alternates go down the pipeline they belong to
 # ---------------------------------------------------------------------------

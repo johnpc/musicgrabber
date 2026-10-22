@@ -326,10 +326,14 @@
                     <input
                         type="text"
                         id="playlistNameInput"
-                        placeholder="Playlist name (e.g., My Mixtape 2026)"
+                        placeholder="Playlist name: pick one to add to it, or type a new one"
+                        list="playlistNameSuggestions"
+                        autocomplete="off"
                         style="display: none;"
                         class="bulk-playlist-name-input"
                     >
+                    <datalist id="playlistNameSuggestions"></datalist>
+                    <div id="playlistNameHint" class="bulk-services-note" style="display: none;"></div>
                     <label id="usePlaylistsDirRow" style="display: none;" class="bulk-playlists-dir-label">
                         <input type="checkbox" id="usePlaylistsDirCheckbox" class="bulk-checkbox">
                         <span>Save files to Playlists folder</span>

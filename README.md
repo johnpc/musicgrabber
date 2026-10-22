@@ -1191,7 +1191,7 @@ The app will:
 - Download up to two tracks from one import concurrently, subject to the global `MAX_CONCURRENT_DOWNLOADS` worker limit
 - Show success/failure summary
 - Offer **Cancel**, which lets up to two active files finish and cancels everything untouched without deleting Queue rows
-- Optionally create a playlist and route files into Playlists or a custom watched-playlist folder
+- Optionally create a playlist and route files into Playlists or a custom watched-playlist folder. The name box suggests the M3U files already in the Playlists folder: pick one and the import is added to the end of it, its existing tracks kept where they were, or type a new name for a new playlist. A line under the box says which it will be, warns when the name belongs to a watched playlist (whose M3U is rebuilt from its source on every refresh, so additions would not last), and points out when "Save files to Playlists folder" is off, since the playlist then goes to Singles instead
 
 Each track gets its own row as the import works through the list. Once a track has an actual download behind it, its row becomes the exact same job card the Queue tab shows, complete with Retry, Re-download, Report and Edit Tags, so a stubborn track can be sorted out without leaving the tab. A track still being searched shows a simple placeholder row until it reaches that point. Reloading the page or coming back later reconnects to a still-running import automatically rather than losing track of it.
 

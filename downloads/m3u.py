@@ -49,20 +49,62 @@ def write_m3u(m3u_path: Path, lines: list[str]) -> None:
     """
     data = ("\n".join(lines) + "\n").encode("utf-8")
     with m3u_lock(m3u_path):
-        fd, tmp = tempfile.mkstemp(dir=m3u_path.parent, prefix=f".{m3u_path.stem}.", suffix=".tmp")
+        _replace_m3u(m3u_path, data)
+
+
+def _replace_m3u(m3u_path: Path, data: bytes) -> None:
+    """The temp-file-and-rename half of write_m3u. The caller holds m3u_lock."""
+    fd, tmp = tempfile.mkstemp(dir=m3u_path.parent, prefix=f".{m3u_path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        set_file_permissions(Path(tmp))
+        os.replace(tmp, m3u_path)
+    except BaseException:
         try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            set_file_permissions(Path(tmp))
-            os.replace(tmp, m3u_path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def merge_into_m3u(m3u_path: Path, lines: list[str]) -> None:
+    """Write `lines` into an M3U, keeping whatever it already lists.
+
+    A bulk import named after an existing playlist adds to it. It used to
+    replace it, which left the old tracks in the folder and gone from the
+    playlist. What was there stays where it was, #EXTINF and all; the new
+    lines follow in the order given, each once. A brand-new playlist, or one
+    holding only this import's own tracks (appended as they landed), comes
+    out in import order exactly as before. Written back in the file's own
+    encoding, so a Latin-1 playlist stays one.
+    """
+    from library.playlist_files import encode_m3u, m3u_encoding, parse_m3u
+
+    incoming = list(dict.fromkeys(lines))
+    with m3u_lock(m3u_path):
+        try:
+            raw = m3u_path.read_bytes()
+        except FileNotFoundError:
+            _replace_m3u(m3u_path, ("\n".join(["#EXTM3U", *incoming]) + "\n").encode("utf-8"))
+            return
+        encoding = m3u_encoding(raw)
+        text = raw.decode(encoding, errors="surrogateescape")
+        header, entries, trailer = parse_m3u(text.encode("utf-8", errors="surrogateescape"))
+        wanted = set(incoming)
+        meta = {entry["line"]: entry["meta"] for entry in entries}
+        out = list(header) or ["#EXTM3U"]
+        for entry in entries:
+            if entry["line"] not in wanted:
+                out.extend(entry["meta"])
+                out.append(entry["line"])
+        for line in incoming:
+            out.extend(meta.get(line, []))
+            out.append(line)
+        out.extend(trailer)
+        _replace_m3u(m3u_path, encode_m3u("\n".join(out) + "\n", encoding))
 
 
 def _all_playlist_names_for_track(conn, artist: str, title: str) -> list[str]:
@@ -319,7 +361,12 @@ def create_bulk_playlist(
         m3u_path = m3u_dir / f"{safe_playlist}.m3u"
         if playlists_dir:
             playlists_dir.mkdir(parents=True, exist_ok=True)
-        write_m3u(m3u_path, ["#EXTM3U", *playlist_files])
+        merge_into_m3u(m3u_path, playlist_files)
+        if playlists_dir:
+            # The playlist pickers cache this folder's listing for minutes; a new
+            # playlist should be there to add to from the next import, not later.
+            from library.library_scans import snapshots
+            snapshots.forget(("playlists", user_id, str(playlists_dir)))
 
 
 def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playlists_dir: bool = False, sync_mode: str = "append", user_id: str | None = None, custom_subdir: str | None = None) -> Path | None:

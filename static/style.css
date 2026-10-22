@@ -3895,6 +3895,10 @@ h1 {
     color: var(--text-secondary);
 }
 
+.bulk-services-note.is-warning {
+    color: var(--warning, #f59e0b);
+}
+
 .bulk-textarea-wrap {
     position: relative;
 }

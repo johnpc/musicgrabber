@@ -80,6 +80,7 @@
                 if (usePlaylistsDirCheckboxCleared) usePlaylistsDirCheckboxCleared.checked = false;
                 const usePlaylistsDirRowCleared = document.getElementById('usePlaylistsDirRow');
                 if (usePlaylistsDirRowCleared) usePlaylistsDirRowCleared.style.display = 'none';
+                updatePlaylistNameHint();
                 updateLineCounter();
 
                 // Show initial progress
@@ -1185,6 +1186,7 @@
                     if (createPlaylistCheckbox.checked && data.playlist_name) {
                         playlistNameInput.value = data.playlist_name;
                         playlistNameInput.dataset.sourceUrl = url;
+                        updatePlaylistNameHint();
                     }
 
                     // For SoundCloud playlists, default source chips to SC only - the tracks
@@ -1345,5 +1347,43 @@
             }
             if (createPlaylistCheckbox.checked) {
                 playlistNameInput.focus();
+                // Fresh suggestions each time: the last import may have made a playlist.
+                loadPlaylists().then(updatePlaylistNameHint);
             }
+            updatePlaylistNameHint();
         });
+
+        // Typing an existing name adds to that playlist, which used to happen
+        // without a word. Say what a name will do before it does it. An exact
+        // match only: the file system is case-sensitive, so "rock mix" would be
+        // a new playlist beside "Rock Mix", not more of it.
+        function updatePlaylistNameHint() {
+            const hint = document.getElementById('playlistNameHint');
+            if (!hint) return;
+            const name = playlistNameInput.value.trim();
+            const existing = createPlaylistCheckbox.checked && name
+                ? _playlists.find(pl => pl.name === name)
+                : null;
+            if (!existing) {
+                hint.style.display = 'none';
+                hint.textContent = '';
+                hint.classList.remove('is-warning');
+                return;
+            }
+            const intoPlaylistsFolder = Boolean(serverConfig.playlists_subdir)
+                && document.getElementById('usePlaylistsDirCheckbox')?.checked;
+            let text;
+            if (existing.is_watched) {
+                text = `"${name}" is a watched playlist. Its M3U is rebuilt from the source on every refresh, so tracks added here would drop off it again.`;
+            } else if (intoPlaylistsFolder) {
+                text = `Adds these to your existing "${name}" playlist.`;
+            } else {
+                text = `Saves a separate "${name}" in Singles. Tick "Save files to Playlists folder" to add to the existing one.`;
+            }
+            hint.textContent = text;
+            hint.classList.toggle('is-warning', !!existing.is_watched);
+            hint.style.display = 'block';
+        }
+
+        playlistNameInput.addEventListener('input', updatePlaylistNameHint);
+        document.getElementById('usePlaylistsDirCheckbox')?.addEventListener('change', updatePlaylistNameHint);
