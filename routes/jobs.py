@@ -229,9 +229,22 @@ _SLIM_DROP_FIELDS = (
 )
 
 
+# The Queue tab's order: work in progress first (downloading, then queued),
+# then whichever status was asked to come first, then newest first. rowid
+# breaks ties, because a bulk import creates dozens of jobs in the same second
+# and a page boundary must not reshuffle them between one poll and the next.
+_QUEUE_ORDER = (
+    "CASE j.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 "
+    "ELSE CASE WHEN j.status = ? THEN 2 ELSE 3 END END, j.created_at DESC, j.rowid DESC"
+)
+QUEUE_MAX_PER_PAGE = 100
+
+
 @router.get("/api/jobs")
 def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None,
-             status: str | None = None, slim: bool = False, http_request: Request = None):
+             status: str | None = None, slim: bool = False,
+             page: int | None = None, per_page: int = 25, sort: str = "recent",
+             find: str | None = None, http_request: Request = None):
     """Get recent jobs.
 
     import_id scopes the result to one bulk import's tracks instead of the
@@ -252,6 +265,14 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
     slim=1 leaves out the columns the web UI never reads (see _SLIM_DROP_FIELDS).
     The Queue's background poll asks for it; the default response is unchanged
     for API clients.
+
+    page switches from "the newest `limit`" to one page of the whole history,
+    in the Queue tab's order (_QUEUE_ORDER, with `sort` naming the status to
+    put first, or "recent"). The response then also carries total, page,
+    per_page and pages; a page past the end comes back as the last one. find
+    asks for whichever page holds that job instead, and says whether it found
+    it, which is how a "later succeeded on retry" link reaches a job on a page
+    nobody has loaded.
     """
     user_id = http_request.state.user_id if http_request else None
     is_admin = http_request.state.is_admin if http_request else True
@@ -274,6 +295,7 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
         search_frag += " AND j.status = ?"
         search_params += (status,)
 
+    paging = {}
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         _scope_frag, _scope_params = _user_scope(user_id, is_admin)
@@ -285,6 +307,28 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
                     ORDER BY t.line_num ASC""",
                 (import_id, *_scope_params, *search_params)
             ).fetchall()
+        elif page is not None:
+            per_page = max(1, min(per_page, QUEUE_MAX_PER_PAGE))
+            where = f"{_scope_frag}{search_frag}"
+            params = (*_scope_params, *search_params)
+            total = conn.execute(f"SELECT COUNT(*) FROM jobs j WHERE {where}", params).fetchone()[0]
+            pages = max(1, -(-total // per_page))
+            found = None
+            if find:
+                ordered = [r[0] for r in conn.execute(
+                    f"SELECT j.id FROM jobs j WHERE {where} ORDER BY {_QUEUE_ORDER}", (*params, sort)
+                )]
+                found = find in ordered
+                if found:
+                    page = ordered.index(find) // per_page + 1
+            page = max(1, min(page, pages))
+            rows = conn.execute(
+                f"SELECT j.* FROM jobs j WHERE {where} ORDER BY {_QUEUE_ORDER} LIMIT ? OFFSET ?",
+                (*params, sort, per_page, (page - 1) * per_page)
+            ).fetchall()
+            paging = {"total": total, "page": page, "per_page": per_page, "pages": pages}
+            if find:
+                paging["found"] = found
         else:
             rows = conn.execute(
                 f"SELECT j.* FROM jobs j WHERE {_scope_frag}{search_frag} ORDER BY created_at DESC LIMIT ?",
@@ -362,7 +406,7 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
                 ).fetchall()
             }
 
-    return {"jobs": jobs, "queue_totals": totals}
+    return {"jobs": jobs, "queue_totals": totals, **paging}
 
 
 @router.get("/api/jobs/downloadable")

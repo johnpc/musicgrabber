@@ -3,11 +3,19 @@
 
         const expandedJobIds = new Set();
         const MAX_QUEUE_SIZE = 100;
-        const QUEUE_PAGE_SIZE = 10;
-        // How many jobs the Queue tab pulls down in one go, searching or not.
-        const QUEUE_SEARCH_LIMIT = 250;
+        // Cards take one line on a computer (style.css, from 1024px), so a page
+        // there can hold more of them without anybody reaching for the scroll wheel.
+        const QUEUE_PAGE_SIZE_PHONE = 10;
+        const QUEUE_PAGE_SIZE_DESKTOP = 25;
+        const queueDesktopQuery = window.matchMedia?.('(min-width: 1024px)');
         let queuePage = 1;
+        // Only the page on screen, already in the server's order. The rest of the
+        // history stays on the server until somebody pages to it.
         let allQueueJobs = [];
+        // How many jobs match the current search and filter, across all of it.
+        let queueTotalMatches = 0;
+        // A job a "later succeeded on retry" link asked for, until its page lands.
+        let queueJumpTarget = null;
         let queueHistorySortMode = 'recent';
         let queueSearchTerm = '';
         let queueSearchDebounce = null;
@@ -33,23 +41,27 @@
         }
 
         async function getQueueSize() {
-            // Server totals when we have them: counting the cached page of jobs
-            // undercounts the moment a search is on, or the queue outgrows the window.
-            const fromTotals = activeCountFromTotals();
-            if (fromTotals !== null) return fromTotals;
-            const jobs = allQueueJobs.length > 0 && !queueSearchTerm && !queueStatusFilter ? allQueueJobs : await (async () => {
+            // Server totals, always: the loaded jobs are one page, not the queue.
+            if (activeCountFromTotals() === null) {
                 try {
-                    const response = await apiFetch('/api/jobs?limit=250');
-                    if (!response.ok) return [];
-                    const data = await response.json();
-                    if (data.queue_totals) queueTotals = data.queue_totals;
-                    return data.jobs;
-                } catch { return []; }
-            })();
-            const retry = activeCountFromTotals();
-            if (retry !== null) return retry;
-            return jobs.filter(j => j.status === 'queued' || j.status === 'downloading').length;
+                    const response = await apiFetch('/api/jobs?page=1&per_page=1');
+                    if (response.ok) queueTotals = (await response.json()).queue_totals || null;
+                } catch {}
+            }
+            return activeCountFromTotals() ?? 0;
         }
+
+        function queuePageSize() {
+            return queueDesktopQuery?.matches ? QUEUE_PAGE_SIZE_DESKTOP : QUEUE_PAGE_SIZE_PHONE;
+        }
+
+        // Crossing the breakpoint changes the page size; keep the first job on
+        // screen on screen rather than jumping to whatever page N now means.
+        queueDesktopQuery?.addEventListener?.('change', (event) => {
+            const previousSize = event.matches ? QUEUE_PAGE_SIZE_PHONE : QUEUE_PAGE_SIZE_DESKTOP;
+            queuePage = Math.floor(((queuePage - 1) * previousSize) / queuePageSize()) + 1;
+            if (currentTab === 'queue' && queueMode === 'queue') loadJobs(false);
+        });
 
         function stopQueuePolling() {
             if (queuePollInterval) {
@@ -105,7 +117,13 @@
             queueLoadInFlight = true;
             const requestedTerm = queueSearchTerm;
             const requestedStatus = queueStatusFilter;
-            const isOutdated = () => requestedTerm !== queueSearchTerm || requestedStatus !== queueStatusFilter;
+            const requestedSort = queueHistorySortMode;
+            const requestedSize = queuePageSize();
+            let requestedPage = queuePage;
+            let requestedFind = queueJumpTarget;
+            const isOutdated = () => requestedTerm !== queueSearchTerm || requestedStatus !== queueStatusFilter
+                || requestedSort !== queueHistorySortMode || requestedSize !== queuePageSize()
+                || requestedPage !== queuePage || requestedFind !== queueJumpTarget;
             if (showLoading) {
                 queueTab.innerHTML = `
                     <div class="loading loading-with-copy" role="status">
@@ -116,9 +134,11 @@
             }
 
             try {
-                let url = `/api/jobs?limit=${QUEUE_SEARCH_LIMIT}`;
+                let url = `/api/jobs?page=${requestedPage}&per_page=${requestedSize}`
+                    + `&sort=${encodeURIComponent(requestedSort)}`;
                 if (requestedTerm) url += `&q=${encodeURIComponent(requestedTerm)}`;
                 if (requestedStatus) url += `&status=${encodeURIComponent(requestedStatus)}`;
+                if (requestedFind) url += `&find=${encodeURIComponent(requestedFind)}`;
                 // Background polls drop the columns this tab never reads.
                 if (!showLoading) url += '&slim=1';
                 const response = await apiFetch(url);
@@ -128,12 +148,25 @@
                 if (isOutdated()) return;
                 allQueueJobs = data.jobs;
                 queueTotals = data.queue_totals || null;
+                queueTotalMatches = data.total ?? data.jobs.length;
+                // The server clamps a page past the end (jobs cleared under us),
+                // and picks the page itself when it was asked to find a job.
+                queuePage = requestedPage = data.page || 1;
                 queueLastUpdatedAt = Date.now();
-                // Clamp page in case jobs were cleared
-                const totalPages = Math.max(1, Math.ceil(allQueueJobs.length / QUEUE_PAGE_SIZE));
-                if (queuePage > totalPages) queuePage = totalPages;
+                const jumpedTo = requestedFind;
+                if (jumpedTo) {
+                    queueJumpTarget = requestedFind = null;
+                    if (data.found) {
+                        expandedJobIds.add(jumpedTo);
+                    } else {
+                        showToast(requestedTerm || requestedStatus
+                            ? 'That entry is hidden by the current search or filter'
+                            : 'That entry is no longer in the queue history', true);
+                    }
+                }
                 renderQueueSummary();
                 renderQueuePage();
+                if (jumpedTo && data.found) highlightQueueJob(jumpedTo);
             } catch (error) {
                 if (showLoading && !isOutdated()) {
                     queueTab.innerHTML = `
@@ -241,20 +274,17 @@
         }
 
         function renderQueuePage() {
-            const displayJobs = getSortedQueueJobs();
-            const totalPages = Math.max(1, Math.ceil(displayJobs.length / QUEUE_PAGE_SIZE));
-            const start = (queuePage - 1) * QUEUE_PAGE_SIZE;
-            const pageJobs = displayJobs.slice(start, start + QUEUE_PAGE_SIZE);
-            renderJobs(pageJobs);
+            renderJobs(allQueueJobs);
 
+            const totalPages = Math.max(1, Math.ceil(queueTotalMatches / queuePageSize()));
             const pagerEl = document.getElementById('queuePager');
             const infoEl = document.getElementById('queuePagerInfo');
             const prevBtn = document.getElementById('queuePrevBtn');
             const nextBtn = document.getElementById('queueNextBtn');
-            if (allQueueJobs.length > 1) {
+            if (queueTotalMatches > 1) {
                 pagerEl.style.display = 'flex';
                 const noun = queueSearchTerm || queueStatusFilter ? 'matches' : 'jobs';
-                infoEl.textContent = `Page ${queuePage} of ${totalPages} (${allQueueJobs.length} ${noun})`;
+                infoEl.textContent = `Page ${queuePage} of ${totalPages} (${queueTotalMatches} ${noun})`;
                 prevBtn.disabled = queuePage <= 1;
                 nextBtn.disabled = queuePage >= totalPages;
             } else {
@@ -277,14 +307,10 @@
                 statusEl.innerHTML = '';
                 return;
             }
-            const count = allQueueJobs.length;
+            const count = queueTotalMatches;
             const term = escapeHtml(queueSearchTerm);
             if (!count) {
                 statusEl.innerHTML = `Nothing in the queue matches &ldquo;${term}&rdquo;.`;
-            } else if (count >= QUEUE_SEARCH_LIMIT) {
-                // Claiming "250 matches" when we stopped counting at 250 is the sort
-                // of small fib that gets found out.
-                statusEl.innerHTML = `First <strong>${QUEUE_SEARCH_LIMIT}</strong> matches for &ldquo;${term}&rdquo;. Add a word or two to narrow it down.`;
             } else {
                 statusEl.innerHTML = `<strong>${count}</strong> match${count === 1 ? '' : 'es'} for &ldquo;${term}&rdquo; across the whole queue.`;
             }
@@ -292,13 +318,11 @@
         }
 
         function queueFailedFilterStatus() {
-            const count = allQueueJobs.length;
+            const count = queueTotalMatches;
             const forTerm = queueSearchTerm ? ` matching &ldquo;${escapeHtml(queueSearchTerm)}&rdquo;` : '';
             let text;
             if (!count) {
                 text = `No failed downloads${forTerm}.`;
-            } else if (count >= QUEUE_SEARCH_LIMIT) {
-                text = `Showing the newest <strong>${QUEUE_SEARCH_LIMIT}</strong> failed downloads${forTerm}. Search to narrow it down.`;
             } else {
                 text = `<strong>${count}</strong> failed download${count === 1 ? '' : 's'}${forTerm} across your whole queue.`;
             }
@@ -325,28 +349,6 @@
             loadJobs(false);
         }
 
-        function getSortedQueueJobs() {
-            const isLive = job => ['queued', 'downloading'].includes(job.status);
-            const newestFirst = (left, right) => String(right.created_at || '').localeCompare(String(left.created_at || ''));
-            const liveJobs = allQueueJobs
-                .filter(isLive)
-                .sort((left, right) => {
-                    const statusOrder = (left.status === 'downloading' ? 0 : 1) - (right.status === 'downloading' ? 0 : 1);
-                    return statusOrder || newestFirst(left, right);
-                });
-            const historyJobs = allQueueJobs.filter(job => !isLive(job));
-
-            if (queueHistorySortMode === 'recent') {
-                return [...liveJobs, ...historyJobs];
-            }
-
-            return [
-                ...liveJobs,
-                ...historyJobs.filter(job => job.status === queueHistorySortMode),
-                ...historyJobs.filter(job => job.status !== queueHistorySortMode),
-            ];
-        }
-
         function qualityDetailRows(quality) {
             if (!quality) return '';
             const match = String(quality).match(/^(.*?)\s+\(from\s+(.+)\)$/i);
@@ -360,9 +362,11 @@
         }
 
         function changeQueuePage(delta) {
-            const totalPages = Math.max(1, Math.ceil(getSortedQueueJobs().length / QUEUE_PAGE_SIZE));
-            queuePage = Math.max(1, Math.min(totalPages, queuePage + delta));
-            renderQueuePage();
+            const totalPages = Math.max(1, Math.ceil(queueTotalMatches / queuePageSize()));
+            const next = Math.max(1, Math.min(totalPages, queuePage + delta));
+            if (next === queuePage) return;
+            queuePage = next;
+            loadJobs(false);
         }
 
         // Last rendered card per job id, per container: { html, el }.
@@ -645,14 +649,18 @@
         // the job that actually finished the download. Retries always land on a
         // new Queue row, so this may be on a different page or sorted elsewhere.
         function jumpToJob(jobId) {
-            const index = getSortedQueueJobs().findIndex(j => String(j.id) === String(jobId));
-            if (index === -1) {
-                showToast('That entry has dropped out of the loaded queue history', true);
+            if (!allQueueJobs.some(j => String(j.id) === String(jobId))) {
+                // Not on this page; the server knows which one it is on.
+                queueJumpTarget = String(jobId);
+                loadJobs(false);
                 return;
             }
-            queuePage = Math.floor(index / QUEUE_PAGE_SIZE) + 1;
             expandedJobIds.add(String(jobId));
             renderQueuePage();
+            highlightQueueJob(jobId);
+        }
+
+        function highlightQueueJob(jobId) {
             requestAnimationFrame(() => {
                 const el = queueTab.querySelector(`.job-item[data-job-id="${jobId}"]`);
                 if (!el) return;
@@ -1106,7 +1114,7 @@
                 queueHistorySortMode = queueHistorySort.value;
                 localStorage.setItem(userStorageKey('queueHistorySort'), queueHistorySortMode);
                 queuePage = 1;
-                renderQueuePage();
+                loadJobs(false);
             });
         }
 

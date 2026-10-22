@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.4.1",
         sections: [
             {
+                heading: "The whole Queue, not just the top of it",
+                items: [
+                    "The Queue now pages through your entire history, not just the newest 250 jobs. Next keeps going until you run out of jobs, and the sort covers all of them.",
+                    "A computer shows 25 jobs a page, now that the cards fit on one line. Phones keep 10.",
+                ]
+            },
+            {
                 heading: "A few locks fitted",
                 items: [
                     "The app now runs as user 1000 by default. If your NAS uses another account, set PUID and PGID to match; the README covers existing mounts and upgrades.",

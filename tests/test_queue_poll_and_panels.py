@@ -216,6 +216,47 @@ def test_slim_poll_drops_unread_columns_and_default_stays_complete(monkeypatch):
     assert slim_bytes < full_bytes * 0.85
 
 
+def test_queue_pages_reach_the_whole_history_in_the_queue_tabs_order(monkeypatch):
+    """The Queue used to hold the newest 250 and page them itself; everything
+    older was reachable only by search. Pages now come from the server."""
+    from routes import jobs as jobs_routes
+
+    conn = _realistic_jobs_db(rows=60)
+    ids = [r[0] for r in conn.execute("SELECT id FROM jobs ORDER BY rowid")]
+    created = dict(conn.execute("SELECT id, created_at FROM jobs"))
+    conn.execute("UPDATE jobs SET status = 'failed' WHERE id IN (?, ?)", (ids[3], ids[40]))
+    conn.execute("UPDATE jobs SET status = 'downloading' WHERE id = ?", (ids[10],))
+    conn.execute("UPDATE jobs SET status = 'queued' WHERE id = ?", (ids[20],))
+    conn.commit()
+    get = lambda **kw: _call_get_jobs(jobs_routes, monkeypatch, conn, **kw)
+
+    pages = [get(page=n, per_page=25) for n in (1, 2, 3)]
+    seen = [job["id"] for page in pages for job in page["jobs"]]
+    assert len(seen) == len(set(seen)) == 60, "every job exactly once, however many share a second"
+    assert seen[:2] == [ids[10], ids[20]], "work in progress first, downloading before queued"
+    history = [created[i] for i in seen[2:]]
+    assert history == sorted(history, reverse=True), "then newest first"
+    assert [(p["page"], p["total"], p["pages"]) for p in pages] == [(1, 60, 3), (2, 60, 3), (3, 60, 3)]
+    assert get(page=1, per_page=25)["jobs"][5]["id"] == seen[5], "the same page twice is the same page"
+
+    failed_first = [job["id"] for job in get(page=1, per_page=25, sort="failed")["jobs"]]
+    assert failed_first[:4] == [ids[10], ids[20], ids[40], ids[3]]
+
+    past_the_end = get(page=9, per_page=25)
+    assert past_the_end["page"] == 3 and len(past_the_end["jobs"]) == 10
+
+    found = get(page=1, per_page=25, find=seen[52])
+    assert found["found"] is True and found["page"] == 3
+    assert seen[52] in [job["id"] for job in found["jobs"]]
+    missing = get(page=2, per_page=25, find="not-a-job")
+    assert missing["found"] is False and missing["page"] == 2
+
+    assert get(page=1, per_page=5000)["per_page"] == jobs_routes.QUEUE_MAX_PER_PAGE
+    searched = get(page=1, per_page=5, q="Title 4")  # 4, then 40 to 49
+    assert (searched["total"], searched["pages"], len(searched["jobs"])) == (11, 3, 5)
+    assert searched["queue_totals"]["completed"] == 56, "the totals still cover the whole queue"
+
+
 def test_slim_still_runs_the_stat_check_before_dropping_final_path(tmp_path, monkeypatch):
     from routes import jobs as jobs_routes
 
