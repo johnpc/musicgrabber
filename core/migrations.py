@@ -462,6 +462,17 @@ def _v25_bulk_import_track_seconds(conn):
     return "album tracks know how long they are"
 
 
+# A compilation's tracks are each credited to their own artist, so the album's
+# artist (the DJ, or Various Artists) has to be kept separately to ask an
+# indexer for the album. NULL for imports queued before this.
+def _v26_bulk_import_album_artist(conn):
+    try:
+        conn.execute("ALTER TABLE bulk_imports ADD COLUMN album_artist TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already present (fresh DB built from the new schema)
+    return "album imports know whose album it is"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -485,4 +496,5 @@ MIGRATIONS = (
     (23, _v23_bulk_import_stage),
     (24, _v24_bulk_import_album_title),
     (25, _v25_bulk_import_track_seconds),
+    (26, _v26_bulk_import_album_artist),
 )

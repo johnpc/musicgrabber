@@ -36,6 +36,7 @@ import sources
 from search.engine import search_all_cached, log_ranked_results, quality_tier_of_result
 from core.settings import get_setting_int
 from core.utils import hash_track, spawn_daemon_thread
+from toolkit.matching import clean_artist, normalise_string
 
 # Limits concurrent downloads spawned by bulk imports to avoid overwhelming
 # YouTube with simultaneous requests and starving the DB connection pool.
@@ -316,6 +317,7 @@ def start_bulk_import_for_tracks(
     original_youtube_video_ids: Optional[list[str | None]] = None,
     track_positions: Optional[list[dict | None]] = None,
     album_title: Optional[str] = None,
+    album_artist: Optional[str] = None,
 ) -> str:
     """Create a bulk import job from a list of (artist, title) tuples.
 
@@ -347,12 +349,12 @@ def start_bulk_import_for_tracks(
                (id, status, total_tracks, create_playlist, playlist_name, convert_audio,
                 watch_playlist_id, use_playlists_dir, watch_artist_id, user_id, preferred_sources,
                 override_dir, album_release_mbid, album_total_tracks, album_year, custom_subdir,
-                priority_source, album_title)
-               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                priority_source, album_title, album_artist)
+               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (import_id, len(tracks), int(convert_audio), watch_playlist_id,
              int(use_playlists_dir), watch_artist_id, user_id, preferred_sources or "all",
              override_dir, album_release_mbid, album_total_tracks, album_year or None,
-             custom_subdir or None, _priority, album_title or None)
+             custom_subdir or None, _priority, album_title or None, album_artist or None)
         )
 
         for line_num, (artist, song) in enumerate(tracks, 1):
@@ -477,6 +479,33 @@ def _album_title_of(import_id: str, override_dir: str) -> str:
     return _album_title_from_folder(override_dir)
 
 
+def _album_artist_of(import_id: str) -> str:
+    """The album's own artist as MusicBrainz credits it, or "" for imports
+    queued before v4.5.0 kept it."""
+    try:
+        with db_conn() as conn:
+            row = conn.execute("SELECT album_artist FROM bulk_imports WHERE id = ?", (import_id,)).fetchone()
+        return (row[0] or "").strip() if row else ""
+    except Exception as exc:
+        print(f"Bulk import {import_id}: could not read the album artist: {exc}")
+        return ""
+
+
+def _tracks_by_others(album_artist: str, track_artists: list[str]) -> bool:
+    """True when most of an album's tracks are credited to somebody other than
+    the album's artist: a Various Artists compilation, or a DJ mix credited to
+    the DJ. Such albums are posted under VA or their title, not the artist.
+
+    Deliberately not MusicBrainz's "Compilation" type, which Queen's Greatest
+    Hits has too, and asking an indexer for "Greatest Hits" alone is hopeless.
+    """
+    own = normalise_string(clean_artist(album_artist))
+    if not own:
+        return False
+    others =sum(1 for name in track_artists if own not in normalise_string(name or ""))
+    return others * 2 > len(track_artists)
+
+
 def _resolve_album_up_front(
     import_id: str,
     override_dir: str,
@@ -533,6 +562,10 @@ def _resolve_album_up_front(
     album_title = _album_title_of(import_id, override_dir)
     if not (artist and album_title):
         return {}
+    # A whole release is found by the album's artist, which on a compilation is
+    # not the first track's. Imports from before it was kept make do.
+    album_artist = _album_artist_of(import_id) or artist
+    various = _tracks_by_others(album_artist, [r[1] for r in rows])
 
     titles = [r[2] or "" for r in rows]
     lengths = [r[3] for r in rows]
@@ -552,14 +585,15 @@ def _resolve_album_up_front(
                 # Alone means nothing else could fetch the album afterwards, so
                 # it may keep trying past its usual limit.
                 alone = len(in_play) == 1
-                ask = partial(source.fetch_album, lengths=lengths, alone=alone, progress=report)
+                ask = partial(source.fetch_album, album_artist, lengths=lengths, alone=alone,
+                              various=various, progress=report)
             else:
-                ask = source.resolve_album
+                ask = partial(source.resolve_album, artist)
                 report(f"Looking for the whole album on {source.label}")
             if cancelled:
                 return {}
             try:
-                found = ask(artist, album_title, titles) or {}
+                found = ask(album_title, titles) or {}
             except Exception as exc:
                 print(f"Bulk import {import_id}: {source.label} album resolution failed: {exc}")
                 continue

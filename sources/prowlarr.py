@@ -332,7 +332,7 @@ def _dead_posts() -> set[str]:
 
 def fetch_album(artist: str, album_title: str, titles: list[str], *,
                 lengths: list[int | None] | None = None,
-                alone: bool = False, progress=None) -> dict[int, dict]:
+                alone: bool = False, various: bool = False, progress=None) -> dict[int, dict]:
     """Download the best release of this album and say which file is which track.
 
     Releases are tried best first (see toolkit.prowlarr.rank_releases). Each
@@ -345,6 +345,10 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
     has its other releases skipped, and a post SABnzbd's history already shows
     as failed is skipped outright. A name that has failed goes to the back,
     though a repost under it still gets its turn, because reposts often live.
+
+    A compilation (various) is searched for by its title alone: it is posted
+    as "VA-Deep_And_Chilled_Euphoria_(Mixed_By_Red_Jerry)", and indexers find
+    nothing for "Red Jerry Deep & Chilled Euphoria".
     """
     if not (prowlarr_configured() and sabnzbd.sabnzbd_configured() and _downloads_root()):
         print("Prowlarr: needs Prowlarr, SABnzbd and SABnzbd's completed folder all set in Settings")
@@ -356,14 +360,14 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
 
     try:
         report(f"Usenet: asking Prowlarr for {artist} - {album_title}")
-        found = search_releases(f"{artist} {album_title}")
+        found = search_releases(album_title if various else f"{artist} {album_title}")
         if not found:
             note = _resting_note()
             if note:
                 report(f"Usenet: nothing found{note}")
             print(f"Prowlarr: no Usenet release of '{artist} - {album_title}'{note}")
             return {}
-        releases = rank_releases(found, artist, album_title)
+        releases = rank_releases(found, artist, album_title, various=various)
     except _Cancelled:
         return {}
     except Exception as exc:

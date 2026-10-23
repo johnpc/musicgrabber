@@ -173,6 +173,8 @@ _TAG_WORDS = (
     | _VIDEO_WORDS | _VARIANT_WORDS | _EDITION_WORDS | {"16bit", "24bit", "32bit", "hires", "bit"}
 )
 _YEAR_RE = re.compile(r"^(19|20)\d\d$")
+# How a compilation's release names say Various Artists, as words.
+_VA_FORMS = ([], ["va"], ["v", "a"], ["various"], ["various", "artists"])
 # The parts of a scene name: Artist-Album-(catno)-TAGS-YEAR-GROUP. Inside a
 # part, the words run together ("True_Faith"); between parts, they do not.
 _PART_RE = re.compile(r"\s*-\s*|[()\[\]{}]")
@@ -194,15 +196,50 @@ def _words_and_parts(text: str) -> tuple[list[str], list[int]]:
     return words, parts
 
 
-def describe_release(release: dict, artist: str, album_title: str) -> dict | None:
+def _album_start(title_words: list[str], parts: list[int], artist_words: list[str],
+                 album_words: list[str], various: bool) -> int | None:
+    """Where the album's title starts in a release name, or None if it is not there.
+
+    Straight after the artist, a year between them allowed. A compilation may
+    also open any part of the name, VA aside: "VA-Ibiza_Annual_2012", "Ministry
+    of Sound - Ibiza Annual 2012 [FLAC]", or just "Deep & Chilled EUPHORIA".
+    """
+    if title_words[:len(artist_words)] == artist_words:
+        start = len(artist_words)
+        if (start < len(title_words) and _YEAR_RE.match(title_words[start])
+                and title_words[start + 1:start + 1 + len(album_words)] == album_words):
+            start += 1
+        if title_words[start:start + len(album_words)] == album_words:
+            return start
+    if not various:
+        return None
+    for start in range(len(title_words)):
+        part_opens = parts.index(parts[start])
+        if (title_words[part_opens:start] in _VA_FORMS
+                and title_words[start:start + len(album_words)] == album_words):
+            return start
+    return None
+
+
+def _mixed_by_someone_else(title_words: list[str], artist_words: list[str]) -> bool:
+    """ "Ibiza Euphoria - Mixed By Dave Pearce" is not Matt Darey's Ibiza Euphoria."""
+    for i in range(len(title_words) - 1):
+        if title_words[i] in ("mixed", "mix") and title_words[i + 1] == "by":
+            return title_words[i + 2:i + 2 + len(artist_words)] != artist_words
+    return False
+
+
+def describe_release(release: dict, artist: str, album_title: str, various: bool = False) -> dict | None:
     """What a release is, or None when it is not this artist's copy of this album.
 
     The album has to come straight after the artist (a year between them is
     allowed), so "George_Michael-True_Faith" is not Faith and "Faithful" is not
     either. And it has to stop there: what follows in the same part of the name
-    must be tags, so "Grace_Around_The_World" is not Grace. Returns the source
-    (CD, WEB, Vinyl), the format, the bit depth and whether it is a special
-    edition, plus a label for the user to read.
+    must be tags, so "Grace_Around_The_World" is not Grace. A compilation
+    (various) is posted under VA or by its title, so may start elsewhere (see
+    _album_start), and when the name says who mixed it, that has to be the
+    artist. Returns the source (CD, WEB, Vinyl), the format, the bit depth and
+    whether it is a special edition, plus a label for the user to read.
     """
     title_words, parts = _words_and_parts(release.get("title", ""))
     # An album's first track may be "X featuring Y"; the release is X's.
@@ -210,19 +247,19 @@ def describe_release(release: dict, artist: str, album_title: str) -> dict | Non
     album_words = _words(album_title)
     if not (artist_words and album_words):
         return None
-    if title_words[:len(artist_words)] != artist_words:
+    start = _album_start(title_words, parts, artist_words, album_words, various)
+    if start is None:
         return None
-    start = len(artist_words)
-    if (start < len(title_words) and _YEAR_RE.match(title_words[start])
-            and title_words[start + 1:start + 1 + len(album_words)] == album_words):
-        start += 1
     end = start + len(album_words)
-    if title_words[start:end] != album_words:
-        return None
     if (end < len(title_words) and parts[end] == parts[end - 1]
-            and not (title_words[end].isdigit() or title_words[end] in _TAG_WORDS)):
+            and not (title_words[end].isdigit() or title_words[end] in _TAG_WORDS
+                     or (various and title_words[end] == "mixed"))):
         return None
-    extra = set(title_words[end:])
+    if various and artist_words not in _VA_FORMS and _mixed_by_someone_else(title_words, artist_words):
+        return None
+    tail = title_words[end:]
+    # "[2 CDs]" is two discs, not a CD single.
+    extra = {word for i, word in enumerate(tail) if not (word == "cds" and i and tail[i - 1].isdigit())}
 
     if extra & (_UNUSABLE_WORDS | _VIDEO_WORDS) or {"5", "1"} <= extra or "channels" in extra:
         return None
@@ -281,12 +318,13 @@ def _preference(described: dict) -> tuple:
     return (group, not described["lossless"], described["edition"])
 
 
-def rank_releases(releases: list[dict], artist: str, album_title: str) -> list[dict]:
+def rank_releases(releases: list[dict], artist: str, album_title: str,
+                  various: bool = False) -> list[dict]:
     """This album's releases in the order to try them, each with its description
     under "described". Anything that is not this album is left out."""
     ranked = []
     for release in releases:
-        described = describe_release(release, artist, album_title)
+        described = describe_release(release, artist, album_title, various)
         if described:
             ranked.append({**release, "described": described})
     # sorted() is stable, so Prowlarr's own order settles the ties.

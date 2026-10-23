@@ -377,6 +377,10 @@ def init_db():
             -- sanitised and may carry the year, which is no use for asking
             -- an indexer for the album.
             album_title TEXT,
+            -- And its artist as MusicBrainz credits it: the DJ on a mix, Various
+            -- Artists on a compilation, where every track's own artist is
+            -- somebody else and no use for finding the album.
+            album_artist TEXT,
             completed_at TIMESTAMP
         )
     """)

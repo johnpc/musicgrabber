@@ -183,6 +183,48 @@ def test_names_match_whatever_the_poster_did_with_the_and_ampersands():
     assert prowlarr_client.describe_release(_release("George Michael - 1987 - Faith [FLAC]"), "George Michael", "Faith")
 
 
+# A compilation, or a DJ mix MusicBrainz credits to the DJ, is posted under VA,
+# a series, or its title alone. These are the real names indexers gave.
+@pytest.mark.parametrize("title,artist,album", [
+    ("VA-Deep_And_Chilled_Euphoria_(Mixed_By_Red_Jerry)-(TTVCD3164)-2CD-FLAC-2001-YUK", "Red Jerry", "Deep & Chilled Euphoria"),
+    ("Deep & Chilled EUPHORIA", "Red Jerry", "Deep & Chilled Euphoria"),
+    ("Transcendental Euphoria: Mixed By Dave Pearce", "Dave Pearce", "Transcendental Euphoria"),
+    ("Va_hard_house-euphoria__mixed_by_lisa_lashes_cd_2000-tclub", "Lisa Lashes", "Hard House Euphoria"),
+    ("VA-Pure_Euphoria-Mat_Darey-2000-FLAC-tracks_.cue", "Matt Darey", "Pure Euphoria"),
+    ("Ministry of Sound - Ibiza Annual 2012 [EAC - FLAC](oan)", "Various Artists", "Ibiza Annual 2012"),
+    ("VA / Ministry Of Sound - Ibiza Annual 2014 (2014) MP3, 320 Кбит/c", "Various Artists", "Ibiza Annual 2014"),
+    ("VA-Ministry_Of_Sound-Ibiza_Annual_2014-2CD-2014-VOiCE", "Various Artists", "Ibiza Annual 2014"),
+])
+def test_a_compilation_goes_by_va_a_series_or_its_title(title, artist, album):
+    assert prowlarr_client.describe_release(_release(title), artist, album, various=True)
+    # Anybody else's album has to lead with its artist.
+    assert prowlarr_client.describe_release(_release(title), artist, album) is None
+
+
+@pytest.mark.parametrize("title,artist,album", [
+    ("Ibiza Euphoria - Mixed By Dave Pearce  - 2001 -FLAC", "Matt Darey", "Ibiza Euphoria"),
+    ("VA-The_Ibiza_Annual_(Mixed_By_Judge_Jules_And_Tall_Paul)-2CD-FLAC-1999-X", "Judge Jules & Boy George", "The Ibiza Annual"),
+])
+def test_another_djs_mix_is_another_album(title, artist, album):
+    assert prowlarr_client.describe_release(_release(title), artist, album, various=True) is None
+
+
+@pytest.mark.parametrize("title", [
+    "VA-Ibiza_Annual_Opening_Party_2017-(HUGHCOMP_159)-WEB-2017-BB8",
+    "VA-Best_Of_Ibiza_Annual-WEB-2017-X",
+    "VA-Move_Ibiza_Radio_Annual-(ROD0010)-WEB-FLAC-2023-HRDT",
+])
+def test_a_compilations_title_still_has_to_be_all_of_a_part(title):
+    assert prowlarr_client.describe_release(_release(title), "Various Artists", "Ibiza Annual", various=True) is None
+
+
+def test_two_cds_are_two_discs_not_a_cd_single():
+    assert prowlarr_client.describe_release(
+        _release("VA - Ibiza Euphoria - Mixed by Matt Darey [2 CDs] -=[320 kbps]=-", categories=[]),
+        "Matt Darey", "Ibiza Euphoria", various=True,
+    )["label"] == "CD MP3"
+
+
 def test_torrents_are_left_out_until_there_is_a_client_for_them(monkeypatch):
     class Response:
         def json(self):
@@ -407,6 +449,25 @@ def test_a_complete_release_comes_back_as_tracks_in_the_completed_folder(usenet)
     assert results[0]["source_url"].startswith("prowlarr://")
     assert results[0]["channel"] == "omgwtfnzbs.org · CD FLAC"
     assert prowlarr._release_path(results[0]["source_url"]).name == "One.flac"
+
+
+def test_a_compilation_is_searched_for_by_its_title_alone(usenet, monkeypatch):
+    asked = []
+    monkeypatch.setattr(prowlarr, "search_releases", lambda query: asked.append(query) or [])
+
+    prowlarr.fetch_album("Red Jerry", "Deep & Chilled Euphoria", TITLES, various=True)
+    prowlarr.fetch_album("George Michael", "Faith", TITLES)
+
+    assert asked == ["Deep & Chilled Euphoria", "George Michael Faith"]
+
+
+def test_a_compilations_va_release_is_downloaded(usenet):
+    va = _release("VA-Album_(Mixed_By_DJ)-2CD-FLAC-2001-X")
+    usenet["releases"] = [va]
+    usenet["contents"] = {va["title"]: TITLES}
+
+    assert prowlarr.fetch_album("DJ", "Album", TITLES) == {}
+    assert sorted(prowlarr.fetch_album("DJ", "Album", TITLES, various=True)) == [0, 1, 2, 3]
 
 
 def test_three_tracks_of_four_is_the_wrong_release(usenet):

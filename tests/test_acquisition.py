@@ -142,17 +142,20 @@ def test_exact_album_resolution_honours_monochrome_exclusion(monkeypatch):
     ) == {}
 
 
-def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None)):
+def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None), artists=None, album_artist=None):
     """An album import's tracks, in an in-memory database."""
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE bulk_import_tracks (id INTEGER PRIMARY KEY, import_id TEXT, line_num INTEGER, "
                  "artist TEXT, song TEXT, album_track_seconds INTEGER)")
-    conn.execute("CREATE TABLE bulk_imports (id TEXT PRIMARY KEY, stage TEXT, album_title TEXT, progress_at TIMESTAMP, cancel_requested INTEGER DEFAULT 0)")
-    conn.execute("INSERT INTO bulk_imports (id) VALUES ('import-1')")
+    conn.execute("CREATE TABLE bulk_imports (id TEXT PRIMARY KEY, stage TEXT, album_title TEXT, album_artist TEXT, "
+                 "progress_at TIMESTAMP, cancel_requested INTEGER DEFAULT 0)")
+    conn.execute("INSERT INTO bulk_imports (id, album_artist) VALUES ('import-1', ?)", (album_artist,))
+    artists = artists or ["Artist"] * len(titles)
     conn.executemany(
         "INSERT INTO bulk_import_tracks (id, import_id, line_num, artist, song, album_track_seconds) "
-        "VALUES (?, 'import-1', ?, 'Artist', ?, ?)",
-        [(100 + n, n, title, length) for n, (title, length) in enumerate(zip(titles, seconds), 1)],
+        "VALUES (?, 'import-1', ?, ?, ?, ?)",
+        [(100 + n, n, artist, title, length)
+         for n, (artist, title, length) in enumerate(zip(artists, titles, seconds), 1)],
     )
 
     @contextmanager
@@ -191,7 +194,7 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
         asked.append("monochrome")
         return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
-    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, progress=None):
+    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
         asked.append(("prowlarr", alone))
         asked_lengths.append(lengths)
         if progress is not None:
@@ -322,6 +325,37 @@ def test_the_import_says_what_it_is_doing_until_the_album_is_resolved(monkeypatc
     assert conn.execute("SELECT stage, progress_at IS NOT NULL FROM bulk_imports").fetchone() == (None, 1)
 
 
+@pytest.mark.parametrize("artists,album_artist,asked_as", [
+    # A DJ mix: MusicBrainz credits the DJ, every track somebody else.
+    (["Schiller", "Moby"], "Red Jerry", ("Red Jerry", True)),
+    (["Schiller", "Moby"], "Various Artists", ("Various Artists", True)),
+    (["George Michael", "George Michael"], "George Michael", ("George Michael", False)),
+    # Guests on a track or two do not make it a compilation.
+    (["Eminem", "Eminem feat. Rihanna"], "Eminem", ("Eminem", False)),
+    # Queued before the album's artist was kept: the first track's will do.
+    (["Schiller", "Moby", "Delerium"], None, ("Schiller", True)),
+])
+def test_usenet_is_asked_for_the_album_by_the_albums_own_artist(monkeypatch, artists, album_artist, asked_as):
+    import dataclasses
+    import sources
+
+    _album_rows(monkeypatch, titles=[f"Track {n}" for n in range(len(artists))],
+                seconds=[None] * len(artists), artists=artists, album_artist=album_artist)
+    asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), False))
+    asked_for = []
+
+    def record(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+        asked_for.append((artist, various))
+        return {}
+    monkeypatch.setitem(sources.SOURCES, "prowlarr",
+                        dataclasses.replace(sources.get("prowlarr"), fetch_album=record))
+
+    bulk_import._resolve_album_up_front("import-1", "/music/Albums/Someone/Album")
+
+    assert asked_for == [asked_as]
+    assert "soulseek" in asked  # the others are asked as before
+
+
 @pytest.mark.parametrize("stored,folder", [
     ("Faith", "/music/Albums/George Michael/Faith (1987)"),
     # Imports from before v4.5.0 have only the folder: the year-in-folder
@@ -338,7 +372,7 @@ def test_the_album_is_asked_for_by_its_title_not_its_folder_name(monkeypatch, st
     _album_sources(monkeypatch)
     asked_for = []
 
-    def record(artist, album, titles, *, lengths=None, alone=False, progress=None):
+    def record(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
         asked_for.append(album)
         return {}
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -384,7 +418,7 @@ def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatc
     asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), True))
     answers = []
 
-    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, progress=None):
+    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
         conn.execute("UPDATE bulk_imports SET cancel_requested = 1")
         answers.append(progress("Usenet: downloading, 93%"))
         return {}
