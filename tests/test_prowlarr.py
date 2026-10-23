@@ -16,7 +16,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from toolkit import prowlarr as prowlarr_client  # noqa: E402
-from toolkit import sabnzbd  # noqa: E402
+from toolkit import release_files, sabnzbd  # noqa: E402
 from toolkit.release_files import _title_from_filename, audio_files, match_tracklist, read_track  # noqa: E402
 from sources import prowlarr  # noqa: E402
 
@@ -225,7 +225,34 @@ def test_two_cds_are_two_discs_not_a_cd_single():
     )["label"] == "CD MP3"
 
 
-def test_torrents_are_left_out_until_there_is_a_client_for_them(monkeypatch):
+@pytest.mark.parametrize("clients,indexers,ok,said", [
+    ([{"protocol": "usenet", "enable": True, "name": "SABnzbd"}],
+     [{"protocol": "usenet", "enable": True}, {"protocol": "torrent", "enable": True}],
+     True, "1 Usenet indexer, sending grabs to SABnzbd."),
+    ([{"protocol": "torrent", "enable": True, "name": "qBittorrent"}],
+     [{"protocol": "torrent", "enable": True}, {"protocol": "torrent", "enable": True}],
+     True, "2 torrent indexers, sending grabs to qBittorrent."),
+    ([{"protocol": "torrent", "enable": False, "name": "qBittorrent"}],
+     [{"protocol": "torrent", "enable": True}],
+     False, "none of its indexers has a download client"),
+])
+def test_prowlarr_is_usable_with_either_kind_of_client(monkeypatch, clients, indexers, ok, said):
+    answers = {"/api/v1/system/status": {"version": "2.6.5"}, "/api/v1/downloadclient": clients,
+               "/api/v1/indexer": indexers}
+
+    class Response:
+        def __init__(self, path):
+            self.path = path
+
+        def json(self):
+            return answers[self.path]
+    monkeypatch.setattr(prowlarr_client, "_request", lambda method, path, **kw: Response(path))
+
+    usable, message = prowlarr_client.check_connection("http://prowlarr", "key")
+    assert usable is ok and said in message
+
+
+def test_torrents_are_left_out_of_a_usenet_search(monkeypatch):
     class Response:
         def json(self):
             return [FAITH[1], {**FAITH[4], "protocol": "torrent"}]
@@ -425,7 +452,7 @@ def usenet(monkeypatch, tmp_path):
                         lambda title: [j for j in state["jobs"] if sabnzbd.same_name(j.name, title)])
     monkeypatch.setattr(prowlarr.sabnzbd, "job",
                         lambda nzo_id: next((j for j in state["jobs"] if j.nzo_id == nzo_id), None))
-    monkeypatch.setattr(prowlarr, "read_track", lambda path, artist="": {
+    monkeypatch.setattr(release_files, "read_track", lambda path, artist="": {
         **_track(path.stem, path=path, seconds=state["seconds"].get(path.stem, 200)), "lossless": True,
         "audio": path.stem not in state["not_audio"],
     })

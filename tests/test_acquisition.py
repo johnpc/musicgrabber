@@ -167,7 +167,7 @@ def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None), artist
 
 
 def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, usenet_lossless=True,
-                   asked_lengths=None):
+                   asked_lengths=None, torrent=None):
     """Stand in for every album resolver, recording who was asked.
 
     *folder* is what Soulseek's folder search finds, as (picks, lossless);
@@ -206,8 +206,14 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
                         dataclasses.replace(sources.get("soulseek"), resolve_album=fake_folder))
     monkeypatch.setitem(sources.SOURCES, "monochrome",
                         dataclasses.replace(sources.get("monochrome"), resolve_album=fake_monochrome))
+    def fake_torrents(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+        asked.append("torrents")
+        return {idx: {**pick, "quality": "FLAC 16/44.1"} for idx, pick in (torrent or {}).items()}
+
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
                         dataclasses.replace(sources.get("prowlarr"), fetch_album=fake_usenet))
+    monkeypatch.setitem(sources.SOURCES, "torrents",
+                        dataclasses.replace(sources.get("torrents"), fetch_album=fake_torrents))
     monkeypatch.setattr(Source, "enabled", lambda self, user_id=None: True)
     return asked
 
@@ -284,6 +290,18 @@ def test_an_mp3_release_still_gives_way_to_a_lossless_folder(monkeypatch):
     resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
 
     assert {r["source"] for r in resolved.values()} == {"soulseek"}
+
+
+def test_torrents_wait_until_the_quick_album_sources_have_had_their_say(monkeypatch):
+    """A torrent can take hours; Soulseek's folder search takes seconds."""
+    _album_rows(monkeypatch)
+    asked = _album_sources(monkeypatch, usenet={}, folder=(_picks("soulseek"), False), torrent=_picks("torrents"))
+
+    resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
+
+    assert asked == [("prowlarr", False), "soulseek", "monochrome", "torrents"]
+    # A complete lossless torrent beats the MP3 folder found before it.
+    assert {r["source"] for r in resolved.values()} == {"torrents"}
 
 
 def test_usenet_is_given_each_tracks_length_to_check_the_release_against(monkeypatch):

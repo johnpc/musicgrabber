@@ -521,6 +521,8 @@ def _resolve_album_up_front(
     A source that downloads a whole release to answer (Prowlarr's fetch_album)
     is asked first, so a Usenet copy of the album takes priority. Then every
     source that can resolve an album (its resolve_album), in registry order.
+    Then one whose download can take hours (torrents, fetch_album_last), so a
+    Soulseek folder that answers in seconds is not kept waiting behind a swarm.
     The first complete, lossless answer wins outright: one Usenet release, or
     one Soulseek peer's FLAC folder, the whole album as one rip. Otherwise
     lossless beats lossy and more tracks beat fewer, so Monochrome's pins
@@ -541,7 +543,11 @@ def _resolve_album_up_front(
         source for source in sources.SOURCES.values()
         if (allowed_sources is None or source.id in allowed_sources) and source.enabled()
     ]
-    askers = [s for s in in_play if s.fetch_album] + [s for s in in_play if s.resolve_album and not s.fetch_album]
+    askers = (
+        [s for s in in_play if s.fetch_album and not s.fetch_album_last]
+        + [s for s in in_play if s.resolve_album and not s.fetch_album]
+        + [s for s in in_play if s.fetch_album and s.fetch_album_last]
+    )
     if not askers:
         return {}
 

@@ -16,7 +16,7 @@ import httpx
 
 from core.constants import COOKIES_FILE, TIMEOUT_YTDLP_INFO
 from core.models import (
-    TestSlskdRequest, TestProwlarrRequest, TestSabnzbdRequest, TestNavidromeRequest, TestJellyfinRequest, TestPlexRequest,
+    TestSlskdRequest, TestProwlarrRequest, TestSabnzbdRequest, TestQbittorrentRequest, TestNavidromeRequest, TestJellyfinRequest, TestPlexRequest,
     TestLidarrRequest, TestYouTubeCookiesRequest, TestAppriseRequest, TestEmailRequest,
     TestSpotifyCookiesRequest,
 )
@@ -24,7 +24,7 @@ from core.notifications import send_test_email
 from core.settings import get_setting, _get_typed_setting
 from core.utils import subsonic_auth_params
 from downloads.media_servers import jellyfin_auth_headers
-from toolkit import prowlarr, sabnzbd
+from toolkit import prowlarr, qbittorrent, sabnzbd
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _is_ytdlp_403,
     get_cookies_expiry,
@@ -118,6 +118,29 @@ def test_sabnzbd_connection(http_request: Request, body: TestSabnzbdRequest = No
     if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
         return {"success": True, "warning": True, "message": f"{message} But MusicGrabber cannot write to {downloads_path}, so tracks cannot be moved out of it."}
     return {"success": True, "message": f"{message} Completed folder visible and writable."}
+
+
+@router.post("/api/settings/test/qbittorrent")
+def test_qbittorrent_connection(http_request: Request, body: TestQbittorrentRequest = None):
+    """qBittorrent reachable (logged in, if it wants a login), then its
+    download folder visible. Readable is all it needs: tracks are copied out."""
+    if not http_request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    url = (body.url if body and body.url else None) or _get_typed_setting("qbittorrent_url")
+    username = (body.username if body and body.username else None) or _get_typed_setting("qbittorrent_username") or ""
+    password = (body.password if body and body.password else None) or _get_typed_setting("qbittorrent_password") or ""
+    downloads_path = (body.downloads_path if body and body.downloads_path else None) or _get_typed_setting("qbittorrent_downloads_path")
+    if not url:
+        return {"success": False, "message": "qBittorrent needs its Web UI address (Tools, Options, Web UI in qBittorrent)."}
+    ok, message = qbittorrent.check_connection(url, username, password)
+    if not ok:
+        return {"success": False, "message": message}
+    if not downloads_path:
+        return {"success": True, "warning": True, "message": f"{message} Now mount that folder into MusicGrabber (read-only is best) and enter it below, or nothing can be imported."}
+    path = Path(downloads_path)
+    if not (path.is_dir() and os.access(path, os.R_OK | os.X_OK)):
+        return {"success": True, "warning": True, "message": f"{message} But MusicGrabber cannot read {downloads_path}; check the mount."}
+    return {"success": True, "message": f"{message} Download folder visible; tracks are copied out, so seeding carries on."}
 
 
 @router.post("/api/settings/test/navidrome")

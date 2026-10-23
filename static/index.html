@@ -960,6 +960,13 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
+                            <label class="source-toggle-item" title="Whole albums from your torrent indexers, through Prowlarr and qBittorrent. Asked after Usenet and Soulseek, because a torrent can take hours; a dead one is given up on within about 20 minutes, a slow one after 3 hours. Tracks are copied out, so everything keeps seeding. Never part of the track search. Needs both set up under Connections.">
+                                <span class="source-toggle-text">Torrents (albums) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Torrents help"></i></span>
+                                <div class="toggle-switch">
+                                    <input type="checkbox" id="settingSourceTorrents">
+                                    <span class="toggle-slider"></span>
+                                </div>
+                            </label>
                             <label class="source-toggle-item" title="When a download fails (source offline, track unavailable, corrupt or wrong length), try the same track from another enabled source instead of failing the job. The replacement must clear a confidence check first, so it only swaps in a track that's very likely the same recording.">
                                 <span class="source-toggle-text">Fallback <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Fallback help"></i></span>
                                 <div class="toggle-switch">
@@ -1508,10 +1515,10 @@
             </div>
 
             <div class="settings-section admin-only">
-                <h3 class="settings-section-title">Prowlarr and SABnzbd (Usenet albums)</h3>
+                <h3 class="settings-section-title">Prowlarr, SABnzbd and qBittorrent (albums)</h3>
                 <div class="settings-warning">
-                    <strong>Whole albums only, and SABnzbd's completed folder must be mounted here.</strong>
-                    Turn on Prowlarr under Downloads, Search Sources. When an album is downloaded, Prowlarr searches your Usenet indexers first and sends the best release to SABnzbd; once SABnzbd has finished, each track is moved out of its folder and filed like any other download. MusicGrabber never deletes anything from SABnzbd, so the nfo, the artwork and any track the album did not need stay where they are for you to tidy.
+                    <strong>Whole albums only, and the download client's folder must be mounted here.</strong>
+                    Turn on Prowlarr (Usenet) and Torrents under Downloads, Search Sources. When an album is downloaded, Prowlarr searches your Usenet indexers first and sends the best release to SABnzbd; once SABnzbd has finished, each track is moved out of its folder and filed like any other download. Torrents come after Soulseek, go to qBittorrent, and are copied out rather than moved, so they keep seeding. MusicGrabber never deletes anything from either client, so the nfo, the artwork and any track the album did not need stay where they are for you to tidy.
                 </div>
                 <div class="settings-form">
                     <div class="settings-row">
@@ -1545,6 +1552,28 @@
                     </div>
                     <button type="button" class="btn test-btn" id="testSabnzbdBtn">Test SABnzbd</button>
                     <div id="sabnzbdTestResult" class="test-result"></div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentUrl">qBittorrent URL</label>
+                        <input type="text" id="settingQbittorrentUrl" placeholder="http://192.168.1.100:8080">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentUser">qBittorrent Username</label>
+                        <input type="text" id="settingQbittorrentUser" placeholder="Leave empty if qBittorrent lets your network in without one">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentPass">qBittorrent Password</label>
+                        <div class="password-field">
+                            <input type="password" id="settingQbittorrentPass" placeholder="Tools, Options, Web UI in qBittorrent">
+                            <button type="button" class="password-toggle" data-target="settingQbittorrentPass">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentDownloads">Download Folder</label>
+                        <input type="text" id="settingQbittorrentDownloads" placeholder="/mnt/torrents">
+                        <span class="settings-hint-sm">qBittorrent's download folder, as MusicGrabber's container sees it. Mount it read-only: tracks are only ever copied out, so the torrents keep seeding.</span>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testQbittorrentBtn">Test qBittorrent</button>
+                    <div id="qbittorrentTestResult" class="test-result"></div>
                 </div>
             </div>
 

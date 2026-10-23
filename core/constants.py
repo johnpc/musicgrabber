@@ -123,6 +123,14 @@ TIMEOUT_PROWLARR_DOWNLOAD = int(os.getenv("TIMEOUT_PROWLARR_DOWNLOAD", "3600"))
 # More than this share of the album's tracks must be in a release for it to be
 # the album at all. A quarter missing means the wrong edition, or the wrong record.
 PROWLARR_MIN_TRACK_SHARE = 0.75
+TIMEOUT_QBITTORRENT_API = 10     # qBittorrent API calls
+TORRENT_POLL_SECONDS = 10        # How often a torrent is checked on; they move slower than Usenet
+# When a torrent is given up on (and left running in qBittorrent, never removed).
+# A swarm that is dead gives up sooner than one that is merely slow.
+TORRENT_METADATA_MINUTES = 10    # Nobody answered the magnet with what the torrent holds
+TORRENT_STALL_MINUTES = 20       # Nothing received for this long
+TORRENT_INCOMPLETE_SWARM_MINUTES = 20  # Nobody it can see has a whole copy, so it can never finish
+TORRENT_MAX_HOURS = 3            # However it is going: an album is not a week-long project
 TIMEOUT_SPOTIFY_BROWSER = 180    # Headless browser base/floor timeout (3 minutes)
 SPOTIFY_BROWSER_STALL_SECONDS = 30  # No-progress cutoff while scrolling long Spotify playlists
 # Spotify's public page is now a JS shell with no server-rendered track count, so we

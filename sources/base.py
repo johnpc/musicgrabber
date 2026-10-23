@@ -102,6 +102,9 @@ class Source:
     # may go by VA or by title alone. progress(text) says what it is doing, for
     # the user to see, and returns False once the import has been cancelled.
     fetch_album: Callable | None = None
+    # Its fetch_album can take hours (a torrent swarm), so it is asked after
+    # the sources that answer an album in seconds, rather than before them.
+    fetch_album_last: bool = False
     # Finds whole albums, never single tracks: left out of the track search and
     # the search source picker, and asked only when an album is wanted.
     albums_only: bool = False

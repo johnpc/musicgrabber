@@ -34,7 +34,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **Playlist routing:** pick any watched playlist or existing `.m3u` file from the selector below the search bar; downloads land there instead of Singles
 - **M3U editor:** the Watched tab's M3U Files pill lists your playlist files and lets you reorder, remove and add tracks from your library, prune dead entries, start new playlists and bin old ones; see [editing M3U files](#editing-m3u-files)
 - **Playlist housekeeping:** find audio left behind by mirror-mode playlist removals and move it safely into Singles; optionally stamp watched-playlist names into audio Comment tags for macOS Music smart playlists
-- **Album mode:** browse MusicBrainz artists from either the Artists tab or Bulk Import, pick a release, download the full album into `Albums/Artist/Album/`, tag tracks with album context, write cover files, and optionally generate an album-local M3U. Equivalent folders and numbered/fuzzy track names inside the configured Albums tree are reused rather than downloaded again. Multi-disc and Various Artists groups choose the most complete official release (passing over Blu-ray, DVD and surround editions) and keep the canonical release-group credit/title. With Prowlarr enabled, the album comes first from a Usenet release through SABnzbd; see [Prowlarr and SABnzbd](#prowlarr-and-sabnzbd-optional). With Soulseek enabled, an album is taken whole from one person's folder when someone shares every missing track in lossless (or, failing that and Monochrome, in MP3 320), so the record arrives as one rip rather than a patchwork; see [whole albums from Soulseek](#whole-albums-from-soulseek). Each track has a **Search replacement** rescue action that keeps its album folder, pressing, numbering and existing M3Us; see [repairing an album track](#repairing-an-album-track)
+- **Album mode:** browse MusicBrainz artists from either the Artists tab or Bulk Import, pick a release, download the full album into `Albums/Artist/Album/`, tag tracks with album context, write cover files, and optionally generate an album-local M3U. Equivalent folders and numbered/fuzzy track names inside the configured Albums tree are reused rather than downloaded again. Multi-disc and Various Artists groups choose the most complete official release (passing over Blu-ray, DVD and surround editions) and keep the canonical release-group credit/title. With Prowlarr enabled, the album comes first from a Usenet release through SABnzbd; see [Prowlarr and SABnzbd](#prowlarr-and-sabnzbd-optional). With Torrents enabled, a torrent through qBittorrent is tried after the Soulseek folder; see [Torrents](#torrents-through-prowlarr-and-qbittorrent-optional). With Soulseek enabled, an album is taken whole from one person's folder when someone shares every missing track in lossless (or, failing that and Monochrome, in MP3 320), so the record arrives as one rip rather than a patchwork; see [whole albums from Soulseek](#whole-albums-from-soulseek). Each track has a **Search replacement** rescue action that keeps its album folder, pressing, numbering and existing M3Us; see [repairing an album track](#repairing-an-album-track)
 - **Bulk Import takes almost anything:** playlist URLs, pasted `Artist - Title` lists, MusicBrainz release links, album URLs from Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal and Monochrome, or simply an album name typed in. Anything recognised as an album is routed through the album pipeline rather than flattened into loose singles. Album search does not need an artist first, so soundtracks and various-artists compilations work; uncertain matches ask which release you meant instead of guessing
 - **Split long DJ mixes and compilation uploads into proper tracks:** paste a single YouTube video into the Bulk Import Fetch box and, if it runs over 12 minutes, MusicGrabber offers to cut it up rather than download it as one blob. It never guesses a boundary: it prefers YouTube's own chapters, then a cue sheet hunted out of the description or comments, and otherwise hands you an empty table (or a box to paste your own cue sheet into) to fill in by hand. Either way you get an editable start/end/title/artist preview before a single byte downloads; confirming it downloads the audio once, cuts each segment with ffmpeg, runs the usual integrity check, and tags directly from the table, landing the lot in `Albums/Album Artist/Video Title/` with cover art from the video thumbnail
 - **Auto-album routing:** optional setting that files singles and playlist tracks into `Albums/Artist/Album/` when MusicBrainz resolves an album, the same place a full album download goes. Playlists follow their tracks there through the M3U; a watched playlist with M3U generation off keeps its tracks in its own folder, and compilation playlists always stay together. Album downloads ignore routing altogether and land in their own album folder
@@ -508,7 +508,7 @@ which large Spotify playlists need.
 The easiest way to configure MusicGrabber is via the **Settings tab** in the UI. It is split into five pills, which stay at the top of the screen as you scroll, and your browser remembers which one you were last in. Every setting stays in the page whichever pill is showing, so **Save Settings** always saves the lot:
 
 **Downloads**
-- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome, plus Prowlarr for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek and Prowlarr are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
+- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome, plus Prowlarr (Usenet) and Torrents for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek, Prowlarr and Torrents are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
 - **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Deezer metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
 - **Audio**: Keep source or convert to FLAC, ALAC/AAC-in-M4A, Opus, or MP3 (with MP3/Opus/ALAC quality presets), optional loudness normalisation, ReplayGain tags, minimum bitrate, and track upgrades (scan the library for files below the configured quality tier, and how often)
 - **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
@@ -526,7 +526,7 @@ The easiest way to configure MusicGrabber is via the **Settings tab** in the UI.
 - **Spotify**: Upload browser cookies to access private playlists, plus the advanced browser timeouts for very large playlists
 - **Apple Music**: Add a user token for private library playlists
 - **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
-- **Prowlarr and SABnzbd (Usenet albums)**: each one's URL and API key with its own Test button, and SABnzbd's completed folder as MusicGrabber sees it
+- **Prowlarr, SABnzbd and qBittorrent (albums)**: each one's address and key (or qBittorrent's login) with its own Test button, and SABnzbd's completed folder and qBittorrent's download folder as MusicGrabber sees them
 - **Monochrome**: a Test Downloads button that proves the whole route end to end
 
 **Notifications**
@@ -700,6 +700,7 @@ alone will not fix that collision.
 | `SOURCE_SOULSEEK_ENABLED` | `false` | Enable Soulseek/slskd search results. Credentials alone do not enable Soulseek |
 | `SOURCE_MONOCHROME_ENABLED` | `true` | Enable Monochrome search results |
 | `SOURCE_PROWLARR_ENABLED` | `false` | Ask Prowlarr for a Usenet release first whenever an album is downloaded. Albums only; never part of the track search |
+| `SOURCE_TORRENTS_ENABLED` | `false` | Ask Prowlarr for a torrent of an album, after Usenet and the Soulseek folder search, and download it through qBittorrent. Albums only; never part of the track search |
 | `SOURCE_OFFLINE_FALLBACK` | `true` | Try another enabled source after a download source fails; watched-playlist and bulk-import source allow-lists are still enforced |
 | `SOURCE_HEALTH_CHECKS_ENABLED` | `true` | Hide unhealthy sources until a background probe confirms recovery |
 | `SOURCE_HEALTH_CHECK_INTERVAL_MINUTES` | `10` | Minutes between scheduled source health probes |
@@ -716,6 +717,10 @@ alone will not fix that collision.
 | `SABNZBD_URL` | *(empty)* | SABnzbd's address, for example `http://sabnzbd:8080` |
 | `SABNZBD_API_KEY` | *(empty)* | SABnzbd's API key (Config, General, Security in SABnzbd) |
 | `SABNZBD_DOWNLOADS_PATH` | *(empty)* | SABnzbd's completed folder as mounted inside MusicGrabber. Imported tracks are moved out of it; nothing in it is ever deleted |
+| `QBITTORRENT_URL` | *(empty)* | qBittorrent's Web UI address, for example `http://qbittorrent:8080` |
+| `QBITTORRENT_USERNAME` | *(empty)* | qBittorrent's Web UI username. Leave empty if qBittorrent lets MusicGrabber's network in without a login |
+| `QBITTORRENT_PASSWORD` | *(empty)* | qBittorrent's Web UI password |
+| `QBITTORRENT_DOWNLOADS_PATH` | *(empty)* | qBittorrent's download folder as mounted inside MusicGrabber, read-only by choice. Tracks are copied out, never moved, so torrents keep seeding |
 | `TIMEOUT_PROWLARR_DOWNLOAD` | `3600` | Seconds a Usenet release may take to finish before MusicGrabber gives up on it and tries the next. The job is left in SABnzbd |
 | `SLSKD_MOVE_COMPLETED` | `false` | Move completed files out of slskd instead of copying them. Cross-mount moves verify size and SHA-256 before deleting the source. Requires write access to remove slskd's copy; a read-only mount keeps it. Moving removes that copy from slskd's downloads directory |
 | `SLSKD_REQUIRE_FREE_SLOT` | `true` | Only show Soulseek results from users with free upload slots |
@@ -990,7 +995,7 @@ musicgrabber:
     - SABNZBD_DOWNLOADS_PATH=/srv/downloads/complete
 ```
 
-All of it can be set in Settings instead, under Connections, where **Test Prowlarr** checks that Prowlarr has a Usenet indexer and a client to send grabs to, and **Test SABnzbd** checks the key and that the completed folder is visible and writable. Switch the source on under Downloads, Search Sources.
+All of it can be set in Settings instead, under Connections, where **Test Prowlarr** checks that Prowlarr has indexers (Usenet, torrent or both) and a client to send their grabs to, and **Test SABnzbd** checks the key and that the completed folder is visible and writable. Switch the source on under Downloads, Search Sources.
 
 When an album is downloaded:
 
@@ -1022,7 +1027,36 @@ When Prowlarr finds nothing at all because it is resting every Usenet indexer af
 
 **What you see while it works:** a Usenet download can take a minute or several before any track has a Queue card, so the album says what it is doing until then: "Usenet: downloading George_Michael-Faith-CD-FLAC-1987, 45%", then unpacking, then matching. It shows at the top of the Queue, in the album panel you downloaded it from, and above the waiting tracks in Bulk Import. A restart halfway through picks the same SABnzbd job back up rather than grabbing the release again.
 
-Not yet: torrents (Prowlarr's torrent results are ignored for now), splitting a one-file album by its cue sheet, and WavPack or other formats MusicGrabber does not import.
+Not yet: splitting a one-file album by its cue sheet, and WavPack or other formats MusicGrabber does not import.
+
+### Torrents through Prowlarr and qBittorrent (Optional)
+
+The same as Usenet, with [qBittorrent](https://www.qbittorrent.org/) doing the downloading, and two big differences: a torrent can take hours where Usenet takes minutes, and the files stay seeding. So torrents are asked after Usenet and the Soulseek folder search, never before them, and tracks are **copied** out of qBittorrent's folder, never moved. Nothing in qBittorrent is ever stopped, removed or deleted by MusicGrabber.
+
+You need qBittorrent added to Prowlarr's Download Clients, its Web UI reachable from MusicGrabber, and its download folder mounted into MusicGrabber. Read-only is best, because then copying is all MusicGrabber can do:
+
+```yaml
+musicgrabber:
+  volumes:
+    - /srv/torrents:/torrents:ro   # qBittorrent's download folder
+  environment:
+    - SOURCE_TORRENTS_ENABLED=true
+    - QBITTORRENT_URL=http://qbittorrent:8080
+    - QBITTORRENT_USERNAME=admin          # leave both empty if qBittorrent
+    - QBITTORRENT_PASSWORD=your-password  # lets your network in without a login
+    - QBITTORRENT_DOWNLOADS_PATH=/torrents
+```
+
+qBittorrent reports paths from inside its own container ("/downloads/Album"); MusicGrabber finds them under the folder you mounted by asking qBittorrent where it saves. **Test qBittorrent** in Settings, Connections checks the address, the login and that the folder is readable. Switch Torrents on under Downloads, Search Sources.
+
+Torrents are read and checked exactly as Usenet releases are (the same names, the same CD before MP3 before vinyl, the same look inside before anything is taken). On top of that:
+
+- More seeders go first among torrents of the same quality. Ones reporting no seeders at all go last rather than never, because indexers' counts are often stale. A torrent with fewer files than the album has tracks is a one-file-per-side rip and is passed over without grabbing it.
+- As soon as qBittorrent knows what a torrent holds, its file names are checked against the tracklist, so a fake, a packed release or the wrong album is turned down in seconds, not after the download.
+- **When it gives up on a torrent:** nobody answers within 10 minutes; nothing arrives for 20 minutes; nobody in the swarm has a whole copy for 20 minutes, so it could never finish; or 3 hours pass, however it is going. Waiting in qBittorrent's own queue, or stopped there by you, is not held against the swarm, though the 3 hours still apply. Each give-up is one of the album's three attempts, and its reason rides on the next one's line in the Queue.
+- **A torrent MusicGrabber gives up on is left running in qBittorrent.** If it finishes later, asking for the album again picks it up for nothing. A torrent already in qBittorrent never costs an attempt.
+- While it works, the album's line says how it is going: "Torrents: downloading Kraftwerk - Computer World (1981) [FLAC], 45%, 3 seeds, 1.2 MB/s, about 12 min left (attempt 1 of 3)".
+- Mind qBittorrent's own housekeeping: a share limit set to remove torrents and their files takes them away on its own schedule, which can be before a late finisher is picked up. MusicGrabber copies as soon as a torrent finishes, so what it imports is never affected.
 
 ### Playlist Import
 

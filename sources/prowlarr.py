@@ -29,7 +29,7 @@ from urllib.parse import quote, unquote
 import httpx
 
 from core.constants import (
-    AUDIO_EXTENSIONS, PROWLARR_GRAB_APPEAR_SECONDS, PROWLARR_MAX_ATTEMPTS, PROWLARR_MIN_TRACK_SHARE,
+    AUDIO_EXTENSIONS, PROWLARR_GRAB_APPEAR_SECONDS, PROWLARR_MAX_ATTEMPTS,
     PROWLARR_POLL_SECONDS, TIER_LOSSLESS, TIER_LOSSY_320, TIMEOUT_PROWLARR_DOWNLOAD, kbps_to_tier,
 )
 from core.settings import get_setting
@@ -38,15 +38,11 @@ from toolkit.matching import core_string
 from toolkit.prowlarr import (
     grab, prowlarr_configured, prowlarr_version, rank_releases, search_releases, usenet_resting_until,
 )
-from toolkit.release_files import audio_files, match_tracklist, other_contents, read_track
+from toolkit.release_files import NotTheAlbum, album_tracks, audio_files, safely_inside
 from toolkit.slskd import verify_copy
 from sources.base import Source, declared_kbps, scheme
 
 _SCHEME = "prowlarr://"
-
-# A file this long, in a release with fewer files than the album has tracks,
-# is a side of vinyl or the whole album in one: an image for a cue sheet.
-_IMAGE_SECONDS = 20 * 60
 
 # SABnzbd jobs already spoken for, so two attempts at identically named posts
 # (common: the same release posted twice) never both claim the first one.
@@ -82,30 +78,6 @@ def _downloads_root() -> Path | None:
     return Path(raw) if raw else None
 
 
-def _safely_inside(root: Path, path: Path) -> bool:
-    """path is strictly inside root, and no folder on the way is a symlink.
-
-    The rule for anything we take files out of: a symlink in SABnzbd's folder
-    pointing at /music or /etc must not turn an import into a raid.
-    """
-    try:
-        relative = path.relative_to(root)
-    except ValueError:
-        return False
-    if not relative.parts or ".." in relative.parts:
-        return False
-    here = root
-    for part in relative.parts:
-        here = here / part
-        if here.is_symlink():
-            return False
-    try:
-        path.resolve().relative_to(root.resolve())
-    except (OSError, ValueError):
-        return False
-    return True
-
-
 def _local_folder(storage: str) -> Path | None:
     """SABnzbd's finished folder, found from where MusicGrabber can see it.
 
@@ -122,7 +94,7 @@ def _local_folder(storage: str) -> Path | None:
         for depth in (1, 2) if len(reported.parts) > depth
     ]
     for candidate in candidates:
-        if _safely_inside(root, candidate) and candidate.is_dir():
+        if safely_inside(root, candidate) and candidate.is_dir():
             return candidate
     return None
 
@@ -253,25 +225,14 @@ def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
             f"landed in {job.storage}, which MusicGrabber cannot see. "
             "Check SABnzbd's completed folder in Settings, Connections"
         )
-    other = other_contents(folder)
-    if other["programs"]:
-        raise _AttemptFailed(f"was a fake: it carried {', '.join(other['programs'][:3])}")
-    tracks = [track for track in (read_track(path, artist) for path in audio_files(folder)) if track["audio"]]
-    if not tracks:
-        if other["archives"] and not job.unpacked:
+    try:
+        picks = album_tracks(folder, artist, titles, lengths)
+    except NotTheAlbum as exc:
+        if exc.kind != "packed":
+            raise _AttemptFailed(str(exc))
+        if not job.unpacked:
             raise _NotUnpacked("arrived packed, because SABnzbd's category for it is set not to unpack")
-        if other["archives"]:
-            raise _AttemptFailed("arrived packed, and SABnzbd could not unpack it")
-        if other["formats"]:
-            raise _AttemptFailed(f"was {' and '.join(other['formats'])}, which MusicGrabber does not import")
-        raise _AttemptFailed("had no music in it")
-    picks = match_tracklist(tracks, titles, lengths)
-    if len(picks) <= PROWLARR_MIN_TRACK_SHARE * len(titles):
-        if len(tracks) < len(titles) and any(track["seconds"] >= _IMAGE_SECONDS for track in tracks):
-            raise _AttemptFailed("was one file per side or for the whole album, which cannot be split into tracks yet")
-        at_length = " at the right length" if lengths and any(lengths) else ""
-        have = f"only {len(picks)}" if picks else "none"
-        raise _AttemptFailed(f"had {have} of the {len(titles)} tracks{at_length}")
+        raise _AttemptFailed("arrived packed, and SABnzbd could not unpack it")
 
     root = _downloads_root()
     described = release["described"]
@@ -438,7 +399,7 @@ def _release_path(source_url: str) -> Path:
         raise Exception("SABnzbd's completed folder is not set in Settings")
     relative = Path(unquote((source_url or "")[len(_SCHEME):]))
     path = root / relative
-    if relative.is_absolute() or path.suffix.lower() not in AUDIO_EXTENSIONS or not _safely_inside(root, path):
+    if relative.is_absolute() or path.suffix.lower() not in AUDIO_EXTENSIONS or not safely_inside(root, path):
         raise Exception(f"{source_url} is not a track in SABnzbd's completed folder")
     if not path.is_file():
         raise Exception(f"{path.name} is no longer in SABnzbd's folder")

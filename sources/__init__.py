@@ -26,6 +26,7 @@ _MODULES = (
     "soulseek",
     "monochrome",
     "prowlarr",
+    "torrents",
 )
 
 SOURCES: dict[str, Source] = {}

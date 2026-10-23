@@ -1,7 +1,8 @@
 """
 MusicGrabber - What is in a downloaded release
 
-A Usenet release arrives as a folder: the tracks, perhaps in disc subfolders,
+A Usenet or torrent release arrives as a folder (or, now and then, a lone
+file): the tracks, perhaps in disc subfolders,
 next to an nfo, an sfv, par2 leftovers and a scan of the sleeve. This finds
 the audio among it and works out which file is which track of the album that
 was asked for. Everything else in the folder is ignored, never imported.
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import mutagen
 
-from core.constants import AUDIO_EXTENSIONS, MB_DURATION_TOLERANCE
+from core.constants import AUDIO_EXTENSIONS, MB_DURATION_TOLERANCE, PROWLARR_MIN_TRACK_SHARE
 from toolkit.matching import album_track_title_score, normalise_string
 
 _LOSSLESS_SUFFIXES = {".flac", ".wav"}
@@ -39,10 +40,30 @@ _OTHER_AUDIO = {
 }
 
 
+# A file this long, in a release with fewer files than the album has tracks,
+# is a side of vinyl or the whole album in one: an image for a cue sheet.
+IMAGE_SECONDS = 20 * 60
+
+
+class NotTheAlbum(Exception):
+    """A release that turned out not to be the album. The message says what it
+    was instead, worded to follow its name ("... was a fake: ..."); kind is
+    fake, packed, format, empty, image or short, for a caller with more to say."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
 def _walk(folder: Path):
     """Every file under folder, in name order, never through a symlink and
     never one that is. Hidden files and folders are skipped: they are macOS's
-    `._01 Song.flac` shadows and NAS thumbnail caches, never the music."""
+    `._01 Song.flac` shadows and NAS thumbnail caches, never the music.
+    A torrent of one file is that file, if it is not hidden or a symlink."""
+    if folder.is_file():
+        if not folder.name.startswith(".") and not folder.is_symlink():
+            yield folder
+        return
     for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
         here = Path(dirpath)
         dirnames[:] = sorted(
@@ -205,3 +226,91 @@ def match_tracklist(tracks: list[dict], titles: list[str],
     if any(track["lossless"] for track, _ in picks.values()):
         picks = {i: pick for i, pick in picks.items() if pick[0]["lossless"]}
     return picks
+
+
+def album_tracks(location: Path, artist: str, titles: list[str],
+                 lengths: list[int | None] | None = None) -> dict[int, tuple[dict, float]]:
+    """{index into titles: (track, confidence)} when the release at location
+    (a folder, or one file) holds the album.
+
+    Raises NotTheAlbum, saying what it turned out to be, when it does not: a
+    fake, packed, a format we do not import, one file per side, or too few of
+    the tracks (at the right length, when the lengths are known). A quarter
+    missing is the wrong edition, or the wrong record.
+    """
+    other = other_contents(location)
+    if other["programs"]:
+        raise NotTheAlbum("fake", f"was a fake: it carried {', '.join(other['programs'][:3])}")
+    tracks = [track for track in (read_track(path, artist) for path in audio_files(location)) if track["audio"]]
+    if not tracks:
+        if other["archives"]:
+            raise NotTheAlbum("packed", "arrived packed")
+        if other["formats"]:
+            raise NotTheAlbum("format", f"was {' and '.join(other['formats'])}, which MusicGrabber does not import")
+        raise NotTheAlbum("empty", "had no music in it")
+    picks = match_tracklist(tracks, titles, lengths)
+    if len(picks) <= PROWLARR_MIN_TRACK_SHARE * len(titles):
+        if len(tracks) < len(titles) and any(track["seconds"] >= IMAGE_SECONDS for track in tracks):
+            raise NotTheAlbum(
+                "image", "was one file per side or for the whole album, which cannot be split into tracks yet"
+            )
+        at_length = " at the right length" if lengths and any(lengths) else ""
+        have = f"only {len(picks)}" if picks else "none"
+        raise NotTheAlbum("short", f"had {have} of the {len(titles)} tracks{at_length}")
+    return picks
+
+
+def check_file_names(names: list[str], artist: str, titles: list[str]) -> None:
+    """Before a torrent downloads: does its file list look like the album?
+
+    Only names to go on, so no lengths, tags or images, but a fake, a packed
+    release, a format we do not import or a list that is plainly short of the
+    album can be turned down without waiting for the whole thing. Raises
+    NotTheAlbum as album_tracks does, worded for something still arriving.
+    """
+    paths = [Path(name) for name in names
+             if name and not any(part.startswith(".") for part in Path(name).parts)]
+    programs = [path.name for path in paths if path.suffix.lower() in _PROGRAM_SUFFIXES]
+    if programs:
+        raise NotTheAlbum("fake", f"is a fake: it carries {', '.join(programs[:3])}")
+    audio = [path for path in paths if path.suffix.lower() in AUDIO_EXTENSIONS]
+    if not audio:
+        if any(_ARCHIVE_RE.search(path.name) for path in paths):
+            raise NotTheAlbum("packed", "is packed in archives, which MusicGrabber does not unpack")
+        formats = sorted({_OTHER_AUDIO[path.suffix.lower()] for path in paths if path.suffix.lower() in _OTHER_AUDIO})
+        if formats:
+            raise NotTheAlbum("format", f"is {' and '.join(formats)}, which MusicGrabber does not import")
+        raise NotTheAlbum("empty", "has no music in it")
+    tracks = [
+        {"path": path, "title": _title_from_filename(path, artist), "track": None, "disc": None,
+         "seconds": 0, "lossless": path.suffix.lower() in _LOSSLESS_SUFFIXES}
+        for path in audio
+    ]
+    picks = match_tracklist(tracks, titles)
+    if len(picks) <= PROWLARR_MIN_TRACK_SHARE * len(titles):
+        have = f"only {len(picks)}" if picks else "none"
+        raise NotTheAlbum("short", f"has {have} of the {len(titles)} tracks, going by its file names")
+
+
+def safely_inside(root: Path, path: Path) -> bool:
+    """path is strictly inside root, and no folder on the way is a symlink.
+
+    The rule for anything we take files out of: a symlink in a download
+    client's folder pointing at /music or /etc must not turn an import into a raid.
+    """
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return False
+    if not relative.parts or ".." in relative.parts:
+        return False
+    here = root
+    for part in relative.parts:
+        here = here / part
+        if here.is_symlink():
+            return False
+    try:
+        path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True

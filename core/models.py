@@ -247,6 +247,7 @@ class SettingsUpdate(BaseModel):
     source_soulseek_enabled: Optional[bool] = None
     source_monochrome_enabled: Optional[bool] = None
     source_prowlarr_enabled: Optional[bool] = None
+    source_torrents_enabled: Optional[bool] = None
     source_offline_fallback: Optional[bool] = None
     youtube_requested_video_fallback: Optional[bool] = None
     source_health_checks_enabled: Optional[bool] = None
@@ -264,6 +265,10 @@ class SettingsUpdate(BaseModel):
     sabnzbd_url: Optional[str] = None
     sabnzbd_api_key: Optional[str] = None
     sabnzbd_downloads_path: Optional[str] = None
+    qbittorrent_url: Optional[str] = None
+    qbittorrent_username: Optional[str] = None
+    qbittorrent_password: Optional[str] = None
+    qbittorrent_downloads_path: Optional[str] = None
     # Duplicate checking
     skip_dupes: Optional[bool] = None
     navidrome_dupe_check: Optional[bool] = None
@@ -353,6 +358,12 @@ class TestProwlarrRequest(BaseModel):
 class TestSabnzbdRequest(BaseModel):
     url: Optional[str] = None
     api_key: Optional[str] = None
+    downloads_path: Optional[str] = None
+
+class TestQbittorrentRequest(BaseModel):
+    url: Optional[str] = None
+    username: Optional[str] = None
+    password: Optional[str] = None
     downloads_path: Optional[str] = None
 
 class TestNavidromeRequest(BaseModel):

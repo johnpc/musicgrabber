@@ -49,18 +49,25 @@ def prowlarr_version() -> str:
     return _request("GET", "/api/v1/system/status").json().get("version", "")
 
 
-def search_releases(query: str) -> list[dict]:
-    """Every Usenet release the indexers have for this query, in Prowlarr's order.
+# Prowlarr's shorthand for "every indexer of this kind", so a Usenet search
+# does not wait on The Pirate Bay and a torrent search costs no Usenet API hits.
+_ALL_INDEXERS = {"usenet": -1, "torrent": -2}
+
+
+def search_releases(query: str, protocol: str = "usenet") -> list[dict]:
+    """Every Usenet (or torrent) release the indexers have for this query, in
+    Prowlarr's order.
 
     Plain text search in the audio category. Neither of the indexers tried
     supports Newznab's structured music search, so asking for it returns nothing.
     """
     resp = _request(
         "GET", "/api/v1/search",
-        params={"query": query, "categories": AUDIO_CATEGORY, "type": "search", "limit": 100},
+        params={"query": query, "categories": AUDIO_CATEGORY, "type": "search", "limit": 100,
+                "indexerIds": _ALL_INDEXERS[protocol]},
         timeout=TIMEOUT_PROWLARR_SEARCH,
     )
-    return [r for r in resp.json() if r.get("protocol") == "usenet" and r.get("guid") and r.get("title")]
+    return [r for r in resp.json() if r.get("protocol") == protocol and r.get("guid") and r.get("title")]
 
 
 def grab(release: dict) -> None:
@@ -114,20 +121,22 @@ def check_connection(url: str, api_key: str) -> tuple[bool, str]:
     except httpx.HTTPError as exc:
         return False, f"Could not reach Prowlarr: {exc}"
 
-    usenet_clients = [c for c in clients if c.get("protocol") == "usenet" and c.get("enable")]
-    usenet_indexers = [i for i in indexers if i.get("protocol") == "usenet" and i.get("enable")]
-    if not usenet_clients:
+    usable = []
+    for protocol, word in (("usenet", "Usenet"), ("torrent", "torrent")):
+        protocol_clients = [c for c in clients if c.get("protocol") == protocol and c.get("enable")]
+        protocol_indexers = [i for i in indexers if i.get("protocol") == protocol and i.get("enable")]
+        if protocol_clients and protocol_indexers:
+            names = ", ".join(c.get("name") or c.get("implementation") or "?" for c in protocol_clients)
+            usable.append(
+                f"{len(protocol_indexers)} {word} indexer{'' if len(protocol_indexers) == 1 else 's'}, "
+                f"sending grabs to {names}"
+            )
+    if not usable:
         return False, (
-            f"Connected to Prowlarr {version}, but it has no Usenet download client switched on. "
-            "Add SABnzbd under Settings, Download Clients in Prowlarr, or it has nowhere to send a grab."
+            f"Connected to Prowlarr {version}, but none of its indexers has a download client to send "
+            "grabs to. Add SABnzbd (Usenet) or qBittorrent (torrents) under Settings, Download Clients in Prowlarr."
         )
-    if not usenet_indexers:
-        return False, f"Connected to Prowlarr {version}, but none of its indexers are Usenet ones."
-    names = ", ".join(c.get("name") or c.get("implementation") or "?" for c in usenet_clients)
-    return True, (
-        f"Connected to Prowlarr {version}: {len(usenet_indexers)} Usenet "
-        f"indexer{'' if len(usenet_indexers) == 1 else 's'}, sending grabs to {names}."
-    )
+    return True, f"Connected to Prowlarr {version}: {'; '.join(usable)}."
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +312,7 @@ def describe_release(release: dict, artist: str, album_title: str, various: bool
     }
 
 
-def _preference(described: dict) -> tuple:
+def release_preference(described: dict) -> tuple:
     """Smaller tries first: CD and WEB FLAC at 16-bit, then 24-bit, then MP3,
     then anything of unknown format, and vinyl after all of them. Inside each,
     the plain album before its special editions."""
@@ -328,4 +337,4 @@ def rank_releases(releases: list[dict], artist: str, album_title: str,
         if described:
             ranked.append({**release, "described": described})
     # sorted() is stable, so Prowlarr's own order settles the ties.
-    return sorted(ranked, key=lambda r: _preference(r["described"]))
+    return sorted(ranked, key=lambda r: release_preference(r["described"]))

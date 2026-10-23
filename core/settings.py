@@ -143,7 +143,7 @@ def get_all_settings(user_id: str | None = None) -> dict:
 # Define which settings are sensitive (should be masked in GET response)
 SENSITIVE_SETTINGS = {
     "slskd_pass", "navidrome_pass", "jellyfin_api_key", "plex_token", "lidarr_api_key",
-    "prowlarr_api_key", "sabnzbd_api_key",
+    "prowlarr_api_key", "sabnzbd_api_key", "qbittorrent_password",
     "smtp_pass", "telegram_webhook_url", "api_key", "youtube_cookies",
     "spotify_cookies", "apple_music_user_token",
 }
@@ -259,6 +259,12 @@ SETTINGS_SCHEMA = {
     "sabnzbd_url": {"type": "str", "default": "", "env": "SABNZBD_URL"},
     "sabnzbd_api_key": {"type": "str", "default": "", "env": "SABNZBD_API_KEY", "sensitive": True},
     "sabnzbd_downloads_path": {"type": "str", "default": "", "env": "SABNZBD_DOWNLOADS_PATH"},
+    # qBittorrent downloads the torrents Prowlarr finds. Imported tracks are
+    # copied out, never moved, so everything keeps seeding.
+    "qbittorrent_url": {"type": "str", "default": "", "env": "QBITTORRENT_URL"},
+    "qbittorrent_username": {"type": "str", "default": "", "env": "QBITTORRENT_USERNAME"},
+    "qbittorrent_password": {"type": "str", "default": "", "env": "QBITTORRENT_PASSWORD", "sensitive": True},
+    "qbittorrent_downloads_path": {"type": "str", "default": "", "env": "QBITTORRENT_DOWNLOADS_PATH"},
     # Navidrome
     "navidrome_url": {"type": "str", "default": "", "env": "NAVIDROME_URL"},
     "navidrome_user": {"type": "str", "default": "", "env": "NAVIDROME_USER"},
@@ -297,6 +303,7 @@ SETTINGS_SCHEMA = {
     "source_soulseek_enabled": {"type": "bool", "default": False, "env": "SOURCE_SOULSEEK_ENABLED"},
     "source_monochrome_enabled": {"type": "bool", "default": True, "env": "SOURCE_MONOCHROME_ENABLED"},
     "source_prowlarr_enabled": {"type": "bool", "default": False, "env": "SOURCE_PROWLARR_ENABLED"},
+    "source_torrents_enabled": {"type": "bool", "default": False, "env": "SOURCE_TORRENTS_ENABLED"},
     "source_offline_fallback": {"type": "bool", "default": True, "env": "SOURCE_OFFLINE_FALLBACK"},
     "youtube_requested_video_fallback": {"type": "bool", "default": False, "env": "YOUTUBE_REQUESTED_VIDEO_FALLBACK"},
     "source_health_checks_enabled": {"type": "bool", "default": True, "env": "SOURCE_HEALTH_CHECKS_ENABLED"},

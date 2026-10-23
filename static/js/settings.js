@@ -148,6 +148,7 @@
             'source_soulseek_enabled': 'settingSourceSoulseek',
             'source_monochrome_enabled': 'settingSourceMonochrome',
             'source_prowlarr_enabled': 'settingSourceProwlarr',
+            'source_torrents_enabled': 'settingSourceTorrents',
             'source_offline_fallback': 'settingSourceOfflineFallback',
             'youtube_requested_video_fallback': 'settingYoutubeRequestedVideoFallback',
             'source_health_checks_enabled': 'settingSourceHealthChecks',
@@ -164,6 +165,10 @@
             'sabnzbd_url': 'settingSabnzbdUrl',
             'sabnzbd_api_key': 'settingSabnzbdApiKey',
             'sabnzbd_downloads_path': 'settingSabnzbdDownloads',
+            'qbittorrent_url': 'settingQbittorrentUrl',
+            'qbittorrent_username': 'settingQbittorrentUser',
+            'qbittorrent_password': 'settingQbittorrentPass',
+            'qbittorrent_downloads_path': 'settingQbittorrentDownloads',
             'navidrome_url': 'settingNavidromeUrl',
             'navidrome_user': 'settingNavidromeUser',
             'navidrome_pass': 'settingNavidromePass',
@@ -1068,6 +1073,7 @@
                 'apprise': { btn: 'testAppriseBtn', result: 'appriseTestResult', label: 'Test Apprise' },
                 'prowlarr': { btn: 'testProwlarrBtn', result: 'prowlarrTestResult', label: 'Test Prowlarr' },
                 'sabnzbd': { btn: 'testSabnzbdBtn', result: 'sabnzbdTestResult', label: 'Test SABnzbd' },
+                'qbittorrent': { btn: 'testQbittorrentBtn', result: 'qbittorrentTestResult', label: 'Test qBittorrent' },
                 'email': { btn: 'testEmailBtn', result: 'emailTestResult', label: 'Send Test Email' },
             };
             const ids = idMap[service] || { btn: `test${service.charAt(0).toUpperCase() + service.slice(1)}Btn`, result: `${service}TestResult`, label: 'Test Connection' };
@@ -1104,6 +1110,13 @@
                     url: document.getElementById('settingSabnzbdUrl').value.trim(),
                     api_key: document.getElementById('settingSabnzbdApiKey').value.trim(),
                     downloads_path: document.getElementById('settingSabnzbdDownloads').value.trim()
+                };
+            } else if (service === 'qbittorrent') {
+                body = {
+                    url: document.getElementById('settingQbittorrentUrl').value.trim(),
+                    username: document.getElementById('settingQbittorrentUser').value.trim(),
+                    password: document.getElementById('settingQbittorrentPass').value.trim(),
+                    downloads_path: document.getElementById('settingQbittorrentDownloads').value.trim()
                 };
             } else if (service === 'navidrome') {
                 body = {
@@ -1290,6 +1303,7 @@
         document.getElementById('testSlskdBtn').addEventListener('click', () => testConnection('slskd'));
         document.getElementById('testProwlarrBtn').addEventListener('click', () => testConnection('prowlarr'));
         document.getElementById('testSabnzbdBtn').addEventListener('click', () => testConnection('sabnzbd'));
+        document.getElementById('testQbittorrentBtn').addEventListener('click', () => testConnection('qbittorrent'));
         document.getElementById('testNavidromeBtn').addEventListener('click', () => testConnection('navidrome'));
         document.getElementById('testJellyfinBtn').addEventListener('click', () => testConnection('jellyfin'));
         document.getElementById('testPlexBtn').addEventListener('click', () => testConnection('plex'));

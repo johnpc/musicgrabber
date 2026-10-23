@@ -21,6 +21,14 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "Albums from torrents too",
+                items: [
+                    "Prowlarr can now send albums to qBittorrent as well. Switch Torrents on under Search Sources and fill qBittorrent in under Connections. Torrents are tried after Usenet and Soulseek, because a torrent can take a while.",
+                    "Tracks are copied out, never moved, so everything keeps seeding. MusicGrabber never removes a torrent, not even one it gave up on.",
+                    "No waiting a week: a torrent nobody is sharing is dropped within about 20 minutes, a slow one after 3 hours, and the Queue shows the speed, the seeds and the time left while it works.",
+                ]
+            },
+            {
                 heading: "Studio tracks are studio tracks",
                 items: [
                     "With live versions switched off, some studio tracks were being thrown away as live recordings, because their fingerprint also matched a bootleg someone had uploaded. MusicGrabber now picks the studio recording when the two look equally likely.",
