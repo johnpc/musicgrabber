@@ -152,17 +152,30 @@ _VIDEO_WORDS = {
     "bluray", "mbluray", "bdrip", "bd25", "bd50", "dvd", "dvdrip", "dvd5", "dvd9", "mdvd",
     "720p", "1080p", "1080i", "2160p", "x264", "x265", "h264", "h265", "hevc",
 }
-# Not the album the user asked for, unless the album's own title says so.
+# Not the album the user asked for, unless the album's own title says so: other
+# takes on it, and the EPs and singles that share its name ("The Grace EP").
 _VARIANT_WORDS = {
     "live", "remix", "remixes", "rmx", "instrumental", "instrumentals", "acoustic",
     "unplugged", "karaoke", "acapella", "acappella", "drumless", "demos", "bootleg",
+    "ep", "eps", "single", "maxi", "cdm", "cds",
 }
 # Still the album, but not the plain one, so tried after it.
 _EDITION_WORDS = {
     "remaster", "remastered", "deluxe", "anniversary", "expanded", "edition",
     "reissue", "2cd", "3cd", "4cd", "box", "boxset",
+    "legacy", "special", "limited", "collectors", "bonus",
 }
+# What may follow an album's title inside the same part of a release name
+# without being more of the title: "Faith Remastered 2CD FLAC 2010 PERFECT" is
+# Faith, "Grace_Around_The_World" is not Grace.
+_TAG_WORDS = (
+    _VINYL_WORDS | _WEB_WORDS | _CD_WORDS | _LOSSLESS_WORDS | _MP3_WORDS | _UNUSABLE_WORDS
+    | _VIDEO_WORDS | _VARIANT_WORDS | _EDITION_WORDS | {"16bit", "24bit", "32bit", "hires", "bit"}
+)
 _YEAR_RE = re.compile(r"^(19|20)\d\d$")
+# The parts of a scene name: Artist-Album-(catno)-TAGS-YEAR-GROUP. Inside a
+# part, the words run together ("True_Faith"); between parts, they do not.
+_PART_RE = re.compile(r"\s*-\s*|[()\[\]{}]")
 
 
 def _words(text: str) -> list[str]:
@@ -171,15 +184,27 @@ def _words(text: str) -> list[str]:
     return [w for w in normalise_string((text or "").replace(",", " ")).split() if w not in _FILLER]
 
 
+def _words_and_parts(text: str) -> tuple[list[str], list[int]]:
+    """A release name's words, and which part of the name each came from."""
+    words, parts = [], []
+    for number, part in enumerate(_PART_RE.split(text or "")):
+        for word in _words(part):
+            words.append(word)
+            parts.append(number)
+    return words, parts
+
+
 def describe_release(release: dict, artist: str, album_title: str) -> dict | None:
     """What a release is, or None when it is not this artist's copy of this album.
 
     The album has to come straight after the artist (a year between them is
     allowed), so "George_Michael-True_Faith" is not Faith and "Faithful" is not
-    either. Returns the source (CD, WEB, Vinyl), the format, the bit depth and
-    whether it is a special edition, plus a label for the user to read.
+    either. And it has to stop there: what follows in the same part of the name
+    must be tags, so "Grace_Around_The_World" is not Grace. Returns the source
+    (CD, WEB, Vinyl), the format, the bit depth and whether it is a special
+    edition, plus a label for the user to read.
     """
-    title_words = _words(release.get("title", ""))
+    title_words, parts = _words_and_parts(release.get("title", ""))
     # An album's first track may be "X featuring Y"; the release is X's.
     artist_words = _words(clean_artist(artist))
     album_words = _words(album_title)
@@ -187,12 +212,17 @@ def describe_release(release: dict, artist: str, album_title: str) -> dict | Non
         return None
     if title_words[:len(artist_words)] != artist_words:
         return None
-    rest = title_words[len(artist_words):]
-    if rest and _YEAR_RE.match(rest[0]) and rest[1:1 + len(album_words)] == album_words:
-        rest = rest[1:]
-    if rest[:len(album_words)] != album_words:
+    start = len(artist_words)
+    if (start < len(title_words) and _YEAR_RE.match(title_words[start])
+            and title_words[start + 1:start + 1 + len(album_words)] == album_words):
+        start += 1
+    end = start + len(album_words)
+    if title_words[start:end] != album_words:
         return None
-    extra = set(rest[len(album_words):])
+    if (end < len(title_words) and parts[end] == parts[end - 1]
+            and not (title_words[end].isdigit() or title_words[end] in _TAG_WORDS)):
+        return None
+    extra = set(title_words[end:])
 
     if extra & (_UNUSABLE_WORDS | _VIDEO_WORDS) or {"5", "1"} <= extra or "channels" in extra:
         return None

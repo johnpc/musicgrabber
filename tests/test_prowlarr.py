@@ -118,6 +118,59 @@ def test_the_artist_is_the_albums_even_when_the_first_track_has_a_guest():
     )
 
 
+GRACE = [
+    # Real posts from a search for Jeff Buckley's Grace on 2026-10-23, in Prowlarr's order.
+    _release("Jeff_Buckley-The_Grace-EP-16BIT-WEB-FLAC-1996-OBZEN"),
+    _release("Jeff_Buckley-Grace_Around_The_World-16BIT-WEB-FLAC-2009-OBZEN"),
+    _release("Jeff_Buckley-Grace-24-192-WEB-FLAC-REMASTERED-2015-OBZEN"),
+    _release("Jeff_Buckley_-_Grace-1994-FAF_INT", categories=MP3),
+    _release("Jeff_Buckley-Grace-REMASTERED-2CD-FLAC-2016-NBFLAC"),
+    _release("Jeff_Buckley-Grace-2CD-Remastered-2016-gF", categories=MP3),
+    _release("Jeff_Buckley-Grace-CD-FLAC-1994-AUDIO"),
+    _release("Jeff_Buckley-Grace-(Legacy_Edition)-2CD-2004-RNS", categories=MP3),
+    _release("Jeff_Buckley-The_Grace_EPs-5CD-2011-VBRV0", categories=MP3),
+]
+
+
+def test_an_album_title_has_to_stop_where_the_name_says_it_does():
+    """Grace Around the World is a live album, and the Grace EPs are EPs. Both
+    used to count as Grace, and the EP was first in line for a grab."""
+    ranked = prowlarr_client.rank_releases(GRACE, "Jeff Buckley", "Grace")
+
+    assert [r["title"] for r in ranked] == [
+        "Jeff_Buckley-Grace-CD-FLAC-1994-AUDIO",
+        "Jeff_Buckley-Grace-REMASTERED-2CD-FLAC-2016-NBFLAC",
+        "Jeff_Buckley-Grace-24-192-WEB-FLAC-REMASTERED-2015-OBZEN",
+        "Jeff_Buckley_-_Grace-1994-FAF_INT",
+        "Jeff_Buckley-Grace-2CD-Remastered-2016-gF",
+        "Jeff_Buckley-Grace-(Legacy_Edition)-2CD-2004-RNS",
+    ]
+
+
+@pytest.mark.parametrize("title,artist,album", [
+    ("George Michael - Faith Remastered 2CD FLAC 2010 PERFECT", "George Michael", "Faith"),
+    ("George Michael-Faith-2026,CD,FLAC", "George Michael", "Faith"),
+    ("Snoop_Doggy_Dogg-Doggystyle-US_Retail-CD-FLAC-1993-THEVOiD", "Snoop Doggy Dogg", "Doggystyle"),
+    ("The_Velvet_Underground_And_Nico-The_Velvet_Underground_And_Nico-(3715319)-Remastered-CD-FLAC-2012-k4",
+     "The Velvet Underground & Nico", "The Velvet Underground & Nico"),
+    ("Taylor_Swift-Speak_Now_(Taylors_Version)-3LP-24BIT-FLAC-2023-REETKEVER", "Taylor Swift", "Speak Now (Taylors Version)"),
+    ("Jeff Buckley - Grace 1994 FLAC", "Jeff Buckley", "Grace"),
+    ("Jeff Buckley - Grace Legacy Edition", "Jeff Buckley", "Grace"),
+])
+def test_tags_after_the_title_are_not_more_of_the_title(title, artist, album):
+    assert prowlarr_client.describe_release(_release(title), artist, album)
+
+
+@pytest.mark.parametrize("title", [
+    "Jeff_Buckley-Grace_Around_The_World-16BIT-WEB-FLAC-2009-OBZEN",
+    "Jeff_Buckley-Grace_Vol_2-WEB-FLAC-2020-X",
+    "Jeff_Buckley-The_Grace-EP-16BIT-WEB-FLAC-1996-OBZEN",
+    "Jeff_Buckley-Grace-(CDM)-1994-X",
+])
+def test_more_title_or_an_ep_is_not_the_album(title):
+    assert prowlarr_client.describe_release(_release(title), "Jeff Buckley", "Grace") is None
+
+
 def test_a_live_album_may_be_live():
     assert prowlarr_client.describe_release(
         _release("Queen-Live_Killers-CD-FLAC-1979-X"), "Queen", "Live Killers",
