@@ -491,6 +491,40 @@ def test_pick_release_from_group_prefers_complete_multi_disc_official_release():
     assert chosen["id"] == "complete"
 
 
+def test_pick_release_from_group_passes_over_video_and_surround_pressings():
+    """Grace's group, cut down: the Atmos Blu-ray is the album three times over,
+    the Legacy Edition's DVD is videos, and the SACD lists both its layers."""
+    metadata = _import_metadata_or_skip()
+    grace = [
+        {"id": "atmos", "status": "Official", "date": "2026-04-24",
+         "media": [{"format": "Blu-ray", "track-count": 33}]},
+        {"id": "legacy-dvd", "status": "Official", "date": "2004-08-23",
+         "media": [{"format": "CD", "track-count": 10}, {"format": "CD", "track-count": 13},
+                   {"format": "DVD-Video", "track-count": 7}]},
+        {"id": "sacd", "status": "Official", "date": "2014",
+         "media": [{"format": "Hybrid SACD (CD layer)", "track-count": 10},
+                   {"format": "Hybrid SACD (SACD layer, 2 channels)", "track-count": 10}]},
+        {"id": "legacy", "status": "Official", "date": "2004-08-23",
+         "media": [{"format": "CD", "track-count": 10}, {"format": "CD", "track-count": 13}]},
+        {"id": "cd", "status": "Official", "date": "1994-08-15",
+         "media": [{"format": "CD", "track-count": 10}]},
+    ]
+    assert metadata._pick_release_from_group(grace)["id"] == "legacy"
+    assert metadata._pick_release_from_group(grace[:3] + grace[4:])["id"] == "cd"
+
+
+def test_pick_release_from_group_takes_video_when_there_is_nothing_else():
+    """A concert film's group may hold only Blu-rays and DVDs; one still gets picked."""
+    metadata = _import_metadata_or_skip()
+    chosen = metadata._pick_release_from_group([
+        {"id": "dvd", "status": "Official", "date": "2005-01-01",
+         "media": [{"format": "DVD-Video", "track-count": 18}]},
+        {"id": "bluray", "status": "Official", "date": "2010-01-01",
+         "media": [{"format": "Blu-ray", "track-count": 20}]},
+    ])
+    assert chosen["id"] == "bluray"
+
+
 def test_pick_release_from_group_does_not_let_vague_dates_win():
     """A bare '1998' string-sorts before '1998-10-12'; it must not win on that."""
     metadata = _import_metadata_or_skip()

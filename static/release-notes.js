@@ -26,6 +26,12 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "Each song once, in stereo",
+                items: [
+                    "Some albums have a Blu-ray edition with Dolby Atmos, 5.1 and stereo mixes of every song, and MusicGrabber liked it best because it had the most tracks. Album downloads now skip Blu-ray, DVD and surround editions, so you get each song once.",
+                ]
+            },
+            {
                 heading: "No more staring at an empty Queue",
                 items: [
                     "While a whole album is still downloading, the Queue says so at the top, percentage and all, so you can tell it's working rather than sulking.",

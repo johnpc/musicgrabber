@@ -191,6 +191,22 @@ def parse_musicbrainz_release_url(url: str) -> tuple[str, str] | None:
     return match.group(1).lower(), match.group(2).lower()
 
 
+# Pressings whose discs carry the album more than once: a Blu-ray with Atmos,
+# 5.1 and stereo mixes of every song, a DVD of the same, a hybrid SACD listing
+# its CD and SACD layers as two discs. Counted as tracks, that is the album two
+# or three times over, and "most tracks wins" crowned a 33-track Atmos Blu-ray
+# as Jeff Buckley's Grace. Matched as words in MusicBrainz's medium format.
+_VIDEO_OR_SURROUND_FORMATS = ("blu-ray", "dvd", "vhs", "laserdisc", "vcd", "sacd layer", "multichannel")
+
+
+def _video_or_surround(release: dict) -> bool:
+    return any(
+        word in (medium.get("format") or "").lower()
+        for medium in release.get("media") or []
+        for word in _VIDEO_OR_SURROUND_FORMATS
+    )
+
+
 def _pick_release_from_group(releases: list[dict]) -> dict | None:
     """Choose one release to represent a release group.
 
@@ -198,7 +214,8 @@ def _pick_release_from_group(releases: list[dict]) -> dict | None:
     the largest complete tracklist/media set, then the earliest pressing. This
     keeps a two-disc compilation from collapsing into an early one-disc fragment.
     Country is deliberately ignored; picking a favourite nation is a good way to
-    start an argument and a bad way to choose a tracklist.
+    start an argument and a bad way to choose a tracklist. Video and surround
+    pressings only count when the group has nothing else, such as a concert film.
     """
     def _track_count(release: dict) -> int:
         explicit = release.get("track-count") or release.get("track_count")
@@ -235,6 +252,7 @@ def _pick_release_from_group(releases: list[dict]) -> dict | None:
         return (0 if official else 1, -_track_count(release), -media_count, date)
 
     candidates = [r for r in releases if r.get("id")]
+    candidates = [r for r in candidates if not _video_or_surround(r)] or candidates
     return min(candidates, key=_score) if candidates else None
 
 
