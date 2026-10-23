@@ -13,7 +13,7 @@ from typing import Optional
 
 import httpx
 
-from core.constants import VERSION, TIMEOUT_HTTP_REQUEST, TIMEOUT_FPCALC, ACOUSTID_MIN_SCORE
+from core.constants import VERSION, TIMEOUT_HTTP_REQUEST, TIMEOUT_FPCALC, ACOUSTID_MIN_SCORE, MB_DURATION_TOLERANCE
 from core.settings import get_setting
 
 
@@ -270,11 +270,27 @@ def _lookup_acoustid(duration: int, fingerprint: str,
             print(f"AcoustID: no usable recordings (best fingerprint score {best_score:.2f})")
             return None
 
-        # Pick the recording that best matches what we think we downloaded
-        best_rec = max(
-            all_recordings,
-            key=lambda x: _score_recording(x[1], expected_artist, expected_title)
-        )
+        # Pick the recording that best matches what we think we downloaded.
+        # One fingerprint is often tied to several recordings that score alike,
+        # in no useful order: the studio take, and bootlegs whose uploaders
+        # reused its audio. Taking the first of equals called Grace's studio
+        # "So Real" a 1995 Hamburg gig, and binned it as live. So ties go first
+        # to a recording whose length fits the file (within the duration check's
+        # own tolerance; a 483-second Glastonbury set is not a 403-second file),
+        # then to the one released most widely other than live: the studio
+        # Blitzkrieg Bop is on 95 release groups, the bootlegs on one or two.
+        # Nearest length is no tie-break; takes a second apart are the same take.
+        def _rank(entry):
+            rec = entry[1]
+            length = rec.get("duration")
+            fits = not length or abs(length - duration) <= length * MB_DURATION_TOLERANCE
+            spread = sum(
+                1 for group in rec.get("releasegroups") or []
+                if "Live" not in (group.get("secondarytypes") or [])
+            )
+            return (_score_recording(rec, expected_artist, expected_title), fits, spread)
+
+        best_rec = max(all_recordings, key=_rank)
         fp_score, recording = best_rec
         match_score = _score_recording(recording, expected_artist, expected_title)
 

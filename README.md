@@ -1326,7 +1326,7 @@ Downloads are organised as:
 
 With `ENABLE_MUSICBRAINZ=true`:
 1. Fingerprints the downloaded audio with AcoustID/Chromaprint to identify the actual recording
-2. If AcoustID matches confidently, uses the correct artist, title, album, and year from MusicBrainz
+2. If AcoustID matches confidently, uses the correct artist, title, album, and year from MusicBrainz. One fingerprint is often tied to several recordings that fit equally well (the studio take, and bootlegs that reused its audio); a tie goes to a recording whose length fits the file, then to the one released most widely other than live
 3. Falls back to a text-based MusicBrainz search if fingerprinting fails or scores too low. For bootleg-heavy catalogues where the best search hit appears on only a handful of releases, it checks the exact-title single/EP release group and follows the recording reused across its official editions back to a studio album; well-supported results keep the normal two-request path
 4. Falls back to cleaned source metadata if neither lookup finds anything
 5. Sets album to "Singles" by default when no album is found

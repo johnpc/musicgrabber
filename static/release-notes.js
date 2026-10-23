@@ -20,6 +20,12 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "Studio tracks are studio tracks",
+                items: [
+                    "With live versions switched off, some studio tracks were being thrown away as live recordings, because their fingerprint also matched a bootleg someone had uploaded. MusicGrabber now picks the studio recording when the two look equally likely.",
+                ]
+            },
+            {
                 heading: "No more staring at an empty Queue",
                 items: [
                     "While a whole album is still downloading, the Queue says so at the top, percentage and all, so you can tell it's working rather than sulking.",
