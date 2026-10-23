@@ -90,7 +90,8 @@ class Source:
     isrc_of: Callable[[str], str] | None = None
     # (isrc, artist, title) -> a result pinned to that exact recording, or None.
     resolve_isrc: Callable | None = None
-    # (artist, album_title, titles) -> {index: result} for the tracks it can pin.
+    # (artist, album_title, titles, *, various) -> {index: result} for the tracks
+    # it can pin. artist is the album's own; various as for fetch_album below.
     resolve_album: Callable | None = None
     # (artist, album_title, titles, *, lengths, alone, various, progress) -> {index: result},
     # like resolve_album, but it downloads a whole release before it can answer
@@ -105,6 +106,11 @@ class Source:
     # Its fetch_album can take hours (a torrent swarm), so it is asked after
     # the sources that answer an album in seconds, rather than before them.
     fetch_album_last: bool = False
+    # Every track it delivers is one rip of a whole release (Usenet, torrents),
+    # matched to the album with the rest of the rip, so MusicBrainz's length
+    # for the recording is not held against it: it is that pressing's own cut,
+    # a DJ mix's 109-second edit, or a CD the sleeve timings got wrong.
+    whole_releases: bool = False
     # Finds whole albums, never single tracks: left out of the track search and
     # the search source picker, and asked only when an album is wanted.
     albums_only: bool = False

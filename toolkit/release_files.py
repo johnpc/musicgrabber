@@ -195,8 +195,11 @@ def match_tracklist(tracks: list[dict], titles: list[str],
     because one rip is the point and the lossy stragglers can be found elsewhere.
 
     lengths, aligned with titles, are the tracks' lengths in seconds where
-    known. A file the wrong length for its title is not that track, whatever
-    it is called: a preview, a truncated file, the live cut on disc two.
+    known. They choose between files answering to the same title (the album
+    cut over the live take on disc two), but never turn a file away: a release
+    is one rip of one pressing, and MusicBrainz's lengths for a pressing are
+    sometimes guesses off the sleeve. Computerwelt's 1981 German LP says
+    "Nummern" is 180 seconds; the CD rip of it is 200, and is the track.
     """
     # Each file's place in the album, disc by disc, to settle ties by position.
     order = sorted(
@@ -211,12 +214,12 @@ def match_tracklist(tracks: list[dict], titles: list[str],
         expected = lengths[index] if lengths and index < len(lengths) else None
         best = None
         for n, track in enumerate(tracks):
-            if n in used or not length_agrees(track["seconds"], expected):
+            if n in used:
                 continue
             score = album_track_title_score(title, track["title"])
             if score <= 0.0:
                 continue
-            key = (score, track["lossless"], -abs(position[n] - index))
+            key = (score, length_agrees(track["seconds"], expected), track["lossless"], -abs(position[n] - index))
             if best is None or key > best[0]:
                 best = (key, n)
         if best is not None:
@@ -235,8 +238,7 @@ def album_tracks(location: Path, artist: str, titles: list[str],
 
     Raises NotTheAlbum, saying what it turned out to be, when it does not: a
     fake, packed, a format we do not import, one file per side, or too few of
-    the tracks (at the right length, when the lengths are known). A quarter
-    missing is the wrong edition, or the wrong record.
+    the tracks. A quarter missing is the wrong edition, or the wrong record.
     """
     other = other_contents(location)
     if other["programs"]:
@@ -254,9 +256,8 @@ def album_tracks(location: Path, artist: str, titles: list[str],
             raise NotTheAlbum(
                 "image", "was one file per side or for the whole album, which cannot be split into tracks yet"
             )
-        at_length = " at the right length" if lengths and any(lengths) else ""
         have = f"only {len(picks)}" if picks else "none"
-        raise NotTheAlbum("short", f"had {have} of the {len(titles)} tracks{at_length}")
+        raise NotTheAlbum("short", f"had {have} of the {len(titles)} tracks")
     return picks
 
 

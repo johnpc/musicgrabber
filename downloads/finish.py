@@ -31,6 +31,7 @@ from metadata.coverart import (
     fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art,
     _fetch_caa_cover,
 )
+import sources
 from downloads.audio import (
     _FORMAT_CODEC_MAP, _apply_album_replaygain, _apply_replaygain, _cbr_target_kbps,
     _enforce_target_format, _get_lossy_codec_args, _normalise_loudness, _probe_duration_secs,
@@ -451,8 +452,14 @@ def _finish_track(
     )
 
     # Catches the wrong track that passed every integrity check but is wildly
-    # the wrong length for the recording MusicBrainz knows.
-    dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)
+    # the wrong length for the recording MusicBrainz knows. Not asked of a
+    # track from a whole Usenet or torrent release: that is one rip of one
+    # pressing, already matched to the album as a set, and a DJ mix's edit or
+    # a CD's own timing is still the track.
+    if sources.whole_release_of(source):
+        dur_ok, dur_reason = True, ""
+    else:
+        dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)
     if not dur_ok:
         move_to_trash(audio_file, user_id=user_id, as_path=final_path)
         if result_id:

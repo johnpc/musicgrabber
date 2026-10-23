@@ -135,6 +135,17 @@ def test_wrong_length_is_binned_blacklisted_and_handed_back(stages):
     assert calls["tags"] == []  # nothing tagged on the way to the bin
 
 
+@pytest.mark.parametrize("source", ["prowlarr", "torrents"])
+def test_a_track_from_a_whole_release_is_not_held_to_the_recordings_length(stages, source):
+    """One rip of one pressing, matched to the album as a set: a DJ mix's
+    109-second edit of a 200-second recording is still that album's track."""
+    calls, _mb, audio = stages
+
+    _finish(audio, duration_secs=1200.0, source=source)
+
+    assert calls["trash"] == [] and calls["blacklist"] == []
+
+
 def test_wrong_length_without_a_result_id_blacklists_nobody(stages):
     """No id would mean an uploader-wide entry: a Soulseek peer, or worse, an artist."""
     calls, _mb, audio = stages

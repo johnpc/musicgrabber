@@ -302,16 +302,16 @@ def test_untagged_files_are_named_from_their_filenames(name, title):
     assert _title_from_filename(Path(name), "George Michael") == title
 
 
-def test_a_file_the_wrong_length_is_not_the_track_whatever_it_is_called():
+def test_lengths_choose_between_files_with_the_same_name_but_never_refuse_one():
     """The live take on disc two answers to the same name; MusicBrainz's
-    length says which one the album means."""
+    length says which one the album means. But a pressing's lengths can be
+    guesses off the sleeve, so a file is never turned away for its length."""
     tracks = [_track("Hard Day", 5, seconds=290), _track("Hard Day", 3, disc=2, seconds=401)]
 
     assert match_tracklist(tracks, ["Hard Day"], [400])[0][0]["seconds"] == 401
     assert match_tracklist(tracks, ["Hard Day"], [300])[0][0]["seconds"] == 290
-    assert match_tracklist([_track("Preview", 1, seconds=30)], ["Preview"], [240]) == {}
-    # Unknown lengths check nothing.
-    assert len(match_tracklist([_track("One", 1, seconds=30)], ["One"], [None])) == 1
+    # Computerwelt's 1981 LP says 180 seconds; the CD rip is 200.
+    assert match_tracklist([_track("Nummern", 3, seconds=200)], ["Nummern"], [180])[0][0]["seconds"] == 200
 
 
 def test_a_file_that_does_not_read_as_audio_is_never_a_track(tmp_path):
@@ -685,13 +685,12 @@ def test_files_that_are_not_really_audio_never_stand_in_for_tracks(usenet):
     assert any("had only 2 of the 4 tracks" in text for text in usenet["said"])
 
 
-def test_files_the_wrong_length_make_it_the_wrong_release(usenet):
+def test_a_releases_own_timings_never_make_it_the_wrong_release(usenet):
     usenet["releases"] = [_cd("A")]
     usenet["contents"] = {_cd("A")["title"]: TITLES}
-    usenet["seconds"] = {"Two": 30}
+    usenet["seconds"] = {"Two": 230}
 
-    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, lengths=[200, None, 200, 200])) == 4
-    assert prowlarr.fetch_album("Artist", "Album", TITLES, lengths=[200, 200, 200, 200]) == {}
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, lengths=[200, 200, 200, 200])) == 4
 
 
 def test_an_empty_search_says_when_prowlarrs_indexers_are_resting(usenet):

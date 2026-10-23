@@ -68,6 +68,12 @@ def owner_of(url: str | None) -> Source | None:
     return None
 
 
+def whole_release_of(source_id: str | None) -> bool:
+    """Does this source's every track come from one rip of a whole release?"""
+    source = get(source_id)
+    return bool(source and source.whole_releases)
+
+
 def pipeline_of(source_id: str | None) -> str | None:
     """Which download pipeline a source's jobs travel, or None if it is gone."""
     source = get(source_id)

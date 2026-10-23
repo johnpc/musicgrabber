@@ -1003,12 +1003,15 @@ def _album_name_matches(expected: str, found: str) -> bool:
     return bool(found_bare) and similarity(found_bare, expected_bare) >= SLSKD_ARTIST_MATCH_FLOOR
 
 
-def _match_album_folder(folder: dict, artist: str, album_title: str, titles: list[str]) -> Optional[dict]:
+def _match_album_folder(folder: dict, artist: str, album_title: str, titles: list[str],
+                        various: bool = False) -> Optional[dict]:
     """Map every title onto one file in this folder, or None if it cannot.
 
     The folder has to be this artist's copy of this album, hold every title,
     and be one encoding throughout. Extra files (bonus tracks, artwork, a
-    second edition's leftovers) are simply ignored.
+    second edition's leftovers) are simply ignored. A compilation's folder
+    (various) is anybody's: "VA - [2001] Deep & Chilled Euphoria", its files
+    each named for their own artist, so only the album's name has to match.
     """
     parsed_files = []
     for file_info in folder["files"]:
@@ -1018,7 +1021,7 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
 
     # Judged once for the folder: every file in it shares the same path above.
     first = parsed_files[0][1]
-    if similarity(normalise_string(first["artist"]), normalise_string(artist)) < SLSKD_ARTIST_MATCH_FLOOR:
+    if not various and similarity(normalise_string(first["artist"]), normalise_string(artist)) < SLSKD_ARTIST_MATCH_FLOOR:
         return None
     if not _album_name_matches(album_title, first["album"]):
         return None
@@ -1090,7 +1093,8 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
     }
 
 
-def resolve_album_folder(artist: str, album_title: str, titles: list[str]) -> Optional[tuple[dict[int, dict], bool]]:
+def resolve_album_folder(artist: str, album_title: str, titles: list[str],
+                         various: bool = False) -> Optional[tuple[dict[int, dict], bool]]:
     """Find one peer's folder holding every one of these tracks, in one encoding.
 
     Searching track by track takes each song from whoever answered best, so an
@@ -1100,11 +1104,14 @@ def resolve_album_folder(artist: str, album_title: str, titles: list[str]) -> Op
 
     Returns ({index into titles: result}, lossless) for the best folder, or
     None when Soulseek is off or nobody is sharing the whole record.
+
+    A compilation (various) is searched for by its title alone, because its
+    folders go by VA or the title, never the DJ MusicBrainz credits.
     """
     if not (slskd_enabled() and artist and album_title and titles):
         return None
 
-    responses = _run_slskd_search(f"{artist} {album_title}", TIMEOUT_SLSKD_ALBUM_SEARCH)
+    responses = _run_slskd_search(album_title if various else f"{artist} {album_title}", TIMEOUT_SLSKD_ALBUM_SEARCH)
 
     folders: dict[tuple[str, ...], dict] = {}
     for response in responses:
@@ -1124,7 +1131,7 @@ def resolve_album_folder(artist: str, album_title: str, titles: list[str]) -> Op
 
     matches = [
         match for folder in folders.values()
-        if (match := _match_album_folder(folder, artist, album_title, titles))
+        if (match := _match_album_folder(folder, artist, album_title, titles, various))
     ]
     if not matches:
         print(f"slskd: no complete album folder for '{artist} - {album_title}' among {len(folders)} folders")

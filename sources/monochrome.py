@@ -302,7 +302,7 @@ def _normalise_album_text(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-def _pick_deezer_album(artist: str, album_title: str, expected_count: int) -> dict | None:
+def _pick_deezer_album(artist: str, album_title: str, expected_count: int, various: bool = False) -> dict | None:
     """Find the Deezer album that matches this MusicBrainz release, or None.
 
     Deliberately fussy. A wrong album here would poison every track on it, which
@@ -310,13 +310,18 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int) -> di
     match and the title must match once both are normalised. Track count only
     breaks ties: deluxe editions and bonus discs mean the counts often differ
     legitimately, and refusing on that alone would reject a lot of good albums.
+
+    A compilation (various) is looked for by its title, and Deezer credits most
+    of them to Various Artists rather than to the DJ MusicBrainz names.
     """
     want_artist = _normalise_album_text(artist)
     want_title = _normalise_album_text(album_title)
     if not (want_artist and want_title):
         return None
+    want_artists = {want_artist, _normalise_album_text("Various Artists")} if various else {want_artist}
 
-    query = f'artist:"{deezer.phrase(artist)}" album:"{deezer.phrase(album_title)}"'
+    query = (f'album:"{deezer.phrase(album_title)}"' if various
+             else f'artist:"{deezer.phrase(artist)}" album:"{deezer.phrase(album_title)}"')
     try:
         found = deezer.search_albums(query, 10)
     except Exception as exc:
@@ -325,7 +330,7 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int) -> di
 
     scored = []
     for item in found:
-        if _normalise_album_text((item.get("artist") or {}).get("name") or "") != want_artist:
+        if _normalise_album_text((item.get("artist") or {}).get("name") or "") not in want_artists:
             continue
         if _normalise_album_text(item.get("title") or "") != want_title:
             continue
@@ -340,7 +345,7 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int) -> di
     return scored[0][2]
 
 
-def resolve_album_tracks(artist: str, album_title: str, titles: list[str]) -> dict[int, dict]:
+def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, various: bool = False) -> dict[int, dict]:
     """Resolve a whole album's tracklist to downloadable Monochrome results.
 
     Takes the track titles in MusicBrainz order and returns {index: result} for
@@ -354,7 +359,7 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str]) -> di
     if not (monochrome_enabled() and artist and album_title and titles):
         return {}
 
-    album = _pick_deezer_album(artist, album_title, len(titles))
+    album = _pick_deezer_album(artist, album_title, len(titles), various)
     if not album:
         return {}
 

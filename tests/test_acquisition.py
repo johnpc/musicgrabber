@@ -167,7 +167,7 @@ def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None), artist
 
 
 def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, usenet_lossless=True,
-                   asked_lengths=None, torrent=None):
+                   asked_lengths=None, torrent=None, asked_artists=None):
     """Stand in for every album resolver, recording who was asked.
 
     *folder* is what Soulseek's folder search finds, as (picks, lossless);
@@ -181,16 +181,18 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
 
     asked = []
     asked_lengths = asked_lengths if asked_lengths is not None else []
+    asked_artists = asked_artists if asked_artists is not None else []
 
-    def fake_folder(artist, album, titles):
+    def fake_folder(artist, album, titles, *, various=False):
         asked.append("soulseek")
+        asked_artists.append((artist, various))
         if not folder:
             return {}
         picks, lossless = folder
         quality = "FLAC" if lossless else "MP3 320"
         return {idx: {**pick, "quality": quality} for idx, pick in picks.items()}
 
-    def fake_monochrome(artist, album, titles):
+    def fake_monochrome(artist, album, titles, *, various=False):
         asked.append("monochrome")
         return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
@@ -359,7 +361,8 @@ def test_usenet_is_asked_for_the_album_by_the_albums_own_artist(monkeypatch, art
 
     _album_rows(monkeypatch, titles=[f"Track {n}" for n in range(len(artists))],
                 seconds=[None] * len(artists), artists=artists, album_artist=album_artist)
-    asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), False))
+    folder_asked_as = []
+    asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), False), asked_artists=folder_asked_as)
     asked_for = []
 
     def record(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
@@ -371,7 +374,7 @@ def test_usenet_is_asked_for_the_album_by_the_albums_own_artist(monkeypatch, art
     bulk_import._resolve_album_up_front("import-1", "/music/Albums/Someone/Album")
 
     assert asked_for == [asked_as]
-    assert "soulseek" in asked  # the others are asked as before
+    assert "soulseek" in asked and folder_asked_as == [asked_as]  # Soulseek's folder search the same way
 
 
 @pytest.mark.parametrize("stored,folder", [
@@ -417,7 +420,7 @@ def test_the_album_is_asked_for_without_the_year_on_its_folder(monkeypatch, fold
     _album_sources(monkeypatch)
     asked_for = []
 
-    def record(artist, album, titles):
+    def record(artist, album, titles, *, various=False):
         asked_for.append(album)
         return {}
     monkeypatch.setitem(sources.SOURCES, "monochrome",

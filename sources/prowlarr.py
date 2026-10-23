@@ -486,5 +486,6 @@ SOURCE = Source(
     download=download,
     download_ext_of=_download_ext,
     fetch_album=fetch_album,
+    whole_releases=True,
     albums_only=True,
 )

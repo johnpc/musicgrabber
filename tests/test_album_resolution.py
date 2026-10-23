@@ -296,3 +296,25 @@ def test_missing_inputs_short_circuit(artist, album, titles):
     monochrome = _import_monochrome_or_skip()
 
     assert _run(monochrome, artist, album, titles, _blues_and_hope()) == {}
+
+
+def test_a_compilation_is_found_by_its_title_under_various_artists():
+    """MusicBrainz credits Deep & Chilled Euphoria to Red Jerry, who mixed it;
+    Deezer to Various Artists. Asked for by the DJ, it would never match."""
+    monochrome = _import_monochrome_or_skip()
+    tracks = [(11, "Melt", "GBAAA0100001"), (12, "Jabberwock (chillout mix)", "GBAAA0100002")]
+    albums = [(77, "Deep & Chilled Euphoria", "Various Artists", 29)]
+    asked = []
+
+    def deezer_get(path, params=None, timeout=None):
+        if path == "/search/album":
+            asked.append(params["q"])
+        return _fake_deezer(albums, {77: _album_detail_body(77, "Deep & Chilled Euphoria", tracks)},
+                            {tid: isrc for tid, _t, isrc in tracks})(path, params, timeout)
+
+    titles = ["Melt", "Jabberwock (chillout mix)"]
+    p1, p2, p3 = _patched(monochrome, deezer_get)
+    with p1, p2, p3:
+        assert monochrome.resolve_album_tracks("Red Jerry", "Deep & Chilled Euphoria", titles) == {}
+        assert len(monochrome.resolve_album_tracks("Red Jerry", "Deep & Chilled Euphoria", titles, various=True)) == 2
+    assert asked[-1] == 'album:"Deep & Chilled Euphoria"'

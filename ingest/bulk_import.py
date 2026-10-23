@@ -594,7 +594,7 @@ def _resolve_album_up_front(
                 ask = partial(source.fetch_album, album_artist, lengths=lengths, alone=alone,
                               various=various, progress=report)
             else:
-                ask = partial(source.resolve_album, artist)
+                ask = partial(source.resolve_album, album_artist, various=various)
                 report(f"Looking for the whole album on {source.label}")
             if cancelled:
                 return {}

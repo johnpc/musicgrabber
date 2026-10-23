@@ -178,3 +178,23 @@ def test_soulseek_switched_off_never_searches(monkeypatch):
     )
 
     assert slskd.resolve_album_folder("Radiohead", "OK Computer", TITLES) is None
+
+
+def test_a_compilations_folder_goes_by_va_and_each_file_by_its_own_artist(slskd_album, monkeypatch):
+    """Found on Soulseek for Deep & Chilled Euphoria, which MusicBrainz
+    credits to Red Jerry: the folder is VA's, every file somebody else's."""
+    titles = ["Melt", "Jabberwock (chillout mix)"]
+    folder = "Music\\VA - [2001] Deep & Chilled Euphoria"
+    slskd_album([_peer("trancefan", [
+        _file(f"{folder}\\104 - Leftfield - Melt.flac"),
+        _file(f"{folder}\\108 - Solarstone - Jabberwock (chillout mix).flac"),
+    ])])
+    asked = []
+    real_search = slskd._run_slskd_search
+    monkeypatch.setattr(slskd, "_run_slskd_search", lambda query, timeout: asked.append(query) or real_search(query, timeout))
+
+    assert slskd.resolve_album_folder("Red Jerry", "Deep & Chilled Euphoria", titles) is None
+    picks, lossless = slskd.resolve_album_folder("Red Jerry", "Deep & Chilled Euphoria", titles, various=True)
+
+    assert sorted(picks) == [0, 1] and lossless
+    assert asked == ["Red Jerry Deep & Chilled Euphoria", "Deep & Chilled Euphoria"]

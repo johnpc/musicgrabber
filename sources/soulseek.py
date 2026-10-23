@@ -78,9 +78,9 @@ def _estimate_tier(result: dict) -> tuple[int, bool]:
     return TIER_LOSSY_320, False
 
 
-def _resolve_album(artist: str, album_title: str, titles: list[str]) -> dict[int, dict]:
+def _resolve_album(artist: str, album_title: str, titles: list[str], *, various: bool = False) -> dict[int, dict]:
     """One peer's complete folder, lossless or MP3 320 throughout, or nothing."""
-    found = resolve_album_folder(artist, album_title, titles)
+    found = resolve_album_folder(artist, album_title, titles, various)
     return found[0] if found else {}
 
 
