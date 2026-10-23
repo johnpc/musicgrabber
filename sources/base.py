@@ -92,12 +92,13 @@ class Source:
     resolve_isrc: Callable | None = None
     # (artist, album_title, titles) -> {index: result} for the tracks it can pin.
     resolve_album: Callable | None = None
-    # (artist, album_title, titles, *, alone, progress) -> {index: result}, like
-    # resolve_album, but it downloads a whole release before it can answer
-    # (Prowlarr), so it is asked first and may take minutes. alone says no other
-    # source is in play, so it may keep trying past its usual limit. progress(text)
-    # says what it is doing, for the user to see, and returns False once the
-    # import has been cancelled.
+    # (artist, album_title, titles, *, lengths, alone, progress) -> {index: result},
+    # like resolve_album, but it downloads a whole release before it can answer
+    # (Prowlarr), so it is asked first and may take minutes. lengths are the
+    # tracks' lengths in seconds, aligned with titles, None where unknown. alone
+    # says no other source is in play, so it may keep trying past its usual
+    # limit. progress(text) says what it is doing, for the user to see, and
+    # returns False once the import has been cancelled.
     fetch_album: Callable | None = None
     # Finds whole albums, never single tracks: left out of the track search and
     # the search source picker, and asked only when an album is wanted.

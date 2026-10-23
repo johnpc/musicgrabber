@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from toolkit import prowlarr as prowlarr_client  # noqa: E402
 from toolkit import sabnzbd  # noqa: E402
-from toolkit.release_files import _title_from_filename, audio_files, match_tracklist  # noqa: E402
+from toolkit.release_files import _title_from_filename, audio_files, match_tracklist, read_track  # noqa: E402
 from sources import prowlarr  # noqa: E402
 
 FLAC = [{"id": 3000}, {"id": 3040}]
@@ -140,9 +140,10 @@ def test_torrents_are_left_out_until_there_is_a_client_for_them(monkeypatch):
 
 # --- What is in a release ---
 
-def _track(title, n=None, disc=None, lossless=True, path=None):
+def _track(title, n=None, disc=None, lossless=True, path=None, seconds=200):
     return {"path": Path(path or f"/r/{n or 0:02}-{title}.flac"), "title": title, "track": n,
-            "disc": disc, "lossless": lossless, "seconds": 200, "quality": "FLAC 16/44.1", "album": "", "year": ""}
+            "disc": disc, "lossless": lossless, "seconds": seconds, "quality": "FLAC 16/44.1",
+            "album": "", "year": "", "audio": True}
 
 
 def test_each_title_gets_its_file_and_a_remix_never_stands_in_for_the_original():
@@ -179,6 +180,34 @@ def test_untagged_files_are_named_from_their_filenames(name, title):
     assert _title_from_filename(Path(name), "George Michael") == title
 
 
+def test_a_file_the_wrong_length_is_not_the_track_whatever_it_is_called():
+    """The live take on disc two answers to the same name; MusicBrainz's
+    length says which one the album means."""
+    tracks = [_track("Hard Day", 5, seconds=290), _track("Hard Day", 3, disc=2, seconds=401)]
+
+    assert match_tracklist(tracks, ["Hard Day"], [400])[0][0]["seconds"] == 401
+    assert match_tracklist(tracks, ["Hard Day"], [300])[0][0]["seconds"] == 290
+    assert match_tracklist([_track("Preview", 1, seconds=30)], ["Preview"], [240]) == {}
+    # Unknown lengths check nothing.
+    assert len(match_tracklist([_track("One", 1, seconds=30)], ["One"], [None])) == 1
+
+
+def test_a_file_that_does_not_read_as_audio_is_never_a_track(tmp_path):
+    fake = tmp_path / "01 - One.flac"
+    fake.write_bytes(b"\x89PNG not a flac at all")
+    assert read_track(fake)["audio"] is False
+
+
+def test_hidden_files_are_never_tracks(tmp_path):
+    """macOS leaves a `._` shadow beside every file it touched, with the same
+    name and extension, and NAS boxes hide thumbnail folders."""
+    for name in ("01 - One.flac", "._01 - One.flac", ".@__thumb/01 - One.flac"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"x")
+
+    assert [p.name for p in audio_files(tmp_path)] == ["01 - One.flac"]
+
+
 def test_only_audio_is_considered_and_symlinks_never(tmp_path):
     release = tmp_path / "Release"
     (release / "CD1").mkdir(parents=True)
@@ -206,6 +235,45 @@ def test_a_failed_job_never_carries_the_stage_log():
     assert "secret" not in repr(job)
 
 
+def test_a_job_sabnzbd_paused_and_labelled_is_held_for_a_human():
+    held = sabnzbd._from_queue({"nzo_id": "n", "filename": "X", "status": "Paused", "labels": ["ENCRYPTED"]})
+    paused_by_hand = sabnzbd._from_queue({"nzo_id": "n", "filename": "X", "status": "Paused", "labels": []})
+
+    assert (held.state, held.detail) == ("held", "ENCRYPTED")
+    assert (paused_by_hand.state, paused_by_hand.detail) == ("queued", "Paused")
+
+
+def test_a_paused_queue_is_said_so_rather_than_left_to_look_stuck():
+    job = sabnzbd._from_queue({"nzo_id": "n", "filename": "X", "status": "Queued"}, queue_paused=True)
+    assert "queue is paused" in prowlarr._stage(job, "X")
+
+
+@pytest.mark.parametrize("pp,unpacked", [("", False), ("R", False), ("U", True), ("D", True), (None, True)])
+def test_history_says_whether_sabnzbd_unpacked_it(pp, unpacked):
+    slot = {"nzo_id": "n", "name": "X", "status": "Completed", "storage": "/c/X"}
+    if pp is not None:
+        slot["pp"] = pp
+    assert sabnzbd._from_history(slot).unpacked is unpacked
+
+
+def test_dead_posts_are_known_by_their_indexer_page_never_by_the_download_link(monkeypatch):
+    """The download link carries the indexer's API key; the page link does not,
+    and it is the one Prowlarr calls infoUrl."""
+    asked = {}
+
+    def fake_api(mode, **params):
+        asked.update(params, mode=mode)
+        return {"history": {"slots": [
+            {"status": "Failed", "url_info": "https://omgwtfnzbs.org/details?id=nXvHvc",
+             "url": "https://api.omgwtfnzbs.org/api?t=get&id=nXvHvc&apikey=secret"},
+            {"status": "Failed", "url_info": ""},
+        ]}}
+    monkeypatch.setattr(sabnzbd, "_api", fake_api)
+
+    assert sabnzbd.failed_links() == {"https://omgwtfnzbs.org/details?id=nXvHvc"}
+    assert (asked["mode"], asked["failed_only"]) == ("history", 1)
+
+
 def test_job_names_match_however_sabnzbd_spaced_them():
     assert sabnzbd.same_name("George Michael - Faith Remastered 2CD FLAC 2010 PERFECT",
                              "George_Michael_-_Faith_Remastered_2CD_FLAC_2010_PERFECT")
@@ -222,7 +290,9 @@ def usenet(monkeypatch, tmp_path):
     hold whichever tracks the test says that release has."""
     root = tmp_path / "complete"
     root.mkdir()
-    state = {"releases": [], "jobs": [], "grabbed": [], "contents": {}, "refuse": set(), "fail": set()}
+    state = {"releases": [], "jobs": [], "grabbed": [], "contents": {}, "refuse": set(), "fail": set(),
+             "dead": set(), "resting": None, "held": {}, "packed_by": set(), "seconds": {}, "said": [],
+             "not_audio": set()}
 
     monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: True)
     monkeypatch.setattr(prowlarr.sabnzbd, "sabnzbd_configured", lambda: True)
@@ -230,6 +300,8 @@ def usenet(monkeypatch, tmp_path):
     monkeypatch.setattr(prowlarr, "search_releases", lambda query: state["releases"])
     monkeypatch.setattr(prowlarr, "PROWLARR_POLL_SECONDS", 0)
     monkeypatch.setattr(prowlarr, "_claimed", set())
+    monkeypatch.setattr(prowlarr.sabnzbd, "failed_links", lambda: state["dead"])
+    monkeypatch.setattr(prowlarr, "usenet_resting_until", lambda: state["resting"])
 
     def grab(release):
         import httpx
@@ -239,12 +311,18 @@ def usenet(monkeypatch, tmp_path):
         n = len(state["jobs"])
         folder = root / f"{release['title']}.{n}"
         folder.mkdir()
-        for title in state["contents"].get(release["title"], []):
-            (folder / f"{title}.flac").write_bytes(b"x")
+        for name in state["contents"].get(release["title"], []):
+            # A bare title is a FLAC of that track; anything with a suffix is that file.
+            (folder / (name if Path(name).suffix else f"{name}.flac")).write_bytes(b"x")
         failed = release["title"] in state["fail"]
+        held = state["held"].get(release["title"])
         state["jobs"].append(sabnzbd.SabJob(
-            nzo_id=f"nzo_{n}", name=release["title"], state="failed" if failed else "completed",
-            storage="" if failed else str(folder), fail_message="Aborted, cannot be completed" if failed else "",
+            nzo_id=f"nzo_{n}", name=release["title"],
+            state="failed" if failed else "held" if held else "completed",
+            detail=held or "",
+            storage="" if failed or held else str(folder),
+            unpacked=release["title"] not in state["packed_by"],
+            fail_message="Aborted, cannot be completed - https://sabnzbd.org/not-complete" if failed else "",
         ))
 
     monkeypatch.setattr(prowlarr, "grab", grab)
@@ -253,9 +331,11 @@ def usenet(monkeypatch, tmp_path):
     monkeypatch.setattr(prowlarr.sabnzbd, "job",
                         lambda nzo_id: next((j for j in state["jobs"] if j.nzo_id == nzo_id), None))
     monkeypatch.setattr(prowlarr, "read_track", lambda path, artist="": {
-        **_track(path.stem, path=path), "lossless": True,
+        **_track(path.stem, path=path, seconds=state["seconds"].get(path.stem, 200)), "lossless": True,
+        "audio": path.stem not in state["not_audio"],
     })
     state["root"] = root
+    state["progress"] = lambda text: state["said"].append(text)
     return state
 
 
@@ -353,6 +433,134 @@ def test_a_release_already_waiting_in_sabnzbd_is_picked_up_not_grabbed_again(use
     assert usenet["grabbed"] == []
 
 
+def test_a_post_sabnzbd_already_failed_is_skipped_without_a_grab_or_an_attempt(usenet):
+    dead = {**_cd("A"), "infoUrl": "https://omgwtfnzbs.org/details?id=nXvHvc"}
+    usenet["dead"] = {dead["infoUrl"]}
+    usenet["releases"] = [dead, _cd("B"), _cd("C"), _cd("D")]
+    usenet["fail"] = {_cd(t)["title"] for t in "BC"}
+    usenet["contents"] = {_cd("D")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert usenet["grabbed"] == [_cd(t)["title"] for t in "BCD"]
+
+
+def test_a_repost_under_a_dead_posts_name_still_gets_its_turn(usenet):
+    """Dig Your Own Hole, 2026-10-21: one post was gone, its twin downloaded."""
+    gone = {**_cd("A"), "infoUrl": "https://indexer/details?id=1"}
+    twin = {**_cd("A"), "infoUrl": "https://indexer/details?id=2", "guid": "twin"}
+    usenet["dead"] = {gone["infoUrl"]}
+    usenet["releases"] = [gone, twin]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert usenet["grabbed"] == [_cd("A")["title"]]
+
+
+def test_looking_again_at_releases_already_in_sabnzbd_costs_no_attempts(usenet):
+    for letter in "ABC":
+        folder = usenet["root"] / letter
+        folder.mkdir()
+        (folder / "One.flac").write_bytes(b"x")
+        usenet["jobs"].append(sabnzbd.SabJob(nzo_id=f"old_{letter}", name=_cd(letter)["title"],
+                                             state="completed", storage=str(folder)))
+    usenet["releases"] = [_cd(t) for t in "ABCD"]
+    usenet["contents"] = {_cd("D")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert usenet["grabbed"] == [_cd("D")["title"]]
+
+
+def test_a_job_sabnzbd_holds_fails_at_once_and_the_next_one_says_why(usenet):
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["held"] = {_cd("A")["title"]: "ENCRYPTED"}
+    usenet["contents"] = {_cd("B")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"])) == 4
+    assert any("the last one was held by SABnzbd (ENCRYPTED)" in text for text in usenet["said"])
+
+
+def test_a_failure_is_explained_without_sabnzbds_help_link(usenet):
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["fail"] = {_cd("A")["title"]}
+    usenet["contents"] = {_cd("B")["title"]: TITLES}
+
+    prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"])
+
+    said = [text for text in usenet["said"] if "the last one" in text]
+    assert said and all("failed in SABnzbd (Aborted, cannot be completed)" in text for text in said)
+    assert not any("https://" in text for text in usenet["said"])
+
+
+def test_a_release_carrying_a_program_is_a_fake_and_nothing_is_taken_from_it(usenet):
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES + ["setup.exe"], _cd("B")["title"]: TITLES}
+
+    results = prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"])
+
+    assert {r["source_url"].split("/")[2].split(".")[0] for r in results.values()} == {_cd("B")["title"]}
+    assert any("was a fake: it carried setup.exe" in text for text in usenet["said"])
+
+
+def test_packed_because_sabnzbd_was_told_not_to_unpack_stops_usenet_for_the_album(usenet):
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["contents"] = {_cd("A")["title"]: ["album.rar", "album.r00"], _cd("B")["title"]: TITLES}
+    usenet["packed_by"] = {_cd("A")["title"]}
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+    assert usenet["grabbed"] == [_cd("A")["title"]]
+    assert "set not to unpack" in usenet["said"][-1]
+
+
+def test_packed_when_sabnzbd_did_try_is_one_failed_attempt(usenet):
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["contents"] = {_cd("A")["title"]: ["album.part1.rar"], _cd("B")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"])) == 4
+    assert any("arrived packed, and SABnzbd could not unpack it" in text for text in usenet["said"])
+
+
+@pytest.mark.parametrize("contents,seconds,why", [
+    (["Album"], {"Album": 45 * 60}, "one file per side or for the whole album"),
+    (["Album side 1.wv.wvp", "Album.cue.txt"], {}, "was WavPack, which MusicGrabber does not import"),
+    (["release.nfo", "folder.jpg"], {}, "had no music in it"),
+    (TITLES[:2], {}, "had only 2 of the 4 tracks"),
+])
+def test_a_release_that_is_not_the_album_says_what_it_was(usenet, contents, seconds, why):
+    """The shapes in SABnzbd's completed folder on 2026-10-23, vinyl rips mostly."""
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["contents"] = {_cd("A")["title"]: contents, _cd("B")["title"]: TITLES}
+    usenet["seconds"] = seconds
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"])) == 4
+    assert any(why in text for text in usenet["said"])
+
+
+def test_files_that_are_not_really_audio_never_stand_in_for_tracks(usenet):
+    usenet["releases"] = [_cd("A"), _cd("B")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES, _cd("B")["title"]: TITLES}
+    usenet["not_audio"] = {"Two", "Three"}
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+    assert any("had only 2 of the 4 tracks" in text for text in usenet["said"])
+
+
+def test_files_the_wrong_length_make_it_the_wrong_release(usenet):
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+    usenet["seconds"] = {"Two": 30}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES, lengths=[200, None, 200, 200])) == 4
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, lengths=[200, 200, 200, 200]) == {}
+
+
+def test_an_empty_search_says_when_prowlarrs_indexers_are_resting(usenet):
+    from datetime import datetime, timedelta, timezone
+    usenet["resting"] = datetime.now(timezone.utc) + timedelta(hours=2)
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+    assert "resting after errors, for about another 2 hours" in usenet["said"][-1]
+
+
 def test_cancelling_stops_at_the_next_report(usenet):
     usenet["releases"] = [_cd("A")]
     usenet["contents"] = {_cd("A")["title"]: TITLES}
@@ -364,6 +572,34 @@ def test_cancelling_stops_at_the_next_report(usenet):
 def test_without_settings_it_declines_politely(monkeypatch):
     monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: False)
     assert prowlarr.fetch_album("Artist", "Album", TITLES) == {}
+
+
+def _indexers(monkeypatch, indexers, status):
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+    monkeypatch.setattr(prowlarr_client, "_request",
+                        lambda method, path, **k: Response(indexers if path.endswith("/indexer") else status))
+
+
+def test_indexers_are_resting_only_when_every_usenet_one_is(monkeypatch):
+    usenet = [{"id": 1, "protocol": "usenet", "enable": True}, {"id": 12, "protocol": "usenet", "enable": True}]
+    torrent = {"id": 2, "protocol": "torrent", "enable": True}
+    later, sooner = "2099-10-24T06:45:31Z", "2099-10-23T08:41:42Z"
+
+    _indexers(monkeypatch, usenet + [torrent], [{"indexerId": 1, "disabledTill": later}])
+    assert prowlarr_client.usenet_resting_until() is None
+
+    _indexers(monkeypatch, usenet + [torrent], [{"indexerId": 1, "disabledTill": later},
+                                                {"indexerId": 12, "disabledTill": sooner}])
+    assert prowlarr_client.usenet_resting_until().isoformat() == "2099-10-23T08:41:42+00:00"
+
+    _indexers(monkeypatch, usenet, [{"indexerId": 1, "disabledTill": "2001-01-01T00:00:00Z"},
+                                    {"indexerId": 12, "disabledTill": sooner}])
+    assert prowlarr_client.usenet_resting_until() is None
 
 
 # --- Taking a track out of SABnzbd's folder ---

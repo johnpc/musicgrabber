@@ -16,6 +16,7 @@ until there is a client to collect them with.
 """
 
 import re
+from datetime import datetime, timezone
 
 import httpx
 
@@ -70,6 +71,34 @@ def grab(release: dict) -> None:
     (no client, no job ID), so the caller finds the job in SABnzbd by name.
     """
     _request("POST", "/api/v1/search", json={"guid": release["guid"], "indexerId": release["indexerId"]})
+
+
+def usenet_resting_until() -> datetime | None:
+    """When the first Usenet indexer is back, if Prowlarr is resting every one.
+
+    Prowlarr stops asking an indexer that keeps failing (a lapsed VIP, an
+    outage, a network blip on its side) and backs off for hours at a time.
+    While every Usenet indexer is resting, a search comes back empty, which
+    looks exactly like the album not being posted. None when any is working.
+    """
+    indexers = [
+        i for i in _request("GET", "/api/v1/indexer").json()
+        if i.get("protocol") == "usenet" and i.get("enable")
+    ]
+    status = {s.get("indexerId"): s for s in _request("GET", "/api/v1/indexerstatus").json()}
+    now = datetime.now(timezone.utc)
+    back = []
+    for indexer in indexers:
+        try:
+            until = datetime.fromisoformat((status.get(indexer.get("id")) or {}).get("disabledTill") or "")
+        except ValueError:
+            return None
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=timezone.utc)
+        if until <= now:
+            return None
+        back.append(until)
+    return min(back) if back else None
 
 
 def check_connection(url: str, api_key: str) -> tuple[bool, str]:

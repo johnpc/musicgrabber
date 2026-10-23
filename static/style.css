@@ -864,6 +864,8 @@ h1 {
    every word turns "-k4" into "-K4" and "attempt 1 of 3" into "Attempt 1 Of 3". */
 .album-fetch-notice .job-status-label {
     text-transform: none;
+    /* Scene release names are one 60-character word, wider than a phone. */
+    overflow-wrap: anywhere;
 }
 
 .search-duplicate-notice {

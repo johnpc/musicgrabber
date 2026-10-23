@@ -142,15 +142,17 @@ def test_exact_album_resolution_honours_monochrome_exclusion(monkeypatch):
     ) == {}
 
 
-def _album_rows(monkeypatch, titles=("One", "Two")):
+def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None)):
     """An album import's tracks, in an in-memory database."""
     conn = sqlite3.connect(":memory:")
-    conn.execute("CREATE TABLE bulk_import_tracks (id INTEGER PRIMARY KEY, import_id TEXT, line_num INTEGER, artist TEXT, song TEXT)")
+    conn.execute("CREATE TABLE bulk_import_tracks (id INTEGER PRIMARY KEY, import_id TEXT, line_num INTEGER, "
+                 "artist TEXT, song TEXT, album_track_seconds INTEGER)")
     conn.execute("CREATE TABLE bulk_imports (id TEXT PRIMARY KEY, stage TEXT, album_title TEXT, progress_at TIMESTAMP, cancel_requested INTEGER DEFAULT 0)")
     conn.execute("INSERT INTO bulk_imports (id) VALUES ('import-1')")
     conn.executemany(
-        "INSERT INTO bulk_import_tracks (id, import_id, line_num, artist, song) VALUES (?, 'import-1', ?, 'Artist', ?)",
-        [(100 + n, n, title) for n, title in enumerate(titles, 1)],
+        "INSERT INTO bulk_import_tracks (id, import_id, line_num, artist, song, album_track_seconds) "
+        "VALUES (?, 'import-1', ?, 'Artist', ?, ?)",
+        [(100 + n, n, title, length) for n, (title, length) in enumerate(zip(titles, seconds), 1)],
     )
 
     @contextmanager
@@ -161,7 +163,8 @@ def _album_rows(monkeypatch, titles=("One", "Two")):
     return conn
 
 
-def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, usenet_lossless=True):
+def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, usenet_lossless=True,
+                   asked_lengths=None):
     """Stand in for every album resolver, recording who was asked.
 
     *folder* is what Soulseek's folder search finds, as (picks, lossless);
@@ -174,6 +177,7 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
     from sources.base import Source
 
     asked = []
+    asked_lengths = asked_lengths if asked_lengths is not None else []
 
     def fake_folder(artist, album, titles):
         asked.append("soulseek")
@@ -187,8 +191,9 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
         asked.append("monochrome")
         return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
-    def fake_usenet(artist, album, titles, *, alone=False, progress=None):
+    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, progress=None):
         asked.append(("prowlarr", alone))
+        asked_lengths.append(lengths)
         if progress is not None:
             progress("Usenet: downloading Artist-Album-CD-FLAC, 40%")
         quality = "FLAC 16/44.1" if usenet_lossless else "MP3 320kbps"
@@ -278,6 +283,16 @@ def test_an_mp3_release_still_gives_way_to_a_lossless_folder(monkeypatch):
     assert {r["source"] for r in resolved.values()} == {"soulseek"}
 
 
+def test_usenet_is_given_each_tracks_length_to_check_the_release_against(monkeypatch):
+    _album_rows(monkeypatch, titles=("One", "Two"), seconds=(241, None))
+    lengths = []
+    _album_sources(monkeypatch, usenet={}, asked_lengths=lengths)
+
+    bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album")
+
+    assert lengths == [[241, None]]
+
+
 def test_usenet_is_told_when_nothing_else_could_fetch_the_album(monkeypatch):
     _album_rows(monkeypatch)
     asked = _album_sources(monkeypatch, usenet={})
@@ -323,7 +338,7 @@ def test_the_album_is_asked_for_by_its_title_not_its_folder_name(monkeypatch, st
     _album_sources(monkeypatch)
     asked_for = []
 
-    def record(artist, album, titles, *, alone=False, progress=None):
+    def record(artist, album, titles, *, lengths=None, alone=False, progress=None):
         asked_for.append(album)
         return {}
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -369,7 +384,7 @@ def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatc
     asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), True))
     answers = []
 
-    def cancelled_mid_download(artist, album, titles, *, alone=False, progress=None):
+    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, progress=None):
         conn.execute("UPDATE bulk_imports SET cancel_requested = 1")
         answers.append(progress("Usenet: downloading, 93%"))
         return {}

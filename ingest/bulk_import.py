@@ -330,7 +330,9 @@ def start_bulk_import_for_tracks(
 
     track_positions, likewise Albums-tab only and aligned the same way, holds
     each track's place on the release ({track_number, track_total, disc_number,
-    disc_total}), so tags and filenames follow the record, not the import order.
+    disc_total}), so tags and filenames follow the record, not the import order,
+    and its length in seconds where MusicBrainz knows it, so a downloaded
+    release can be checked against it.
     """
     import_id = str(uuid.uuid4())[:8]
 
@@ -409,11 +411,13 @@ def start_bulk_import_for_tracks(
                 """INSERT INTO bulk_import_tracks
                    (import_id, line_num, artist, song, status, isrc,
                     original_youtube_video_id, acquisition_target_id,
-                    album_track_number, album_track_total, album_disc_number, album_disc_total)
-                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)""",
+                    album_track_number, album_track_total, album_disc_number, album_disc_total,
+                    album_track_seconds)
+                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (import_id, line_num, artist, song, _isrc, _original_video_id, target_id,
                  _position.get("track_number"), _position.get("track_total"),
-                 _position.get("disc_number"), _position.get("disc_total"))
+                 _position.get("disc_number"), _position.get("disc_total"),
+                 _position.get("seconds"))
             )
 
         conn.commit()
@@ -515,7 +519,8 @@ def _resolve_album_up_front(
     try:
         with db_conn() as conn:
             rows = conn.execute(
-                "SELECT id, artist, song FROM bulk_import_tracks WHERE import_id = ? ORDER BY line_num",
+                "SELECT id, artist, song, album_track_seconds FROM bulk_import_tracks "
+                "WHERE import_id = ? ORDER BY line_num",
                 (import_id,),
             ).fetchall()
     except Exception as exc:
@@ -530,6 +535,7 @@ def _resolve_album_up_front(
         return {}
 
     titles = [r[2] or "" for r in rows]
+    lengths = [r[3] for r in rows]
 
     cancelled = False
 
@@ -546,7 +552,7 @@ def _resolve_album_up_front(
                 # Alone means nothing else could fetch the album afterwards, so
                 # it may keep trying past its usual limit.
                 alone = len(in_play) == 1
-                ask = partial(source.fetch_album, alone=alone, progress=report)
+                ask = partial(source.fetch_album, lengths=lengths, alone=alone, progress=report)
             else:
                 ask = source.resolve_album
                 report(f"Looking for the whole album on {source.label}")

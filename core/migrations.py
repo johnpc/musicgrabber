@@ -450,6 +450,18 @@ def _v24_bulk_import_album_title(conn):
     return "album imports know what they are called"
 
 
+# A Usenet release is checked track by track against MusicBrainz's lengths
+# before anything leaves the download client's folder, so an album import
+# keeps each track's length. NULL where MusicBrainz does not know it, and for
+# every import queued before this.
+def _v25_bulk_import_track_seconds(conn):
+    try:
+        conn.execute("ALTER TABLE bulk_import_tracks ADD COLUMN album_track_seconds INTEGER")
+    except sqlite3.OperationalError:
+        pass  # Column already present
+    return "album tracks know how long they are"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -472,4 +484,5 @@ MIGRATIONS = (
     (22, _v22_drop_orphaned_user_settings),
     (23, _v23_bulk_import_stage),
     (24, _v24_bulk_import_album_title),
+    (25, _v25_bulk_import_track_seconds),
 )

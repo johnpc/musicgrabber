@@ -239,6 +239,19 @@ def test_fetch_album_release_year_is_empty_when_there_is_no_usable_date(monkeypa
     assert metadata.fetch_album_release("rel-mbid")["year"] == ""
 
 
+def test_fetch_album_release_keeps_each_tracks_length(monkeypatch):
+    """This pressing's length first, the recording's when the track has none,
+    None when MusicBrainz knows neither."""
+    metadata = _import_metadata_or_skip()
+    body = _release_body("1973")
+    body["media"][0]["tracks"][0]["length"] = 67_800
+    body["media"][0]["tracks"][1]["recording"]["length"] = 163_400
+    body["media"][0]["tracks"].append({"position": 3, "title": "On the Run", "recording": {"id": "rec-3"}})
+    _patch_httpx(monkeypatch, metadata, [_FakeResp(200, body)])
+
+    assert [t["seconds"] for t in metadata.fetch_album_release("rel-mbid")["tracks"]] == [68, 163, None]
+
+
 def test_fetch_album_release_survives_a_4xx_without_pretending_it_worked(monkeypatch):
     metadata = _import_metadata_or_skip()
     _patch_httpx(monkeypatch, metadata, [_FakeResp(404, {})])

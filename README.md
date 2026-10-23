@@ -997,16 +997,32 @@ When an album is downloaded:
 1. Prowlarr searches for `Artist Album`. Only releases of that artist's album count: "True Faith" is not *Faith*, and live, remixed, instrumental, surround (5.1, DTS, SACD), one-file image and video (Blu-ray, DVD) releases are left out unless the album's own title asks for them.
 2. Each release is labelled CD, WEB or Vinyl, and they are tried in this order: CD and WEB FLAC, then 24-bit FLAC, then MP3, then vinyl rips last. The plain album comes before its special editions.
 3. Prowlarr hands the release to SABnzbd, which keeps Prowlarr's grab history honest, and MusicGrabber watches the job in SABnzbd until it finishes.
-4. The finished folder, subfolders and all, is searched for audio, and each file is matched to the album's tracklist by its tags (or its filename). If a quarter or more of the album is missing, it is the wrong release, or the wrong edition, and counts as a failed attempt.
+4. The finished folder, subfolders and all, is checked before anything leaves it. Each file is matched to the album's tracklist by its tags (or its filename) and, where MusicBrainz knows them, by its length, within the same 10% the ordinary download check allows: a 30-second preview, a truncated file or the live take on disc two is not the track, whatever it is called. If a quarter or more of the album is missing, it is the wrong release, or the wrong edition, and counts as a failed attempt.
 5. Each track becomes its own Queue job and is moved out of SABnzbd's folder into MusicGrabber's staging, then checked, tagged and filed like any other download. A track the release lacks is found track by track from your other sources.
 
-A release that fails (old Usenet posts are often taken down, which SABnzbd reports within seconds) moves on to the next one. After three failed releases the album goes to your other sources, the Soulseek folder and Monochrome first; with Prowlarr as the only source switched on, every release gets its turn. An indexer that refuses a grab, for example because a paid membership lapsed, costs nothing and its other releases are skipped. Each attempt is one grab against that indexer's daily limit, followed artists' new albums included.
+A download finishing is not the same as it holding the album, so a release is passed over, and nothing taken from it, when it turns out to be:
+
+- **a fake**: it carries a program (`.exe`, `.scr`, `.lnk` and friends), which no music release has any business doing;
+- **not really audio**: a file only counts as a track if it reads as audio with a length, so a renamed picture, an empty file or macOS's `._` shadow files never stand in for one;
+- **one file per side or for the whole album**: a disc image for a cue sheet, which cannot be split into tracks yet;
+- **a format MusicGrabber does not import**: vinyl rips often arrive as WavPack, disguised as `.wv.wvp`;
+- **still packed**: rar, zip or 7z that SABnzbd did not unpack. If SABnzbd's history shows it never tried, because the category Prowlarr sends to is set to download without unpacking, MusicGrabber says so and stops asking Usenet for that album, since every release would arrive the same way. Set the category's Processing to +Unpack (or +Delete) in SABnzbd. MusicGrabber does not unpack anything itself; SABnzbd already does rar, zip and 7z, nested ones included.
+
+A release that fails (old Usenet posts are often taken down, which SABnzbd reports within seconds) moves on to the next one, and the next one's line in the Queue says what became of the last ("the last one was a disc image ..."). After three grabs that come to nothing the album goes to your other sources, the Soulseek folder and Monochrome first; with Prowlarr as the only source switched on, every release gets its turn. Each grab counts against that indexer's daily limit, followed artists' new albums included, so these cost nothing and are not one of the three:
+
+- a release already sitting in SABnzbd, which is looked at again rather than grabbed;
+- an indexer refusing a grab, for example because a paid membership lapsed, after which its other releases are skipped;
+- **a post SABnzbd has already failed**, which is never grabbed again. Posts are told apart by their indexer page, so a repost under the same name still gets its turn, and reposts often live.
+
+If SABnzbd holds a job for a human (a password-protected post, a duplicate, a file on its unwanted list, a job over its size limit: it pauses these and labels them in its queue), that release is given up at once with SABnzbd's reason, and the job is left paused there for you. If SABnzbd's whole queue is paused, the album says so and waits.
+
+When Prowlarr finds nothing at all because it is resting every Usenet indexer after errors (it backs off for hours after a run of failures), the album says that, and roughly for how long, rather than implying the album was never posted.
 
 **MusicGrabber never deletes anything from SABnzbd.** Not a job, not a history entry, not a file. Tracks it imports are moved out of SABnzbd's folder; the nfo, the artwork, and any bonus track the album did not want stay exactly where SABnzbd put them, for you or your own clean-up to deal with. A move on the same mount is a rename; across mounts the copy is checked by size and SHA-256 before SABnzbd's copy is removed, and if the check fails the original stays put.
 
 **What you see while it works:** a Usenet download can take a minute or several before any track has a Queue card, so the album says what it is doing until then: "Usenet: downloading George_Michael-Faith-CD-FLAC-1987, 45%", then unpacking, then matching. It shows at the top of the Queue, in the album panel you downloaded it from, and above the waiting tracks in Bulk Import. A restart halfway through picks the same SABnzbd job back up rather than grabbing the release again.
 
-Not yet: torrents (Prowlarr's torrent results are ignored for now), and releases that arrive still archived or as one file per vinyl side. SABnzbd unpacks rar, zip and 7z itself when its unpacking is switched on, which is the default.
+Not yet: torrents (Prowlarr's torrent results are ignored for now), splitting a one-file album by its cue sheet, and WavPack or other formats MusicGrabber does not import.
 
 ### Playlist Import
 

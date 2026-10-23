@@ -85,6 +85,8 @@ def fetch_album_release(release_mbid: str) -> dict:
             # MusicBrainz hands back a list of ISRCs per recording; take the first
             # populated one. Most studio recordings have exactly one.
             isrc = next((code.strip() for code in (recording.get("isrcs") or []) if (code or "").strip()), None)
+            # This pressing's length first, then the recording's.
+            length_ms = track.get("length") or recording.get("length")
             if title:
                 tracks.append({
                     "position": position,
@@ -95,6 +97,7 @@ def fetch_album_release(release_mbid: str) -> dict:
                     "disc_number": medium.get("position") or disc_index,
                     "disc_total": len(media),
                     "track_total": len(medium.get("tracks", [])),
+                    "seconds": round(length_ms / 1000) if length_ms else None,
                 })
     return {
         "year": year,

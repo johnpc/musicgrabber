@@ -18,9 +18,11 @@ want) stays exactly where SABnzbd put it.
 import errno
 import hashlib
 import os
+import re
 import shutil
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -33,12 +35,18 @@ from core.constants import (
 from core.settings import get_setting
 from toolkit import sabnzbd
 from toolkit.matching import core_string
-from toolkit.prowlarr import grab, prowlarr_configured, prowlarr_version, rank_releases, search_releases
-from toolkit.release_files import audio_files, match_tracklist, read_track
+from toolkit.prowlarr import (
+    grab, prowlarr_configured, prowlarr_version, rank_releases, search_releases, usenet_resting_until,
+)
+from toolkit.release_files import audio_files, match_tracklist, other_contents, read_track
 from toolkit.slskd import verify_copy
 from sources.base import Source, declared_kbps, scheme
 
 _SCHEME = "prowlarr://"
+
+# A file this long, in a release with fewer files than the album has tracks,
+# is a side of vinyl or the whole album in one: an image for a cue sheet.
+_IMAGE_SECONDS = 20 * 60
 
 # SABnzbd jobs already spoken for, so two attempts at identically named posts
 # (common: the same release posted twice) never both claim the first one.
@@ -56,7 +64,13 @@ class _GrabRefused(Exception):
 
 
 class _AttemptFailed(Exception):
-    """A release was grabbed and did not give us the album."""
+    """A release did not give us the album. The message says what it turned
+    out to be, worded to follow its name ("... failed in SABnzbd")."""
+
+
+class _NotUnpacked(_AttemptFailed):
+    """SABnzbd finished a release without unpacking it, because of how its
+    category is set up. Every release would arrive the same way."""
 
 
 # ---------------------------------------------------------------------------
@@ -153,12 +167,14 @@ def _wait_for_new_job(title: str, before: set[str], report) -> sabnzbd.SabJob:
         report(f"Usenet: waiting for SABnzbd to pick up {title}")
         time.sleep(PROWLARR_POLL_SECONDS)
     raise _AttemptFailed(
-        f"SABnzbd never showed it after {PROWLARR_GRAB_APPEAR_SECONDS}s "
+        f"never turned up in SABnzbd within {PROWLARR_GRAB_APPEAR_SECONDS}s "
         "(a duplicate it was told to discard, or Prowlarr sent it to another client)"
     )
 
 
 def _stage(job: sabnzbd.SabJob, title: str) -> str:
+    if job.queue_paused and job.state in ("queued", "downloading"):
+        return f"Usenet: SABnzbd's queue is paused, so {title} waits until it is resumed"
     if job.state == "downloading":
         return f"Usenet: downloading {title}, {job.percentage}%"
     if job.state == "queued":
@@ -166,12 +182,17 @@ def _stage(job: sabnzbd.SabJob, title: str) -> str:
     return f"Usenet: SABnzbd is checking and unpacking {title} ({job.detail.lower()})"
 
 
-def _download_release(release: dict, report, attempt: str) -> Path:
-    """Grab one release and wait for its files. Returns the finished folder."""
+def _sab_reason(message: str) -> str:
+    """SABnzbd's failure message without the link to its help page."""
+    return re.split(r"\s+-\s+https?://", message or "")[0].strip() or "no reason given"
+
+
+def _download_release(release: dict, job: sabnzbd.SabJob | None, report, attempt: str) -> sabnzbd.SabJob:
+    """Grab one release, unless job is it already in SABnzbd, and wait for its
+    files. Returns the finished job."""
     title = release["title"]
     label = release["described"]["label"]
 
-    job = _already_there(title)
     if job is not None:
         print(f"Prowlarr: picking up {title} already in SABnzbd ({job.state})")
     else:
@@ -194,47 +215,63 @@ def _download_release(release: dict, report, attempt: str) -> Path:
             print(f"Prowlarr: could not ask SABnzbd about {title}: {exc}")
             current = job
         if current is None:
-            raise _AttemptFailed("SABnzbd has lost track of it (removed from its queue and history?)")
+            raise _AttemptFailed("vanished from SABnzbd (removed from its queue and history?)")
         if current.state == "completed":
-            break
+            return current
         if current.state == "failed":
-            raise _AttemptFailed(current.fail_message or "SABnzbd could not complete it")
+            raise _AttemptFailed(f"failed in SABnzbd ({_sab_reason(current.fail_message)})")
+        if current.state == "held":
+            # A password, a duplicate, a file it was told not to want: SABnzbd
+            # is waiting for a human, and could wait for ever.
+            raise _AttemptFailed(f"was held by SABnzbd ({current.detail}), and is left paused there")
         report(_stage(current, title) + attempt)
         if time.monotonic() > deadline:
             raise _AttemptFailed(
-                f"still not finished after {TIMEOUT_PROWLARR_DOWNLOAD // 60} minutes; "
-                "it is left in SABnzbd to finish on its own"
+                f"was still downloading after {TIMEOUT_PROWLARR_DOWNLOAD // 60} minutes, "
+                "and is left in SABnzbd to finish on its own"
             )
         job = current
         time.sleep(PROWLARR_POLL_SECONDS)
-
-    folder = _local_folder(current.storage)
-    if folder is None:
-        raise _AttemptFailed(
-            f"SABnzbd put it in {current.storage}, which MusicGrabber cannot see. "
-            "Check SABnzbd's completed folder in Settings, Connections"
-        )
-    return folder
 
 
 # ---------------------------------------------------------------------------
 # From a finished folder to tracks
 # ---------------------------------------------------------------------------
 
-def _results(folder: Path, release: dict, artist: str, titles: list[str]) -> dict[int, dict]:
-    """{index: result} for the tracks this release holds, or {} when it is not
-    the album: too few of its tracks, or nothing but a single file per side."""
-    files = audio_files(folder)
-    if not files:
-        print(f"Prowlarr: no audio files in {folder} (still archived, or not music at all)")
-        return {}
-    picks = match_tracklist([read_track(path, artist) for path in files], titles)
-    if len(picks) <= PROWLARR_MIN_TRACK_SHARE * len(titles):
-        print(
-            f"Prowlarr: {release['title']} matched {len(picks)} of {len(titles)} tracks; "
-            "not this album, or not this edition of it"
+def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
+             lengths: list[int | None] | None) -> dict[int, dict]:
+    """{index: result} for the tracks this release holds.
+
+    Raises _AttemptFailed, saying what the release turned out to be, when it
+    is not the album: a fake, still packed, a format we do not import, one
+    file per side, or too few of the tracks (at the right length, when the
+    lengths are known). Nothing is taken from a release that fails.
+    """
+    folder = _local_folder(job.storage)
+    if folder is None:
+        raise _AttemptFailed(
+            f"landed in {job.storage}, which MusicGrabber cannot see. "
+            "Check SABnzbd's completed folder in Settings, Connections"
         )
-        return {}
+    other = other_contents(folder)
+    if other["programs"]:
+        raise _AttemptFailed(f"was a fake: it carried {', '.join(other['programs'][:3])}")
+    tracks = [track for track in (read_track(path, artist) for path in audio_files(folder)) if track["audio"]]
+    if not tracks:
+        if other["archives"] and not job.unpacked:
+            raise _NotUnpacked("arrived packed, because SABnzbd's category for it is set not to unpack")
+        if other["archives"]:
+            raise _AttemptFailed("arrived packed, and SABnzbd could not unpack it")
+        if other["formats"]:
+            raise _AttemptFailed(f"was {' and '.join(other['formats'])}, which MusicGrabber does not import")
+        raise _AttemptFailed("had no music in it")
+    picks = match_tracklist(tracks, titles, lengths)
+    if len(picks) <= PROWLARR_MIN_TRACK_SHARE * len(titles):
+        if len(tracks) < len(titles) and any(track["seconds"] >= _IMAGE_SECONDS for track in tracks):
+            raise _AttemptFailed("was one file per side or for the whole album, which cannot be split into tracks yet")
+        at_length = " at the right length" if lengths and any(lengths) else ""
+        have = f"only {len(picks)}" if picks else "none"
+        raise _AttemptFailed(f"had {have} of the {len(titles)} tracks{at_length}")
 
     root = _downloads_root()
     described = release["described"]
@@ -270,16 +307,44 @@ def _results(folder: Path, release: dict, artist: str, titles: list[str]) -> dic
     return results
 
 
+def _resting_note() -> str:
+    """": Prowlarr's Usenet indexers are all resting ..." when that is why a
+    search found nothing, else ""."""
+    try:
+        until = usenet_resting_until()
+    except Exception as exc:
+        print(f"Prowlarr: could not ask about its indexers: {exc}")
+        return ""
+    if until is None:
+        return ""
+    minutes = max(1, round((until - datetime.now(timezone.utc)).total_seconds() / 60))
+    wait = f"{minutes} minute{'' if minutes == 1 else 's'}" if minutes < 90 else f"{round(minutes / 60)} hours"
+    return f": Prowlarr's Usenet indexers are all resting after errors, for about another {wait}"
+
+
+def _dead_posts() -> set[str]:
+    try:
+        return sabnzbd.failed_links()
+    except Exception as exc:
+        print(f"Prowlarr: could not read SABnzbd's failed history: {exc}")
+        return set()
+
+
 def fetch_album(artist: str, album_title: str, titles: list[str], *,
+                lengths: list[int | None] | None = None,
                 alone: bool = False, progress=None) -> dict[int, dict]:
     """Download the best release of this album and say which file is which track.
 
-    Releases are tried best first (see toolkit.prowlarr.rank_releases). One
-    that fails to download or turns out not to be the album is an attempt;
-    after PROWLARR_MAX_ATTEMPTS of those the album goes to the other sources,
-    unless there are none, in which case every release gets its turn. An
-    indexer refusing a grab costs nothing, so is not an attempt, but its other
-    releases are skipped. A name that has already failed goes to the back.
+    Releases are tried best first (see toolkit.prowlarr.rank_releases). Each
+    grab is an attempt, whether it fails to download or turns out not to be
+    the album; after PROWLARR_MAX_ATTEMPTS of those the album goes to the other
+    sources, unless there are none, in which case every release gets its turn.
+
+    Some releases cost nothing, so are not attempts: one already sitting in
+    SABnzbd is looked at again rather than grabbed, an indexer refusing a grab
+    has its other releases skipped, and a post SABnzbd's history already shows
+    as failed is skipped outright. A name that has failed goes to the back,
+    though a repost under it still gets its turn, because reposts often live.
     """
     if not (prowlarr_configured() and sabnzbd.sabnzbd_configured() and _downloads_root()):
         print("Prowlarr: needs Prowlarr, SABnzbd and SABnzbd's completed folder all set in Settings")
@@ -291,7 +356,14 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
 
     try:
         report(f"Usenet: asking Prowlarr for {artist} - {album_title}")
-        releases = rank_releases(search_releases(f"{artist} {album_title}"), artist, album_title)
+        found = search_releases(f"{artist} {album_title}")
+        if not found:
+            note = _resting_note()
+            if note:
+                report(f"Usenet: nothing found{note}")
+            print(f"Prowlarr: no Usenet release of '{artist} - {album_title}'{note}")
+            return {}
+        releases = rank_releases(found, artist, album_title)
     except _Cancelled:
         return {}
     except Exception as exc:
@@ -303,33 +375,45 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
 
     limit = None if alone else PROWLARR_MAX_ATTEMPTS
     attempts = 0
+    dead = _dead_posts()
     failed_names: set[str] = set()
     refusing: set = set()
     remaining = list(releases)
+    last_reason = ""
     try:
         while remaining and (limit is None or attempts < limit):
             release = next((r for r in remaining if core_string(r["title"]) not in failed_names), remaining[0])
             remaining.remove(release)
+            title = release["title"]
             if release.get("indexerId") in refusing:
                 continue
+            if {release.get("infoUrl"), release.get("guid")} & dead:
+                print(f"Prowlarr: skipping {title}: SABnzbd has already failed this exact post")
+                continue
             attempt = f" (attempt {attempts + 1} of {limit})" if limit else f" (attempt {attempts + 1})"
+            if last_reason:
+                attempt += f"; the last one {last_reason}"
+            job = _already_there(title)
+            grabbed = job is None
             try:
-                folder = _download_release(release, report, attempt)
+                job = _download_release(release, job, report, attempt)
+                report(f"Usenet: matching {title} to the tracklist")
+                return _results(job, release, artist, titles, lengths)
             except _GrabRefused as exc:
                 refusing.add(release.get("indexerId"))
-                print(f"Prowlarr: {release['title']}: {exc}; skipping that indexer for this album")
-                continue
+                print(f"Prowlarr: {title}: {exc}; skipping that indexer for this album")
+            except _NotUnpacked as exc:
+                print(
+                    f"Prowlarr: {title} {exc}. Set that category's Processing to +Unpack (or +Delete) "
+                    "in SABnzbd; until then every release would arrive the same way, so Usenet stops here"
+                )
+                report(f"Usenet: {title} {exc}, so Usenet stops here")
+                return {}
             except _AttemptFailed as exc:
-                attempts += 1
-                failed_names.add(core_string(release["title"]))
-                print(f"Prowlarr: {release['title']} failed: {exc}")
-                continue
-            attempts += 1
-            report(f"Usenet: matching {release['title']} to the tracklist")
-            results = _results(folder, release, artist, titles)
-            if results:
-                return results
-            failed_names.add(core_string(release["title"]))
+                attempts += grabbed
+                failed_names.add(core_string(title))
+                last_reason = str(exc)
+                print(f"Prowlarr: {title} {exc}")
     except _Cancelled:
         print(f"Prowlarr: '{artist} - {album_title}' cancelled; anything in SABnzbd is left to finish")
         return {}

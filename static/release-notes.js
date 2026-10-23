@@ -15,7 +15,8 @@ const RELEASE_NOTES = {
                 items: [
                     "Got Prowlarr and SABnzbd? Switch Prowlarr on under Search Sources, fill both in under Connections, and album downloads ask your Usenet indexers first. Each release is labelled CD, WEB or Vinyl, and CD-quality FLAC gets first go.",
                     "MusicGrabber moves the tracks it needs out of SABnzbd's folder and never deletes anything in there. The artwork, the nfo and the bonus disc nobody ordered stay put for you.",
-                    "Old posts often get taken down. When one does, the next release is tried, and after three your other sources take over.",
+                    "Old posts often get taken down. When one does, the next release is tried, and after three your other sources take over. A post that has already failed is never grabbed again, so trying an album twice doesn't burn your indexer's daily grabs.",
+                    "Every release is checked before anything is taken: the right tracks, at the right lengths. Fakes, one-file vinyl rips and formats MusicGrabber can't use are passed over, and the Queue tells you what the last one turned out to be.",
                 ]
             },
             {

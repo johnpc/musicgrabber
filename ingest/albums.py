@@ -354,6 +354,7 @@ def album_track_status(
             "disc_number": t.get("disc_number", 1),
             "disc_total": t.get("disc_total", 1),
             "track_total": t.get("track_total"),
+            "seconds": t.get("seconds"),
             "exists": exists,
         })
 
@@ -564,6 +565,7 @@ def queue_album_download(
             "track_total": t.get("track_total"),
             "disc_number": t["disc_number"],
             "disc_total": t["disc_total"],
+            "seconds": t.get("seconds"),
         }
         for t in missing_tracks
     ]
