@@ -12,6 +12,13 @@ PGID=${PGID:-1000}
 LISTEN_ADDR=${LISTEN_ADDR:-0.0.0.0}
 LISTEN_PORT=${LISTEN_PORT:-8080}
 
+# Start from where the code is, whatever working directory the container was
+# given. Up to v4.3.1 the code lived in /app; since v4.4.0 /app is only the
+# runtime user's home. A container recreated from an old one's settings (NAS
+# managers and "duplicate" buttons do this) can still say /app, and there is
+# no app in /app to import any more (GitLab #102).
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+
 # Port zero asks the server for a random port, which makes published ports and
 # the health check useless. Refuse it, and other invalid values, before boot work.
 if ! [[ "$LISTEN_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$LISTEN_PORT < 1 || 10#$LISTEN_PORT > 65535 )); then
