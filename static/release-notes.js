@@ -7,6 +7,17 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
+    "4.4.3": {
+        title: "What's New in v4.4.3",
+        sections: [
+            {
+                heading: "One quick fix",
+                items: [
+                    "Upgraded from v4.3 and MusicGrabber wouldn't start, complaining it couldn't load \"app\"? Your container was still pointing at the folder MusicGrabber used to live in. It now finds its own way home, whatever the container says.",
+                ]
+            },
+        ]
+    },
     "4.4.2": {
         title: "What's New in v4.4.2",
         sections: [

@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.4.3 (2026-10-23)
+
+One fix, for anyone whose container remembers where MusicGrabber used to live.
+
+### Fixed
+- **Containers carried over from v4.3.1 start again** (GitLab #102): since v4.4.0 the code lives in `/opt/musicgrabber`, and `/app` is only the home folder of the user it runs as. A container recreated from an older one's settings, which some NAS container managers and "duplicate" buttons do, can still have `/app` as its working directory, and the server then went looking for an app that has not been there since v4.4.0: `Error loading ASGI app. Could not import module "app"`. The entrypoint now starts from its own folder whatever the container says, so the page and its styles load either way. Reproduced with the v4.4.2 image and a working directory of `/app`, and gone with this one.
+
 ## v4.4.2 (2026-10-22)
 
 One fix, found while teaching MusicGrabber to talk to Usenet, and too useful to sit on until v4.5.0.
