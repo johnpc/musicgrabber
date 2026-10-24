@@ -397,6 +397,8 @@ def _try_releases(releases: list[dict], artist: str, titles: list[str], lengths:
                 failed_names.add(core_string(title))
                 last_reason = str(exc)
                 print(f"Prowlarr: {title} {exc}")
+        if last_reason:
+            report(f"Usenet: nothing worked; the last one {last_reason}")
     except _Cancelled:
         print(f"Prowlarr: {what} cancelled; anything in SABnzbd is left to finish")
         return {}

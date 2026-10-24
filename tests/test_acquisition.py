@@ -928,6 +928,52 @@ def test_no_single_either_fails_the_track_saying_so(monkeypatch, tmp_path):
     with db.db_conn() as conn:
         assert conn.execute("SELECT status, last_error FROM acquisition_targets").fetchone() == (
             "failed", "Nothing found anywhere, Usenet's singles included")
+        assert conn.execute("SELECT status FROM jobs WHERE id = 'job-1'").fetchone() == ("failed",)
+
+
+class _DeadSingle(_UsenetSingles):
+    """Found, grabbed, and failed in SABnzbd: what "Flagpole Sitta" did on the VM."""
+
+    def fetch_single(self, artist, title, releases, progress=None):
+        self.fetched.append(releases)
+        progress("Usenet: downloading Harvey_Danger-Flagpole_Sitta-CDS-FLAC-1997-LoKET, 0% (attempt 1 of 3)")
+        progress("Usenet: nothing worked; the last one failed in SABnzbd (Aborted, cannot be completed)")
+        return None
+
+
+def test_a_dead_single_fails_the_job_saying_why_not_leaving_it_downloading(monkeypatch, tmp_path):
+    """Seen on the VM, 2026-10-24: the job sat on "downloading, 0%" for good."""
+    target_id, cycle = _cycle_job(monkeypatch, tmp_path, source="prowlarr", video_id="")
+    monkeypatch.setattr(downloads.sources, "single_fetchers", lambda allowed: [_DeadSingle([], None)])
+    _capture_notifications(monkeypatch)
+
+    downloads.process_acquisition_cycle(
+        "job-1", None, "Harvey Danger", "Flagpole Sitta",
+        target_id=target_id, cycle=cycle, automatic=True, convert_audio=False,
+        singles_found={"prowlarr": ["the CD single"]},
+    )
+
+    with db.db_conn() as conn:
+        job = conn.execute("SELECT status, error, progress_stage FROM jobs WHERE id = 'job-1'").fetchone()
+    assert job == ("failed", "No other source had it. Usenet: nothing worked; the last one failed in SABnzbd "
+                   "(Aborted, cannot be completed)", None)
+
+
+def test_after_every_source_failed_no_single_leaves_the_job_failed_as_it_was(monkeypatch, tmp_path):
+    target_id, cycle = _cycle_job(monkeypatch, tmp_path)
+    monkeypatch.setattr(downloads.sources, "single_fetchers", lambda allowed: [_UsenetSingles([], None)])
+    monkeypatch.setattr(downloads, "process_download", lambda job_id, *a, **k: _worker_fails(job_id, "Duration mismatch"))
+    monkeypatch.setattr(downloads, "get_setting_bool", lambda *args, **kwargs: True)
+    monkeypatch.setattr(downloads, "_find_alternate_search_candidate", lambda *a, **k: None)
+    _capture_notifications(monkeypatch)
+
+    downloads.process_acquisition_cycle(
+        "job-1", _candidate("monochrome", "mono", "LOSSLESS"), "Harvey Danger", "Flagpole Sitta",
+        target_id=target_id, cycle=cycle, automatic=True, convert_audio=False,
+    )
+
+    with db.db_conn() as conn:
+        assert conn.execute("SELECT status, error FROM jobs WHERE id = 'job-1'").fetchone() == ("failed", "Duration mismatch")
 
 
 def test_a_manual_pick_never_reaches_for_a_single(monkeypatch, tmp_path):

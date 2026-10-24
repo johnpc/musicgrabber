@@ -32,9 +32,10 @@ def _last_resort_single(
     expected_title: str,
     allowed_sources: set[str] | None,
     found: dict[str, list] | None,
-) -> dict | None:
+) -> tuple[dict | None, str]:
     """The track off a single, EP or CD single, from a source that can fetch
-    one (Usenet), once nothing else has worked: a result for its file, or None.
+    one (Usenet), once nothing else has worked: (a result for its file, ""),
+    or (None, what became of the singles it tried, "" if it found none).
 
     found holds releases a caller has already searched for, by source, so they
     are not searched for twice. The download can take minutes; the job's line
@@ -52,6 +53,7 @@ def _last_resort_single(
             last.update(text=text, at=now)
         return True
 
+    tried = ""
     for source in sources.single_fetchers(allowed_sources):
         releases = (found or {}).get(source.id)
         if releases is None:
@@ -62,8 +64,9 @@ def _last_resort_single(
         print(f"Last resort for '{expected_artist} - {expected_title}': {len(releases)} single(s) on {source.label}")
         result = source.fetch_single(expected_artist, expected_title, releases, progress=progress)
         if result:
-            return result
-    return None
+            return result, ""
+        tried = last["text"] or f"{source.label}'s singles of it came to nothing"
+    return None, tried
 
 
 def _requested_video_fallback_candidate(
@@ -145,11 +148,27 @@ def process_acquisition_cycle(
 
     requested_video_tried = False
     single_tried = False
-    if candidate is None and automatic:
+
+    def _single(found: dict[str, list] | None) -> dict | None:
+        """Ask for the track off a single. A fruitless try leaves the job
+        failed with what became of it, not on "downloading", where the
+        single's progress left it."""
+        nonlocal single_tried, last_error
         single_tried = True
-        candidate = _last_resort_single(job_id, expected_artist, expected_title, allowed_sources, singles_found)
-        if candidate is None:
-            last_error = "Nothing found anywhere, Usenet's singles included"
+        result, tried = _last_resort_single(job_id, expected_artist, expected_title, allowed_sources, found)
+        if result is None:
+            if not initial_candidate:
+                last_error = f"No other source had it. {tried}" if tried else "Nothing found anywhere, Usenet's singles included"
+            elif tried:
+                last_error = f"{last_error}. {tried}"
+            _update_job(
+                job_id, status="failed", error=last_error, progress_stage=None,
+                completed_at=datetime.now(timezone.utc).isoformat(),
+            )
+        return result
+
+    if candidate is None and automatic:
+        candidate = _single(singles_found)
     while candidate:
         if _job_was_cancelled(job_id):
             finish_acquisition_cycle(target_id, "cancelled", "Cancelled")
@@ -277,7 +296,6 @@ def process_acquisition_cycle(
                 user_id,
             )
         if candidate is None and not single_tried:
-            single_tried = True
-            candidate = _last_resort_single(job_id, expected_artist, expected_title, allowed_sources, None)
+            candidate = _single(None)
 
     _give_up()
