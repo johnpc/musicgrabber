@@ -230,9 +230,11 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     fails and we recover the raw file (e.g. Opus when user wants MP3), this catches it.
     Returns the path to the final file (may be different from audio_file).
 
-    WAV, AIFF, APE and WavPack become FLAC first, conversion on or off, since
-    MusicGrabber keeps none of them; a file that will not convert sinks the
-    track rather than landing in the library as something nothing else reads.
+    WAV, AIFF, APE and WavPack become FLAC first, since MusicGrabber keeps
+    none of them as they are: that is where they stop with conversion off, and
+    the conversion below takes them on to the user's format with it on. A file
+    that will not convert sinks the track rather than landing in the library as
+    something nothing else reads.
 
     Runs on a file in staging: ffmpeg writes to a scratch name beside it, the
     result has to pass the integrity check, and only then does it replace the
