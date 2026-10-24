@@ -352,6 +352,7 @@ def _finish_track(
     encoded_upstream: bool = False,
     isrc: str = "",
     fallback_album: str = "",
+    source_url: str = "",
 ) -> FinishedTrack:
     """Everything that happens to a track once its audio is on disk, for every worker.
 
@@ -372,6 +373,8 @@ def _finish_track(
     for corrupt or truncated files. *fallback_album* is the album tag when
     nothing better is known: direct MP3 sites say "Singles" over their own junk,
     while a Soulseek rip keeps whatever album its tags already carry.
+    *source_url* is the source's handle for it, which says whether a Usenet
+    track came from a whole album or from a single.
 
     Raises WrongRecording or UnwantedVersion (see each), or a plain Exception
     for anything else that sinks the track.
@@ -456,7 +459,7 @@ def _finish_track(
     # track from a whole Usenet or torrent release: that is one rip of one
     # pressing, already matched to the album as a set, and a DJ mix's edit or
     # a CD's own timing is still the track.
-    if sources.whole_release_of(source):
+    if sources.whole_release_of(source, source_url):
         dur_ok, dur_reason = True, ""
     else:
         dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)

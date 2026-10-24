@@ -447,6 +447,6 @@ SOURCE = Source(
     download_ext_of=_download_ext,
     fetch_album=fetch_album,
     fetch_album_last=True,
-    whole_releases=True,
+    whole_release=lambda _handle: True,
     albums_only=True,
 )

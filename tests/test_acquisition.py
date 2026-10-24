@@ -816,6 +816,147 @@ def test_manual_cycle_never_calls_cross_source_selector(monkeypatch, tmp_path):
     assert sent == [("error", "failed", "peer vanished")]
 
 
+def _cycle_job(monkeypatch, tmp_path, source="monochrome", video_id="mono"):
+    """A real ledger in a scratch database, with one queued job on it."""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "singles.db")
+    monkeypatch.setattr(db, "_DB_POOL_SIZE", 4)
+    monkeypatch.setattr(db, "_db_pool", queue.LifoQueue(maxsize=4))
+    monkeypatch.setattr(db, "_db_pool_created", 0)
+    monkeypatch.setattr(db, "_db_pool_lock", threading.Lock())
+    monkeypatch.setattr(acquisition, "db_conn", db.db_conn)
+    monkeypatch.setattr(downloads, "db_conn", db.db_conn)
+    db.init_db()
+    target_id = acquisition.ensure_acquisition_target(
+        owner_type="watched_playlist", owner_key="playlist-1:flagpole", mode="automatic",
+        artist="Harvey Danger", title="Flagpole Sitta", user_id="user-1",
+    )
+    cycle = acquisition.begin_acquisition_cycle(target_id)
+    with db.db_conn() as conn:
+        conn.execute(
+            """INSERT INTO jobs (id, video_id, artist, title, status, source, acquisition_target_id, acquisition_cycle)
+               VALUES ('job-1', ?, 'Harvey Danger', 'Flagpole Sitta', 'queued', ?, ?, ?)""",
+            (video_id, source, target_id, cycle),
+        )
+        conn.commit()
+    return target_id, cycle
+
+
+class _UsenetSingles:
+    """Stands in for the registry's last-resort sources: one, Usenet."""
+
+    id, label = "prowlarr", "Prowlarr"
+
+    def __init__(self, releases, result):
+        self.releases, self.result, self.asked, self.fetched = releases, result, [], []
+
+    def find_single(self, artist, title):
+        self.asked.append((artist, title))
+        return self.releases
+
+    def fetch_single(self, artist, title, releases, progress=None):
+        self.fetched.append(releases)
+        progress("Usenet: downloading Harvey_Danger-Flagpole_Sitta-CDS-FLAC-1997-LoKET, 40%")
+        return self.result
+
+
+_SINGLE_RESULT = {**_candidate("prowlarr", "prowlarr_cds", "FLAC 16/44.1"),
+                  "source_url": "prowlarr://single:Harvey_Danger-Flagpole_Sitta-CDS-FLAC-1997-LoKET/01.flac"}
+
+
+def test_a_single_off_usenet_is_the_last_resort_once_every_source_has_failed(monkeypatch, tmp_path):
+    target_id, cycle = _cycle_job(monkeypatch, tmp_path)
+    usenet = _UsenetSingles(["the CD single"], _SINGLE_RESULT)
+    monkeypatch.setattr(downloads.sources, "single_fetchers", lambda allowed: [usenet])
+    stages = []
+    real_update = downloads._update_job
+    monkeypatch.setattr(downloads, "_update_job", lambda job_id, **f: stages.append(f.get("progress_stage")) or real_update(job_id, **f))
+
+    def provider(job_id, video_id, *args, source_url=None, **kwargs):
+        if video_id == "prowlarr_cds":
+            downloads._update_job(job_id, status="completed", error=None)
+        else:
+            _worker_fails(job_id, "Duration mismatch")
+    monkeypatch.setattr(downloads, "process_download", provider)
+    monkeypatch.setattr(downloads, "get_setting_bool", lambda *args, **kwargs: True)
+    monkeypatch.setattr(downloads, "_find_alternate_search_candidate", lambda *a, **k: None)
+    sent = _capture_notifications(monkeypatch)
+
+    downloads.process_acquisition_cycle(
+        "job-1", _candidate("monochrome", "mono", "LOSSLESS"), "Harvey Danger", "Flagpole Sitta",
+        target_id=target_id, cycle=cycle, automatic=True, convert_audio=False,
+    )
+
+    with db.db_conn() as conn:
+        attempts = conn.execute("SELECT source, status FROM acquisition_attempts ORDER BY sequence").fetchall()
+        job = conn.execute("SELECT status, source, source_url FROM jobs WHERE id = 'job-1'").fetchone()
+    assert attempts == [("monochrome", "failed"), ("prowlarr", "completed")]
+    assert job == ("completed", "prowlarr", _SINGLE_RESULT["source_url"])
+    assert usenet.asked == [("Harvey Danger", "Flagpole Sitta")]
+    assert "Usenet: downloading Harvey_Danger-Flagpole_Sitta-CDS-FLAC-1997-LoKET, 40%" in stages
+    assert sent == []
+
+
+def test_with_no_candidate_the_cycle_goes_straight_to_the_singles_it_was_handed(monkeypatch, tmp_path):
+    """Bulk import found nothing worth taking but Usenet had a single: no second search."""
+    target_id, cycle = _cycle_job(monkeypatch, tmp_path, source="prowlarr", video_id="")
+    usenet = _UsenetSingles(["searched again"], _SINGLE_RESULT)
+    monkeypatch.setattr(downloads.sources, "single_fetchers", lambda allowed: [usenet])
+    ran = []
+    monkeypatch.setattr(downloads, "process_download",
+                        lambda job_id, video_id, *a, **k: ran.append(video_id) or downloads._update_job(job_id, status="completed"))
+
+    downloads.process_acquisition_cycle(
+        "job-1", None, "Harvey Danger", "Flagpole Sitta",
+        target_id=target_id, cycle=cycle, automatic=True, convert_audio=False,
+        singles_found={"prowlarr": ["the CD single"]},
+    )
+
+    assert usenet.asked == [] and usenet.fetched == [["the CD single"]]
+    assert ran == ["prowlarr_cds"]
+
+
+def test_no_single_either_fails_the_track_saying_so(monkeypatch, tmp_path):
+    target_id, cycle = _cycle_job(monkeypatch, tmp_path, source="prowlarr", video_id="")
+    monkeypatch.setattr(downloads.sources, "single_fetchers", lambda allowed: [_UsenetSingles([], None)])
+    _capture_notifications(monkeypatch)
+
+    downloads.process_acquisition_cycle(
+        "job-1", None, "Harvey Danger", "Flagpole Sitta",
+        target_id=target_id, cycle=cycle, automatic=True, convert_audio=False,
+    )
+
+    with db.db_conn() as conn:
+        assert conn.execute("SELECT status, last_error FROM acquisition_targets").fetchone() == (
+            "failed", "Nothing found anywhere, Usenet's singles included")
+
+
+def test_a_manual_pick_never_reaches_for_a_single(monkeypatch, tmp_path):
+    target_id, cycle = _cycle_job(monkeypatch, tmp_path)
+    usenet = _UsenetSingles(["the CD single"], _SINGLE_RESULT)
+    monkeypatch.setattr(downloads.sources, "single_fetchers", lambda allowed: [usenet])
+    monkeypatch.setattr(downloads, "process_download", lambda job_id, *a, **k: _worker_fails(job_id, "gone"))
+    _capture_notifications(monkeypatch)
+
+    downloads.process_acquisition_cycle(
+        "job-1", _candidate("monochrome", "mono", "LOSSLESS"), "Harvey Danger", "Flagpole Sitta",
+        target_id=target_id, cycle=cycle, automatic=False, convert_audio=False,
+    )
+
+    assert usenet.asked == [] and usenet.fetched == []
+
+
+def test_singles_are_looked_for_only_among_the_allowed_sources(monkeypatch):
+    usenet = _UsenetSingles(["the CD single"], None)
+    asked_with = []
+    monkeypatch.setattr(bulk_import.sources, "single_fetchers", lambda allowed: asked_with.append(allowed) or [usenet])
+
+    assert bulk_import._singles_for("Harvey Danger", "Flagpole Sitta", ["youtube", "prowlarr"]) == {
+        "prowlarr": ["the CD single"]}
+    assert asked_with == [["youtube", "prowlarr"]]
+    usenet.releases = []
+    assert bulk_import._singles_for("Harvey Danger", "Flagpole Sitta", None) == {}
+
+
 def test_later_watched_refresh_reuses_target_without_reusing_queue_job(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "watched-cycles.db")
     monkeypatch.setattr(db, "_DB_POOL_SIZE", 4)

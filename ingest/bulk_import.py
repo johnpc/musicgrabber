@@ -510,6 +510,19 @@ def _other_titles_of(import_id: str, album_title: str) -> tuple[str, ...]:
     return (other,)
 
 
+def _singles_for(artist: str, song: str, allowed: list[str] | None) -> dict[str, list]:
+    """Each last-resort source's singles of this track (Usenet's), looked for
+    once the ordinary search has nothing worth taking: {source id: releases},
+    {} when none has any. One quick search each, nothing downloaded, so a
+    track nobody has costs a moment rather than a failed Queue card."""
+    found = {}
+    for source in sources.single_fetchers(allowed):
+        releases = source.find_single(artist or "", song or "")
+        if releases:
+            found[source.id] = releases
+    return found
+
+
 def _tracks_by_others(album_artist: str, track_artists: list[str]) -> bool:
     """True when most of an album's tracks are credited to somebody other than
     the album's artist: a Various Artists compilation, or a DJ mix credited to
@@ -870,6 +883,8 @@ def process_bulk_import_worker(import_id: str):
                 # tied to one release, which is the only reliable way to tell two
                 # identically-titled tracks on different albums apart.
                 best_match = album_picks.get(track_id)
+                # Usenet's singles of the track, when nothing else would do (see _singles_for).
+                singles: dict[str, list] = {}
 
                 # Layer 1: ISRC-first. If the Albums tab handed us an ISRC for this
                 # track, ask the sources that can pin a recording by ISRC
@@ -943,6 +958,8 @@ def process_bulk_import_worker(import_id: str):
                                 "No candidate passed the recording match gate"
                                 if rejected_results else "No results found"
                             )
+                        singles = _singles_for(artist, song, preferred_sources_list)
+                    if not search_results and not singles:
                         with db_conn() as conn:
                             conn.execute(
                                 "UPDATE bulk_import_tracks SET status = 'failed', error = ? WHERE id = ?",
@@ -958,8 +975,9 @@ def process_bulk_import_worker(import_id: str):
                         continue
 
                     # Results are already sorted by relevance_score descending.
-                    best_match = search_results[0]
-                    if override_dir and artist:
+                    # None when nothing was worth taking but Usenet has a single of it.
+                    best_match = search_results[0] if search_results else None
+                    if search_results and override_dir and artist:
                         # Album mode: be strict on artist to avoid tribute/cover uploads.
                         strict_matches = [
                             c for c in search_results
@@ -968,6 +986,8 @@ def process_bulk_import_worker(import_id: str):
                         ]
                         if strict_matches:
                             best_match = strict_matches[0]
+                        elif singles := _singles_for(artist, song, preferred_sources_list):
+                            best_match, search_results = None, []
                         else:
                             with db_conn() as conn:
                                 conn.execute(
@@ -988,14 +1008,17 @@ def process_bulk_import_worker(import_id: str):
                             )
                             time.sleep(base_delay)
                             continue
-                    elif (watch_playlist_id or watch_artist_id) and artist:
+                    elif search_results and (watch_playlist_id or watch_artist_id) and artist:
                         # Watched imports: prefer a result that mentions the expected artist.
                         # If nothing matches, fail rather than downloading a random top result
                         # that could be a completely different song.
-                        for candidate in search_results:
-                            if _candidate_mentions_expected_artist(candidate, artist):
-                                best_match = candidate
-                                break
+                        matched = next(
+                            (c for c in search_results if _candidate_mentions_expected_artist(c, artist)), None
+                        )
+                        if matched:
+                            best_match = matched
+                        elif singles := _singles_for(artist, song, preferred_sources_list):
+                            best_match, search_results = None, []
                         else:
                             wid = watch_playlist_id or watch_artist_id
                             top_title = search_results[0].get("title", "?")
@@ -1042,12 +1065,15 @@ def process_bulk_import_worker(import_id: str):
                             reap_downloads(wait_for_one=True)
                         break
 
-                video_id = best_match["video_id"]
-                source = best_match.get("source", "youtube")
-                source_url = best_match.get("source_url")
-                slskd_username = best_match.get("slskd_username")
-                slskd_filename = best_match.get("slskd_filename")
-                slskd_size = best_match.get("slskd_size") or best_match.get("size")
+                # No candidate means a single of it on Usenet, fetched by the
+                # acquisition cycle, which says how it is going on the job's line.
+                chosen = best_match or {"video_id": "", "source": next(iter(singles))}
+                video_id = chosen["video_id"]
+                source = chosen.get("source", "youtube")
+                source_url = chosen.get("source_url")
+                slskd_username = chosen.get("slskd_username")
+                slskd_filename = chosen.get("slskd_filename")
+                slskd_size = chosen.get("slskd_size") or chosen.get("size")
                 if watch_playlist_id or watch_artist_id:
                     wid = watch_playlist_id or watch_artist_id
                     print(
@@ -1114,11 +1140,11 @@ def process_bulk_import_worker(import_id: str):
                     import json as _json
                     try:
                         _blob = _json.dumps({
-                            "selected": acquisition_candidate_summary(best_match),
+                            "selected": acquisition_candidate_summary(chosen),
                             "runners_up": [
                                 acquisition_candidate_summary(r)
                                 for r in search_results[:4]
-                                if r.get("video_id") != best_match.get("video_id")
+                                if r.get("video_id") != chosen.get("video_id")
                             ][:3],
                         })
                         conn.execute(
@@ -1173,6 +1199,7 @@ def process_bulk_import_worker(import_id: str):
                     skip_dupe_check=_skip_dupes,
                     custom_subdir=custom_subdir,
                     original_youtube_video_id=track.get("original_youtube_video_id"),
+                    singles_found=singles or None,
                 )
                 active_downloads[download_future] = {
                     "track_id": track_id,

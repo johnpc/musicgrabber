@@ -953,8 +953,8 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
-                            <label class="source-toggle-item" title="Whole albums from your Usenet indexers, through Prowlarr and SABnzbd. Asked first whenever an album is downloaded; never part of the track search. Needs both set up under Connections.">
-                                <span class="source-toggle-text">Prowlarr (albums) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Prowlarr help"></i></span>
+                            <label class="source-toggle-item" title="Whole albums from your Usenet indexers, through Prowlarr and SABnzbd, asked first whenever an album is downloaded. Also the last resort for single tracks in bulk imports, watched playlists and an album's missing tracks: once every other source has failed on a track, a single, EP or CD single of it is fetched from Usenet. Never part of the track search. Needs both set up under Connections.">
+                                <span class="source-toggle-text">Prowlarr (albums, singles last) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Prowlarr help"></i></span>
                                 <div class="toggle-switch">
                                     <input type="checkbox" id="settingSourceProwlarr">
                                     <span class="toggle-slider"></span>
@@ -1515,10 +1515,12 @@
             </div>
 
             <div class="settings-section admin-only">
-                <h3 class="settings-section-title">Prowlarr, SABnzbd and qBittorrent (albums)</h3>
+                <h3 class="settings-section-title">Prowlarr, SABnzbd and qBittorrent</h3>
                 <div class="settings-warning">
-                    <strong>Whole albums only, and the download client's folder must be mounted here.</strong>
+                    <strong>Albums, single tracks only as a last resort, and the download client's folder must be mounted here.</strong>
                     Turn on Prowlarr (Usenet) and Torrents under Downloads, Search Sources. When an album is downloaded, Prowlarr searches your Usenet indexers first and sends the best release to SABnzbd; once SABnzbd has finished, each track is moved out of its folder and filed like any other download. Torrents come after Soulseek, go to qBittorrent, and are copied out rather than moved, so they keep seeding. MusicGrabber never deletes anything from either client, so the nfo, the artwork and any track the album did not need stay where they are for you to tidy.
+                    <br><br>
+                    <strong>Single tracks, as a last resort:</strong> in bulk imports, watched playlists and an album's missing tracks, once every other source has failed on a track, MusicGrabber looks on Usenet for a single, EP or CD single of it, and takes that track from it, by its title, so you get the radio edit you asked for rather than the extended mix beside it. Never an album for one track, never torrents, and never the Tracks search, which stays quick. It is most use for old CD singles and dance remixes that streaming services never carried. Every one is a grab: fine on an unlimited indexer, worth knowing on one with a daily limit.
                 </div>
                 <div class="settings-form">
                     <div class="settings-row">

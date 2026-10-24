@@ -122,6 +122,11 @@ PROWLARR_POLL_SECONDS = 2        # How often a release download is checked on
 TIMEOUT_PROWLARR_DOWNLOAD = int(os.getenv("TIMEOUT_PROWLARR_DOWNLOAD", "3600"))
 # More than this share of the album's tracks must be in a release for it to be
 # the album at all. A quarter missing means the wrong edition, or the wrong record.
+# A release named after a single track is taken for its single (or EP, or CD
+# single) if its name says so, or failing that if it is no bigger than this: a
+# 1997 CD single in FLAC runs to 127 MB, a FLAC album named after its title
+# track to several hundred.
+PROWLARR_SINGLE_MAX_MB = 150
 PROWLARR_MIN_TRACK_SHARE = 0.75
 TIMEOUT_QBITTORRENT_API = 10     # qBittorrent API calls
 TORRENT_POLL_SECONDS = 10        # How often a torrent is checked on; they move slower than Usenet

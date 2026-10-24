@@ -109,11 +109,22 @@ class Source:
     # Its fetch_album can take hours (a torrent swarm), so it is asked after
     # the sources that answer an album in seconds, rather than before them.
     fetch_album_last: bool = False
-    # Every track it delivers is one rip of a whole release (Usenet, torrents),
-    # matched to the album with the rest of the rip, so MusicBrainz's length
-    # for the recording is not held against it: it is that pressing's own cut,
-    # a DJ mix's 109-second edit, or a CD the sleeve timings got wrong.
-    whole_releases: bool = False
+    # A last resort for one track, in background work only (bulk imports,
+    # watched playlists, an album's missing tracks), once every other source
+    # has had its go. find_single (artist, title) -> its releases of that one
+    # track (a single, EP or CD single), best first: one quick search, nothing
+    # downloaded, [] if none. fetch_single (artist, title, releases, *,
+    # progress) -> a result pinned to the track's file once a release is
+    # down, or None; it may take minutes, so progress(text) says what it is
+    # doing and keeps the job alive, and returns False once it is cancelled.
+    find_single: Callable | None = None
+    fetch_single: Callable | None = None
+    # (handle) -> True when that track is one rip of a whole release (Usenet,
+    # torrents), matched to the album with the rest of the rip, so MusicBrainz's
+    # length for the recording is not held against it: it is that pressing's own
+    # cut, a DJ mix's 109-second edit, or a CD the sleeve timings got wrong. A
+    # single's track is checked like any other.
+    whole_release: Callable[[str], bool] | None = None
     # Finds whole albums, never single tracks: left out of the track search and
     # the search source picker, and asked only when an album is wanted.
     albums_only: bool = False

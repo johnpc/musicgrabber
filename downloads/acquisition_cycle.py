@@ -6,6 +6,7 @@ right worker until one sticks or the pool runs dry. Bulk imports, watched
 playlists and the Queue's rescue all start here.
 """
 
+import time
 from datetime import datetime, timezone
 
 from core.db import db_conn
@@ -18,6 +19,51 @@ from downloads.worker_ytdlp import process_download
 from ingest.acquisition import (
     finish_acquisition_attempt, finish_acquisition_cycle, start_acquisition_attempt,
 )
+import sources
+
+# How often a single's long Usenet wait writes the same words to its job
+# again, to keep its heartbeat (see cleanup_stale_jobs) without a write per poll.
+_SINGLE_HEARTBEAT_SECONDS = 30
+
+
+def _last_resort_single(
+    job_id: str,
+    expected_artist: str,
+    expected_title: str,
+    allowed_sources: set[str] | None,
+    found: dict[str, list] | None,
+) -> dict | None:
+    """The track off a single, EP or CD single, from a source that can fetch
+    one (Usenet), once nothing else has worked: a result for its file, or None.
+
+    found holds releases a caller has already searched for, by source, so they
+    are not searched for twice. The download can take minutes; the job's line
+    says how it is going meanwhile, which also keeps it from being swept up as
+    stale.
+    """
+    last = {"text": None, "at": 0.0}
+
+    def progress(text: str) -> bool:
+        if _job_was_cancelled(job_id):
+            return False
+        now = time.monotonic()
+        if text != last["text"] or now - last["at"] >= _SINGLE_HEARTBEAT_SECONDS:
+            _update_job(job_id, status="downloading", progress_stage=text)
+            last.update(text=text, at=now)
+        return True
+
+    for source in sources.single_fetchers(allowed_sources):
+        releases = (found or {}).get(source.id)
+        if releases is None:
+            progress(f"{source.label}: looking for a single of it, as a last resort")
+            releases = source.find_single(expected_artist, expected_title)
+        if not releases:
+            continue
+        print(f"Last resort for '{expected_artist} - {expected_title}': {len(releases)} single(s) on {source.label}")
+        result = source.fetch_single(expected_artist, expected_title, releases, progress=progress)
+        if result:
+            return result
+    return None
 
 
 def _requested_video_fallback_candidate(
@@ -64,14 +110,19 @@ def process_acquisition_cycle(
     skip_dupe_check: bool = False,
     custom_subdir: str | None = None,
     original_youtube_video_id: str | None = None,
+    singles_found: dict[str, list] | None = None,
 ) -> None:
     """Run one bounded candidate cycle and persist every source leg.
 
     Manual selections contain exactly one candidate. Automatic callers may try
     one candidate from each healthy allowed source, ordered by known quality;
-    Soulseek's own worker may try another peer without leaving Soulseek.
+    Soulseek's own worker may try another peer without leaving Soulseek. When
+    all of that comes to nothing, an automatic cycle has one last go: the
+    track off a single from Usenet (see _last_resort_single). With no
+    initial_candidate it goes straight there, using singles_found, which is
+    what a caller that found nothing else hands it.
     """
-    candidate = dict(initial_candidate)
+    candidate = dict(initial_candidate) if initial_candidate else None
     available_candidates = [dict(item) for item in (candidate_pool or [])]
     attempted_ids: set[str] = set()
     attempted_sources: set[str] = set()
@@ -93,6 +144,12 @@ def process_acquisition_cycle(
         )
 
     requested_video_tried = False
+    single_tried = False
+    if candidate is None and automatic:
+        single_tried = True
+        candidate = _last_resort_single(job_id, expected_artist, expected_title, allowed_sources, singles_found)
+        if candidate is None:
+            last_error = "Nothing found anywhere, Usenet's singles included"
     while candidate:
         if _job_was_cancelled(job_id):
             finish_acquisition_cycle(target_id, "cancelled", "Cancelled")
@@ -219,5 +276,8 @@ def process_acquisition_cycle(
                 allowed_sources,
                 user_id,
             )
+        if candidate is None and not single_tried:
+            single_tried = True
+            candidate = _last_resort_single(job_id, expected_artist, expected_title, allowed_sources, None)
 
     _give_up()

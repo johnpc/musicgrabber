@@ -68,10 +68,20 @@ def owner_of(url: str | None) -> Source | None:
     return None
 
 
-def whole_release_of(source_id: str | None) -> bool:
-    """Does this source's every track come from one rip of a whole release?"""
+def whole_release_of(source_id: str | None, handle: str = "") -> bool:
+    """Did this track come from one rip of a whole release?"""
     source = get(source_id)
-    return bool(source and source.whole_releases)
+    return bool(source and source.whole_release and source.whole_release(handle or ""))
+
+
+def single_fetchers(allowed: set[str] | list[str] | None = None) -> list:
+    """Switched-on sources that can fetch one track as a last resort, among
+    those allowed (None allows all)."""
+    return [
+        source for source in SOURCES.values()
+        if source.find_single and source.fetch_single and source.enabled()
+        and (allowed is None or source.id in allowed)
+    ]
 
 
 def pipeline_of(source_id: str | None) -> str | None:

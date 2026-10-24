@@ -37,12 +37,17 @@ from toolkit import cue, sabnzbd
 from toolkit.files import verify_copy
 from toolkit.matching import core_string
 from toolkit.prowlarr import (
-    grab, prowlarr_configured, prowlarr_version, rank_releases, search_album, usenet_resting_until,
+    grab, main_artist, prowlarr_configured, prowlarr_version, rank_releases, rank_singles, search_album,
+    song_title, usenet_resting_until,
 )
 from toolkit.release_files import NotTheAlbum, album_tracks, audio_files, safely_inside, track_size
 from sources.base import Source, declared_kbps, scheme
 
 _SCHEME = "prowlarr://"
+# A track from a single: its own file, like an album's, but checked against
+# MusicBrainz's length after it lands, as any single is. quote() escapes ":",
+# so this can never be the start of a path.
+_SINGLE_SCHEME = _SCHEME + "single:"
 
 # SABnzbd jobs already spoken for, so two attempts at identically named posts
 # (common: the same release posted twice) never both claim the first one.
@@ -211,7 +216,7 @@ def _download_release(release: dict, job: sabnzbd.SabJob | None, report, attempt
 # ---------------------------------------------------------------------------
 
 def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
-             lengths: list[int | None] | None) -> dict[int, dict]:
+             lengths: list[int | None] | None, single: bool = False) -> dict[int, dict]:
     """{index: result} for the tracks this release holds.
 
     Raises _AttemptFailed, saying what the release turned out to be, when it
@@ -239,7 +244,7 @@ def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
     channel = f"{release.get('indexer', 'Usenet')} · {described['label']}"
     results = {}
     for index, (track, confidence) in picks.items():
-        url = _SCHEME + quote(str(track["path"].relative_to(root)))
+        url = (_SINGLE_SCHEME if single else _SCHEME) + quote(str(track["path"].relative_to(root)))
         if "start" in track:
             # One of the tracks a cue sheet finds in an image, cut out when it downloads.
             url = cue.handle(url, track["start"], track["end"])
@@ -344,6 +349,14 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
         return {}
 
     limit = None if alone else PROWLARR_MAX_ATTEMPTS
+    return _try_releases(releases, artist, titles, lengths, limit, report, f"'{artist} - {album_title}'")
+
+
+def _try_releases(releases: list[dict], artist: str, titles: list[str], lengths: list[int | None] | None,
+                  limit: int | None, report, what: str, single: bool = False) -> dict[int, dict]:
+    """Grab and wait for releases best first until one holds the tracks:
+    {index: result}, or {} when none did. See fetch_album for what counts as
+    an attempt and what is free."""
     attempts = 0
     dead = _dead_posts()
     failed_names: set[str] = set()
@@ -368,10 +381,10 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
             try:
                 job = _download_release(release, job, report, attempt)
                 report(f"Usenet: matching {title} to the tracklist")
-                return _results(job, release, artist, titles, lengths)
+                return _results(job, release, artist, titles, lengths, single=single)
             except _GrabRefused as exc:
                 refusing.add(release.get("indexerId"))
-                print(f"Prowlarr: {title}: {exc}; skipping that indexer for this album")
+                print(f"Prowlarr: {title}: {exc}; skipping that indexer for {what}")
             except _NotUnpacked as exc:
                 print(
                     f"Prowlarr: {title} {exc}. Set that category's Processing to +Unpack (or +Delete) "
@@ -385,11 +398,42 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
                 last_reason = str(exc)
                 print(f"Prowlarr: {title} {exc}")
     except _Cancelled:
-        print(f"Prowlarr: '{artist} - {album_title}' cancelled; anything in SABnzbd is left to finish")
+        print(f"Prowlarr: {what} cancelled; anything in SABnzbd is left to finish")
         return {}
 
-    print(f"Prowlarr: no release of '{artist} - {album_title}' worked after {attempts} attempt(s)")
+    print(f"Prowlarr: no release of {what} worked after {attempts} attempt(s)")
     return {}
+
+
+def find_single(artist: str, title: str) -> list[dict]:
+    """This track's singles, EPs and CD singles on Usenet, best first: one
+    quick search, nothing grabbed. [] if there are none, or Prowlarr is not
+    set up. Searched by the title as asked and by the song it is a version
+    of, since "Waves (Robin Schulz Radio Edit)" is posted as "Waves"."""
+    if not (prowlarr_configured() and sabnzbd.sabnzbd_configured() and _downloads_root()):
+        return []
+    wanted = " ".join(re.sub(r"[()\[\]{}!?/]", " ", title or "").split())
+    try:
+        found = search_album(main_artist(artist), list(dict.fromkeys([wanted, song_title(title)])))
+        return rank_singles(found, artist, title)
+    except Exception as exc:
+        print(f"Prowlarr: single search for '{artist} - {title}' failed: {exc}")
+        return []
+
+
+def fetch_single(artist: str, title: str, releases: list[dict], *, progress=None) -> dict | None:
+    """Download find_single's releases in turn until one holds this track, and
+    return a result for its file, or None. Same rules as an album's: up to
+    PROWLARR_MAX_ATTEMPTS grabs, dead posts skipped, nothing deleted from
+    SABnzbd. The file is matched by its title, so a single's extended mix
+    never stands in for the radio edit, nor the other way round."""
+    def report(text: str) -> None:
+        if progress is not None and progress(text) is False:
+            raise _Cancelled()
+
+    found = _try_releases(releases, artist, [title], None, PROWLARR_MAX_ATTEMPTS, report,
+                          f"the single '{artist} - {title}'", single=True)
+    return found.get(0)
 
 
 # ---------------------------------------------------------------------------
@@ -402,7 +446,7 @@ def _release_path(source_url: str) -> Path:
     root = _downloads_root()
     if root is None:
         raise Exception("SABnzbd's completed folder is not set in Settings")
-    relative = Path(unquote(cue.split_handle(source_url)[0][len(_SCHEME):]))
+    relative = Path(unquote(_without_scheme(cue.split_handle(source_url)[0])))
     path = root / relative
     if relative.is_absolute() or path.suffix.lower() not in INCOMING_AUDIO_EXTENSIONS or not safely_inside(root, path):
         raise Exception(f"{source_url} is not a track in SABnzbd's completed folder")
@@ -446,6 +490,18 @@ def download(source_url: str, output_path: Path, artist: str = "", title: str = 
         print(f"Prowlarr: moved {source.name} into staging (copied, checked, original removed)")
     except OSError as exc:
         print(f"Prowlarr: copied {source.name} into staging but could not remove SABnzbd's copy: {exc}")
+
+
+def _without_scheme(source_url: str) -> str:
+    for prefix in (_SINGLE_SCHEME, _SCHEME):
+        if source_url.startswith(prefix):
+            return source_url[len(prefix):]
+    return source_url
+
+
+def _whole_release(source_url: str) -> bool:
+    """Every track but a single's is one rip of a whole album, matched as a set."""
+    return not (source_url or "").startswith(_SINGLE_SCHEME)
 
 
 def _download_ext(source_url: str) -> str:
@@ -502,6 +558,8 @@ SOURCE = Source(
     download=download,
     download_ext_of=_download_ext,
     fetch_album=fetch_album,
-    whole_releases=True,
+    find_single=find_single,
+    fetch_single=fetch_single,
+    whole_release=_whole_release,
     albums_only=True,
 )

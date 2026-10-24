@@ -977,7 +977,7 @@ With Prowlarr switched on, a Usenet release is asked for before any of this; see
 
 ### Prowlarr and SABnzbd (Optional)
 
-Whole albums from your own Usenet indexers. [Prowlarr](https://prowlarr.com/) searches them, [SABnzbd](https://sabnzbd.org/) downloads the chosen release, and MusicGrabber files the tracks. It is for albums only: the album downloads in the Albums tab, album links in Bulk Import, and followed artists' new albums. It never takes part in the single-track search.
+Whole albums from your own Usenet indexers. [Prowlarr](https://prowlarr.com/) searches them, [SABnzbd](https://sabnzbd.org/) downloads the chosen release, and MusicGrabber files the tracks. It is for albums first: the album downloads in the Albums tab, album links in Bulk Import, and followed artists' new albums. For single tracks it is only ever the last resort (see [single tracks, as a last resort](#single-tracks-as-a-last-resort)), and it never takes part in the track search.
 
 You need Prowlarr with your Usenet indexers and SABnzbd added under its Download Clients, and SABnzbd's completed folder mounted into MusicGrabber. Mounting it at the same path SABnzbd itself uses is easiest, because SABnzbd's paths then need no translating:
 
@@ -1026,6 +1026,12 @@ When Prowlarr finds nothing at all because it is resting every Usenet indexer af
 **MusicGrabber never deletes anything from SABnzbd.** Not a job, not a history entry, not a file. Tracks it imports are moved out of SABnzbd's folder; the nfo, the artwork, and any bonus track the album did not want stay exactly where SABnzbd put them, for you or your own clean-up to deal with. A move on the same mount is a rename; across mounts the copy is checked by size and SHA-256 before SABnzbd's copy is removed, and if the check fails the original stays put.
 
 **What you see while it works:** a Usenet download can take a minute or several before any track has a Queue card, so the album says what it is doing until then: "Usenet: downloading George_Michael-Faith-CD-FLAC-1987, 45%", then unpacking, then matching. It shows at the top of the Queue, in the album panel you downloaded it from, and above the waiting tracks in Bulk Import. A restart halfway through picks the same SABnzbd job back up rather than grabbing the release again.
+
+#### Single tracks, as a last resort
+
+In bulk imports, watched playlists and an album's missing tracks, once every other source has failed on a track (nothing found, nothing by the right artist, or every candidate turned down after downloading), MusicGrabber looks on Usenet for a single, EP or CD single of that track, before giving up on it. It searches by the title as asked and by the song it is a version of, since "Waves (Robin Schulz Radio Edit)" is posted as the single "Waves". A release counts only if it opens with the track's artist (a second one may follow, as in `Calvin_Harris_and_Clementine_Douglas-Blessings`), its name says single, EP, CDS or the like or it is no bigger than 150 MB, and it is not live, acoustic or a video; the plain single is tried before one named for another mix. The track is taken from the single by its title, so the radio edit you asked for never comes as the extended mix beside it, and unlike an album's tracks it is still held to MusicBrainz's length after it lands. Up to three grabs, like an album.
+
+It costs one quick search when a track is missing, and a grab only when there is a single to grab. Most use for old CD singles (their single versions and radio edits, often in FLAC) and dance remixes released as singles; most modern singles are on Monochrome already. Never an album for one track, never torrents, and never the Tracks search, which stays quick. Each single is a grab against your indexer, which matters only on one with a daily limit.
 
 ### Torrents through Prowlarr and qBittorrent (Optional)
 

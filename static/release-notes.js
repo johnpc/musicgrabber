@@ -21,6 +21,13 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "Usenet for the songs nobody else has",
+                items: [
+                    "When every other source has failed on a song in a bulk import, a watched playlist or an album, MusicGrabber now looks on Usenet for a single, EP or CD single of it, as a last resort. Great for old CD singles and radio edits that streaming services never carried.",
+                    "It takes the version you asked for off the single, so a radio edit stays a radio edit. It never slows down the search on the Tracks tab.",
+                ]
+            },
+            {
                 heading: "Albums from torrents too",
                 items: [
                     "Prowlarr can now send albums to qBittorrent as well. Switch Torrents on under Search Sources and fill qBittorrent in under Connections. Torrents are tried after Usenet and Soulseek, because a torrent can take a while.",

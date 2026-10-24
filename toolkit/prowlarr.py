@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from core.constants import TIMEOUT_PROWLARR_API, TIMEOUT_PROWLARR_SEARCH
+from core.constants import PROWLARR_SINGLE_MAX_MB, TIMEOUT_PROWLARR_API, TIMEOUT_PROWLARR_SEARCH
 from core.settings import get_setting
 from toolkit.matching import clean_artist, normalise_string
 
@@ -298,7 +298,12 @@ def describe_release(release: dict, artist: str, album_title: str, various: bool
         return None
     if (extra & _VARIANT_WORDS) - set(album_words):
         return None
+    return _what_it_is(release, extra)
 
+
+def _what_it_is(release: dict, extra: set[str]) -> dict:
+    """Source (CD, WEB, Vinyl), format, bit depth and edition, from the words
+    after the title and Prowlarr's categories, plus a label for the user."""
     categories = {c.get("id") for c in release.get("categories") or []}
     if extra & _VINYL_WORDS or {"32bit", "wavpack"} & extra:
         source = "Vinyl"
@@ -334,6 +339,93 @@ def describe_release(release: dict, artist: str, album_title: str, various: bool
         "edition": bool(extra & _EDITION_WORDS),
         "label": label,
     }
+
+
+# What a single, EP or CD single says it is.
+_SINGLE_WORDS = {"single", "ep", "cdm", "cds", "maxi", "promo", "vls", "remixes"}
+# Another version of the song, which a single often carries beside the one wanted.
+_MIX_WORDS = {"remix", "remixes", "rmx", "mix", "edit", "extended", "dub", "vip", "rework", "radio", "club", "version"}
+# Between the first artist and the title, a second artist joins with one of these.
+_JOINED_RE = re.compile(r"(?i)(\band\b|&|\bfeat|\bft\b|\bvs\b|\bx\b|\bwith\b|,)")
+_BRACKETED_RE = re.compile(r"\s*[(\[{][^)\]}]*[)\]}]")
+
+
+def main_artist(artist: str) -> str:
+    """The first of a track's artists, featured ones dropped: "Mr. Probz,
+    Robin Schulz" and "Calvin Harris feat. Ellie Goulding" -> their first.
+    "Simon and Garfunkel" is one act, and stays whole."""
+    first = re.split(r"\s*(?:,|&|\bx\b|\bvs\.?(?=\s))\s*", artist or "", maxsplit=1)[0]
+    return clean_artist(first)
+
+
+def song_title(title: str) -> str:
+    """The song a version belongs to: "Waves (Robin Schulz Radio Edit)" and
+    "Golden - David Guetta REM/X" -> "Waves", "Golden". A single is named
+    after the song, and its versions are files inside it."""
+    bare = _BRACKETED_RE.sub("", title or "").split(" - ")[0].strip()
+    return bare or (title or "")
+
+
+def describe_single(release: dict, artist: str, title: str) -> dict | None:
+    """What a release is, or None when it is not a single, EP or CD single of
+    this artist's song.
+
+    The release has to open with the track's first artist; a second artist
+    may follow in the same part of the name ("Calvin_Harris_and_Clementine_
+    Douglas-Blessings"), and the song's title opens the next part, or follows
+    straight on. Words after the title in its own part must be tags, a
+    single's words, or the version asked for ("Blessings_Cassian_Remix" for
+    "Blessings (Cassian Remix)"). Live, acoustic and the like are another
+    recording, unless the title says so; another mix is allowed, since
+    singles carry several and the file inside is matched by its title, but
+    is tried after the plain one ("other_mix"). A release whose name does not
+    say single is taken for one only if it is no bigger than
+    PROWLARR_SINGLE_MAX_MB: past that it is an album named after the song.
+    """
+    name = release.get("title", "")
+    title_words, parts = _words_and_parts(name)
+    artist_words = _words(main_artist(artist))
+    song_words = _words(song_title(title))
+    wanted = set(_words(title))
+    if not (artist_words and song_words) or title_words[:len(artist_words)] != artist_words:
+        return None
+    start = len(artist_words)
+    if title_words[start:start + len(song_words)] != song_words:
+        # Another artist joined to the first, then the title in the next part.
+        artist_part = parts[start - 1]
+        start = next((i for i in range(start, len(title_words)) if parts[i] != artist_part), None)
+        # The scene's underscores and dots are spaces: "Calvin_Harris_and_Clementine_Douglas".
+        first_part = re.sub(r"[_.]", " ", _PART_RE.split(name)[artist_part])
+        if (start is None or not _JOINED_RE.search(first_part)
+                or title_words[start:start + len(song_words)] != song_words):
+            return None
+    end = start + len(song_words)
+    following = [w for i, w in enumerate(title_words[end:], end) if parts[i] == parts[end - 1]]
+    if any(not (w.isdigit() or w in _TAG_WORDS or w in _SINGLE_WORDS or w in wanted) for w in following):
+        return None
+    tail = title_words[end:]
+    extra = {word for i, word in enumerate(tail) if not (word == "cds" and i and tail[i - 1].isdigit())}
+    if extra & (_UNUSABLE_WORDS | _VIDEO_WORDS) or {"5", "1"} <= extra or "channels" in extra:
+        return None
+    if (extra & _VARIANT_WORDS) - _SINGLE_WORDS - _MIX_WORDS - wanted:
+        return None
+    says_single = bool(extra & _SINGLE_WORDS)
+    if not says_single and (release.get("size") or 0) > PROWLARR_SINGLE_MAX_MB * 1_000_000:
+        return None
+    described = _what_it_is(release, extra)
+    described["other_mix"] = bool((extra & _MIX_WORDS) - wanted)
+    return described
+
+
+def rank_singles(releases: list[dict], artist: str, title: str) -> list[dict]:
+    """This track's singles, EPs and CD singles in the order to try them: the
+    plain one before one named for another mix, then by quality as albums are."""
+    ranked = [
+        {**release, "described": described}
+        for release in releases
+        if (described := describe_single(release, artist, title))
+    ]
+    return sorted(ranked, key=lambda r: (r["described"]["other_mix"], release_preference(r["described"])))
 
 
 def release_preference(described: dict) -> tuple:

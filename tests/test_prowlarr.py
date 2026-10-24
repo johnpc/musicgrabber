@@ -972,3 +972,85 @@ def test_the_queue_keeps_polling_briskly_and_draws_the_notice_while_an_album_is_
     # Bulk Import and the album panel say the same thing in their own places.
     assert "albumFetchNoticeHtml('The whole album', stage)" in js["bulk.js"]
     assert "(data.stage || `Downloading: ${done}/${total} tracks…`)" in js["album-browser.js"]
+
+
+# --- A single track, as a last resort ---
+
+def _named(title, mb=10):
+    return {"title": title, "categories": FLAC, "size": mb * 1_000_000}
+
+
+@pytest.mark.parametrize("name,mb,artist,title,taken", [
+    # Real names from Usenet and The Pirate Bay, 2026-10-24.
+    ("Harvey_Danger-Flagpole_Sitta-CDS-FLAC-1997-LoKET", 71, "Harvey Danger", "Flagpole Sitta", True),
+    ("Calvin_Harris_and_Clementine_Douglas_-_Blessings-(G010005518877S)-SINGLE-WEB-2025-ZzZz_INT", 11,
+     "Calvin Harris feat. Clementine Douglas", "Blessings", True),
+    ("Post_Malone_Feat_Morgan_Wallen_-_I_Had_Some_Help-SINGLE-WEB-2024-MST", 10,
+     "Post Malone, Morgan Wallen", "I Had Some Help (Feat. Morgan Wallen)", True),
+    ("Mr. Probz - Waves (Robin Schulz Radio Edit) [2014 - Single]", 8,
+     "Mr. Probz, Robin Schulz", "Waves - Robin Schulz Radio Edit", True),
+    ("Disturbed-The_Sound_of_Silence_(CYRIL_Remix)-SINGLE-16BIT-WEB-FLAC-2024-FLACED", 25,
+     "Disturbed, CYRIL", "The Sound of Silence - CYRIL Remix", True),
+    ("Calvin_Harris_And_Clementine_Douglas-Blessings_Cassian_Remix-WEB-2025-FALCON", 23,
+     "Calvin Harris", "Blessings (Cassian Remix)", True),
+    # A remix named in the same part is another song's name, unless it is the one asked for.
+    ("Calvin_Harris_And_Clementine_Douglas-Blessings_Cassian_Remix-WEB-2025-FALCON", 23, "Calvin Harris", "Blessings", False),
+    # An album named after the song, a concert film, a live take, and somebody else.
+    ("Jeff Buckley - So Real - Songs From Jeff Buckley (2007) [EAC-FLAC]", 475, "Jeff Buckley", "So Real", False),
+    ("RAYE-Where_Is_My_Husband_BW_Escapism_(2025_Capitals_Jingle_Bell_Ball)-DDC-1080p-h264-2025-SRPx", 472,
+     "RAYE", "WHERE IS MY HUSBAND!", False),
+    ("Harvey_Danger-Flagpole_Sitta_(Live)-WEB-2001-X", 20, "Harvey Danger", "Flagpole Sitta", False),
+    ("Simon_Webbe-Lay_Your_Hands-SINGLE-WEB-2005-X", 10, "Simon", "Lay Your Hands", False),
+    ("Autechre-Chiastic_Slide-(WARPCD49)-16BIT-WEB-FLAC-1997-DickersPeepeye", 455, "Autechre", "Chiastic Slide", False),
+])
+def test_a_single_is_known_by_its_name(name, mb, artist, title, taken):
+    assert (prowlarr_client.describe_single(_named(name, mb), artist, title) is not None) is taken
+
+
+def test_the_plain_single_is_tried_before_one_named_for_another_mix():
+    releases = [_named("Jonas_Blue_And_Malive_-_Edge_Of_Desire_(Sunrise_Mix)-SINGLE-WEB-2025-iDC"),
+                _named("Jonas_Blue_And_Malive_-_Edge_Of_Desire-SINGLE-WEB-2025-iDC")]
+
+    ranked = prowlarr_client.rank_singles(releases, "Jonas Blue, Malive", "Edge of Desire")
+
+    assert [r["title"] for r in ranked] == [releases[1]["title"], releases[0]["title"]]
+
+
+def test_a_single_is_searched_for_as_asked_and_as_the_song(usenet, monkeypatch):
+    asked = []
+    monkeypatch.setattr(prowlarr_client, "search_releases", lambda query, protocol="usenet": asked.append(query) or [])
+
+    prowlarr.find_single("Mr. Probz, Robin Schulz", "Waves (Robin Schulz Radio Edit)")
+
+    assert asked == ["mr probz Waves Robin Schulz Radio Edit", "mr probz Waves"]
+
+
+def test_the_radio_edit_comes_off_the_single_and_keeps_its_length_check(usenet):
+    single = _release("Mr_Probz-Waves-CDS-FLAC-2014-X")
+    usenet["releases"] = [single]
+    usenet["contents"] = {single["title"]: ["Waves (Robin Schulz Extended Mix)", "Waves (Robin Schulz Radio Edit)"]}
+
+    releases = prowlarr.find_single("Mr. Probz", "Waves (Robin Schulz Radio Edit)")
+    result = prowlarr.fetch_single("Mr. Probz", "Waves (Robin Schulz Radio Edit)", releases, progress=usenet["progress"])
+
+    assert prowlarr._release_path(result["source_url"]).name == "Waves (Robin Schulz Radio Edit).flac"
+    assert result["source_url"].startswith("prowlarr://single:")
+    assert prowlarr._whole_release(result["source_url"]) is False
+    assert any("downloading" in text or "grabbing" in text for text in usenet["said"])
+
+
+def test_a_single_without_the_track_is_one_failed_attempt_of_three(usenet):
+    usenet["releases"] = [_release(f"Harvey_Danger-Flagpole_Sitta-CDS-FLAC-1997-GRP{n}") for n in range(5)]
+    usenet["contents"] = {r["title"]: ["Radio Silence", "Save It For Later"] for r in usenet["releases"]}
+
+    releases = prowlarr.find_single("Harvey Danger", "Flagpole Sitta")
+
+    assert prowlarr.fetch_single("Harvey Danger", "Flagpole Sitta", releases) is None
+    assert len(usenet["grabbed"]) == prowlarr.PROWLARR_MAX_ATTEMPTS
+
+
+def test_an_album_track_from_usenet_still_skips_the_length_check():
+    import sources
+    assert sources.whole_release_of("prowlarr", "prowlarr://Album/01.flac") is True
+    assert sources.whole_release_of("prowlarr", "prowlarr://single:Single/01.flac") is False
+    assert sources.whole_release_of("torrents", "torrent://Album/01.flac") is True
