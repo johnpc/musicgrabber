@@ -396,6 +396,57 @@ def test_dead_posts_are_known_by_their_indexer_page_never_by_the_download_link(m
     assert (asked["mode"], asked["failed_only"]) == ("history", 1)
 
 
+@pytest.mark.parametrize("category,processing,unpacks", [
+    ("prowlarr", {"*": "3", "prowlarr": ""}, True),     # blank follows Default
+    ("prowlarr", {"*": "3", "prowlarr": "1"}, False),   # repair only
+    ("prowlarr", {"*": "3", "prowlarr": "0"}, False),   # download only
+    ("prowlarr", {"*": "2", "prowlarr": "2"}, True),
+    ("music", {"*": "1", "prowlarr": "3"}, False),      # unknown to SABnzbd, so Default's
+    ("", {"*": "3"}, True),                             # no category: Default
+    ("prowlarr", {"prowlarr": ""}, None),               # nothing to go on
+])
+def test_a_category_unpacks_by_its_own_processing_or_defaults(monkeypatch, category, processing, unpacks):
+    monkeypatch.setattr(sabnzbd, "_api", lambda mode, **params: {"config": {"categories": [
+        {"name": name, "pp": pp} for name, pp in processing.items()]}})
+    assert sabnzbd.category_unpacks(category) is unpacks
+
+
+def test_prowlarr_says_which_categories_its_sabnzbd_clients_send_to(monkeypatch):
+    clients = [
+        {"implementation": "Sabnzbd", "enable": True, "fields": [{"name": "host", "value": "sab"}, {"name": "category", "value": "prowlarr"}]},
+        {"implementation": "Sabnzbd", "enable": True, "fields": [{"name": "category", "value": None}]},
+        {"implementation": "Sabnzbd", "enable": False, "fields": [{"name": "category", "value": "old"}]},
+        {"implementation": "QBittorrent", "enable": True, "fields": [{"name": "category", "value": "prowlarr"}]},
+    ]
+
+    class Response:
+        def json(self):
+            return clients
+    monkeypatch.setattr(prowlarr_client, "_request", lambda *a, **k: Response())
+    assert prowlarr_client.usenet_categories() == ["prowlarr", ""]
+
+
+def test_the_sabnzbd_test_warns_of_a_category_that_will_not_unpack(monkeypatch):
+    from routes import connection_tests
+    monkeypatch.setattr(prowlarr_client, "prowlarr_configured", lambda: True)
+    monkeypatch.setattr(prowlarr_client, "usenet_categories", lambda: ["prowlarr", "", "prowlarr"])
+    monkeypatch.setattr(sabnzbd, "category_unpacks", lambda c, **kw: {"prowlarr": False, "": True}[c])
+
+    warnings = connection_tests._categories_left_packed("http://sab", "key")
+
+    assert len(warnings) == 1 and "\"prowlarr\" category, which is set not to unpack" in warnings[0]
+
+
+def test_the_sabnzbd_test_keeps_quiet_when_prowlarr_will_not_answer(monkeypatch):
+    from routes import connection_tests
+    monkeypatch.setattr(prowlarr_client, "prowlarr_configured", lambda: True)
+
+    def down():
+        raise RuntimeError("Prowlarr is not configured")
+    monkeypatch.setattr(prowlarr_client, "usenet_categories", down)
+    assert connection_tests._categories_left_packed("http://sab", "key") == []
+
+
 def test_job_names_match_however_sabnzbd_spaced_them():
     assert sabnzbd.same_name("George Michael - Faith Remastered 2CD FLAC 2010 PERFECT",
                              "George_Michael_-_Faith_Remastered_2CD_FLAC_2010_PERFECT")
@@ -419,7 +470,7 @@ def usenet(monkeypatch, tmp_path):
     monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: True)
     monkeypatch.setattr(prowlarr.sabnzbd, "sabnzbd_configured", lambda: True)
     monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
-    monkeypatch.setattr(prowlarr, "search_releases", lambda query: state["releases"])
+    monkeypatch.setattr(prowlarr_client, "search_releases", lambda query, protocol="usenet": state["releases"])
     monkeypatch.setattr(prowlarr, "PROWLARR_POLL_SECONDS", 0)
     monkeypatch.setattr(prowlarr, "_claimed", set())
     monkeypatch.setattr(prowlarr.sabnzbd, "failed_links", lambda: state["dead"])
@@ -453,7 +504,7 @@ def usenet(monkeypatch, tmp_path):
     monkeypatch.setattr(prowlarr.sabnzbd, "job",
                         lambda nzo_id: next((j for j in state["jobs"] if j.nzo_id == nzo_id), None))
     monkeypatch.setattr(release_files, "read_track", lambda path, artist="": {
-        **_track(path.stem, path=path, seconds=state["seconds"].get(path.stem, 200)), "lossless": True,
+        **_track(path.name.split(".")[0], path=path, seconds=state["seconds"].get(path.stem, 200)), "lossless": True,
         "audio": path.stem not in state["not_audio"],
     })
     state["root"] = root
@@ -480,12 +531,40 @@ def test_a_complete_release_comes_back_as_tracks_in_the_completed_folder(usenet)
 
 def test_a_compilation_is_searched_for_by_its_title_alone(usenet, monkeypatch):
     asked = []
-    monkeypatch.setattr(prowlarr, "search_releases", lambda query: asked.append(query) or [])
+    monkeypatch.setattr(prowlarr_client, "search_releases", lambda query, protocol="usenet": asked.append(query) or [])
 
     prowlarr.fetch_album("Red Jerry", "Deep & Chilled Euphoria", TITLES, various=True)
     prowlarr.fetch_album("George Michael", "Faith", TITLES)
 
     assert asked == ["Deep & Chilled Euphoria", "George Michael Faith"]
+
+
+def test_an_album_with_another_name_is_searched_for_under_both(usenet, monkeypatch):
+    """MusicBrainz files Computer World as "Computerwelt"; most posts say Computer World."""
+    english = _release("Kraftwerk-Computer_World-CD-FLAC-1981-GRP")
+    german = _release("Kraftwerk-Computerwelt-CD-FLAC-1981-GRP")
+    by_query = {"Kraftwerk Computerwelt": [german], "Kraftwerk Computer World": [english, german]}
+    asked = []
+    monkeypatch.setattr(prowlarr_client, "search_releases",
+                        lambda query, protocol="usenet": asked.append(query) or by_query[query])
+
+    found = prowlarr_client.search_album("Kraftwerk", ["Computerwelt", "Computer World"])
+    ranked = prowlarr_client.rank_releases(found, "Kraftwerk", "Computerwelt", other_titles=("Computer World",))
+
+    assert asked == ["Kraftwerk Computerwelt", "Kraftwerk Computer World"]
+    assert [r["title"] for r in found] == [german["title"], english["title"]], "each release once"
+    assert [r["title"] for r in ranked] == [german["title"], english["title"]]
+    assert prowlarr_client.rank_releases(found, "Kraftwerk", "Computerwelt") == ranked[:1], \
+        "without the other name, the English post is not the album"
+
+
+def test_a_second_name_does_not_buy_a_second_set_of_grabs(usenet):
+    usenet["releases"] = [_release(f"Kraftwerk-Computer_World-CD-FLAC-1981-GRP{n}") for n in range(5)]
+    usenet["fail"] = {r["title"] for r in usenet["releases"]}
+
+    prowlarr.fetch_album("Kraftwerk", "Computerwelt", TITLES, other_titles=("Computer World",))
+
+    assert len(usenet["grabbed"]) == prowlarr.PROWLARR_MAX_ATTEMPTS
 
 
 def test_a_compilations_va_release_is_downloaded(usenet):
@@ -662,7 +741,7 @@ def test_packed_when_sabnzbd_did_try_is_one_failed_attempt(usenet):
 
 @pytest.mark.parametrize("contents,seconds,why", [
     (["Album"], {"Album": 45 * 60}, "one file per side or for the whole album"),
-    (["Album side 1.wv.wvp", "Album.cue.txt"], {}, "was WavPack, which MusicGrabber does not import"),
+    (["Album.dsf"], {}, "was DSD, which MusicGrabber does not import"),
     (["release.nfo", "folder.jpg"], {}, "had no music in it"),
     (TITLES[:2], {}, "had only 2 of the 4 tracks"),
 ])
@@ -674,6 +753,22 @@ def test_a_release_that_is_not_the_album_says_what_it_was(usenet, contents, seco
 
     assert len(prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"])) == 4
     assert any(why in text for text in usenet["said"])
+
+
+def test_wavpack_in_disguise_is_titled_without_its_extra_suffix():
+    assert _title_from_filename(Path("03 - Artist - Karma Police.wv.wvp"), "Artist") == "karma police"
+
+
+def test_a_wavpack_release_is_imported_track_by_track(usenet):
+    """Vinyl rips arrive as WavPack, sometimes as ".wv.wvp"; each becomes FLAC on arrival."""
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: [f"{t}.wv" for t in TITLES[:2]] + [f"{t}.wv.wvp" for t in TITLES[2:]]}
+
+    results = prowlarr.fetch_album("Artist", "Album", TITLES)
+
+    assert sorted(results) == [0, 1, 2, 3]
+    assert prowlarr._release_path(results[3]["source_url"]).name == f"{TITLES[3]}.wv.wvp"
+    assert prowlarr._download_ext(results[3]["source_url"]) == ".wvp"
 
 
 def test_files_that_are_not_really_audio_never_stand_in_for_tracks(usenet):

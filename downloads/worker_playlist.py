@@ -21,7 +21,7 @@ from downloads.checks import (
 )
 from downloads.finish import TrackJob, UnwantedVersion, WrongRecording, _finish_track
 from downloads.jobs import _job_was_cancelled, _local_final_path, _update_job
-from downloads.m3u import _m3u_entry, write_m3u
+from downloads.m3u import _m3u_entry, merge_into_m3u
 from downloads.media_servers import (
     _copy_to_auto_import, trigger_jellyfin_scan, trigger_navidrome_scan, trigger_plex_scan,
 )
@@ -314,7 +314,9 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                 m3u_path = playlists_dir / f"{safe_playlist}.m3u"
             else:
                 m3u_path = get_singles_dir(user_id=user_id) / f"{safe_playlist}.m3u"
-            write_m3u(m3u_path, ["#EXTM3U", *downloaded_files])
+            # A playlist of the same name already there is added to, not replaced;
+            # replacing it left its other tracks in the folder and off the list.
+            merge_into_m3u(m3u_path, downloaded_files)
 
             configured_music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
             try:

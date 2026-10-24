@@ -153,6 +153,24 @@ def failed_links() -> set[str]:
     return {slot["url_info"] for slot in slots if slot.get("url_info")}
 
 
+# A category's Processing, as get_config spells it: "" follows the Default
+# category ("*"), 0 is download only, 1 adds repair, 2 unpacks and 3 deletes
+# the archives afterwards.
+_UNPACKING = {"2", "3"}
+
+
+def category_unpacks(category: str, url: str | None = None, api_key: str | None = None) -> bool | None:
+    """Whether SABnzbd unpacks what is sent to this category; None if it won't say.
+
+    A category SABnzbd has never heard of gets the Default category's settings,
+    as does an empty one.
+    """
+    categories = _api("get_config", url=url, api_key=api_key, section="categories").get("config", {}).get("categories") or []
+    processing = {c.get("name"): str(c.get("pp") if c.get("pp") is not None else "") for c in categories}
+    pp = processing.get(category or "*", "") or processing.get("*", "")
+    return pp in _UNPACKING if pp else None
+
+
 def check_connection(url: str, api_key: str) -> tuple[bool, str]:
     """For the Settings test button: reachable, and the key is right."""
     try:

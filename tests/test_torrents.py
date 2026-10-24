@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from toolkit import qbittorrent, release_files  # noqa: E402
+from toolkit import prowlarr as prowlarr_client, qbittorrent, release_files  # noqa: E402
 from toolkit.release_files import NotTheAlbum, check_file_names  # noqa: E402
 from sources import torrents  # noqa: E402
 
@@ -58,7 +58,7 @@ def swarm(monkeypatch, tmp_path):
     monkeypatch.setattr(torrents, "prowlarr_configured", lambda: True)
     monkeypatch.setattr(torrents.qbittorrent, "qbittorrent_configured", lambda: True)
     monkeypatch.setattr(torrents, "_downloads_root", lambda: root)
-    monkeypatch.setattr(torrents, "search_releases", lambda query, protocol: state["releases"])
+    monkeypatch.setattr(prowlarr_client, "search_releases", lambda query, protocol: state["releases"])
     monkeypatch.setattr(torrents, "TORRENT_POLL_SECONDS", 0)
     monkeypatch.setattr(torrents.qbittorrent, "save_path", lambda: "/downloads")
 
@@ -284,13 +284,17 @@ def test_a_torrents_hash_comes_from_prowlarr_or_its_magnet(release, expected):
 @pytest.mark.parametrize("names,why", [
     (["Album/01 Track.flac", "Album/setup.exe"], "is a fake"),
     (["Album/album.rar", "Album/album.r00"], "is packed"),
-    (["Album/01.wv", "Album/02.wv"], "is WavPack"),
+    (["Album/01.dsf", "Album/02.dsf"], "is DSD"),
     (["Album/cover.jpg", "Album/info.nfo"], "has no music"),
     (["Album/Pocket Calculator.flac"], "has only 1 of the 4 tracks, going by its file names"),
 ])
 def test_a_file_list_that_is_not_the_album_says_why(names, why):
     with pytest.raises(NotTheAlbum, match=why):
         check_file_names(names, "Kraftwerk", TITLES)
+
+
+def test_a_wavpack_file_list_is_the_album_too():
+    check_file_names([f"Kraftwerk - Computer World/0{n} - {t}.wv" for n, t in enumerate(TITLES, 1)], "Kraftwerk", TITLES)
 
 
 def test_a_file_list_that_is_the_album_passes():

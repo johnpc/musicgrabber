@@ -29,17 +29,17 @@ from urllib.parse import quote, unquote
 import httpx
 
 from core.constants import (
-    AUDIO_EXTENSIONS, PROWLARR_GRAB_APPEAR_SECONDS, PROWLARR_MAX_ATTEMPTS,
+    INCOMING_AUDIO_EXTENSIONS, PROWLARR_GRAB_APPEAR_SECONDS, PROWLARR_MAX_ATTEMPTS,
     PROWLARR_POLL_SECONDS, TIER_LOSSLESS, TIER_LOSSY_320, TIMEOUT_PROWLARR_DOWNLOAD, kbps_to_tier,
 )
 from core.settings import get_setting
-from toolkit import sabnzbd
+from toolkit import cue, sabnzbd
+from toolkit.files import verify_copy
 from toolkit.matching import core_string
 from toolkit.prowlarr import (
-    grab, prowlarr_configured, prowlarr_version, rank_releases, search_releases, usenet_resting_until,
+    grab, prowlarr_configured, prowlarr_version, rank_releases, search_album, usenet_resting_until,
 )
-from toolkit.release_files import NotTheAlbum, album_tracks, audio_files, safely_inside
-from toolkit.slskd import verify_copy
+from toolkit.release_files import NotTheAlbum, album_tracks, audio_files, safely_inside, track_size
 from sources.base import Source, declared_kbps, scheme
 
 _SCHEME = "prowlarr://"
@@ -240,6 +240,9 @@ def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
     results = {}
     for index, (track, confidence) in picks.items():
         url = _SCHEME + quote(str(track["path"].relative_to(root)))
+        if "start" in track:
+            # One of the tracks a cue sheet finds in an image, cut out when it downloads.
+            url = cue.handle(url, track["start"], track["end"])
         file_id = "prowlarr_" + hashlib.md5(url.encode()).hexdigest()[:12]
         seconds = track["seconds"]
         results[index] = {
@@ -258,7 +261,7 @@ def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
             "source": "prowlarr",
             "duration": f"{seconds // 60}:{seconds % 60:02d}" if seconds else "",
             "thumbnail": "",
-            "size": track["path"].stat().st_size,
+            "size": track_size(track),
             "source_url": url,
         }
     print(
@@ -292,8 +295,8 @@ def _dead_posts() -> set[str]:
 
 
 def fetch_album(artist: str, album_title: str, titles: list[str], *,
-                lengths: list[int | None] | None = None,
-                alone: bool = False, various: bool = False, progress=None) -> dict[int, dict]:
+                lengths: list[int | None] | None = None, alone: bool = False,
+                various: bool = False, other_titles: tuple[str, ...] = (), progress=None) -> dict[int, dict]:
     """Download the best release of this album and say which file is which track.
 
     Releases are tried best first (see toolkit.prowlarr.rank_releases). Each
@@ -309,7 +312,9 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
 
     A compilation (various) is searched for by its title alone: it is posted
     as "VA-Deep_And_Chilled_Euphoria_(Mixed_By_Red_Jerry)", and indexers find
-    nothing for "Red Jerry Deep & Chilled Euphoria".
+    nothing for "Red Jerry Deep & Chilled Euphoria". An album with another
+    name (other_titles) is searched for under each, and its releases tried as
+    one list, so a second name never buys a second set of attempts.
     """
     if not (prowlarr_configured() and sabnzbd.sabnzbd_configured() and _downloads_root()):
         print("Prowlarr: needs Prowlarr, SABnzbd and SABnzbd's completed folder all set in Settings")
@@ -321,14 +326,14 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
 
     try:
         report(f"Usenet: asking Prowlarr for {artist} - {album_title}")
-        found = search_releases(album_title if various else f"{artist} {album_title}")
+        found = search_album(artist, [album_title, *other_titles], various=various)
         if not found:
             note = _resting_note()
             if note:
                 report(f"Usenet: nothing found{note}")
             print(f"Prowlarr: no Usenet release of '{artist} - {album_title}'{note}")
             return {}
-        releases = rank_releases(found, artist, album_title, various=various)
+        releases = rank_releases(found, artist, album_title, various=various, other_titles=other_titles)
     except _Cancelled:
         return {}
     except Exception as exc:
@@ -397,9 +402,9 @@ def _release_path(source_url: str) -> Path:
     root = _downloads_root()
     if root is None:
         raise Exception("SABnzbd's completed folder is not set in Settings")
-    relative = Path(unquote((source_url or "")[len(_SCHEME):]))
+    relative = Path(unquote(cue.split_handle(source_url)[0][len(_SCHEME):]))
     path = root / relative
-    if relative.is_absolute() or path.suffix.lower() not in AUDIO_EXTENSIONS or not safely_inside(root, path):
+    if relative.is_absolute() or path.suffix.lower() not in INCOMING_AUDIO_EXTENSIONS or not safely_inside(root, path):
         raise Exception(f"{source_url} is not a track in SABnzbd's completed folder")
     if not path.is_file():
         raise Exception(f"{path.name} is no longer in SABnzbd's folder")
@@ -412,9 +417,17 @@ def download(source_url: str, output_path: Path, artist: str = "", title: str = 
     A rename where both are on one filesystem. Across filesystems (separate
     Docker mounts count), a copy checked by size and SHA-256, and only then is
     SABnzbd's copy removed; if the check fails it stays where it was.
+
+    A track a cue sheet found in an image is cut out of it instead, and the
+    image is left in SABnzbd's folder, whole, for the rest of the album.
     """
     source = _release_path(source_url)
     output_path = Path(output_path)
+    segment = cue.split_handle(source_url)[1]
+    if segment:
+        cue.cut(source, *segment, output_path)
+        print(f"Prowlarr: cut track {cue.describe(segment)} out of {source.name} into staging (the image stays put)")
+        return
     try:
         os.replace(source, output_path)
         print(f"Prowlarr: moved {source.name} into staging")
@@ -436,7 +449,10 @@ def download(source_url: str, output_path: Path, artist: str = "", title: str = 
 
 
 def _download_ext(source_url: str) -> str:
-    return Path(unquote(source_url or "")).suffix.lower() or ".flac"
+    image, segment = cue.split_handle(source_url)
+    if segment:
+        return ".flac"  # cut out of its image as FLAC, whatever the image is
+    return Path(unquote(image)).suffix.lower() or ".flac"
 
 
 def _search(_query: str, _limit: int = 10) -> list[dict]:

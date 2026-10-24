@@ -223,8 +223,9 @@ AUTOMATED_SEARCH_CACHE_MAX_ENTRIES = 500 # Bound the in-memory cache on large li
 SLSKD_MIN_QUALITY_SCORE = 50     # Minimum quality score to include result
 SLSKD_MATCH_CONFIDENCE_FLOOR = float(os.getenv("SLSKD_MATCH_CONFIDENCE_FLOOR", "0.55"))  # 0.0-1.0; reject worse than this
 SLSKD_ARTIST_MATCH_FLOOR = 0.85  # How closely a path segment must resemble the searched artist to be believed
-SLSKD_HASH_CHUNK_BYTES = 1024 * 1024  # Read size when verifying a cross-filesystem move
+SLSKD_ALBUM_FOLDER_SPARE = 1     # Tracks an album folder may lack and still be taken; the track-by-track search finds the rest
 SLSKD_PRUNE_MAX_DEPTH = 6        # How far up to sweep empty folders after a move, before we stop being helpful
+COPY_HASH_CHUNK_BYTES = 1024 * 1024   # Read size when checking a copied or moved download arrived whole
 # Cross-source fallback (source_offline_fallback): a swapped-in candidate must clear
 # this confidence bar so we don't "rescue" a dead source by grabbing the wrong song.
 # Stricter than the slskd floor on purpose; a silent fail beats a confident wrong track.
@@ -244,6 +245,12 @@ MAX_FILENAME_BYTES = 255         # Per-component byte limit (NAME_MAX)
 FILENAME_STEM_RESERVE_BYTES = 40 # Headroom kept free below NAME_MAX for the stem
 COOKIES_FILE = Path("/data/cookies.txt")  # yt-dlp cookies file path
 AUDIO_EXTENSIONS = ['.flac', '.opus', '.m4a', '.webm', '.mp3', '.ogg']
+# Lossless formats a download may arrive in but that are never kept: each
+# becomes FLAC on arrival, whatever the conversion setting says, because tags,
+# players and the library scans all know FLAC and not these. ".wvp" is WavPack
+# in the ".wv.wvp" disguise vinyl rips on Usenet like to wear.
+LOSSLESS_TO_FLAC_EXTENSIONS = ['.wav', '.aif', '.aiff', '.ape', '.wv', '.wvp']
+INCOMING_AUDIO_EXTENSIONS = AUDIO_EXTENSIONS + LOSSLESS_TO_FLAC_EXTENSIONS
 
 # Directory names that library scans must never walk into. NAS and desktop
 # operating systems love to drop a hidden bin inside the very share you asked

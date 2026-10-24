@@ -473,6 +473,18 @@ def _v26_bulk_import_album_artist(conn):
     return "album imports know whose album it is"
 
 
+# MusicBrainz names some albums' groups in another language: Kraftwerk's
+# Computer World is "Computerwelt", while most pressings, and most uploads,
+# say "Computer World". The chosen pressing's own title is kept, so the album
+# can be searched for by both. NULL for imports queued before this.
+def _v27_bulk_import_album_release_title(conn):
+    try:
+        conn.execute("ALTER TABLE bulk_imports ADD COLUMN album_release_title TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already present (fresh DB built from the new schema)
+    return "album imports know what their pressing is called"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -497,4 +509,5 @@ MIGRATIONS = (
     (24, _v24_bulk_import_album_title),
     (25, _v25_bulk_import_track_seconds),
     (26, _v26_bulk_import_album_artist),
+    (27, _v27_bulk_import_album_release_title),
 )

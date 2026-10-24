@@ -110,14 +110,37 @@ def test_sabnzbd_connection(http_request: Request, body: TestSabnzbdRequest = No
     ok, message = sabnzbd.check_connection(url, api_key)
     if not ok:
         return {"success": False, "message": message}
+    warnings = []
     if not downloads_path:
-        return {"success": True, "warning": True, "message": f"{message} Now mount SABnzbd's completed folder into MusicGrabber and enter it below, or nothing can be imported."}
-    path = Path(downloads_path)
-    if not path.is_dir():
-        return {"success": True, "warning": True, "message": f"{message} But MusicGrabber cannot see {downloads_path}; check the mount."}
-    if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
-        return {"success": True, "warning": True, "message": f"{message} But MusicGrabber cannot write to {downloads_path}, so tracks cannot be moved out of it."}
+        warnings.append("Now mount SABnzbd's completed folder into MusicGrabber and enter it below, or nothing can be imported.")
+    elif not Path(downloads_path).is_dir():
+        warnings.append(f"But MusicGrabber cannot see {downloads_path}; check the mount.")
+    elif not os.access(downloads_path, os.R_OK | os.W_OK | os.X_OK):
+        warnings.append(f"But MusicGrabber cannot write to {downloads_path}, so tracks cannot be moved out of it.")
+    warnings += _categories_left_packed(url, api_key)
+    if warnings:
+        return {"success": True, "warning": True, "message": " ".join([message, *warnings])}
     return {"success": True, "message": f"{message} Completed folder visible and writable."}
+
+
+def _categories_left_packed(url: str, api_key: str) -> list[str]:
+    """A warning for each SABnzbd category Prowlarr sends to that is set not to
+    unpack, so it is said before the first packed album rather than after it.
+    Quiet when Prowlarr is not set up or will not answer: its own Test says so."""
+    if not prowlarr.prowlarr_configured():
+        return []
+    try:
+        verdicts = {
+            category: sabnzbd.category_unpacks(category, url=url, api_key=api_key)
+            for category in dict.fromkeys(prowlarr.usenet_categories())
+        }
+    except (httpx.HTTPError, RuntimeError):
+        return []
+    return [
+        f"Prowlarr sends grabs to SABnzbd's \"{category or 'Default'}\" category, which is set not to unpack, "
+        "so albums posted as archives cannot be imported. Set its Processing to +Unpack in SABnzbd (Config, Categories)."
+        for category, unpacks in verdicts.items() if unpacks is False
+    ]
 
 
 @router.post("/api/settings/test/qbittorrent")

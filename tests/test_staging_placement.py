@@ -530,6 +530,51 @@ def test_a_good_encode_replaces_the_original(tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("name,codec_args", [
+    ("Track.wav", ["-c:a", "pcm_s16le"]),
+    ("Track.aiff", ["-c:a", "pcm_s16be"]),
+    ("Track.wv", ["-c:a", "wavpack"]),
+    # Usenet's vinyl rips: WavPack as "x.wv.wvp", staged under its last suffix.
+    ("Track.wvp", ["-c:a", "wavpack", "-f", "wv"]),
+])
+def test_lossless_formats_we_do_not_keep_become_flac_with_conversion_off(tmp_path, monkeypatch, name, codec_args):
+    _convert_settings(monkeypatch)
+    source = _sine(tmp_path / name, codec_args)
+
+    result = downloads._enforce_target_format(source, False)
+
+    assert result == tmp_path / "Track.flac"
+    assert _codec(result) == "flac"
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.flac"]
+
+
+@needs_ffmpeg
+def test_a_wav_goes_on_to_the_target_format_with_conversion_on(tmp_path, monkeypatch):
+    _convert_settings(monkeypatch, audio_format="opus")
+    source = _sine(tmp_path / "Track.wav", ["-c:a", "pcm_s16le"])
+
+    result = downloads._enforce_target_format(source, True)
+
+    assert result == tmp_path / "Track.opus"
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.opus"]
+
+
+def test_a_wav_that_will_not_become_flac_sinks_the_track(tmp_path, monkeypatch):
+    """Kept as it was, it would land in the library as a file nothing else reads."""
+    _convert_settings(monkeypatch)
+
+    def fails(cmd, **kw):
+        return type("R", (), {"returncode": 1, "stderr": "Invalid data", "stdout": ""})()
+    monkeypatch.setattr(downloads.subprocess, "run", fails)
+    source = tmp_path / "Track.wav"
+    source.write_bytes(b"not really a wav")
+
+    with pytest.raises(Exception, match="would not convert to FLAC"):
+        downloads._enforce_target_format(source, False)
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.wav"]
+
+
+@needs_ffmpeg
 def test_an_aac_m4a_is_not_waved_through_as_alac(tmp_path, monkeypatch):
     _convert_settings(monkeypatch, audio_format="alac", alac_bitrate="lossless")
     source = _sine(tmp_path / "Track.m4a", ["-c:a", "aac", "-b:a", "128k"])

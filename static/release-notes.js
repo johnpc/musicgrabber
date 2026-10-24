@@ -46,6 +46,18 @@ const RELEASE_NOTES = {
                     "While a whole album is still downloading, the Queue says so at the top, percentage and all, so you can tell it's working rather than sulking.",
                 ]
             },
+            {
+                heading: "Small fixes",
+                items: [
+                    "Downloading a YouTube playlist with the same name as one you already have now adds to it, instead of replacing it with just the new songs.",
+                    "The Stats tab's Sources bar now counts albums from Usenet and torrents too.",
+                    "Test SABnzbd warns you if SABnzbd is set not to unpack what Prowlarr sends it, before your first album rather than after.",
+                    "Albums MusicBrainz knows by a foreign title, like Kraftwerk's Computerwelt, are searched for by their English name too.",
+                    "Soulseek album folders split into Disc 1 and Disc 2 now count as one album, and a folder missing one track is taken, with the missing one found elsewhere.",
+                    "WavPack, APE, WAV and AIFF files are welcome now, from Soulseek, Usenet and torrents. They're turned into FLAC as they arrive.",
+                    "Albums that come as one big file with a cue sheet are cut into their tracks now, instead of being passed over.",
+                ]
+            },
         ]
     },
     "4.4.3": {

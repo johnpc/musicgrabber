@@ -27,15 +27,15 @@ from urllib.parse import quote, unquote
 import httpx
 
 from core.constants import (
-    AUDIO_EXTENSIONS, PROWLARR_GRAB_APPEAR_SECONDS, PROWLARR_MAX_ATTEMPTS, TIER_LOSSLESS, TIER_LOSSY_320,
+    INCOMING_AUDIO_EXTENSIONS, PROWLARR_GRAB_APPEAR_SECONDS, PROWLARR_MAX_ATTEMPTS, TIER_LOSSLESS, TIER_LOSSY_320,
     TORRENT_INCOMPLETE_SWARM_MINUTES, TORRENT_MAX_HOURS, TORRENT_METADATA_MINUTES, TORRENT_POLL_SECONDS,
     TORRENT_STALL_MINUTES, kbps_to_tier,
 )
 from core.settings import get_setting
-from toolkit import qbittorrent
-from toolkit.prowlarr import grab, prowlarr_configured, rank_releases, release_preference, search_releases
-from toolkit.release_files import NotTheAlbum, album_tracks, check_file_names, safely_inside
-from toolkit.slskd import verify_copy
+from toolkit import cue, qbittorrent
+from toolkit.files import verify_copy
+from toolkit.prowlarr import grab, prowlarr_configured, rank_releases, release_preference, search_album
+from toolkit.release_files import NotTheAlbum, album_tracks, check_file_names, safely_inside, track_size
 from sources.base import Source, declared_kbps, scheme
 
 _SCHEME = "torrent://"
@@ -96,13 +96,14 @@ def _local_path(content_path: str) -> Path | None:
 # Grabbing a torrent and waiting for qBittorrent
 # ---------------------------------------------------------------------------
 
-def _ranked(found: list[dict], artist: str, album_title: str, titles: list[str], various: bool) -> list[dict]:
+def _ranked(found: list[dict], artist: str, album_title: str, titles: list[str], various: bool,
+            other_titles: tuple[str, ...] = ()) -> list[dict]:
     """The album's torrents in the order to try them: best quality first, more
     seeders first within it, and any reporting no seeders at all after the
     rest (not never: The Pirate Bay's counts are often stale). One with fewer
     files than the album has tracks is a cue-sheet image, and left out."""
     ranked = [
-        release for release in rank_releases(found, artist, album_title, various=various)
+        release for release in rank_releases(found, artist, album_title, various=various, other_titles=other_titles)
         if not (release.get("files") and release["files"] < len(titles))
     ]
     return sorted(ranked, key=lambda r: (
@@ -252,6 +253,9 @@ def _results(current: qbittorrent.Torrent, release: dict, artist: str, titles: l
     results = {}
     for index, (track, confidence) in picks.items():
         url = _SCHEME + quote(str(track["path"].relative_to(root)))
+        if "start" in track:
+            # One of the tracks a cue sheet finds in an image, cut out when it downloads.
+            url = cue.handle(url, track["start"], track["end"])
         file_id = "torrent_" + hashlib.md5(url.encode()).hexdigest()[:12]
         seconds = track["seconds"]
         results[index] = {
@@ -270,7 +274,7 @@ def _results(current: qbittorrent.Torrent, release: dict, artist: str, titles: l
             "source": "torrents",
             "duration": f"{seconds // 60}:{seconds % 60:02d}" if seconds else "",
             "thumbnail": "",
-            "size": track["path"].stat().st_size,
+            "size": track_size(track),
             "source_url": url,
         }
     print(f"Torrents: {release['title']} holds {len(results)} of {len(titles)} tracks ({described['label']})")
@@ -278,8 +282,8 @@ def _results(current: qbittorrent.Torrent, release: dict, artist: str, titles: l
 
 
 def fetch_album(artist: str, album_title: str, titles: list[str], *,
-                lengths: list[int | None] | None = None,
-                alone: bool = False, various: bool = False, progress=None) -> dict[int, dict]:
+                lengths: list[int | None] | None = None, alone: bool = False,
+                various: bool = False, other_titles: tuple[str, ...] = (), progress=None) -> dict[int, dict]:
     """Download the best torrent of this album and say which file is which track.
 
     Torrents are tried in _ranked's order. Each grab is an attempt, whether
@@ -287,6 +291,8 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
     PROWLARR_MAX_ATTEMPTS of those the album goes track by track, unless
     nothing else could fetch it. A torrent already in qBittorrent (an earlier
     try that was given up on, then finished) is looked at again for nothing.
+    An album with another name (other_titles) is searched for under each, as
+    one list of torrents and one set of attempts.
     """
     if not (prowlarr_configured() and qbittorrent.qbittorrent_configured() and _downloads_root()):
         print("Torrents: needs Prowlarr, qBittorrent and qBittorrent's download folder all set in Settings")
@@ -298,8 +304,8 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
 
     try:
         report(f"Torrents: asking Prowlarr for {artist} - {album_title}")
-        found = search_releases(album_title if various else f"{artist} {album_title}", "torrent")
-        releases = _ranked(found, artist, album_title, titles, various)
+        found = search_album(artist, [album_title, *other_titles], "torrent", various)
+        releases = _ranked(found, artist, album_title, titles, various, other_titles)
     except _Cancelled:
         return {}
     except Exception as exc:
@@ -362,9 +368,9 @@ def _release_path(source_url: str) -> Path:
     root = _downloads_root()
     if root is None:
         raise Exception("qBittorrent's download folder is not set in Settings")
-    relative = Path(unquote((source_url or "")[len(_SCHEME):]))
+    relative = Path(unquote(cue.split_handle(source_url)[0][len(_SCHEME):]))
     path = root / relative
-    if relative.is_absolute() or path.suffix.lower() not in AUDIO_EXTENSIONS or not safely_inside(root, path):
+    if relative.is_absolute() or path.suffix.lower() not in INCOMING_AUDIO_EXTENSIONS or not safely_inside(root, path):
         raise Exception(f"{source_url} is not a track in qBittorrent's download folder")
     if not path.is_file():
         raise Exception(f"{path.name} is no longer in qBittorrent's folder")
@@ -373,9 +379,15 @@ def _release_path(source_url: str) -> Path:
 
 def download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> None:
     """Copy the track into this job's staging folder, checked by size and
-    SHA-256. Never a move: qBittorrent's copy stays put and keeps seeding."""
+    SHA-256. Never a move: qBittorrent's copy stays put and keeps seeding.
+    A track a cue sheet found in an image is cut out of it, the image only read."""
     source = _release_path(source_url)
     output_path = Path(output_path)
+    segment = cue.split_handle(source_url)[1]
+    if segment:
+        cue.cut(source, *segment, output_path)
+        print(f"Torrents: cut track {cue.describe(segment)} out of {source.name} into staging (the torrent keeps seeding)")
+        return
     shutil.copy2(source, output_path)
     verified, reason = verify_copy(source, output_path)
     if not verified:
@@ -385,7 +397,10 @@ def download(source_url: str, output_path: Path, artist: str = "", title: str = 
 
 
 def _download_ext(source_url: str) -> str:
-    return Path(unquote(source_url or "")).suffix.lower() or ".flac"
+    image, segment = cue.split_handle(source_url)
+    if segment:
+        return ".flac"  # cut out of its image as FLAC, whatever the image is
+    return Path(unquote(image)).suffix.lower() or ".flac"
 
 
 def _search(_query: str, _limit: int = 10) -> list[dict]:
@@ -418,7 +433,7 @@ SOURCE = Source(
     id="torrents",
     label="Torrents",
     badge="TOR",
-    colour="#0f766e",
+    colour="#a16207",
     pipeline="direct",
     search=_search,
     health=_health,

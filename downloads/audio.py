@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 from core.constants import (
-    TIMEOUT_FFMPEG_CONVERT, LOUDNORM_TARGET_I, LOUDNORM_TARGET_TP, LOUDNORM_TARGET_LRA,
+    LOSSLESS_TO_FLAC_EXTENSIONS, TIMEOUT_FFMPEG_CONVERT, LOUDNORM_TARGET_I, LOUDNORM_TARGET_TP, LOUDNORM_TARGET_LRA,
     LOUDNORM_SKIP_DELTA_LU, TIMEOUT_LOUDNORM, REPLAYGAIN_REFERENCE_LUFS,
     REPLAYGAIN_MAX_ALBUM_TRACKS,
 )
@@ -230,11 +230,21 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     fails and we recover the raw file (e.g. Opus when user wants MP3), this catches it.
     Returns the path to the final file (may be different from audio_file).
 
+    WAV, AIFF, APE and WavPack become FLAC first, conversion on or off, since
+    MusicGrabber keeps none of them; a file that will not convert sinks the
+    track rather than landing in the library as something nothing else reads.
+
     Runs on a file in staging: ffmpeg writes to a scratch name beside it, the
     result has to pass the integrity check, and only then does it replace the
     original. Every way that can go wrong (ffmpeg failing, timing out, producing
     something undecodable) deletes the scratch file and keeps the original.
     """
+    if audio_file.suffix.lower() in LOSSLESS_TO_FLAC_EXTENSIONS:
+        flac = _convert(audio_file, "flac", [], ".flac")
+        if flac is None:
+            raise Exception(f"{audio_file.name} would not convert to FLAC, and MusicGrabber does not keep {audio_file.suffix} files")
+        audio_file = flac
+
     if not convert_audio:
         return audio_file
 
@@ -249,6 +259,13 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     if _skip_lossy_to_lossy(_probe_codec_label(audio_file), target_fmt, user_id=user_id):
         return audio_file  # Lossy source, lossy target: declined per "Convert lossless sources only"
 
+    # Conversion failed; keep the original file rather than losing the download entirely
+    return _convert(audio_file, codec, extra_args, target_ext) or audio_file
+
+
+def _convert(audio_file: Path, codec: str, extra_args: list, target_ext: str) -> Path | None:
+    """ffmpeg audio_file into target_ext, replacing it once the result passes the
+    integrity check. The new path, or None (original untouched) if it failed."""
     # An .m4a becoming an .m4a (AAC to ALAC or back) cannot write over itself.
     converted_path = audio_file.with_suffix(target_ext)
     scratch_path = audio_file.with_name(f"{audio_file.stem}.converting{target_ext}")
@@ -279,9 +296,8 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     except Exception as e:
         print(f"Post-download format conversion error: {e}")
 
-    # Conversion failed; keep the original file rather than losing the download entirely
     scratch_path.unlink(missing_ok=True)
-    return audio_file
+    return None
 
 
 def _carry_over_artwork(src: Path, dest: Path) -> None:

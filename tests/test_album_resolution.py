@@ -318,3 +318,25 @@ def test_a_compilation_is_found_by_its_title_under_various_artists():
         assert monochrome.resolve_album_tracks("Red Jerry", "Deep & Chilled Euphoria", titles) == {}
         assert len(monochrome.resolve_album_tracks("Red Jerry", "Deep & Chilled Euphoria", titles, various=True)) == 2
     assert asked[-1] == 'album:"Deep & Chilled Euphoria"'
+
+
+def test_an_album_with_another_name_is_found_under_that():
+    """MusicBrainz files Computer World as Computerwelt; Deezer has Computer World."""
+    monochrome = _import_monochrome_or_skip()
+    tracks = [(21, "Pocket Calculator", "DEAAA8100001"), (22, "Computer Love", "DEAAA8100002")]
+    albums = [(81, "Computer World", "Kraftwerk", 7)]
+    asked = []
+
+    def deezer_get(path, params=None, timeout=None):
+        if path == "/search/album":
+            asked.append(params["q"])
+        return _fake_deezer(albums, {81: _album_detail_body(81, "Computer World", tracks)},
+                            {tid: isrc for tid, _t, isrc in tracks})(path, params, timeout)
+
+    titles = ["Pocket Calculator", "Computer Love"]
+    p1, p2, p3 = _patched(monochrome, deezer_get)
+    with p1, p2, p3:
+        assert monochrome.resolve_album_tracks("Kraftwerk", "Computerwelt", titles) == {}
+        found = monochrome.resolve_album_tracks("Kraftwerk", "Computerwelt", titles, other_titles=("Computer World",))
+    assert len(found) == 2
+    assert any("Computer World" in q for q in asked)

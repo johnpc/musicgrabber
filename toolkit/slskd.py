@@ -19,9 +19,10 @@ from core.constants import (
     TIMEOUT_HTTP_REQUEST, TIMEOUT_SLSKD_API, TIMEOUT_SLSKD_SEARCH, TIMEOUT_SLSKD_ALBUM_SEARCH,
     TIMEOUT_SLSKD_DOWNLOAD, SLSKD_MAX_RESULTS, SLSKD_MIN_QUALITY_SCORE,
     SLSKD_REQUIRE_FREE_SLOT, SLSKD_MATCH_CONFIDENCE_FLOOR,
-    SLSKD_HASH_CHUNK_BYTES, SLSKD_PRUNE_MAX_DEPTH, SLSKD_ARTIST_MATCH_FLOOR,
+    SLSKD_PRUNE_MAX_DEPTH, SLSKD_ARTIST_MATCH_FLOOR, SLSKD_ALBUM_FOLDER_SPARE,
 )
 from core.settings import get_setting, get_setting_bool
+from toolkit.files import verify_copy
 from toolkit.matching import (
     score_track_against_filename, parse_query,
     normalise_string, is_junk_artist, similarity, split_path_segments,
@@ -104,6 +105,13 @@ def parse_slskd_quality(file_info: dict) -> tuple[str, int]:
         return ("FLAC", 100)
     elif filename.endswith(".wav"):
         return ("WAV", 95)
+    # Lossless too, and turned into FLAC on arrival like WAV.
+    elif filename.endswith((".aif", ".aiff")):
+        return ("AIFF", 95)
+    elif filename.endswith(".ape"):
+        return ("APE", 95)
+    elif filename.endswith(".wv"):
+        return ("WavPack", 95)
     elif filename.endswith(".mp3"):
         if bit_rate >= 320:
             return ("MP3 320", 80)
@@ -187,35 +195,6 @@ def _completed_equivalent_paths(path: Path, download_roots: list[Path]) -> list[
             except TypeError:
                 continue
     return candidates
-
-
-def _sha256_of(path: Path) -> str:
-    """SHA-256 of a file, read in chunks so a 24-bit FLAC doesn't live in RAM."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(SLSKD_HASH_CHUNK_BYTES), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def verify_copy(source: Path, dest: Path) -> tuple[bool, str]:
-    """Confirm a copy arrived intact. Size first (cheap), then SHA-256 (certain)."""
-    try:
-        source_size = source.stat().st_size
-        dest_size = dest.stat().st_size
-    except OSError as e:
-        return False, f"could not stat both files ({e})"
-
-    if source_size != dest_size:
-        return False, f"size mismatch, {source_size} vs {dest_size} bytes"
-
-    try:
-        if _sha256_of(source) != _sha256_of(dest):
-            return False, "SHA-256 mismatch"
-    except OSError as e:
-        return False, f"could not hash both files ({e})"
-
-    return True, ""
 
 
 def _inside_roots(path: Path, roots: list[Path]) -> bool:
@@ -412,12 +391,16 @@ _CONTAINER_WORDS = frozenset({
 })
 
 _DISC_FOLDER_RE = re.compile(r'^(cd|disc|disk|vol|volume)\s*\d*$')
+# A disc's own folder beside its siblings rather than inside the album's:
+# "Album, Disc 1", "Album (CD2)", "Album - CD 1". Never "Vol 2", which is
+# usually another album altogether, and never the end of a word ("ABCD1").
+_DISC_SUFFIX_RE = re.compile(r'[\s,_\-–]*[\(\[\{]?\s*(?<![a-z])(?:cd|disc|disk)\s*\d{1,2}\s*[\)\]\}]?\s*$', re.IGNORECASE)
 _BARE_YEAR_RE = re.compile(r'^(19|20)\d{2}$')
 _YEAR_RE = re.compile(r'(?<!\d)((?:19|20)\d{2})(?!\d)')
 _FULL_DATE_RE = re.compile(
     r'(?<!\d)((?:19|20)\d{2})[-._](?:0[1-9]|1[0-2])[-._](?:0[1-9]|[12]\d|3[01])(?!\d)'
 )
-_AUDIO_EXT_RE = re.compile(r'\.(flac|mp3|m4a|aac|ogg|opus|wav|wma|ape|alac)$', re.IGNORECASE)
+_AUDIO_EXT_RE = re.compile(r'\.(flac|mp3|m4a|aac|ogg|opus|wav|aiff?|wv|wma|ape|alac)$', re.IGNORECASE)
 # Optional leading disc number, so "1-02 Ignorance" and "02.14 Ignorance" give up
 # the track rather than handing back a title that still starts with a number.
 _TRACK_PREFIX_RE = re.compile(r'^(?:\d{1,2}[\s.\-_]+)?(\d{1,3})[\s.\-_]+')
@@ -613,7 +596,8 @@ def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
 
     album, year, album_artist = "", None, None
     if album_folder and not _looks_like_container(album_folder, allow_bare_year=True):
-        album, year = _split_year(_underscores_to_spaces(album_folder))
+        # "Album - CD 1" is Album's first disc, not an album called "CD 1" by "Album".
+        album, year = _split_year(_underscores_to_spaces(_DISC_SUFFIX_RE.sub("", album_folder) or album_folder))
         album_artist, album = _split_artist_prefix(album)
         album = _tidy_edges(_strip_format_suffix(album))
     else:
@@ -971,7 +955,7 @@ def search_slskd(query: str, timeout_secs: int = TIMEOUT_SLSKD_SEARCH) -> list[d
 def _album_folder_tier(quality_label: str) -> Optional[str]:
     """'lossless', 'mp3' for MP3 320, or None for anything an album folder may not be."""
     upper = quality_label.upper()
-    if upper.startswith(("FLAC", "WAV")):
+    if upper.startswith(("FLAC", "WAV", "AIFF", "APE")):  # WAV covers WavPack
         return "lossless"
     if upper == "MP3 320":
         return "mp3"
@@ -979,10 +963,14 @@ def _album_folder_tier(quality_label: str) -> Optional[str]:
 
 
 def _album_folder_key(username: str, filepath: str) -> tuple[str, ...]:
-    """One peer's album folder, with any "CD1"/"Disc 2" subfolder folded into it."""
+    """One peer's album folder, with any "CD1"/"Disc 2" subfolder folded into
+    it, and sibling disc folders ("Album, Disc 1" beside "Album, Disc 2") taken
+    as one."""
     folders = split_path_segments(filepath)[:-1]
     while folders and _DISC_FOLDER_RE.match(normalise_string(folders[-1])):
         folders = folders[:-1]
+    if folders and (bare := _DISC_SUFFIX_RE.sub("", folders[-1])) != folders[-1] and bare:
+        folders = [*folders[:-1], normalise_string(bare)]
     return (username, *folders)
 
 
@@ -999,17 +987,19 @@ def _album_name_matches(expected: str, found: str) -> bool:
     if query_requests_variant(found) and not query_requests_variant(expected):
         return False
     expected_bare = normalise_string(_BRACKETED_RE.sub("", expected))
-    found_bare = normalise_string(_BRACKETED_RE.sub("", found))
+    found_bare = normalise_string(_BRACKETED_RE.sub("", _DISC_SUFFIX_RE.sub("", found)))
     return bool(found_bare) and similarity(found_bare, expected_bare) >= SLSKD_ARTIST_MATCH_FLOOR
 
 
 def _match_album_folder(folder: dict, artist: str, album_title: str, titles: list[str],
                         various: bool = False) -> Optional[dict]:
-    """Map every title onto one file in this folder, or None if it cannot.
+    """Map the titles onto files in this folder, or None if it cannot.
 
-    The folder has to be this artist's copy of this album, hold every title,
-    and be one encoding throughout. Extra files (bonus tracks, artwork, a
-    second edition's leftovers) are simply ignored. A compilation's folder
+    The folder has to be this artist's copy of this album, hold every title
+    or all but SLSKD_ALBUM_FOLDER_SPARE of them (an album of three tracks or
+    more only; the track-by-track search finds the rest), and be one encoding
+    throughout. Extra files (bonus tracks, artwork, a second edition's
+    leftovers) are simply ignored. A compilation's folder
     (various) is anybody's: "VA - [2001] Deep & Chilled Euphoria", its files
     each named for their own artist, so only the album's name has to match.
     """
@@ -1026,6 +1016,7 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
     if not _album_name_matches(album_title, first["album"]):
         return None
 
+    spare = SLSKD_ALBUM_FOLDER_SPARE if len(titles) >= 3 else 0
     picks: dict[int, tuple[int, float]] = {}
     used: set[int] = set()
     for index, title in enumerate(titles):
@@ -1036,7 +1027,10 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
         ]
         best = max(options, default=(0.0, 0, -1))
         if best[0] <= 0.0:
-            return None
+            spare -= 1
+            if spare < 0:
+                return None
+            continue
         used.add(best[2])
         picks[index] = (best[2], best[0])
 
@@ -1085,6 +1079,7 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
         "lossless": lossless,
         "rank": (
             lossless,
+            len(picks) == len(titles),
             min(parsed_files[n][3] for n, _score in picks.values()),
             bool(response.get("hasFreeUploadSlot", False)),
             -(_peer_queue_length(response) or 0),
@@ -1095,12 +1090,14 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
 
 def resolve_album_folder(artist: str, album_title: str, titles: list[str],
                          various: bool = False) -> Optional[tuple[dict[int, dict], bool]]:
-    """Find one peer's folder holding every one of these tracks, in one encoding.
+    """Find one peer's folder holding these tracks, in one encoding.
 
     Searching track by track takes each song from whoever answered best, so an
     album arrives as one person's FLAC, another's MP3 and a third's remaster.
-    One folder is one rip. Only a complete folder counts, lossless throughout
-    or MP3 320 throughout; anything less is left to the per-track search.
+    One folder is one rip. Only a complete folder counts, or one a single track
+    short, lossless throughout or MP3 320 throughout; a complete one beats a
+    short one of the same quality, and anything less, like the missing track,
+    is left to the per-track search. A peer's disc folders count as one.
 
     Returns ({index into titles: result}, lossless) for the best folder, or
     None when Soulseek is off or nobody is sharing the whole record.
@@ -1134,13 +1131,15 @@ def resolve_album_folder(artist: str, album_title: str, titles: list[str],
         if (match := _match_album_folder(folder, artist, album_title, titles, various))
     ]
     if not matches:
-        print(f"slskd: no complete album folder for '{artist} - {album_title}' among {len(folders)} folders")
+        print(f"slskd: no album folder for '{artist} - {album_title}' among {len(folders)} folders")
         return None
 
     best = max(matches, key=lambda m: m["rank"])
     sample = next(iter(best["results"].values()))
+    held = len(best["results"])
     print(
-        f"slskd: album folder from {sample['slskd_username']} has all {len(titles)} "
+        f"slskd: album folder from {sample['slskd_username']} has "
+        f"{'all ' + str(held) if held == len(titles) else f'{held} of {len(titles)}'} "
         f"tracks of '{artist} - {album_title}' ({sample['quality']})"
     )
     return best["results"], best["lossless"]

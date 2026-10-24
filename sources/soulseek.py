@@ -78,17 +78,22 @@ def _estimate_tier(result: dict) -> tuple[int, bool]:
     return TIER_LOSSY_320, False
 
 
-def _resolve_album(artist: str, album_title: str, titles: list[str], *, various: bool = False) -> dict[int, dict]:
-    """One peer's complete folder, lossless or MP3 320 throughout, or nothing."""
-    found = resolve_album_folder(artist, album_title, titles, various)
-    return found[0] if found else {}
+def _resolve_album(artist: str, album_title: str, titles: list[str], *, various: bool = False,
+                   other_titles: tuple[str, ...] = ()) -> dict[int, dict]:
+    """One peer's folder, complete or one track short, lossless or MP3 320 throughout, or nothing.
+    An album with another name is looked for under that too, if the first finds nothing."""
+    for title in (album_title, *other_titles):
+        found = resolve_album_folder(artist, title, titles, various)
+        if found:
+            return found[0]
+    return {}
 
 
 SOURCE = Source(
     id="soulseek",
     label="Soulseek",
     badge="SLK",
-    colour="#7c3aed",
+    colour="#4a9eff",
     pipeline="slskd",
     search=search_soulseek,
     health=_health,

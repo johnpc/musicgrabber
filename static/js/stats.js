@@ -51,7 +51,8 @@
             }
 
             try {
-                const response = await apiFetch('/api/stats');
+                // The sources' own names and colours, for the breakdown. Cached after the first time.
+                const [response] = await Promise.all([apiFetch('/api/stats'), _fetchSources()]);
                 if (!response.ok) throw new Error('Failed to load stats');
 
                 const data = await response.json();
@@ -214,16 +215,14 @@
                 }).join('')
                 : '<div style="text-align: center; color: var(--text-secondary); font-size: 13px; padding: 20px;">No downloads yet</div>';
 
-            // Source breakdown
-            const ytCount = data.sources.youtube || 0;
-            const pxCount = data.sources.mp3phoenix || 0;
-            const scCount = data.sources.soundcloud || 0;
-            const zvCount = data.sources.zvu4no || 0;
-            const fmcCount = data.sources.freemp3cloud || 0;
-            const jsCount = data.sources.jiosaavn || 0;
-            const slkCount = data.sources.soulseek || 0;
-            const monoCount = data.sources.monochrome || 0;
-            const sourceTotal = ytCount + pxCount + scCount + zvCount + fmcCount + jsCount + slkCount + monoCount || 1;
+            // Source breakdown: every source with downloads to its name, in the
+            // registry's order, retired ones after; colours and names are the sources' own.
+            const known = [...(_cachedSources || []).map(s => s.id), ...Object.keys(RETIRED_SOURCES)];
+            const sourceOrder = id => (known.includes(id) ? known.indexOf(id) : known.length);
+            const sourceCounts = Object.entries(data.sources || {})
+                .filter(([, count]) => count > 0)
+                .sort(([a], [b]) => sourceOrder(a) - sourceOrder(b));
+            const swatch = id => escapeAttr(getSourceColour(id) || 'var(--text-secondary)');
 
             let html = `
                 <!-- Summary cards -->
@@ -280,25 +279,11 @@
                 <!-- Source breakdown -->
                 <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;">
                     <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px;">Sources</div>
-                    <div style="display: flex; gap: 8px; height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: 8px;">
-                        ${ytCount > 0 ? `<div style="flex: ${ytCount}; background: #ff0000; border-radius: 4px;"></div>` : ''}
-                        ${pxCount > 0 ? `<div style="flex: ${pxCount}; background: #e05c00; border-radius: 4px;"></div>` : ''}
-                        ${scCount > 0 ? `<div style="flex: ${scCount}; background: #ff5500; border-radius: 4px;"></div>` : ''}
-                        ${zvCount > 0 ? `<div style="flex: ${zvCount}; background: #7a6aee; border-radius: 4px;"></div>` : ''}
-                        ${fmcCount > 0 ? `<div style="flex: ${fmcCount}; background: #3a2fd6; border-radius: 4px;"></div>` : ''}
-                        ${jsCount > 0 ? `<div style="flex: ${jsCount}; background: #2bc5b4; border-radius: 4px;"></div>` : ''}
-                        ${monoCount > 0 ? `<div style="flex: ${monoCount}; background: #0f766e; border-radius: 4px;"></div>` : ''}
-                        ${slkCount > 0 ? `<div style="flex: ${slkCount}; background: #4a9eff; border-radius: 4px;"></div>` : ''}
+                    <div style="display: flex; gap: var(--space-2); height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: var(--space-2);">
+                        ${sourceCounts.map(([id, count]) => `<div style="flex: ${count}; background: ${swatch(id)}; border-radius: 4px;"></div>`).join('')}
                     </div>
-                    <div style="display: flex; gap: 16px; font-size: 12px; flex-wrap: wrap;">
-                        <span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #ff0000; border-radius: 2px; margin-right: 4px;"></span>YouTube: ${ytCount}</span>
-                        ${pxCount > 0 ? `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #e05c00; border-radius: 2px; margin-right: 4px;"></span>MP3Phoenix: ${pxCount}</span>` : ''}
-                        ${scCount > 0 ? `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #ff5500; border-radius: 2px; margin-right: 4px;"></span>SoundCloud: ${scCount}</span>` : ''}
-                        ${zvCount > 0 ? `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #7a6aee; border-radius: 2px; margin-right: 4px;"></span>zvu4no: ${zvCount}</span>` : ''}
-                        ${fmcCount > 0 ? `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #3a2fd6; border-radius: 2px; margin-right: 4px;"></span>FreeMp3Cloud: ${fmcCount}</span>` : ''}
-                        ${jsCount > 0 ? `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #2bc5b4; border-radius: 2px; margin-right: 4px;"></span>JioSaavn: ${jsCount}</span>` : ''}
-                        ${monoCount > 0 ? `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #0f766e; border-radius: 2px; margin-right: 4px;"></span>Monochrome: ${monoCount}</span>` : ''}
-                        <span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: #4a9eff; border-radius: 2px; margin-right: 4px;"></span>Soulseek: ${slkCount}</span>
+                    <div style="display: flex; gap: var(--space-4); font-size: 12px; flex-wrap: wrap;">
+                        ${sourceCounts.map(([id, count]) => `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: ${swatch(id)}; border-radius: 2px; margin-right: var(--space-1);"></span>${escapeHtml(getSourceLabel(id))}: ${count}</span>`).join('')}
                     </div>
                 </div>
             `;

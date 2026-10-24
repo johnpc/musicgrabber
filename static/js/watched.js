@@ -1184,17 +1184,7 @@
             }
         }
 
-        // Source chips: render per-source toggle chips for a watched playlist card or the add form
-        let _cachedSources = null;
-        async function _fetchSources() {
-            if (_cachedSources) return _cachedSources;
-            try {
-                const res = await apiFetch('/api/sources');
-                if (res.ok) _cachedSources = (await res.json()).sources || [];
-            } catch {}
-            return _cachedSources || [];
-        }
-
+        // Source chips: render per-source toggle chips for a watched playlist card or the add form.
         // Switched-on sources that can fetch a single track. Albums-only ones
         // (Prowlarr) have no say in a playlist's tracks or a tie-break between them.
         function _trackSources() {
@@ -1439,13 +1429,6 @@
         const UPGRADES_PER_PAGE = 10;
         let upgradesPage = 1;
         let upgradesSearchToken = 0;  // bumped to abort an in-flight lazy-search sweep
-        // Badges come from each source; retired ones keep theirs here, since old
-        // upgrade rows still name them long after the source itself has gone.
-        const RETIRED_SOURCE_BADGES = { mp3phoenix: 'PX', qbdlx: 'QB' };
-        const sourceBadge = source => {
-            const meta = (_cachedSources || []).find(s => s.id === source);
-            return (meta && meta.badge) || RETIRED_SOURCE_BADGES[source] || (source || '').toUpperCase().slice(0, 4);
-        };
 
         function upgradeTierLabel(tier) {
             return { 5: 'Lossless', 4: '320', 3: '256', 2: '192', 1: '128' }[tier] || '?';
@@ -1561,7 +1544,7 @@
                 }, 1500);
                 return;
             }
-            const badge = sourceBadge(item.found_source);
+            const badge = getSourceBadge(item.found_source);
             const tier = upgradeTierLabel(item.found_tier);
             const qual = escapeHtml(item.found_quality || tier);
             const output = escapeHtml(item.upgrade_output_label || 'Keep source format');

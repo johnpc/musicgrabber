@@ -70,6 +70,20 @@ def search_releases(query: str, protocol: str = "usenet") -> list[dict]:
     return [r for r in resp.json() if r.get("protocol") == protocol and r.get("guid") and r.get("title")]
 
 
+def search_album(artist: str, album_titles: list[str], protocol: str = "usenet",
+                 various: bool = False) -> list[dict]:
+    """Every release the indexers have for this album under any of its titles,
+    each once, in Prowlarr's order title by title. A compilation is searched
+    for by its title alone: indexers know it as VA, not as its DJ."""
+    found, seen = [], set()
+    for title in album_titles:
+        for release in search_releases(title if various else f"{artist} {title}", protocol):
+            if release["guid"] not in seen:
+                seen.add(release["guid"])
+                found.append(release)
+    return found
+
+
 def grab(release: dict) -> None:
     """Ask Prowlarr to send this release to its download client.
 
@@ -106,6 +120,16 @@ def usenet_resting_until() -> datetime | None:
             return None
         back.append(until)
     return min(back) if back else None
+
+
+def usenet_categories() -> list[str]:
+    """The SABnzbd categories Prowlarr sends Usenet grabs to, one per enabled client."""
+    clients = _request("GET", "/api/v1/downloadclient").json()
+    return [
+        next((f.get("value") or "" for f in client.get("fields") or [] if f.get("name") == "category"), "")
+        for client in clients
+        if client.get("implementation") == "Sabnzbd" and client.get("enable")
+    ]
 
 
 def check_connection(url: str, api_key: str) -> tuple[bool, str]:
@@ -328,12 +352,16 @@ def release_preference(described: dict) -> tuple:
 
 
 def rank_releases(releases: list[dict], artist: str, album_title: str,
-                  various: bool = False) -> list[dict]:
+                  various: bool = False, other_titles: tuple[str, ...] = ()) -> list[dict]:
     """This album's releases in the order to try them, each with its description
-    under "described". Anything that is not this album is left out."""
+    under "described". Anything that is not this album, under its own title or
+    one of its other ones, is left out."""
     ranked = []
     for release in releases:
-        described = describe_release(release, artist, album_title, various)
+        described = next((
+            found for title in (album_title, *other_titles)
+            if (found := describe_release(release, artist, title, various))
+        ), None)
         if described:
             ranked.append({**release, "described": described})
     # sorted() is stable, so Prowlarr's own order settles the ties.

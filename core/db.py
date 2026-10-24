@@ -381,6 +381,9 @@ def init_db():
             -- Artists on a compilation, where every track's own artist is
             -- somebody else and no use for finding the album.
             album_artist TEXT,
+            -- The chosen pressing's own title, when MusicBrainz files the album
+            -- under another (Computer World is in the group "Computerwelt").
+            album_release_title TEXT,
             completed_at TIMESTAMP
         )
     """)

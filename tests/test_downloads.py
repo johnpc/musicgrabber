@@ -16,9 +16,11 @@ Clarification on download_type values:
 ---------------------------------------------------------------------
 """
 
+import json
 import pathlib
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -2012,6 +2014,38 @@ def test_bulk_playlist_added_to_a_latin1_playlist_stays_latin1(bulk_playlist_db,
     downloads.create_bulk_playlist("imp-1", "Mix")
 
     assert (tmp_path / "Mix.m3u").read_bytes() == "#EXTM3U\nCafé del Mar.flac\nBand - Good.flac\n".encode("cp1252")
+
+
+def test_youtube_playlist_named_after_an_existing_one_adds_to_it(tmp_path, monkeypatch):
+    """The one-job YouTube playlist download replaced a playlist of the same
+    name with only its own tracks, as bulk import once did."""
+    downloads = _import_downloads_or_skip()
+    from downloads import worker_playlist as wp
+
+    playlists = tmp_path / "Playlists"
+    playlists.mkdir()
+    (playlists / "Mix.m3u").write_text("#EXTM3U\nMix/Old Band - Old Favourite.flac\n", encoding="utf-8")
+    listing = SimpleNamespace(returncode=0, stdout=json.dumps({"id": "v1", "title": "Band - New"}), stderr="")
+    detail = SimpleNamespace(returncode=0, stdout=json.dumps({"title": "Band - New", "channel": "Band"}), stderr="")
+    results = iter([(listing, False), (detail, False)])
+    monkeypatch.setattr(wp, "run_ytdlp_with_retries", lambda *a, **k: next(results))
+    monkeypatch.setattr(wp, "_ytdlp_base_args", lambda *a, **k: [])
+    monkeypatch.setattr(wp, "is_personalised_youtube_playlist", lambda *a: False)
+    monkeypatch.setattr(wp, "_job_was_cancelled", lambda job_id: False)
+    monkeypatch.setattr(wp, "_update_job", lambda *a, **k: None)
+    monkeypatch.setattr(wp, "get_playlists_dir", lambda user_id=None: playlists)
+    monkeypatch.setattr(wp, "_playlist_album_tags", lambda *a: ("", "", False))
+    monkeypatch.setattr(wp, "check_duplicate", lambda artist, title, user_id=None: playlists / "Mix" / f"{artist} - {title}.flac")
+    monkeypatch.setattr(wp, "_m3u_entry", lambda path, m3u_dir, user_id=None: str(path.relative_to(m3u_dir)))
+    monkeypatch.setattr(wp, "get_setting", lambda key, default=None, user_id=None: str(tmp_path))
+    for quiet in ("send_notification", "trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan"):
+        monkeypatch.setattr(wp, quiet, lambda *a, **k: None)
+
+    wp.process_playlist_download("job-1", "PL1", "Mix")
+
+    assert (playlists / "Mix.m3u").read_text(encoding="utf-8") == (
+        "#EXTM3U\nMix/Old Band - Old Favourite.flac\nMix/Band - New.flac\n"
+    )
 
 
 # ---------------------------------------------------------------------------

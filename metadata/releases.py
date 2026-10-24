@@ -102,6 +102,9 @@ def fetch_album_release(release_mbid: str) -> dict:
     return {
         "year": year,
         "tracks": tracks,
+        # This pressing's own title, which is not always the album's: the
+        # group may be named in another language.
+        "title": data.get("title") or "",
         "release_group_mbid": group.get("id") or None,
         "first_release_year": group_year_match.group(1) if group_year_match else "",
     }

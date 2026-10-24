@@ -1224,55 +1224,7 @@ h1 {
     text-transform: uppercase;
 }
 
-.source-badge.youtube {
-    background: #ff0000;
-    color: white;
-}
-
-.source-badge.soundcloud {
-    background: #ff5500;
-    color: white;
-}
-
-.source-badge.mp3phoenix {
-    background: #e05c00;
-    color: white;
-}
-
-.source-badge.zvu4no {
-    background: #7a6aee;
-    color: white;
-}
-
-.source-badge.soulseek {
-    background: #4a9eff;
-    color: white;
-}
-
-.source-badge.monochrome {
-    background: #0f766e;
-    color: white;
-}
-
-.source-badge.freemp3cloud {
-    background: #3a2fd6;
-    color: white;
-}
-
-.source-badge.jiosaavn {
-    background: #2bc5b4;
-    color: #000;
-}
-
-.source-badge.prowlarr {
-    background: #be185d;
-    color: white;
-}
-
-.source-badge.torrents {
-    background: #0f766e;
-    color: white;
-}
+/* Each source's colour is painted from /api/sources (paintSourceBadges in shared.js). */
 
 /* Watched Upgrades rows */
 .upgrade-row {

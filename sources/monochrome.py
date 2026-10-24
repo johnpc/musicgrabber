@@ -345,7 +345,8 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int, vario
     return scored[0][2]
 
 
-def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, various: bool = False) -> dict[int, dict]:
+def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, various: bool = False,
+                         other_titles: tuple[str, ...] = ()) -> dict[int, dict]:
     """Resolve a whole album's tracklist to downloadable Monochrome results.
 
     Takes the track titles in MusicBrainz order and returns {index: result} for
@@ -354,12 +355,16 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
     answer is perfectly useful, and the fallback is right there.
 
     Returns {} whenever the album can't be identified, which is a normal outcome
-    rather than an error: plenty of releases simply aren't on Deezer.
+    rather than an error: plenty of releases simply aren't on Deezer. An album
+    with another name (other_titles) is looked for under that too.
     """
     if not (monochrome_enabled() and artist and album_title and titles):
         return {}
 
-    album = _pick_deezer_album(artist, album_title, len(titles), various)
+    album = next((
+        found for title in (album_title, *other_titles)
+        if (found := _pick_deezer_album(artist, title, len(titles), various))
+    ), None)
     if not album:
         return {}
 

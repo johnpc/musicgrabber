@@ -148,7 +148,7 @@ def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None), artist
     conn.execute("CREATE TABLE bulk_import_tracks (id INTEGER PRIMARY KEY, import_id TEXT, line_num INTEGER, "
                  "artist TEXT, song TEXT, album_track_seconds INTEGER)")
     conn.execute("CREATE TABLE bulk_imports (id TEXT PRIMARY KEY, stage TEXT, album_title TEXT, album_artist TEXT, "
-                 "progress_at TIMESTAMP, cancel_requested INTEGER DEFAULT 0)")
+                 "album_release_title TEXT, progress_at TIMESTAMP, cancel_requested INTEGER DEFAULT 0)")
     conn.execute("INSERT INTO bulk_imports (id, album_artist) VALUES ('import-1', ?)", (album_artist,))
     artists = artists or ["Artist"] * len(titles)
     conn.executemany(
@@ -183,7 +183,7 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
     asked_lengths = asked_lengths if asked_lengths is not None else []
     asked_artists = asked_artists if asked_artists is not None else []
 
-    def fake_folder(artist, album, titles, *, various=False):
+    def fake_folder(artist, album, titles, *, various=False, other_titles=()):
         asked.append("soulseek")
         asked_artists.append((artist, various))
         if not folder:
@@ -192,11 +192,11 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
         quality = "FLAC" if lossless else "MP3 320"
         return {idx: {**pick, "quality": quality} for idx, pick in picks.items()}
 
-    def fake_monochrome(artist, album, titles, *, various=False):
+    def fake_monochrome(artist, album, titles, *, various=False, other_titles=()):
         asked.append("monochrome")
         return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
-    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
         asked.append(("prowlarr", alone))
         asked_lengths.append(lengths)
         if progress is not None:
@@ -208,7 +208,7 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
                         dataclasses.replace(sources.get("soulseek"), resolve_album=fake_folder))
     monkeypatch.setitem(sources.SOURCES, "monochrome",
                         dataclasses.replace(sources.get("monochrome"), resolve_album=fake_monochrome))
-    def fake_torrents(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+    def fake_torrents(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
         asked.append("torrents")
         return {idx: {**pick, "quality": "FLAC 16/44.1"} for idx, pick in (torrent or {}).items()}
 
@@ -365,7 +365,7 @@ def test_usenet_is_asked_for_the_album_by_the_albums_own_artist(monkeypatch, art
     asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), False), asked_artists=folder_asked_as)
     asked_for = []
 
-    def record(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+    def record(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
         asked_for.append((artist, various))
         return {}
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -375,6 +375,39 @@ def test_usenet_is_asked_for_the_album_by_the_albums_own_artist(monkeypatch, art
 
     assert asked_for == [asked_as]
     assert "soulseek" in asked and folder_asked_as == [asked_as]  # Soulseek's folder search the same way
+
+
+@pytest.mark.parametrize("pressing,other_titles", [
+    # MusicBrainz files Computer World as Computerwelt; the pressing picked is English.
+    ("Computer World", ("Computer World",)),
+    ("Computerwelt", ()),
+    ("COMPUTERWELT", ()),
+    # Queued before the pressing's title was kept.
+    (None, ()),
+])
+def test_an_album_is_asked_for_by_its_pressings_title_too(monkeypatch, pressing, other_titles):
+    import dataclasses
+    import sources
+
+    conn = _album_rows(monkeypatch)
+    conn.execute("UPDATE bulk_imports SET album_title = 'Computerwelt', album_release_title = ?", (pressing,))
+    _album_sources(monkeypatch)
+    asked = []
+
+    def usenet(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+        asked.append(("prowlarr", album, other_titles))
+        return {}
+
+    def folder(artist, album, titles, *, various=False, other_titles=()):
+        asked.append(("soulseek", album, other_titles))
+        return {}
+    monkeypatch.setitem(sources.SOURCES, "prowlarr", dataclasses.replace(sources.get("prowlarr"), fetch_album=usenet))
+    monkeypatch.setitem(sources.SOURCES, "soulseek", dataclasses.replace(sources.get("soulseek"), resolve_album=folder))
+
+    bulk_import._resolve_album_up_front("import-1", "/music/Albums/Kraftwerk/Computerwelt (1981)")
+
+    assert ("prowlarr", "Computerwelt", other_titles) in asked
+    assert ("soulseek", "Computerwelt", other_titles) in asked
 
 
 @pytest.mark.parametrize("stored,folder", [
@@ -393,7 +426,7 @@ def test_the_album_is_asked_for_by_its_title_not_its_folder_name(monkeypatch, st
     _album_sources(monkeypatch)
     asked_for = []
 
-    def record(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+    def record(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
         asked_for.append(album)
         return {}
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -420,7 +453,7 @@ def test_the_album_is_asked_for_without_the_year_on_its_folder(monkeypatch, fold
     _album_sources(monkeypatch)
     asked_for = []
 
-    def record(artist, album, titles, *, various=False):
+    def record(artist, album, titles, *, various=False, other_titles=()):
         asked_for.append(album)
         return {}
     monkeypatch.setitem(sources.SOURCES, "monochrome",
@@ -439,7 +472,7 @@ def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatc
     asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), True))
     answers = []
 
-    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, various=False, progress=None):
+    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
         conn.execute("UPDATE bulk_imports SET cancel_requested = 1")
         answers.append(progress("Usenet: downloading, 93%"))
         return {}

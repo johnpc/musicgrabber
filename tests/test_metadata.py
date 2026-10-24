@@ -231,6 +231,14 @@ def test_fetch_album_release_takes_the_year_off_any_date_shape(monkeypatch, mb_d
     assert [t["title"] for t in release["tracks"]] == ["Speak to Me", "Breathe"]
 
 
+def test_fetch_album_release_says_what_this_pressing_is_called(monkeypatch):
+    """Not always the album's name: MusicBrainz files Computer World as Computerwelt."""
+    metadata = _import_metadata_or_skip()
+    _patch_httpx(monkeypatch, metadata, [_FakeResp(200, {**_release_body("1981"), "title": "Computer World"})])
+
+    assert metadata.fetch_album_release("rel-mbid")["title"] == "Computer World"
+
+
 @pytest.mark.parametrize("mb_date", [None, "", "unknown"])
 def test_fetch_album_release_year_is_empty_when_there_is_no_usable_date(monkeypatch, mb_date):
     metadata = _import_metadata_or_skip()

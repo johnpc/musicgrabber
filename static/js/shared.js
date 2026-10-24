@@ -301,14 +301,66 @@
             }
         }
 
+        // Each source's badge, label and colour come from the source itself, via
+        // /api/sources, so a new one arrives dressed. Retired sources keep theirs
+        // here, since old jobs and upgrade rows name them long after they've gone.
+        let _cachedSources = null;
+        const RETIRED_SOURCES = {
+            mp3phoenix: { id: 'mp3phoenix', label: 'MP3Phoenix', badge: 'PX', colour: '#e05c00' },
+            qbdlx: { id: 'qbdlx', label: 'qbdlx', badge: 'QB', colour: '' },
+        };
+
+        async function _fetchSources() {
+            if (_cachedSources) return _cachedSources;
+            try {
+                const res = await apiFetch('/api/sources');
+                if (res.ok) {
+                    _cachedSources = (await res.json()).sources || [];
+                    paintSourceBadges();
+                }
+            } catch {}
+            return _cachedSources || [];
+        }
+
+        function sourceMeta(source) {
+            return (_cachedSources || []).find(s => s.id === source) || RETIRED_SOURCES[source] || null;
+        }
+
         function getSourceBadge(source) {
-            const badges = { youtube: 'YT', mp3phoenix: 'PX', soundcloud: 'SC', zvu4no: 'ZV', freemp3cloud: 'FMC', jiosaavn: 'JS', soulseek: 'SLK', monochrome: 'MONO', prowlarr: 'NZB', torrents: 'TOR' };
-            return badges[source] || source.toUpperCase().slice(0, 3);
+            return sourceMeta(source)?.badge || (source || '').toUpperCase().slice(0, 3);
         }
 
         function getSourceLabel(source) {
-            const labels = { youtube: 'YouTube', mp3phoenix: 'MP3Phoenix', soundcloud: 'SoundCloud', zvu4no: 'zvu4no', freemp3cloud: 'FreeMp3Cloud', jiosaavn: 'JioSaavn', soulseek: 'Soulseek', monochrome: 'Monochrome', prowlarr: 'Prowlarr', torrents: 'Torrents' };
-            return labels[source] || source;
+            return sourceMeta(source)?.label || source;
+        }
+
+        function getSourceColour(source) {
+            return sourceMeta(source)?.colour || '';
+        }
+
+        // One .source-badge rule per source, from its colour. White text unless
+        // the colour is plainly pale (JioSaavn's teal); brand badges are
+        // white-on-colour by habit, so this leans white rather than splitting
+        // the difference.
+        function paintSourceBadges() {
+            const linear = channel => {
+                const c = channel / 255;
+                return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            };
+            const rules = [...(_cachedSources || []), ...Object.values(RETIRED_SOURCES)]
+                .filter(s => /^#[0-9a-f]{6}$/i.test(s.colour || ''))
+                .map(s => {
+                    const [r, g, b] = [1, 3, 5].map(i => linear(parseInt(s.colour.slice(i, i + 2), 16)));
+                    const pale = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4;
+                    return `.source-badge.${CSS.escape(s.id)} { background: ${s.colour}; color: ${pale ? '#000' : '#fff'}; }`;
+                });
+            let sheet = document.getElementById('sourceBadgeColours');
+            if (!sheet) {
+                sheet = document.createElement('style');
+                sheet.id = 'sourceBadgeColours';
+                document.head.appendChild(sheet);
+            }
+            sheet.textContent = rules.join('\n');
         }
 
         function getQualityBadgeClass(quality) {

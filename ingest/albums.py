@@ -600,6 +600,7 @@ def queue_album_download(
             album_year=album_year,
             album_title=album_title,
             album_artist=artist,
+            album_release_title=release.get("title"),
         )
     except sqlite3.IntegrityError:
         # Someone else got there between our check above and this insert. The

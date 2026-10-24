@@ -318,6 +318,7 @@ def start_bulk_import_for_tracks(
     track_positions: Optional[list[dict | None]] = None,
     album_title: Optional[str] = None,
     album_artist: Optional[str] = None,
+    album_release_title: Optional[str] = None,
 ) -> str:
     """Create a bulk import job from a list of (artist, title) tuples.
 
@@ -349,12 +350,13 @@ def start_bulk_import_for_tracks(
                (id, status, total_tracks, create_playlist, playlist_name, convert_audio,
                 watch_playlist_id, use_playlists_dir, watch_artist_id, user_id, preferred_sources,
                 override_dir, album_release_mbid, album_total_tracks, album_year, custom_subdir,
-                priority_source, album_title, album_artist)
-               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                priority_source, album_title, album_artist, album_release_title)
+               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (import_id, len(tracks), int(convert_audio), watch_playlist_id,
              int(use_playlists_dir), watch_artist_id, user_id, preferred_sources or "all",
              override_dir, album_release_mbid, album_total_tracks, album_year or None,
-             custom_subdir or None, _priority, album_title or None, album_artist or None)
+             custom_subdir or None, _priority, album_title or None, album_artist or None,
+             album_release_title or None)
         )
 
         for line_num, (artist, song) in enumerate(tracks, 1):
@@ -491,6 +493,23 @@ def _album_artist_of(import_id: str) -> str:
         return ""
 
 
+def _other_titles_of(import_id: str, album_title: str) -> tuple[str, ...]:
+    """The album's other name, if it has one: the chosen pressing's own title
+    where MusicBrainz names the album's group differently. Kraftwerk's Computer
+    World is filed as "Computerwelt", and most uploads say "Computer World".
+    Empty for imports queued before v4.5.0 kept it."""
+    try:
+        with db_conn() as conn:
+            row = conn.execute("SELECT album_release_title FROM bulk_imports WHERE id = ?", (import_id,)).fetchone()
+    except Exception as exc:
+        print(f"Bulk import {import_id}: could not read the pressing's title: {exc}")
+        return ()
+    other = (row[0] or "").strip() if row else ""
+    if not other or normalise_string(other) == normalise_string(album_title):
+        return ()
+    return (other,)
+
+
 def _tracks_by_others(album_artist: str, track_artists: list[str]) -> bool:
     """True when most of an album's tracks are credited to somebody other than
     the album's artist: a Various Artists compilation, or a DJ mix credited to
@@ -527,8 +546,9 @@ def _resolve_album_up_front(
     one Soulseek peer's FLAC folder, the whole album as one rip. Otherwise
     lossless beats lossy and more tracks beat fewer, so Monochrome's pins
     (lossless, perhaps partial) come before a complete MP3 320 folder, which is
-    only taken when nothing lossless matched at all. A Soulseek folder is all or
-    nothing, so an album never ends up half one peer's rip and half another's.
+    only taken when nothing lossless matched at all. A Soulseek folder is whole
+    or one track short, never a sampler, so an album never ends up half one
+    peer's rip and half another's.
 
     Throughout, the import's stage says which of them is being asked, because
     until this returns no track has a Queue card to show for itself, and a
@@ -572,6 +592,7 @@ def _resolve_album_up_front(
     # not the first track's. Imports from before it was kept make do.
     album_artist = _album_artist_of(import_id) or artist
     various = _tracks_by_others(album_artist, [r[1] for r in rows])
+    other_titles = _other_titles_of(import_id, album_title)
 
     titles = [r[2] or "" for r in rows]
     lengths = [r[3] for r in rows]
@@ -592,9 +613,9 @@ def _resolve_album_up_front(
                 # it may keep trying past its usual limit.
                 alone = len(in_play) == 1
                 ask = partial(source.fetch_album, album_artist, lengths=lengths, alone=alone,
-                              various=various, progress=report)
+                              various=various, other_titles=other_titles, progress=report)
             else:
-                ask = partial(source.resolve_album, album_artist, various=various)
+                ask = partial(source.resolve_album, album_artist, various=various, other_titles=other_titles)
                 report(f"Looking for the whole album on {source.label}")
             if cancelled:
                 return {}
