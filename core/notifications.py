@@ -141,8 +141,13 @@ def _deliver_email(
     smtp_from: str = "",
     smtp_to: str,
     smtp_tls: bool = True,
+    send: bool = True,
 ) -> None:
-    """Deliver one email, raising a useful exception when SMTP rejects it."""
+    """Deliver one email, raising a useful exception when SMTP rejects it.
+
+    send=False does everything short of the sending: the settings, the
+    connection, STARTTLS and the login, then hangs up with nothing delivered.
+    """
     host = (smtp_host or "").strip()
     sender = (smtp_from or smtp_user or "").strip()
     recipients = [address.strip() for address in (smtp_to or "").split(",") if address.strip()]
@@ -171,7 +176,8 @@ def _deliver_email(
             server.ehlo()
         if username:
             server.login(username, smtp_pass)
-        server.sendmail(sender, recipients, msg.as_string())
+        if send:
+            server.sendmail(sender, recipients, msg.as_string())
 
 
 def _describe_email_error(error: Exception) -> str:
@@ -214,6 +220,16 @@ def send_test_email(**smtp_settings) -> tuple[bool, str]:
         return True, "Test email sent successfully"
     except Exception as error:
         print(f"SMTP test error: {type(error).__name__}: {error}")
+        return False, _describe_email_error(error)
+
+
+def check_email_login(**smtp_settings) -> tuple[bool, str]:
+    """For Check my config: log in exactly as a real email would, send nothing."""
+    try:
+        _deliver_email("", "", send=False, **smtp_settings)
+        return True, "The mail server accepted the login. Nothing was sent; Send Test Email sends a real one"
+    except Exception as error:
+        print(f"SMTP check error: {type(error).__name__}: {error}")
         return False, _describe_email_error(error)
 
 

@@ -234,7 +234,9 @@
                     } else if (sensitiveFields.includes(key) && value === '••••••••') {
                         originalValues[key] = null; // Indicates "configured but hidden"
                     } else {
-                        originalValues[key] = value || '';
+                        // As the field will read it back: a string, so a saved 96
+                        // and the box's "96" agree, and Save stops resending it.
+                        originalValues[key] = String(value || '');
                     }
 
                     if (element.type === 'checkbox') {
@@ -1055,6 +1057,9 @@
                         }
                     }
                 }
+
+                // Not awaited: Save is done, and the check reports when it is ready.
+                checkSavedSettings(Object.keys(updates));
             } catch (error) {
                 console.error('Failed to save settings:', error);
                 resultDiv.textContent = 'Failed to save settings';
@@ -1064,6 +1069,32 @@
                 saveBtn.disabled = false;
                 saveBtn.textContent = 'Save Settings';
             }
+        }
+
+        // The result line beside a Test button, from the button or from Check my config.
+        function showTestResult(service, resultDiv, data) {
+            if (data.success) {
+                resultDiv.textContent = data.message;
+                resultDiv.className = data.warning ? 'test-result warning' : 'test-result success';
+                // For Navidrome, show a second status line about real path support
+                if (service === 'navidrome') {
+                    const rpDiv = document.getElementById('navidromeRealPathStatus');
+                    if (rpDiv) {
+                        if (data.real_path === true) {
+                            rpDiv.textContent = 'Real file paths enabled; M3U playlist entries will use accurate paths';
+                            rpDiv.className = 'test-result success';
+                        } else {
+                            rpDiv.textContent = data.real_path_hint || '';
+                            rpDiv.className = 'test-result warning';
+                        }
+                        rpDiv.style.display = 'block';
+                    }
+                }
+            } else {
+                resultDiv.textContent = data.message || 'Connection failed';
+                resultDiv.className = 'test-result error';
+            }
+            resultDiv.style.display = 'block';
         }
 
         async function testConnection(service) {
@@ -1173,30 +1204,7 @@
                     body: JSON.stringify(body)
                 });
 
-                const data = await response.json();
-
-                if (data.success) {
-                    resultDiv.textContent = data.message;
-                    resultDiv.className = data.warning ? 'test-result warning' : 'test-result success';
-                    // For Navidrome, show a second status line about real path support
-                    if (service === 'navidrome') {
-                        const rpDiv = document.getElementById('navidromeRealPathStatus');
-                        if (rpDiv) {
-                            if (data.real_path === true) {
-                                rpDiv.textContent = 'Real file paths enabled; M3U playlist entries will use accurate paths';
-                                rpDiv.className = 'test-result success';
-                            } else {
-                                rpDiv.textContent = data.real_path_hint || '';
-                                rpDiv.className = 'test-result warning';
-                            }
-                            rpDiv.style.display = 'block';
-                        }
-                    }
-                } else {
-                    resultDiv.textContent = data.message || 'Connection failed';
-                    resultDiv.className = 'test-result error';
-                }
-                resultDiv.style.display = 'block';
+                showTestResult(service, resultDiv, await response.json());
             } catch (error) {
                 resultDiv.textContent = 'Connection test failed';
                 resultDiv.className = 'test-result error';
@@ -1298,8 +1306,210 @@
             });
         });
 
+        // =============================================================================
+        // Check my config
+        // =============================================================================
+
+        // Where each check belongs in the page: the line beside its Test button,
+        // where it has one, and otherwise the setting to jump to.
+        const CONFIG_CHECK_INLINE = {
+            'slskd': 'slskdTestResult',
+            'prowlarr': 'prowlarrTestResult',
+            'sabnzbd': 'sabnzbdTestResult',
+            'qbittorrent': 'qbittorrentTestResult',
+            'navidrome': 'navidromeTestResult',
+            'jellyfin': 'jellyfinTestResult',
+            'plex': 'plexTestResult',
+            'lidarr': 'lidarrTestResult',
+            'youtube-cookies': 'youtubeCookiesTestResult',
+            'spotify-cookies': 'spotifyCookiesTestResult',
+            'apprise': 'appriseTestResult',
+            'email': 'emailTestResult',
+        };
+        const CONFIG_CHECK_JUMP = {
+            'folders': 'settingSinglesSubdir',
+            'auto-import': 'settingAutoImportDir',
+            'sources': 'settingSourceYoutube',
+            'notify': 'settingNotifyOnSingles',
+            'telegram': 'settingTelegramUrl',
+            'webhook': 'settingWebhookUrl',
+        };
+        const CONFIG_CHECK_ICONS = { error: 'fa-circle-xmark', warn: 'fa-triangle-exclamation', ok: 'fa-circle-check' };
+
+        // Whether the form differs from what is saved. The folder pickers are left
+        // out: Save always sends them, so they would always look changed.
+        function hasUnsavedSettings() {
+            if (!settingsLoaded) return false;
+            _syncNotifyOnHidden();
+            return Object.entries(settingsFieldMap).some(([key, elementId]) => {
+                if (envOverrides.includes(key) || key.endsWith('_subdir')) return false;
+                const element = document.getElementById(elementId);
+                if (!element) return false;
+                if (element.type === 'checkbox') return element.checked !== originalValues[key];
+                const value = element.value.trim();
+                if (sensitiveFields.includes(key) && originalValues[key] === null) return value !== '';
+                return value !== originalValues[key];
+            });
+        }
+
+        // Shows a check beside its Test button, as the button would. False when
+        // the check has no Test button to sit beside.
+        function showConfigCheckInline(item) {
+            const resultDiv = document.getElementById(CONFIG_CHECK_INLINE[item.id] || '');
+            if (!resultDiv || item.status === 'off') return false;
+            showTestResult(item.id, resultDiv, {
+                success: item.status !== 'error',
+                warning: item.status === 'warn',
+                message: item.message,
+                real_path: item.real_path,
+                real_path_hint: item.real_path_hint,
+            });
+            return true;
+        }
+
+        function closeConfigCheck() {
+            document.getElementById('configCheckPanel').hidden = true;
+        }
+
+        // Switch to the setting's pill, bring it into view and give it a nudge.
+        function jumpToSetting(elementId) {
+            const element = document.getElementById(elementId);
+            if (!element) return;
+            const mode = element.closest('.mode-panel')?.dataset.mode;
+            const pill = mode && document.querySelector(`#settingsModePills .pill[data-value="${CSS.escape(mode)}"]`);
+            if (pill && !pill.classList.contains('active')) pill.click();
+            closeConfigCheck();
+            requestAnimationFrame(() => {
+                element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                element.classList.remove('config-check-flash');
+                void element.offsetWidth;
+                element.classList.add('config-check-flash');
+            });
+        }
+
+        function configCheckNote(text) {
+            const note = document.createElement('div');
+            note.className = 'config-check-note';
+            note.textContent = text;
+            return note;
+        }
+
+        function configCheckRow(item) {
+            const row = document.createElement('div');
+            row.className = `config-check-row ${item.status}`;
+            const icon = document.createElement('i');
+            icon.className = `fa-solid ${CONFIG_CHECK_ICONS[item.status]}`;
+            const text = document.createElement('div');
+            text.className = 'config-check-text';
+            const label = document.createElement('strong');
+            label.textContent = item.label;
+            const message = document.createElement('span');
+            message.textContent = item.real_path === false && item.real_path_hint
+                ? `${item.message}. ${item.real_path_hint}`
+                : item.message;
+            text.append(label, message);
+            row.append(icon, text);
+            const target = CONFIG_CHECK_INLINE[item.id] || CONFIG_CHECK_JUMP[item.id];
+            if (target && item.status !== 'ok') {
+                const go = document.createElement('button');
+                go.type = 'button';
+                go.className = 'btn btn-ghost config-check-go';
+                go.textContent = 'Go';
+                go.addEventListener('click', () => jumpToSetting(target));
+                row.append(go);
+            }
+            return row;
+        }
+
+        function renderConfigCheck(data, unsaved) {
+            const order = { error: 0, warn: 1, ok: 2 };
+            const shown = data.checks.filter(item => item.status in order)
+                .sort((a, b) => order[a.status] - order[b.status]);
+            const notSetUp = data.checks.filter(item => item.status === 'off').map(item => item.label);
+            const count = (status) => shown.filter(item => item.status === status).length;
+            const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+            const errors = count('error');
+            const warnings = count('warn');
+            const verdict = [errors && plural(errors, 'problem'), warnings && plural(warnings, 'warning')]
+                .filter(Boolean).join(', ') || 'All good';
+
+            const summary = document.getElementById('configCheckSummary');
+            summary.textContent = `${verdict} · ${data.elapsed}s`;
+            summary.className = `config-check-summary ${errors ? 'error' : warnings ? 'warn' : 'ok'}`;
+
+            const list = document.getElementById('configCheckList');
+            list.replaceChildren();
+            if (unsaved) {
+                list.append(configCheckNote('You have unsaved changes, so this checked what is saved. Save to check them too.'));
+            }
+            shown.forEach(item => list.append(configCheckRow(item)));
+            if (notSetUp.length) list.append(configCheckNote(`Not set up: ${notSetUp.join(', ')}`));
+        }
+
+        async function runConfigCheck() {
+            const btn = document.getElementById('checkConfigBtn');
+            const summary = document.getElementById('configCheckSummary');
+            const list = document.getElementById('configCheckList');
+            const unsaved = hasUnsavedSettings();
+
+            btn.disabled = true;
+            summary.textContent = 'Checking...';
+            summary.className = 'config-check-summary';
+            list.replaceChildren(configCheckNote('Asking every saved connection whether it works. Cookies can take a few seconds.'));
+            document.getElementById('configCheckPanel').hidden = false;
+
+            try {
+                const response = await apiFetch('/api/settings/check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}'
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                data.checks.forEach(showConfigCheckInline);
+                renderConfigCheck(data, unsaved);
+            } catch (error) {
+                console.error('Config check failed:', error);
+                summary.textContent = 'Check failed';
+                summary.className = 'config-check-summary error';
+                list.replaceChildren(configCheckNote('The check could not run. Try again, or look in the server logs.'));
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // After a save, check whatever was just changed, beside its Test button.
+        // The toast is for anything wrong, since it may be on another pill.
+        async function checkSavedSettings(keys) {
+            if (!keys.length || isPeon()) return;
+            try {
+                const response = await apiFetch('/api/settings/check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ changed: keys })
+                });
+                if (!response.ok) return;
+                const { checks } = await response.json();
+                checks.forEach(showConfigCheckInline);
+                const wrong = checks.filter(item => item.status === 'error' || item.status === 'warn');
+                if (wrong.length === 1) {
+                    showToast(`Saved, but ${wrong[0].label}: ${wrong[0].message}`, wrong[0].status === 'error');
+                } else if (wrong.length) {
+                    showToast(`Saved, but ${wrong.map(item => item.label).join(', ')} need a look. Check my config has the details.`,
+                        wrong.some(item => item.status === 'error'));
+                }
+            } catch (error) {
+                console.error('Post-save check failed:', error);
+            }
+        }
+
         // Settings event listeners
         document.getElementById('saveSettingsBtn').addEventListener('click', saveSettings);
+        document.getElementById('checkConfigBtn').addEventListener('click', runConfigCheck);
+        document.getElementById('configCheckClose').addEventListener('click', closeConfigCheck);
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeConfigCheck();
+        });
         document.getElementById('testSlskdBtn').addEventListener('click', () => testConnection('slskd'));
         document.getElementById('testProwlarrBtn').addEventListener('click', () => testConnection('prowlarr'));
         document.getElementById('testSabnzbdBtn').addEventListener('click', () => testConnection('sabnzbd'));

@@ -79,7 +79,7 @@ app.add_middleware(AuthMiddleware)
 # router, so an area can be added to this list, or dropped, without changing
 # what anyone else's URLs mean.
 _AREAS = (
-    "basic", "library", "auth", "settings", "connection_tests", "stats", "sources", "search",
+    "basic", "library", "auth", "settings", "connection_tests", "config_check", "stats", "sources", "search",
     "discover", "downloads", "jobs", "rescue", "trash", "blacklist", "bulk", "longform",
     "watched_playlists", "watched_artists", "upgrades", "audio_audit", "albums",
 )

@@ -63,6 +63,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `POST` | `/api/settings/test/prowlarr` | Test Prowlarr: reachable, key accepted, a Usenet indexer and download client present |
 | `POST` | `/api/settings/test/sabnzbd` | Test SABnzbd: reachable, key accepted, completed folder visible and writable |
 | `POST` | `/api/settings/test/qbittorrent` | Test qBittorrent: reachable, login accepted, download folder readable |
+| `POST` | `/api/settings/check` | Check my config: every saved setting that can be checked, at once, sending nothing. Body `{"changed": [setting keys]}` runs only the checks those keys affect; omit it for all. Returns `checks` (each `id`, `label`, `status` of `ok`/`warn`/`error`/`off`, and `message`) and `elapsed`. Standard users get only their own settings' checks; not available to peons |
 | `POST` | `/api/settings/test/navidrome` | Test Navidrome connection |
 | `POST` | `/api/settings/test/jellyfin` | Test Jellyfin connection |
 | `POST` | `/api/settings/test/plex` | Test Plex connection and identify music library sections |

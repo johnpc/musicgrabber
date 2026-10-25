@@ -401,6 +401,9 @@ class TestYouTubeCookiesRequest(BaseModel):
 class TestSpotifyCookiesRequest(BaseModel):
     cookies: Optional[str] = None
 
+class ConfigCheckRequest(BaseModel):
+    changed: Optional[list[str]] = None  # setting keys just saved; None checks everything
+
 class WatchedArtistRequest(BaseModel):
     mbid: str
     name: str

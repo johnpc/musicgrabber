@@ -79,6 +79,24 @@ def test_email_delivery_can_use_plain_smtp_without_auth(monkeypatch):
     assert [call[0] for call in FakeSMTP.instances[-1].calls] == ["ehlo", "sendmail"]
 
 
+def test_email_login_check_logs_in_and_sends_nothing(monkeypatch):
+    FakeSMTP.instances.clear()
+    monkeypatch.setattr(notifications.smtplib, "SMTP", FakeSMTP)
+
+    success, _message = notifications.check_email_login(
+        smtp_host="smtp.example.com",
+        smtp_port=587,
+        smtp_user="sender@example.com",
+        smtp_pass="secret",
+        smtp_from="",
+        smtp_to="one@example.com",
+        smtp_tls=True,
+    )
+
+    assert success
+    assert [call[0] for call in FakeSMTP.instances[-1].calls] == ["ehlo", "starttls", "ehlo", "login"]
+
+
 def test_email_test_reports_authentication_failure(monkeypatch):
     def reject_login(*_args, **_kwargs):
         raise smtplib.SMTPAuthenticationError(535, b"Bad credentials")

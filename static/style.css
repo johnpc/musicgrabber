@@ -3207,7 +3207,9 @@ h1 {
     .job-status.downloading,
     .queue-live-dot.active,
     .stats-equaliser span,
-    .stats-reveal {
+    .stats-reveal,
+    .config-check-panel,
+    .config-check-flash {
         animation: none !important;
     }
 
@@ -3227,7 +3229,8 @@ h1 {
 .save-btn { flex: 1; padding: var(--space-3) var(--space-5); }
 
 /* .release-notes-btn now driven by .btn .btn-ghost, just kept for layout. */
-.release-notes-btn { flex: 1; padding: var(--space-3) var(--space-5); }
+.release-notes-btn,
+.check-config-btn { flex: 1; padding: var(--space-3) var(--space-5); }
 
 .release-notes-nav {
     display: flex;
@@ -3405,6 +3408,7 @@ h1 {
     }
 
     #settingsFloatingBar .save-btn,
+    #settingsFloatingBar .check-config-btn,
     #settingsFloatingBar .donation-link,
     #settingsFloatingBar .release-notes-btn {
         width: 100%;
@@ -5184,11 +5188,122 @@ h1 {
 }
 
 .settings-floating-bar-inner {
+    position: relative;
     display: flex;
     align-items: stretch;
     gap: var(--space-4);
     width: 100%;
     max-width: var(--container-max);
+}
+
+/* Check my config: rises out of the top of the floating bar, as wide as the
+   buttons beneath it, problems first. */
+.config-check-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + var(--space-3));
+    display: flex;
+    flex-direction: column;
+    max-height: min(60vh, 520px);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+    animation: config-check-rise 0.18s ease-out;
+}
+
+.config-check-panel[hidden] {
+    display: none;
+}
+
+@keyframes config-check-rise {
+    from { opacity: 0; transform: translateY(var(--space-2)); }
+    to { opacity: 1; transform: none; }
+}
+
+.config-check-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border);
+}
+
+.config-check-title {
+    font-weight: 600;
+}
+
+.config-check-summary {
+    flex: 1;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.config-check-summary.ok { color: var(--accent); }
+.config-check-summary.warn { color: var(--warning); }
+.config-check-summary.error { color: var(--error); }
+
+.config-check-list {
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.config-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    font-size: 13px;
+}
+
+.config-check-row + .config-check-row {
+    border-top: 1px solid var(--border);
+}
+
+.config-check-row > i {
+    margin-top: var(--space-0-5);
+}
+
+.config-check-row.ok > i { color: var(--accent); }
+.config-check-row.warn > i { color: var(--warning); }
+.config-check-row.error > i { color: var(--error); }
+
+.config-check-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.config-check-text strong {
+    margin-right: var(--space-2);
+}
+
+.config-check-text span {
+    color: var(--text-secondary);
+}
+
+.config-check-go {
+    flex: 0 0 auto;
+    padding: var(--space-1) var(--space-3);
+    font-size: 12px;
+}
+
+.config-check-note {
+    padding: var(--space-2) 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* Where "Go" lands, so the eye finds it after the scroll. */
+.config-check-flash {
+    animation: config-check-flash 1.6s ease-out;
+}
+
+@keyframes config-check-flash {
+    0%, 30% { box-shadow: 0 0 0 3px var(--accent); }
+    100% { box-shadow: 0 0 0 3px transparent; }
 }
 
 /* Only stands in for its label on phones, below. */
@@ -5205,6 +5320,7 @@ h1 {
         gap: var(--space-2);
     }
 
+    #settingsFloatingBar .check-config-btn,
     #settingsFloatingBar .donation-link,
     #settingsFloatingBar .release-notes-btn {
         flex: 0 0 auto;

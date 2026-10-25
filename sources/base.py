@@ -130,6 +130,10 @@ class Source:
     albums_only: bool = False
     # () -> the Settings "does this actually download" report.
     diagnostic: Callable[..., dict] | None = None
+    # The Settings connections it cannot work without, by their Test name
+    # (slskd, prowlarr, sabnzbd, qbittorrent), so Check my config can say when
+    # it is switched on with them not set up, or set up with it switched off.
+    services: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.pipeline not in PIPELINES:

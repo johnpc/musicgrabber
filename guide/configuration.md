@@ -84,6 +84,24 @@ lot.
 - **Maintenance** (admin only): preview and remove orphaned watched imports, clear selected Queue-history states, reconcile missing files, or rebuild path records from audio beneath the configured Singles, Playlists, and Albums folders. These actions change database records only; they never delete or move library audio
 - **Server networking** (admin only): view the configured internal bind address and port, with instructions for changing `LISTEN_PORT` and sharing a VPN container's network; see [Networking](networking.md#vpn-container-networking)
 
+## Check my config
+
+**Check my config**, beside Save Settings, asks every saved setting whether it
+actually works, all at once, and lists the answers above the button with any
+problems first. **Go** on a problem takes you to the setting. It checks what is
+saved, so save first if you have just changed something; it says so if you have
+not.
+
+- **Connections:** every one that is set up gets the same test as its own Test button, and the result also appears beside that button
+- **Sources against connections:** a source switched on with nothing behind it (Prowlarr on, SABnzbd not set up) is a problem, and a connection set up for a source that is switched off is a warning, since credentials alone switch nothing on
+- **The music folder:** that it is mounted from your server rather than living inside the container, and that MusicGrabber can write to it and to the Singles, Albums and Playlists folders
+- **Notifications, without sending any:** Apprise must recognise the URL, the mail server must accept the login, Telegram must know the bot and the chat, and a channel with nothing ticked under Notify on is pointed out. The Test buttons beside each channel still send a real one
+- **Sources:** any switched-on source that is currently parked
+
+Save Settings runs the same checks on whatever it has just saved, beside the
+setting's own Test button, and a toast says when something needs a look. Admins
+get everything; standard users get the checks for their own settings.
+
 ## Updates, release notes, and the theme
 
 - **Update notice:** when a newer release is out, a banner above the search box says so, with a link to the changelog. It checks GitLab's public list of release tags, caches successful answers for 12 hours, and retries failed checks after an hour. It sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. The comparison uses the running version number, so a development build ahead of the latest release sees no banner; an older development build can still see one

@@ -102,6 +102,7 @@ SOURCE = Source(
     estimate_tier=_estimate_tier,
     max_per_search=SEARCH_MAX_PER_SOURCE_SOULSEEK,
     default_enabled=False,
+    services=("slskd",),
     # A network-wide peer search takes tens of seconds, too slow for the
     # interactive all-sources search; background work includes it.
     quick=False,

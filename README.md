@@ -76,6 +76,7 @@ attempt, source and decision written down, in case you ever want to know why.
 **Play nicely with others**
 - **Navidrome, Jellyfin and Plex** rescans, and a macOS Music import folder
 - **Notifications** through Apprise (Gotify, ntfy, Discord and about 50 more), Telegram, email or a webhook
+- **Check my config** tests every connection you've set up at once, and spots settings that don't work together
 - **Multi-user**, with admin, user and peon roles, and an API for everything the UI does
 - **Mobile-friendly**, in light and dark, following your system
 

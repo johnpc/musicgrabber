@@ -1,6 +1,10 @@
 # Troubleshooting
 
-Start with the logs; they usually say what went wrong in fairly plain English:
+Start with **Check my config**, beside Save Settings: it tests every saved
+connection, the music folder and the notification channels at once, and says what
+is wrong with each; see [Check my config](configuration.md#check-my-config).
+
+Then the logs, which usually say what went wrong in fairly plain English:
 
 ```bash
 docker compose logs music-grabber

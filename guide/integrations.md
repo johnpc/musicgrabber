@@ -278,7 +278,9 @@ overrides account-specific cookies. Spotify has its own cookies; see
 ## Testing connections
 
 Each integration has a Test button in Settings, so you find out now rather than at
-the first download:
+the first download. **Check my config**, beside Save Settings, runs them all at once
+and checks they make sense together; see
+[Check my config](configuration.md#check-my-config).
 
 | Test | What it checks |
 |------|----------------|

@@ -1799,7 +1799,16 @@
     <!-- Floating settings save bar - visible only when settings tab is active -->
     <div id="settingsFloatingBar" class="settings-floating-bar" style="display:none;">
         <div class="settings-floating-bar-inner">
+            <div id="configCheckPanel" class="config-check-panel" hidden>
+                <div class="config-check-header">
+                    <span class="config-check-title">Check my config</span>
+                    <span id="configCheckSummary" class="config-check-summary"></span>
+                    <button type="button" id="configCheckClose" class="modal-close-btn" title="Close">&#x2715;</button>
+                </div>
+                <div id="configCheckList" class="config-check-list"></div>
+            </div>
             <button type="button" class="btn btn-primary save-btn" id="saveSettingsBtn">Save Settings</button>
+            <button type="button" class="btn btn-ghost check-config-btn" id="checkConfigBtn" title="Check that every saved setting actually works"><i class="fa-solid fa-stethoscope floating-bar-icon"></i><span class="floating-bar-label">Check my config</span></button>
             <a
                 class="donation-link"
                 href="https://ko-fi.com/geekphreek"

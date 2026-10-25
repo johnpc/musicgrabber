@@ -442,6 +442,7 @@ SOURCE = Source(
     estimate_tier=_estimate_tier,
     max_per_search=0,
     default_enabled=False,
+    services=("prowlarr", "qbittorrent"),
     quick=False,
     download=download,
     download_ext_of=_download_ext,
