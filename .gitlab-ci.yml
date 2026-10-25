@@ -1,0 +1,65 @@
+# The green tick. Deliberately small: there is no running MusicGrabber in here, so the
+# live-server tests skip (MG_OFFLINE=1) and the unit tests, which are most of them, run.
+# Image builds and publishing stay manual; see docs/releasing.md.
+
+stages:
+  - check
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG
+
+default:
+  image: python:3.12-slim
+  interruptible: true
+
+lint:
+  stage: check
+  before_script:
+    - pip install --no-cache-dir pyflakes
+  script:
+    # Same scope as tests/run_tests.sh: root modules plus every package.
+    - pyflakes *.py $(dirname */__init__.py)
+
+version-agreement:
+  stage: check
+  script:
+    # VERSION, the top CHANGELOG entry, and the README must name the same release.
+    - |
+      v=$(sed -n 's/^VERSION *= *"\([^"]*\)".*/\1/p' core/constants.py | head -1)
+      c=$(sed -n 's/^## v\([0-9][0-9.]*\).*/\1/p' CHANGELOG.md | head -1)
+      echo "constants.py: $v, CHANGELOG: $c"
+      test -n "$v" && test "$v" = "$c" || { echo "VERSION and the top CHANGELOG entry disagree"; exit 1; }
+      grep -q "v$v" README.md || { echo "README does not mention v$v"; exit 1; }
+
+tests:
+  stage: check
+  variables:
+    MG_OFFLINE: "1"
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  cache:
+    key: pip
+    paths:
+      - .cache/pip
+  before_script:
+    # The Dockerfile's pins, so this tests what ships. Unpinned FastAPI is not harmless:
+    # 0.162 wraps included routers lazily and test_route_order stops seeing any routes.
+    - pip install -q pytest requests 'fastapi~=0.128.0' 'httpx~=0.28.1' 'pydantic~=2.12.5' 'mutagen~=1.47.0' 'apprise~=1.9.3' 'bcrypt~=4.2.0' 'pycryptodome~=3.23.0'
+  script:
+    - python -m pytest tests -m "not slow" -q -o addopts="" -p no:cacheprovider
+
+docker-build:
+  stage: check
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    # Build only, nothing pushed. Catches a new package that never got its COPY line.
+    - docker build -t musicgrabber:ci .
+    - docker run --rm --entrypoint python3 musicgrabber:ci -c "import app"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG || $CI_PIPELINE_SOURCE == "merge_request_event"

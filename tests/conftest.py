@@ -88,7 +88,13 @@ def base_url():
 
 @pytest.fixture(scope="session")
 def api(base_url):
-    """Requests session. Logs in if multi-user mode requires it."""
+    """Requests session. Logs in if multi-user mode requires it.
+
+    MG_OFFLINE=1 (set by the GitLab pipeline, which has no container to talk to)
+    skips every test that needs one, rather than erroring on a refused connection.
+    """
+    if os.environ.get("MG_OFFLINE") == "1":
+        pytest.skip("MG_OFFLINE=1: no running instance to test against")
     s = QueueHistorySafeSession(
         allow_history_deletion=ALLOW_HISTORY_DELETION,
     )
