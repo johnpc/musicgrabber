@@ -55,6 +55,10 @@ def repair_library(monkeypatch, tmp_path):
     monkeypatch.setattr(albums, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
     monkeypatch.setattr(app, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
     monkeypatch.setattr(app, "fetch_album_tracks", lambda mbid: TRACKS)
+    # The naming rules ask for the tracklist themselves, and without this they ask the
+    # real MusicBrainz about a made-up release, unless an earlier test happened to cache it.
+    from downloads import naming
+    monkeypatch.setattr(naming, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
     # The sidecar above predates release groups; nobody here should be asking
     # the real MusicBrainz which album it holds.
     from package_view import downloads

@@ -44,6 +44,8 @@ tests:
     paths:
       - .cache/pip
   before_script:
+    # The binaries the real image carries and a handful of tests shell out to.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg libchromaprint-tools
     # The Dockerfile's pins, so this tests what ships. Unpinned FastAPI is not harmless:
     # 0.162 wraps included routers lazily and test_route_order stops seeing any routes.
     - pip install -q pytest requests 'fastapi~=0.128.0' 'httpx~=0.28.1' 'pydantic~=2.12.5' 'mutagen~=1.47.0' 'apprise~=1.9.3' 'bcrypt~=4.2.0' 'pycryptodome~=3.23.0'

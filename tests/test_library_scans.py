@@ -48,7 +48,8 @@ def test_listing_cold_scan_returns_immediately_and_shares_worker():
 
 def test_failed_refresh_preserves_complete_snapshot(monkeypatch):
     cache = library_scans.LibrarySnapshots()
-    cache.entries['library'] = dict(value=['Previous'], finished=1, running=False, error=False)
+    # Long ago, not 1: time.monotonic() is uptime, and a fresh CI runner has less than the TTL.
+    cache.entries['library'] = dict(value=['Previous'], finished=-1e9, running=False, error=False)
 
     def fail():
         raise OSError('NAS unavailable')
