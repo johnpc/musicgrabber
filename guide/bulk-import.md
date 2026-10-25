@@ -1,0 +1,215 @@
+# Bulk Import
+
+Bulk Import takes almost anything: playlist URLs, pasted `Artist - Title` lists,
+MusicBrainz release links, album URLs from Spotify, Apple Music, YouTube Music,
+Amazon Music, Beatport, Tidal and Monochrome, or simply an album name typed in.
+Anything recognised as an album is routed through the [album pipeline](albums.md)
+rather than flattened into loose singles. Album search does not need an artist
+first, so soundtracks and various-artists compilations work; uncertain matches ask
+which release you meant instead of guessing.
+
+## Track lists
+
+Upload a text file or paste a list of songs in the format:
+
+```
+ABBA – Dancing Queen
+ABBA – Super Trouper
+Backstreet Boys – I Want It That Way
+```
+
+Various dash formats are accepted: `-`, `–`, `--`.
+
+The app will:
+- Search enabled sources for each song automatically
+- Reject uncertain recording matches, then queue candidates from the best known quality downwards
+- Keep the selected preferred source as a same-tier tie-breaker rather than treating it as a hidden one-source allowlist; an allowed lossless result still comes first
+- Download up to two tracks from one import concurrently, subject to the global `MAX_CONCURRENT_DOWNLOADS` worker limit
+- Show a success/failure summary
+- Offer **Cancel**, which lets up to two active files finish and cancels everything untouched without deleting Queue rows
+- Optionally create a playlist and route files into Playlists or a custom watched-playlist folder. The name box suggests the M3U files already in the Playlists folder: pick one and the import is added to the end of it, its existing tracks kept where they were, or type a new name for a new playlist. A line under the box says which it will be, warns when the name belongs to a watched playlist (whose M3U is rebuilt from its source on every refresh, so additions would not last), and points out when "Save files to Playlists folder" is off, since the playlist then goes to Singles instead
+
+Each track gets its own row as the import works through the list. Once a track has
+an actual download behind it, its row becomes the exact same job card the Queue tab
+shows, complete with Retry, Re-download, Report and Edit Tags, so a stubborn track
+can be sorted out without leaving the tab. A track still being searched shows a
+simple placeholder row until it reaches that point. Reloading the page or coming
+back later reconnects to a still-running import automatically rather than losing
+track of it.
+
+When every other source has failed on a track, and Prowlarr is switched on, Usenet
+gets a last go at it; see [single tracks, as a last resort](usenet-and-torrents.md#single-tracks-as-a-last-resort).
+
+## Playlist links
+
+MusicGrabber can import tracks from Spotify, Apple Music, Amazon Music, YouTube,
+SoundCloud, Tidal, Beatport, Monochrome, and ListenBrainz playlists. Paste a
+supported URL in the Bulk Import tab to fetch the track list, then import them via
+the enabled search sources. To keep a playlist topped up instead of importing it
+once, watch it; see [Watched Playlists](watched-playlists.md).
+
+**How it works by source:**
+
+- **Spotify small playlists (under ~100 tracks)**: Uses Spotify's embed endpoint to quickly fetch track data
+- **Spotify large playlists (100+ tracks)**: Automatically falls back to headless browser scraping; see [below](#large-spotify-playlists)
+- **YouTube and YouTube Music**: Read through yt-dlp, Mixes included
+- **SoundCloud**: Sets and playlists read from the playlist URL
+- **Apple Music**: Fetches the public page, extracts Apple's current web MusicKit token from the site bundle, then paginates their `amp-api` track endpoint directly. Falls back to the server-rendered HTML when needed
+- **Amazon Music**: Playwright bootstraps Amazon's anonymous web session, then reads the complete ordered playlist from the app's JSON response. This avoids the rendered page's virtualised scrolling on long playlists; DOM scraping remains as a fallback
+- **Tidal playlists**: Fetches Tidal's public API in pages of 100 items, using the public token from its embed player and refreshing that token on an authentication failure. If the API is unavailable, falls back to the embed page, which only exposes the first 50 tracks; that fallback can therefore produce a partial import. Downloads can use any enabled source
+- **Beatport playlists**: Top 100, genre charts, and editorial charts read straight from the page's server-rendered JSON. Folder names are derived from the URL (`/top-100` becomes "Beatport Top 100", `/genre/techno/6/top-100` becomes "Techno Top 100")
+- **Monochrome playlists**: Public `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
+- **ListenBrainz**: A playlist URL, or a bare username to fetch every "Created for You" playlist; see [ListenBrainz](watched-playlists.md#listenbrainz-weekly-playlists)
+
+### Spotify private playlists and personal library
+
+By default, only public Spotify content is accessible. To unlock private playlists,
+liked songs playlists, and anything else that requires a login, upload your Spotify
+browser cookies in **Settings, Spotify**.
+
+1. Install a cookie export extension such as [Get cookies.txt LOCALLY](https://chrome.google.com/webstore/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc) (Chrome) or [cookies.txt](https://addons.mozilla.org/en-US/firefox/addon/cookies-txt/) (Firefox)
+2. Log in to [open.spotify.com](https://open.spotify.com) in your browser
+3. Use the extension to export cookies for `open.spotify.com` as a `cookies.txt` file (Netscape format)
+4. In MusicGrabber, go to **Settings, Spotify**, click **Upload cookies.txt**, and select the file
+5. Click **Test Cookies** to confirm the session is active
+6. Private playlist URLs will now work in Bulk Import and Watched Playlists
+
+The `sp_dc` session cookie is what grants access. It has a long expiry (typically
+~1 year) but will be invalidated if you log out of Spotify or change your password.
+If a private playlist suddenly returns an error, your cookies have expired;
+re-export and upload them again. MusicGrabber shows an amber warning banner in
+Settings when it detects the cookies have stopped working.
+
+### Apple Music private library playlists
+
+Public Apple Music playlists and albums work without credentials, at any length.
+Only private `music.apple.com/library/...` playlists need your Apple Music user
+token: add it in **Settings, Apple Music**. In DevTools the header is called
+`media-user-token` (Apple's docs still call it `Music-User-Token`; same value, and
+MusicGrabber sends both). MusicGrabber fetches the web bearer token automatically
+from Apple's public bundle, trying each candidate in that bundle until amp-api
+accepts one, because only some of them work and Apple does not say which. If Apple
+refuses every one of them for a library playlist, your user token has almost
+certainly expired, and MusicGrabber says so rather than handing you a status code.
+
+You can also provide it as an environment variable:
+
+```yaml
+environment:
+  - APPLE_MUSIC_USER_TOKEN=your-music-user-token
+```
+
+### YouTube Music personal playlists
+
+Account-personalised YouTube Music playlists (Discover Mix, My Supermix, Liked Music
+and friends) need your own YouTube cookies, and will not be read without them,
+because YouTube answers a logged-out request with somebody else's recommendations
+rather than an error. See [YouTube cookies](integrations.md#youtube-cookies).
+
+### Large Spotify playlists
+
+Spotify's embed API only returns approximately 100 tracks. For larger playlists,
+MusicGrabber launches a headless Chromium browser (via Playwright) that:
+
+- Loads the full Spotify playlist page
+- Automatically dismisses the cookie consent banner
+- Scrolls through the entire tracklist to load all tracks (Spotify uses virtualised scrolling that lazy-loads content)
+- Extracts track information incrementally during scrolling
+- Filters out "Recommended" tracks at the bottom (only numbered playlist tracks are imported)
+
+This process takes a few seconds for playlists with hundreds of tracks. Very large
+playlists (1000+) may take 10-20 seconds. The browser gives up after
+`SPOTIFY_BROWSER_TIMEOUT_SECONDS` (default 180), or after
+`SPOTIFY_BROWSER_STALL_SECONDS` (default 30) without finding another track.
+
+The headless browser needs extra shared memory, which is why the compose examples
+include:
+
+```yaml
+shm_size: '2gb'  # Required for Chromium
+```
+
+Low memory, a crashed browser or a wrong `PUID`/`PGID` can still cut a fetch short,
+so check for a truncation warning rather than assuming a fetch is complete; see
+[Troubleshooting](troubleshooting.md#browser-fallbacks-failing).
+
+## Album links and album names
+
+Bulk Import also accepts **MusicBrainz release URLs**, which are handled
+differently: rather than filling the track list, they queue the release straight
+down the album pipeline.
+
+### MusicBrainz album URLs
+
+Paste a `https://musicbrainz.org/release/<mbid>` or
+`https://musicbrainz.org/release-group/<mbid>` link into the Bulk Import URL box and
+MusicGrabber queues it as a proper album download rather than a flat track list.
+Files land in `Albums/Artist/Album/` with cover art, an `.albuminfo` sidecar, and
+track numbers from the release itself; tracks you already own are skipped.
+
+The MBID is already in the URL, so there is no scraping or fuzzy name matching.
+Release-group URLs (what MusicBrainz search links to) prefer an official pressing,
+then the largest tracklist, then the greatest number of discs, with the earliest
+date breaking ties. Pressings with a Blu-ray, DVD or other video disc, multichannel
+audio, or a hybrid SACD's two layers are passed over, since their track counts are
+the same songs in several mixes; they are only chosen when the group has nothing
+else. A direct release URL can also resolve to a more complete official pressing
+from the same group when MusicBrainz supplies enough information to prove the
+difference; otherwise the selected release is retained. The group's canonical title
+and artist credit are used when available. If "Create playlist" is ticked, the album
+M3U name comes from the playlist name field.
+
+### Streaming service album URLs
+
+Album links from Spotify, Apple Music, YouTube Music (the auto-generated `OLAK5uy_`
+album playlists), Amazon Music, Beatport releases, Tidal and Monochrome are
+recognised too, and go down the same album pipeline. Monochrome album links work on
+both `monochrome.st` and the older `monochrome.tf`; a `.st` album from Monochrome's
+own catalogue is named by its tracks API, and an older Tidal one by Tidal. Unlike a
+MusicBrainz link there is no MBID in the URL, so MusicGrabber reads the artist and
+album name off the page and matches that against MusicBrainz behind a confidence
+gate: a clear winner downloads, anything doubtful asks which release you meant
+rather than guessing. The tracklist always comes from MusicBrainz, never the
+streaming service, so all a service has to do is name the record.
+
+Amazon is the awkward one and needs a real browser to answer at all, so an Amazon
+album link takes a few seconds longer than the rest. An album Amazon will not serve,
+whether delisted, region-locked or just a wrong link, fails honestly rather than
+matching the wrong record.
+
+### Album names
+
+Type an album's name and MusicGrabber searches MusicBrainz for it, no artist needed,
+so soundtracks and various-artists compilations work. Pick the release you meant
+from the results. Browsing and downloading from there is covered in
+[Albums](albums.md).
+
+## Splitting long DJ mixes and compilation uploads
+
+Paste a single YouTube video into the Bulk Import Fetch box and, if it runs over 12
+minutes, MusicGrabber offers to cut it up rather than download it as one blob. It
+never guesses a boundary: it prefers YouTube's own chapters, then a cue sheet hunted
+out of the description or comments, and otherwise hands you an empty table (or a box
+to paste your own cue sheet into) to fill in by hand. Either way you get an editable
+start/end/title/artist preview before a single byte downloads.
+
+Confirming it downloads the audio once, cuts each segment with ffmpeg, runs the
+usual integrity check, and tags directly from the table, landing the lot in
+`Albums/Album Artist/Video Title/` with cover art from the video thumbnail.
+
+## From a script
+
+A bulk import can be started over the API. These examples assume a single-user
+install without an API key; add a bearer token or `X-API-Key` when one is needed
+(see [API Reference](api.md)). The request takes one `songs` string of lines and a
+comma-separated `preferred_sources` string, not arrays:
+
+```bash
+curl -X POST http://localhost:38274/api/bulk-import-async \
+  -H 'Content-Type: application/json' \
+  -d '{"songs":"ABBA - Dancing Queen\nABBA - Super Trouper","preferred_sources":"youtube,monochrome","convert_audio":false}'
+
+curl http://localhost:38274/api/bulk-import/{import_id}/status
+curl http://localhost:38274/api/bulk-imports
+curl -X POST http://localhost:38274/api/bulk-import/{import_id}/cancel
+```

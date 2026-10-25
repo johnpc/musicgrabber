@@ -1,0 +1,144 @@
+# Albums
+
+MusicGrabber is a singles tool at heart, but it does the odd full album properly:
+the right pressing from MusicBrainz, tracks numbered and tagged with album context,
+cover files, and an optional album-local M3U. There is no separate Albums tab;
+albums are browsed from **Artists** and **Bulk Import**, and the album browser is
+hidden altogether with Singles Only Mode.
+
+## Downloading an album
+
+1. In **Artists**, search an artist and pick the right MusicBrainz candidate. Or, in **Bulk Import**, search by album name, or paste an album link
+2. Pick a release and look over its tracklist; tracks already on disk are marked
+3. Choose Keep source or Convert to, and whether to write an album M3U
+4. Download. Only the missing tracks are queued, each as its own Queue job
+
+The album lands in `Albums/Artist/Album/`. Equivalent folders and numbered or fuzzy
+track names inside the configured Albums tree are reused rather than downloaded
+again. Multi-disc and Various Artists groups choose the most complete official
+release (passing over Blu-ray, DVD and surround editions) and keep the canonical
+release-group credit and title. Artist browsing filters release groups by type, so
+it is not a list of every release MusicBrainz has ever heard of.
+
+Album search in Bulk Import does not need an artist, so soundtracks and
+various-artists compilations work, and album links from MusicBrainz, Spotify, Apple
+Music, YouTube Music, Amazon Music, Beatport, Tidal and Monochrome go down the same
+pipeline; see [Bulk Import](bulk-import.md#album-links-and-album-names). Followed
+artists can also collect new albums as they come out; see
+[Watched Artists](watched-artists.md).
+
+## Where an album comes from
+
+An album is fetched whole where it can be, so it arrives as one rip of one pressing
+rather than a patchwork of eleven different people's ideas of *Rumours*:
+
+1. **Usenet**, with Prowlarr switched on, is asked first; see [Usenet and Torrents](usenet-and-torrents.md)
+2. **A whole Soulseek folder**, with Soulseek switched on, and **Monochrome's matches to the release** are next; see [below](#whole-albums-from-soulseek)
+3. **Torrents**, with Torrents switched on, come last of the whole-album routes, since a swarm can take hours where the others answer in seconds
+4. **Anything still missing** is found track by track from your enabled sources, as for any single
+
+The first complete, lossless answer wins outright. Otherwise lossless beats lossy and
+more tracks beat fewer.
+
+### Whole albums from Soulseek
+
+Album downloads (from the Artists tab, album links in Bulk Import, and followed
+artists' new albums) ask Soulseek for the album as a whole. A folder qualifies only
+if it is one person's copy of that artist's album, holds every track still missing
+(or, for three tracks or more, all but one), and is one encoding throughout: all
+lossless (FLAC, WAV, AIFF, APE or WavPack), or all MP3 320. A disc's folder inside
+the album's ("Album/CD2") or beside its siblings ("Album (CD1)", "Album (CD2)")
+counts as part of one album. Bonus tracks and artwork in the folder are ignored; a
+folder whose name says live or remix does not count for the studio album. A
+complete folder beats one a track short of the same quality. MusicGrabber then picks
+in this order:
+
+1. A complete lossless Soulseek folder, for the whole album.
+2. Otherwise, whichever lossless answer holds the most tracks: Monochrome's matches to the release, or a lossless folder one track short.
+3. If nothing lossless matched (Monochrome switched off, or not stocking it), an MP3 320 Soulseek folder.
+4. Anything still unmatched, the missing track from a short folder included, is searched track by track, as before.
+
+Each track remains its own Queue job, so retry, Choose version and repair work as
+usual. If one file from the folder fails, that track falls back to another Soulseek
+peer and then to your other enabled sources; the rest of the album carries on from
+the folder. The folder search adds about half a minute before the first track
+starts, which is a fair price for not getting eleven different people's ideas of
+*Rumours*.
+
+With Prowlarr switched on, a Usenet release is asked for before any of this; see
+[Prowlarr and SABnzbd](usenet-and-torrents.md#prowlarr-and-sabnzbd).
+
+## What lands on disk
+
+```text
+/music/Albums/Artist Name/Album Name/
+    01 - Track One.flac
+    02 - Track Two.flac
+    cover.jpg
+    folder.jpg
+    Album Name.m3u
+    .albuminfo
+```
+
+The extension follows Keep source or Convert to; `.flac` is just an example. The
+numbered names assume **Track-number filenames** is on; without it, album tracks
+keep their plain titles except where noted below.
+
+- Tracks on a multi-disc album always get a disc and track prefix (`02-01 - Track.flac`), so the same title on two discs cannot land on one filename
+- On a single disc, only titles that would share a filename (three "Interlude"s, say) get a track number (`02 - Interlude.flac`); every other track keeps its plain name, unless track-number filenames are switched on for everything
+- With **Year on album folders** on, new folders are named `Album Name (2004)`, matching Lidarr's default layout; an album that already has a folder, with or without the year, keeps using it
+- The `.albuminfo` sidecar records the chosen pressing, for later browsing and repairs
+- Tags carry the album artist, release year, disc and track numbers, and track totals
+
+## Repairing an album track
+
+Open the album track list in **Artists** or **Bulk Import**, then choose **Search
+replacement** beside the wrong or missing track. If a copy is present, confirm
+moving it to **Trash** first. MusicGrabber searches using that track's credited
+performer and title, then shows an album repair banner in **Tracks**. Preview the
+results and download the correct recording there.
+
+The repair keeps the actual album folder, including an equivalent folder already on
+disk, and uses the pressing saved in its `.albuminfo` sidecar. The album artist,
+title, year, per-disc track number and disc number come from that album context,
+even if the source or a fresh metadata lookup suggests a single instead. The context
+also survives Queue retries. Multi-disc replacements use a `disc-track` filename
+prefix to distinguish repeated titles on different discs. Existing album-local M3Us
+are refreshed after trashing and after the replacement lands, ordered by disc and
+track; restoring the old copy refreshes them too. No new M3U is created just because
+you repaired a track.
+
+**Cancel** clears the repair destination for subsequent downloads. It does not
+restore the old copy: use **Queue, Trash** to restore it if you abandon the repair.
+A failed search or download leaves that copy in Trash. Repair refuses ambiguous
+local matches, an album with active downloads, a stale track selection, and paths
+outside the configured Albums tree. It also refuses to overwrite an earlier copy
+already in Trash. MusicBrainz must be reachable to validate the selected pressing.
+
+## Singles that belong on an album
+
+**Auto-album routing** (`AUTO_ALBUM_SINGLES`, off by default) files singles and
+playlist tracks into `Albums/Artist/Album/` when MusicBrainz resolves an album, the
+same place a full album download goes. See
+[File Organisation](file-organisation.md#auto-album-routing).
+
+## From a script
+
+Queue an album with `POST /api/albums/download`:
+
+```json
+{
+  "artist": "Pink Floyd",
+  "album_title": "The Wall",
+  "release_mbid": "<concrete MusicBrainz release UUID>",
+  "make_m3u": true,
+  "convert_audio": false
+}
+```
+
+It wants `album_title`, not `album`, and a concrete release MBID. An album-name
+search (`/api/albums/search-release`) returns release groups, so resolve the chosen
+one through `POST /api/albums/resolve-release-group` first. A repair starts with
+`POST /api/albums/repair-track`, and the `selection` it returns is passed as
+`album_repair` to `POST /api/download`. The full list is in
+[API Reference](api.md#album-downloads).

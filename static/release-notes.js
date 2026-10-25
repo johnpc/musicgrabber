@@ -64,6 +64,7 @@ const RELEASE_NOTES = {
                     "WavPack, APE, WAV and AIFF files are welcome now, from Soulseek, Usenet and torrents. They end up in the format you convert to, or as FLAC if you keep the original format.",
                     "Albums that come as one big file with a cue sheet are cut into their tracks now, instead of being passed over.",
                     "The theme button now has a third setting, System, which goes light or dark when your computer or phone does. If you were on dark, one click gets you there.",
+                    "The instructions have moved out of one enormous README into a proper guide on GitLab, a page per topic, from installing to troubleshooting. The README is now short enough to read before the kettle boils.",
                 ]
             },
         ]

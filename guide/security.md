@@ -1,0 +1,133 @@
+# Multi-User and Security
+
+MusicGrabber starts as a single-user app with no login, which is fine on a home
+network and a poor idea on the open internet. This page covers the two ways to lock
+it down (an API key, or user accounts), what each role can do, and what else to know
+before exposing it.
+
+## Two modes
+
+| Accounts | Behaviour |
+|----------|-----------|
+| None or one | **Single-user mode:** no login, unless you set `API_KEY` |
+| Two or more | **Multi-user mode:** everyone signs in. Requests use bearer session tokens from `/api/auth/login`; `X-API-Key` still works as an admin fallback for scripts |
+
+Create accounts in **Settings, Users**. Single-user installs need no account unless
+you want multi-user mode, and work exactly as before when you don't. Without an API
+key, single-user mode is open to anyone who can reach it.
+
+## Roles
+
+| Role | What it can do |
+|------|----------------|
+| `admin` | Full access, global settings, users, stats reset, and blacklist management |
+| `user` | Own queue, watched playlists/artists, album workflows, personal credentials, notifications, and password |
+| `peon` | Search, Bulk Import, Artists, Queue, and Watched. No Settings or Stats, and conversion/source settings are inherited from admin |
+
+Peons get the stripped-back tabs and inherit global conversion and source settings,
+for when you want "download this song", not "reconfigure the mothership". They
+cannot use track upgrades, the provenance audit or the M3U editor, or clear Queue
+history. Single-user installs are admin-equivalent.
+
+Standard users and peons see their own queue and watch lists, not anyone else's.
+The library on disk is still one shared library, not a copy per account. Every
+account can browse, play, restore, permanently delete files from, and empty its own
+Trash. Admin status does not make the normal Trash endpoints a view into other
+accounts' bins; the admin Watch Mismatches panel separately provides actions on
+rejected watched-playlist copies as their owner. Which settings each user can set
+for themselves is in [Configuration](configuration.md#per-user-settings).
+
+To go back to single-user mode, see
+[Troubleshooting](troubleshooting.md#want-to-go-back-to-single-user-mode-after-enabling-multi-user).
+
+## Signing in
+
+`POST /api/auth/login` takes a `username` and `password` and returns a session token,
+sent afterwards as `Authorization: Bearer <token>`. The web UI keeps the token in
+the browser's local storage; there is no session cookie. Sessions last 30 days, and
+signing out ends one. Passwords are stored as bcrypt hashes and must be at least
+eight characters.
+
+Login lockout (`LOGIN_MAX_ATTEMPTS`, default 5 attempts within
+`LOGIN_ATTEMPT_WINDOW`, then `LOGIN_LOCKOUT_SECONDS` of lockout, both 900 seconds)
+counts per username and client address, so a stranger cannot keep your account
+locked out, and a locked-out login says how long to wait.
+
+### Downloads and playback in the browser
+
+For browser-native file downloads in multi-user mode, the frontend asks
+`/api/auth/download-token` for a short-lived, single-use download token. The old
+`?api_key=` download trick is disabled by default because URLs end up in logs,
+browser history, proxy access logs, and other places secrets should not be having a
+wander. Set `ALLOW_API_KEY_QUERY_PARAM=true` only if you need backwards
+compatibility.
+
+Browser audio playback in multi-user mode uses `POST /api/auth/stream-token` to set
+a reusable `musicgrabber_playback` cookie. It is HttpOnly, SameSite Strict,
+restricted to the application's `/api` path (including `ROOT_PATH`), and Secure when
+MusicGrabber sees HTTPS directly or through a trusted proxy. It expires after five
+minutes at most; the UI renews it during playback so long tracks and seeking keep
+working. The response contains only `expires_in`, with `Cache-Control: no-store`.
+Playback cookies authorise only audio GET/HEAD requests, and each stream route still
+applies its ownership checks. They do not authorise downloads or other API calls.
+Signing out revokes the browser's current playback cookie; changing a password
+revokes all of that account's playback cookies. `?stream_token=` is no longer
+accepted. API clients should continue sending Bearer or `X-API-Key` headers.
+
+## API key
+
+Enable API key authentication by setting a key in the Settings tab or via
+environment variable:
+
+```yaml
+environment:
+  - API_KEY=your-secret-key-here
+```
+
+When enabled:
+- Single-user API requests require the `X-API-Key` header
+- In multi-user mode, normal browser/API clients should use `Authorization: Bearer <session-token>`
+- `X-API-Key` remains available for automation and is treated as admin access
+- Rate limiting applies: 200 requests per minute per IP address (the real client's, when it comes through a proxy listed in `TRUSTED_PROXIES`)
+
+**Setting up:**
+
+1. Go to Settings, Security
+2. Enter an API key (any string you choose)
+3. Save settings
+4. The browser will prompt you for the key
+
+**Environment variable override:** if `API_KEY` is set in the environment, it
+overrides the database value and cannot be changed via the UI.
+
+**curl examples:**
+
+```bash
+# API key mode
+curl -H "X-API-Key: your-secret-key-here" http://localhost:38274/api/jobs
+
+# Session mode
+TOKEN=$(curl -s -X POST http://localhost:38274/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"karl","password":"your-password"}' | jq -r .token)
+
+curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
+```
+
+## Putting it on the internet
+
+- For external access, use HTTPS through a reverse proxy, and consider additional authentication in front (Caddy, nginx, Authelia); see [Networking](networking.md)
+- A proxy in another container must be listed in `TRUSTED_PROXIES`, or every visitor shares one rate-limit bucket and one lockout; see [Networking](networking.md#tell-musicgrabber-which-proxy-to-believe)
+- `HTTPS_ONLY=true` rejects requests MusicGrabber sees as plain HTTP; switch it on only once the proxy's forwarded headers are trusted. HSTS (`HSTS_MAX_AGE`) is sent on HTTPS responses
+- The API allows triggering downloads and file operations, so treat access as administrative
+- Rate limiting helps prevent abuse but isn't a substitute for proper access control
+
+## What MusicGrabber does to protect itself
+
+- Download and preview URLs are checked against a per-source hostname allowlist before MusicGrabber fetches them, so a request can't redirect the server into fetching an arbitrary internal address
+- The web UI sends an enforced Content-Security-Policy: JavaScript comes from the app itself, inline scripts and HTML event handlers are blocked, and plugins, framing and base-URL changes are blocked. Inline styles remain allowed for the existing layouts; HTTPS artwork and audio previews remain allowed. Font Awesome CSS/fonts use cdnjs. The built-in `/docs` and `/redoc` API viewers separately allow their jsDelivr assets and an exact hash of FastAPI's generated bootstrap script; ReDoc also permits its Blob worker for schema parsing. See [MDN's script-src reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src)
+- Custom playlist/Singles/Playlists/Albums folder paths are rejected if they resolve outside your configured music directory, `..` included. The M3U editor also refuses symlinked files and parent folders, including the configured library root, and leaves them out of its file list
+- The trash bin is per-account on multi-user installs; nobody can browse, restore, or empty another user's bin. Single-user installs and the `X-API-Key` identity use a bin of their own (`/data/.trash/_shared`), so a script emptying the Trash only ever empties that one
+- Delete, tag editing and renaming only act on the file MusicGrabber recorded for that download. If it has since moved, nothing else that happens to share its name is touched
+- Before login, `/api/config` only says what the login screen needs; the music path and listen address wait until you are signed in
+- The application runs unprivileged, as UID/GID `1000:1000` unless you choose otherwise; see [Container user and file ownership](installation.md#container-user-and-file-ownership)

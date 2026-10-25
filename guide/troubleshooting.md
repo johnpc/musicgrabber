@@ -1,0 +1,218 @@
+# Troubleshooting
+
+Start with the logs; they usually say what went wrong in fairly plain English:
+
+```bash
+docker compose logs music-grabber
+docker compose logs --follow music-grabber   # live tail
+```
+
+## Installation and access
+
+### Downloads staying inside the container, or not appearing in the mounted volume
+
+- Ensure your volume mount matches the `MUSIC_DIR` environment variable
+- The default is `MUSIC_DIR=/music`, so mount your music folder to `/music`:
+  ```yaml
+  volumes:
+    - /path/to/your/music:/music  # This MUST match MUSIC_DIR
+  environment:
+    - MUSIC_DIR=/music
+  ```
+- Check inside the container: `docker exec music-grabber ls -la /music/Singles/`
+
+If MusicGrabber shows a warning that the music directory doesn't appear to be
+mounted, this is the fix: until it is, downloads land inside the container and are
+lost when it is recreated.
+
+### Files created as root, or permission denied
+
+- By default, the application runs as UID/GID `1000:1000`; older releases defaulted to root. The entrypoint repairs `/data` ownership before dropping privileges
+- Set `PUID` and `PGID` to match your host user (like the *arr stack):
+  ```yaml
+  environment:
+    - PUID=1000
+    - PGID=1000
+  ```
+- Find your UID/GID with: `id $USER`
+- Double-check the values are correct; a wrong `PUID`/`PGID` can also break Spotify playlist imports (Chromium won't launch if it can't write to its temp directories)
+- TrueNAS commonly uses service UID/GID `568`. Debian may print `useradd warning: ... outside of the UID_MIN ... range` when the container creates that account. This is cosmetic: low numeric IDs are supported. Check that the container becomes healthy and that the host dataset grants `568:568` write access; changing the IDs merely to silence the warning usually swaps a harmless complaint for a real permissions problem
+
+See [Container user and file ownership](installation.md#container-user-and-file-ownership)
+before upgrading an older install.
+
+### Can't access it from a phone
+
+- Ensure port 38274 is open on your firewall
+- If using a reverse proxy, check the configuration; see [Networking](networking.md)
+- Check the container is running and healthy: `docker compose ps`
+- Sharing a VPN container's network? The port is published on the VPN container, not MusicGrabber; see [VPN-container networking](networking.md#vpn-container-networking)
+
+### Changes missing after editing the source
+
+Application files are copied into the image, so a plain restart does not pick up
+edits. Rebuild and recreate, then wait for `healthy`:
+
+```bash
+docker compose up -d --build music-grabber
+docker compose ps
+```
+
+That is for a source build. An image-based install pulls and recreates instead; see
+[Updating](installation.md#updating).
+
+### Want to go back to single-user mode after enabling multi-user?
+
+- You don't need to wipe the database. Run this command **on the host** to drop all user accounts from inside the container:
+  ```bash
+  docker exec music-grabber python3 -c "
+  import sqlite3
+  conn = sqlite3.connect('/data/music_grabber.db')
+  conn.execute('DELETE FROM users')
+  conn.execute('DELETE FROM sessions')
+  conn.commit()
+  print('Done')
+  "
+  ```
+- The app detects the change within 30 seconds, no restart needed. All your jobs, watched playlists, and settings are preserved.
+- Single-user mode has no login, so set an API key first if anyone else can reach it; see [Multi-User and Security](security.md#api-key)
+- To go back fully from scratch, stop the container, delete `/data/music_grabber.db`, and start it again. **That deletes every job, watch list and setting**, not just the accounts.
+
+## Downloads
+
+### Downloads failing with 403 errors
+
+- YouTube's bot detection may be blocking requests
+- Go to Settings, YouTube and upload browser cookies (export from a browser where you're signed into YouTube); see [YouTube cookies](integrations.md#youtube-cookies)
+- Cookies expire periodically; re-export if downloads start failing again
+
+### Downloads failing for other reasons
+
+- Check `docker compose logs music-grabber`
+- YouTube may have changed something; try [updating yt-dlp](installation.md#updating-yt-dlp)
+- Some videos are region-locked or age-restricted
+- A source may be down or parked: the source strip on Tracks shows each one's health, and admins get a **Re-check** button there
+
+### Monochrome downloads always failing
+
+Run **Test Downloads** under Settings, Connections, Monochrome. It searches,
+downloads and probes a real track, so it proves the whole route rather than just
+the search. If Monochrome has moved and MusicGrabber has not followed it, the test
+says so, and `MONOCHROME_TRACKS_API_URL` pins the new address by hand; see
+[Monochrome](search-and-download.md#monochrome). With cross-source fallback on
+(`SOURCE_OFFLINE_FALLBACK`, the default), other enabled sources pick up the slack in
+the meantime.
+
+### The wrong version arrived (a remix, a live take, and so on)
+
+- Report it from its Queue card. A blacklisted video or uploader stays out of future searches
+- **Choose version** on the card lists the other candidates found, or searches again; see [Queue and Stats](queue.md#when-a-download-goes-wrong)
+- To turn away live recordings or named versions automatically, see `REJECT_LIVE_VERSIONS` and `REJECT_VERSION_KEYWORDS` in [Audio Quality and Metadata](audio-quality-and-metadata.md#checks-every-download-passes)
+- If it was on an album, use [Search replacement](albums.md#repairing-an-album-track) so the album keeps its folder and numbering
+
+### A track went straight to the Trash after downloading
+
+It was turned away as the wrong recording: the wrong length for what MusicBrainz
+expects, a version you asked to reject, or a watched-playlist track whose artist or
+title did not match. Play it from **Queue, Trash**. If it is right after all,
+**Restore** keeps it and marks the job completed; if not, delete it and retry. See
+[Checks every download passes](audio-quality-and-metadata.md#checks-every-download-passes).
+
+### Metadata quality issues
+
+- Ensure `ENABLE_MUSICBRAINZ=true` in environment variables (or enable it in the Settings tab)
+- AcoustID fingerprinting identifies most well-known tracks automatically; MusicBrainz text search is the fallback
+- Both are confidence-gated; low-confidence matches are rejected rather than applied, so no metadata is better than wrong metadata
+- AcoustID lookup is skipped for clips shorter than 30 seconds; MusicBrainz text lookup and source metadata remain available
+- Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet. With `ENABLE_DEEZER_METADATA=true`, Deezer can fill missing album details after a confident artist/title match; cleaned source metadata remains the fallback
+- If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings > Downloads > AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
+- A single wrong tag can be fixed with **Edit tags** on its Queue card
+
+## Playlists and imports
+
+### Browser fallbacks failing
+
+- Large Spotify playlists need extra shared memory:
+  ```yaml
+  shm_size: '2gb'
+  ```
+  Add this to the `music-grabber` service block in `docker-compose.yml`
+- If you see a truncation warning in the UI, the headless browser crashed; the error message should tell you why
+- On ARM (NAS, Raspberry Pi) or low-RAM hosts, Chromium can silently crash even with `shm_size` set. Spotify then returns the embed result (up to ~100 tracks)
+- Wrong `PUID`/`PGID` values can also prevent Chromium from launching; check those first
+
+### Private Spotify playlist returns "not found" or "expired cookies"
+
+- Private playlists require authentication cookies; see [Spotify private playlists](bulk-import.md#spotify-private-playlists-and-personal-library)
+- If you had working cookies and they've stopped, Spotify invalidated the session (logout, password change, or long inactivity). Re-export from `open.spotify.com` and upload them in Settings, Spotify
+- An amber warning banner appears in Settings when MusicGrabber detects the cookies have expired; it clears automatically when valid cookies are saved
+
+### Watched playlist says tracks are downloaded, but the M3U is missing some entries
+
+- First check Navidrome for stale missing-file records. A normal scan does not always purge deleted entries.
+- In Navidrome, go to `Settings -> Missing Files`, then `Select All -> Remove From Database`
+- Trigger a full library scan in Navidrome after that cleanup
+- In MusicGrabber, refresh the watched playlist again (or remove and re-add it if you want a clean retest)
+- Check Navidrome has `ND_SUBSONIC_DEFAULTREPORTREALPATH=true`; see [Navidrome](integrations.md#real-paths-for-accurate-m3u-entries)
+- Short version: if Navidrome keeps ghosts, playlist routing gets confused
+
+### Tracks routing to Singles instead of the playlist folder
+
+- Check the watched playlist's own folder, and the Singles and Playlists folders in Settings, Library, Folders
+- Auto-album routing may have filed the track with its album on purpose; the M3U still points at it there. See [Auto-album routing](file-organisation.md#auto-album-routing)
+- A watched playlist with Generate M3U off keeps its tracks in its own folder
+
+### Bulk import not finding songs
+
+- Check the format is "Artist - Song" (with a dash separator)
+- Try more specific search terms
+- Some obscure tracks may not be on any of your enabled sources
+- Check the results summary for failed searches
+
+## Soulseek
+
+### Soulseek results appear, but downloads never import
+
+MusicGrabber must be able to see slskd's completed-downloads folder: the same host
+folder mounted into both containers, with `SLSKD_DOWNLOADS_PATH` set to where it
+appears inside MusicGrabber. Keep it outside the music library and every slskd share.
+The full example is in [Soulseek (slskd)](integrations.md#searching-and-downloading).
+
+New Soulseek accounts may also have downloads refused by peers until they have built
+some reputation by sharing.
+
+### Soulseek results are missing
+
+- Switch Soulseek on in Settings, Search Sources (or `SOURCE_SOULSEEK_ENABLED=true`); credentials alone do not enable it
+- `SLSKD_REQUIRE_FREE_SLOT=true` (the default) hides peers with no free upload slot; set it to `false` if that leaves too little
+- Soulseek searches wait 12 seconds for answers, so very slow peers can miss the boat
+- Check slskd itself is running and connected to the Soulseek network
+
+## Media servers
+
+### Navidrome not seeing new files
+
+- Verify the volume mount paths match
+- Check Navidrome's scan interval if auto-rescan isn't configured
+- Manually trigger a scan in Navidrome's UI
+- If auto-rescan is configured, check MusicGrabber's logs for the rescan request failing
+
+### Navidrome duplicate check reporting wrong paths
+
+Set `ND_SUBSONIC_DEFAULTREPORTREALPATH=true` in Navidrome's environment. Without it,
+Navidrome's API returns made-up paths (`Artist/Album/Track.mp3`) rather than real
+ones, which breaks M3U entries for tracks Navidrome already had.
+
+## Usenet and torrents
+
+### Every Usenet release arrives packed
+
+SABnzbd's category for Prowlarr's grabs is set not to unpack. Set its Processing to
++Unpack (or +Delete) in SABnzbd; **Test SABnzbd** in Settings warns about this. See
+[Releases that are passed over](usenet-and-torrents.md#releases-that-are-passed-over).
+
+### An album says Prowlarr found nothing
+
+If Prowlarr is resting your Usenet indexers after a run of errors, the album says so,
+and roughly for how long. Otherwise the album may simply not be posted under a name
+MusicGrabber recognises as that album; the other sources take over either way.

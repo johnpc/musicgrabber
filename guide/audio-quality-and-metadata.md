@@ -1,0 +1,210 @@
+# Audio Quality and Metadata
+
+MusicGrabber keeps the source's audio quality and the format you store it in as two
+separate facts. A lossy track converted to FLAC is still lossy, merely in a larger
+coat. This page covers formats and conversion, the checks every download passes,
+how files are identified and tagged, loudness, track upgrades, and the provenance
+audit.
+
+## Source format and conversion
+
+MusicGrabber keeps the provider's source format by default. This avoids unnecessary
+re-encoding and prevents a lossy web download from turning up in a FLAC overcoat
+pretending it has always summered in the south of France.
+
+If you prefer a uniform library, choose **Convert to** and select FLAC, ALAC, Opus,
+or MP3. Opus, MP3, and the bitrate-limited AAC-in-M4A choices are lossy; when one is
+selected the Settings screen warns that converting a lossless source will
+permanently discard quality. FLAC and true ALAC preserve genuinely lossless input,
+but converting YouTube, SoundCloud, MP3, AAC, or Opus audio to a lossless container
+cannot restore information that has already gone missing. Monochrome and Soulseek
+may provide native lossless files; MusicGrabber records the known source and stored
+formats separately so the distinction survives the trip into your library.
+
+| Output | Quality setting |
+|--------|-----------------|
+| FLAC | Lossless |
+| ALAC in M4A | `ALAC_BITRATE=lossless` (the default) |
+| AAC in M4A | `ALAC_BITRATE` of `320k`, `256k`, `192k` or `128k` |
+| Opus | `OPUS_BITRATE`, default `256k` |
+| MP3 | `MP3_BITRATE`, default `v2`, or `v0`, `320k`, `256k`, `192k`, `128k` |
+
+Conversion is off for new installs (`DEFAULT_CONVERT_AUDIO=false`); switched on, it
+converts to `AUDIO_FORMAT`, whose default is `opus`.
+
+When the chosen target format is itself lossy, the **Convert lossless sources only**
+toggle (`CONVERT_LOSSLESS_ONLY`) skips the re-encode for a source that was already
+lossy: an MP3 or AAC file, or a track already delivered as Opus, is kept exactly as
+downloaded rather than being hopped into a different lossy codec for no quality
+gain. Only genuinely lossless sources (FLAC, ALAC, WAV) are converted. Off by
+default, and irrelevant when the target format is FLAC or true ALAC, since those
+never had anything to skip.
+
+WAV, AIFF, APE and WavPack (from Soulseek, Usenet or torrents) end up in your
+conversion format like everything else, or as FLAC if you keep source formats, since
+MusicGrabber does not keep them as they are.
+
+What each source supplies:
+
+| Source | Quality |
+|--------|---------|
+| Monochrome | 16-bit/44.1 kHz FLAC; no hi-res |
+| YouTube, SoundCloud | Lossy web audio; converting it to FLAC cannot restore anything |
+| JioSaavn | Usually 320 kbps AAC, sometimes 160, saved as `.m4a` |
+| zvu4no, FreeMp3Cloud | MP3; quality depends on the file |
+| Soulseek, Usenet, torrents | Whatever the uploader had, FLAC included; a `.flac` extension is a claim, so the bytes are checked |
+
+## Checks every download passes
+
+Before a file reaches the library it must be a non-empty, readable audio stream with
+a positive duration, and it is checked for the tricks a bad upload plays:
+
+- **Preview segments:** audio starting more than 1 second in is treated as a preview or shifted segment, not the full track
+- **Silence padding:** 8 or more continuous seconds below -50 dB within the first 60% of the track, ignoring anything that starts in the first 15 seconds, flags a sabotaged upload (the classic ContentID dodge). The last 40% is left alone for hidden tracks
+- **Wrong length:** an automatic pick must be within 10% of MusicBrainz's expected duration, or it is the wrong recording
+- **Short manual picks:** manual selections intentionally bypass the canonical MusicBrainz duration rejection so you can choose a live version, remix, edit, or extended mix. They still have an independent completeness check: when the selected search result advertised a duration, downloaded audio shorter by more than both 10% and 15 seconds is rejected as a likely preview/sample or truncated response. If the source supplied no duration, MusicGrabber keeps the existing codec, container, start-offset, silence, and HTTP content-length checks rather than inventing one
+- **Unwanted versions** (opt-in): `REJECT_LIVE_VERSIONS` bins a confidently identified live recording when you did not ask for one, and `REJECT_VERSION_KEYWORDS` does the same for words such as `demo, acoustic, radio edit, remix`, matched only inside a version annotation so "Demolition Man" survives the word "demo"
+- **Minimum bitrate** (opt-in): `MIN_AUDIO_BITRATE` rejects lossy files below a threshold; lossless always passes
+
+A file turned away as the wrong recording (the wrong length, an unwanted version, or
+a watched-playlist mismatch) is moved to the [Trash](queue.md#trash) rather than
+deleted, so you can listen and restore it if the check was wrong. One that fails the
+basic integrity checks is discarded with its staging folder, and the job moves on to
+the next candidate or fails.
+
+## Identifying and tagging
+
+With `ENABLE_MUSICBRAINZ=true`:
+1. Fingerprints the downloaded audio with AcoustID/Chromaprint to identify the actual recording
+2. If AcoustID matches confidently (a score of 0.8 or better), uses the correct artist, title, album, and year from MusicBrainz. One fingerprint is often tied to several recordings that fit equally well (the studio take, and bootlegs that reused its audio); a tie goes to a recording whose length fits the file, then to the one released most widely other than live
+3. Falls back to a text-based MusicBrainz search if fingerprinting fails or scores too low. For bootleg-heavy catalogues where the best search hit appears on only a handful of releases, it checks the exact-title single/EP release group and follows the recording reused across its official editions back to a studio album; well-supported results keep the normal two-request path
+4. Falls back to cleaned source metadata if neither lookup finds anything. With `ENABLE_DEEZER_METADATA=true` (the default), Deezer can fill missing album details after a confident artist/title match
+5. Sets album to "Singles" by default when no album is found
+6. Fetches proper cover art using Cover Art Archive, then iTunes/Deezer fallbacks, keeping source thumbnails as the last resort. Album cards use Deezer's album search endpoint rather than sending an album name through its track search
+
+Clips under 30 seconds are too short to fingerprint, so they skip straight to the
+text search. Every step is confidence-gated: no metadata is better than wrong
+metadata. Album downloads and repairs carry their release with them, which takes
+priority for the album artist, title, year and numbering.
+
+A shared AcoustID key is built in, but it **may hit rate limits**. Register a free
+key at [acoustid.org](https://acoustid.org/login) and set it in Settings or with
+`ACOUSTID_API_KEY`; see [Integrations](integrations.md#acoustid).
+
+Tags include the artist, title, album, year, track and disc numbers where known,
+cover art, and where the file came from: MusicGrabber writes `SOURCE`,
+`SOURCE_QUALITY`, `SOURCE_CODEC` and `SOURCE_BITRATE` tags, which the
+[provenance audit](#audio-provenance-audit) and [track upgrades](#track-upgrades)
+read later. The Queue shows each job's metadata provenance.
+
+### Lyrics
+
+Lyrics come from LRClib (`ENABLE_LYRICS`, on by default) and are saved beside the
+audio as `.lrc` files: synced lyrics where LRClib has them, plain where it does not.
+
+## Loudness
+
+### Loudness normalisation
+
+Off by default. `NORMALISE_LOSSY_AUDIO=true` applies two-pass EBU R128
+normalisation to downloads from lossy web sources, bringing them to -14 LUFS.
+Lossless sources are never touched; their masters stay exactly as mastered. This
+rewrites the audio.
+
+### ReplayGain
+
+Off by default. With `ENABLE_REPLAYGAIN=true` (or the Settings toggle), each
+finished download is measured and tagged with ReplayGain 2.0 values:
+
+- **Track gain and peak** are written against the spec's -18 LUFS reference. The measurement reuses the same EBU R128 pass as loudness normalisation
+- **Nothing is re-encoded.** Only tags are written, so this is safe on lossless files and undone by deleting four tags. It is the non-destructive alternative to `NORMALISE_LOSSY_AUDIO`, which does rewrite the audio
+- **Album gain and peak** are added once every track of an album has landed, calculated across the whole record so quiet tracks stay quiet relative to loud ones rather than being levelled individually
+- **Existing tags are preserved** unless `REPLAYGAIN_REPLACE_EXISTING=true`
+- **Supported containers:** FLAC, MP3, M4A/MP4, Ogg, Opus. WebM has nowhere to put the tags and is skipped
+
+If both `NORMALISE_LOSSY_AUDIO` and `ENABLE_REPLAYGAIN` are on, normalisation runs
+first and ReplayGain measures the result, so the tags describe the file as it
+actually sits on disk.
+
+## Track upgrades
+
+Opt-in (`ENABLE_TRACK_UPGRADES`). The library scanner flags files below your quality
+tier on the configured interval (`UPGRADE_SCAN_INTERVAL_HOURS`, default 24), follows
+tagged files moved inside the library, and revalidates the original immediately
+before any safe, recoverable replacement. Only files MusicGrabber downloaded (the
+ones carrying its `SOURCE` tags) in Singles and playlist folders are considered;
+albums are deliberately out of scope.
+
+Files whose size and modification time are unchanged since the last pass are
+re-ranked from cached data rather than re-opened and re-hashed, so a settled library
+costs one `stat` per file instead of a full read of every track. Proposals
+distinguish the quality of the downloaded source from the configured stored output,
+so a lossless source headed for Opus, MP3, or AAC is clearly labelled as a lossy
+converted result.
+
+Searching for and applying a replacement is up to you, one at a time or with
+**Upgrade All**. A replaced original goes into quarantine, where it can be restored
+(which quarantines the replacement instead) or deleted for good. Peons cannot use
+upgrades. How the scan keeps its cost down is covered in
+[Library Index and Scans](library-index.md).
+
+## Audio Provenance Audit
+
+A separate, read-only scan of the complete configured music directory, Albums and
+historical files included. It distinguishes the stored format from recorded
+acquisition history, explains every classification, leaves uncertain
+lossless-looking files unknown, and exports filtered CSV/JSON dry-run reports.
+Peons cannot use it.
+
+Open **Watched → Audit** and choose **Run Audit**. The scan walks every supported
+audio file beneath the configured music directory, including Singles, Playlists,
+Albums, and older files MusicGrabber did not download. Symlinks and known trash,
+upgrade-quarantine, and acquisition-staging directories are excluded, as are
+NAS-generated bins (`@Recycle`, `#recycle`, `.Trash-1000`, `$RECYCLE.BIN`) and
+metadata folders (`@eaDir`, `System Volume Information`, `lost+found`, the macOS
+Spotlight caches). The same exclusion list is shared by the track-upgrades scan and
+the Stats storage figure, so none of them count files you deleted weeks ago that the
+NAS has quietly held on to. Album folders genuinely named *Trash* are unaffected;
+only the hidden bin names above are skipped. The undotted NAS names (`@Recycle`,
+`#recycle`, `$RECYCLE.BIN`, `Recycler`, `System Volume Information`, `lost+found`)
+only count at the top of the music folder, where NAS firmware puts them, so ZZ Top's
+*Recycler* three folders down is read like any other album. Dotted names and
+`@eaDir` are skipped at any depth. A new result only becomes current when the whole
+scan has completed, so a failed scan cannot replace the last complete report.
+Interactive library views take priority over the background reader, so a large NAS
+audit waits its turn rather than making the rest of the UI seize up.
+
+The report keeps three ideas separate:
+
+- **Stored format** is what the file is now: its container, codec, observed bitrate, sample rate, and bit depth where available.
+- **Recorded provenance** comes from MusicGrabber's `SOURCE`, `SOURCE_QUALITY`, `SOURCE_CODEC`, and `SOURCE_BITRATE` tags, including the older human-readable tag format.
+- **Effective quality** is a conservative conclusion from those two sets of evidence. A lossy input converted to FLAC remains lossy; a historical FLAC with no decisive provenance remains unknown.
+
+Each file is placed in one of these classes:
+
+| Classification | Meaning |
+|---|---|
+| Known lossy transcode | A lossless codec now stores audio whose recorded acquisition codec was lossy |
+| Native lossy acquisition | Both the stored file and recorded acquisition are lossy |
+| Lossy derivative of recorded lossless | A lossy file was made from an acquisition recorded as lossless |
+| Recorded lossless acquisition | Both stored and acquisition codecs were recorded as lossless |
+| Historical or unknown provenance | The available history is missing or too ambiguous for a firmer conclusion |
+| Unreadable audio file | The extension is supported but Mutagen could not inspect the file |
+
+"Recorded lossless" is intentionally not called "genuine lossless." Container,
+bitrate, metadata, and spectral analysis cannot prove that a file has never passed
+through a lossy encoder. The audit currently performs no spectral analysis at all;
+it would only ever be a labelled heuristic, not a promotion ticket for uncertain
+files. A 1,000 kbps FLAC can wear a very impressive waistcoat and still know nothing
+about its childhood.
+
+Filter by classification, container, codec, acquisition source, effective quality,
+or use the two deliberately separate lossless views:
+
+- **Stored in a lossless codec** includes unknown-history lossless-looking files.
+- **Recorded lossless acquisition** includes only files whose acquisition metadata records a lossless codec.
+
+CSV and JSON exports include the scan version, filters, evidence, caveats, and an
+explicit dry-run notice. The audit never renames, retags, moves, deletes, or
+replaces audio. It also does not feed anything into Watched Upgrades yet; that
+bridge stays out until the report has earned trust with real libraries.

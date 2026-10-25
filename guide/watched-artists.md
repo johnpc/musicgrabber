@@ -1,0 +1,111 @@
+# Watched Artists
+
+The **Artists** tab does three things: follow an artist on MusicBrainz so their new
+singles download as they appear, browse any artist's albums (followed or not), and
+**Find New Artists**, which suggests people you have not got yet based on what you
+actually listen to.
+
+## Following an artist
+
+1. Search by name and pick the right one from up to five MusicBrainz candidates, disambiguation included
+2. Set the singles from-date, which defaults to today so your back-catalogue stays put, and a check interval
+3. Choose Keep source or Convert to, whether to watch singles, and whether to collect new albums automatically
+4. Follow, then use the card to refresh, pause and resume, or see missing and all tracks
+
+An earlier from-date lets older qualifying singles in. A follow can be albums-only
+by switching singles off.
+
+**Automatically add new albums** is off by default. Switching it on marks everything
+already released as seen, so ticking it never starts a back-catalogue download; it
+only collects albums released from then on. Older albums sit underneath the card for
+browsing and picking off individually. A transient failure while handing a new
+album to the queue is recorded and retried once on the next artist check rather than
+making the release permanently "known but abandoned". Tracks already on disk are
+recognised immediately, and followed-album labels are derived from the current
+import and actual audio count rather than preserving "Queued" until the sun burns
+out.
+
+Each artist has its own check interval, and the same scheduler as
+[watched playlists](watched-playlists.md#the-schedule) wakes for it.
+
+## What following includes
+
+Following uses MusicBrainz's release-level artist credits, identified by artist MBID
+rather than by splitting names or guessing what "feat." means. This is MusicBrainz's
+[`artist` browse](https://musicbrainz.org/doc/MusicBrainz_API#Browse), without a
+separate `track_artist` pass for track-only appearances.
+
+| Credit or release | Followed? |
+|-------------------|-----------|
+| Single credited to `A feat. B & C` | Yes, when following A, B or C, subject to the from-date and release-type exclusions |
+| Artist credited only on a track on somebody else's release | No; the artist must also be in the release-level credit |
+| Compilation or Various Artists guest appearance | Compilations are excluded; track-only credits on a Various Artists release are not followed either |
+| Artist linked only as remixer | No; remixer relationships are not browsed |
+| Release group typed Remix, Live, Compilation or Soundtrack | No, even if the followed artist has a release-level credit |
+| Remix title on an otherwise ordinary single | Can appear; discovery does not infer release types from title text |
+| Multi-track single, including A-side and B-side | All tracks from the qualifying release are considered |
+| Album or EP | Available through album following and browsing, with the exclusions below |
+
+Singles exclude release groups with any of these secondary types: **Remix, Live,
+Compilation, Soundtrack, Interview, Spokenword, Audiobook, Audio drama, DJ-mix,
+Mixtape/Street**. Albums and EPs use the same exclusions plus **Demo**. These rules
+depend on how contributors have catalogued the release in MusicBrainz. A remix track
+on a qualifying single can therefore appear even when a separately typed Remix
+release would be skipped. Recording artist credits are kept in full, including join
+phrases and credited aliases, falling back to the release credit when the recording
+has none. Duplicate detection may recognise featured-credit variants as the same
+track; it does not rewrite the displayed credit.
+
+Expand **What does following an artist include?** in the Artists tab to see these
+boundaries before following or changing an existing follow.
+
+## Missing and failed singles
+
+Tracks already in your library are marked downloaded, and ones still in flight are
+left alone. A single whose file later vanishes is fetched again, unless
+**Re-download missing files** (`REDOWNLOAD_MISSING_FILES`, on by default) is
+switched off, which is the setting to change if an external organiser moves your
+files. **Missing** lists what never arrived, with a Retry for each and **Retry All
+Missing** to queue the lot as one bulk import. Unfollowing keeps every file already
+downloaded.
+
+## Browsing albums
+
+You can browse any artist's albums without following them at all: search, pick the
+artist, and their albums are listed underneath. Picking and downloading an album is
+covered in [Albums](albums.md).
+
+## Find New Artists
+
+The Artists tab's second half works out who you actually listen to (Navidrome play
+counts if you use it, otherwise what fills your library, otherwise what you have
+downloaded) and lays out rows of artists like them that you have not got, each row
+saying why it is there. The rows are drawn at random from the forty artists you play
+most, weighted towards your favourites, so no two visits give quite the same page.
+Every suggestion comes with a thirty-second preview, deliberately not their biggest
+hit, since that is the one you most likely already own. "Grab the lot" takes a whole
+row as a single playlist. Click any artist's name and their own lookalikes appear as
+a new row, with a breadcrumb back out, for as long as you care to keep going.
+
+Deezer and ListenBrainz supply the suggestions and the previews, not the downloads;
+those come from your enabled sources like anything else. For lookalikes of an artist
+in your search results, use [Similar](search-and-download.md#similar-artists).
+
+## From a script
+
+Follow an artist with `POST /api/watched-artists`:
+
+```json
+{
+  "mbid": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+  "name": "Radiohead",
+  "from_date": "2026-10-25",
+  "refresh_interval_hours": 24,
+  "convert_audio": false,
+  "watch_singles": true,
+  "auto_add_albums": false
+}
+```
+
+`from_date` is required over the API (the UI fills in today's date). The full list
+is in [API Reference](api.md#watched-artists).

@@ -1,0 +1,84 @@
+# Queue and Stats
+
+Every download is a job in the **Queue** tab, from the moment it is asked for until
+long after it lands. This page covers following jobs, rescuing the ones that failed,
+correcting what arrived, the Trash, and the **Stats** tab.
+
+## The Queue
+
+- **Three pills:** the Queue tab is split into **Download Queue**, **Save to Device**, and **Trash**. Only the Download Queue refreshes itself while you watch; the other two load when you open them
+- **View progress:** see queued, in-progress, completed, and failed jobs
+- **The whole history, a page at a time:** pages come from the server, so every job is reachable by paging, not only the newest 250. Ten to a page on phones, 25 on a computer, where the cards take one line each. The sort (newest first, or a status first) applies to the whole history, with work in progress always on top. A "later succeeded on retry" link finds its job on whichever page it is on
+- **Search:** a search box narrows the queue by artist, title, album or playlist name, and searches the whole job history rather than only the page on screen, so fixing one wrong track out of a 900-track import does not mean paging through the other 899
+- **Save to Device:** every completed download, newest first, with a Save button that downloads the file to whatever you are browsing on
+- **Job details:** click completed/failed jobs to see source, timestamps, download duration, audio quality, metadata provenance, numbered acquisition cycles, source attempts, and the last error from each leg
+- **Play:** completed downloads have a play/stop button for instant in-browser preview, without leaving the tab
+- **Why this result?:** automated downloads record the scorer's reasoning, including the winning score and a few near misses
+
+Whole albums from Usenet or torrents can take minutes before any track has a card,
+so the album's own progress line shows at the top of the Queue until they do; see
+[Usenet and Torrents](usenet-and-torrents.md#what-you-see-while-it-works).
+
+## When a download goes wrong
+
+- **Retry next option:** failed automatic jobs open a new numbered acquisition cycle, keep the failed Queue row, and try saved untried candidates before performing a fresh quality-led search across the original allowed sources
+- **Choose version:** inspect the candidates saved during automatic search, preview them where supported, explicitly retry one (including an option already attempted), or search the allowed sources again. Album/playlist destination, expected identity, conversion choice, and source exclusions survive the rescue
+- **Re-download:** repeat a completed or manually source-pinned download. Manually selected tracks keep this ordinary source-pinned re-download rather than Retry next option
+- **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality. Blacklisted videos and uploaders are suppressed from future searches; admins manage the list under Settings, Blacklist
+- **Edit tags:** completed downloads can be retagged from the queue, including artist, title, album, album artist, year, and track number. MusicBrainz can have a guess too, which is handy when the filename is doing its best impression of a ransom note
+
+A wrong track on an album has a better route, which keeps its folder, numbering and
+M3Us; see [Repairing an album track](albums.md#repairing-an-album-track).
+
+## Trash
+
+Deleting a file moves it to the Trash rather than removing it, so a mistake costs a
+click rather than a re-download. The **Trash** pill lists everything in your bin,
+with per-file Play, Restore, and permanent Delete buttons, and **Empty Trash** clears
+your own bin in one go.
+
+- Files that fail mismatch or duration checks during download land here automatically, under the path they would have had in the library, so Restore puts them in the right place and you can listen before they vanish. So does a file that a new download replaces (an album retry, say)
+- Restoring a rejected download also marks its failed Queue row completed, because you have chosen that version after all
+- Nothing in the bin is ever overwritten: a second copy of the same name becomes `Title (2)`, and Restore refuses rather than replace a file that is back in its old spot
+- Lyrics files travel with their audio
+- On a multi-user install each account has its own bin, and nobody can browse, restore or empty anyone else's
+
+The Trash lives beside the database, at `/data/.trash/` by default, outside your
+music folder; see [File Organisation](file-organisation.md#trash-and-quarantine).
+Permanent deletion cannot be undone.
+
+## Watch Mismatches
+
+A watched-playlist download whose artist or title disagrees with what the playlist
+asked for goes to the Trash rather than into the playlist. Admins see them all on the
+Stats tab's **Watch Mismatches** pill, with a count whenever there is something in
+it: play the copy, then **Restore** to keep it (it goes into the playlist and the
+track is done) or **Retry** to fetch another, with the name check still on. Everyone
+can do the same with their own: the copy is in the Queue's Trash pill, and Retry is
+on its Queue card.
+
+## Clearing history
+
+Completed and failed rows remain available for inspection until someone deliberately
+uses **Clear Queue**. The browser asks for confirmation and the API independently
+requires `?confirm=true`, which keeps an enthusiastic script or test run from erasing
+the lot by accident. Clearing history also removes its live links from
+watched-playlist tracks; Replace uses the playlist track's own stable identity, so it
+still works after the Queue row has gone. Admins clear everyone's rows, standard
+users their own, and peons cannot clear it.
+
+Clearing history never touches the audio. Admins can also clear selected Queue
+states, along with other database tidying, under Settings, System, Maintenance.
+
+## Stats
+
+The **Stats** tab shows download counts, success rate, a daily chart, top artists,
+storage used, and search analytics. Admins and standard users see it; peons do not.
+
+- **Straight to the failures:** clicking the Failed count opens the Queue showing only failed downloads, older ones included, still inside your own account's jobs and keeping any Queue search you had typed. Stats counts failures from every account, so on a multi-user install the Queue says when some of them belong to someone else. **Show everything** in the line above the list drops the filter and keeps the search
+- **Sources:** a bar showing which sources your downloads came from, in each source's own colour
+- **Storage:** the library's size and file count, refreshed in the background; see [Library Index and Scans](library-index.md)
+- **Watch Mismatches** (admin only): see [above](#watch-mismatches)
+
+An admin can reset the statistics, which deletes completed and failed job history
+and the search log.

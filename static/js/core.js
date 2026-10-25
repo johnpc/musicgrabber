@@ -1167,7 +1167,7 @@
                 <div class="warning-content">
                     <strong>Warning:</strong> Music directory doesn't appear to be mounted.
                     Downloads will be lost when the container restarts.
-                    <a href="https://gitlab.com/g33kphr33k/musicgrabber#troubleshooting" target="_blank" rel="noopener">See setup guide</a>
+                    <a href="https://gitlab.com/g33kphr33k/musicgrabber/-/blob/main/guide/troubleshooting.md#downloads-staying-inside-the-container-or-not-appearing-in-the-mounted-volume" target="_blank" rel="noopener">See setup guide</a>
                 </div>
                 <button class="warning-dismiss" data-ui-click="dismissVolumeWarning">&times;</button>
             `;

@@ -1,0 +1,273 @@
+# API Reference
+
+Everything the web UI does goes through this API, so anything it can do, a script
+can too. Endpoints are grouped by area below.
+
+**Authentication:** a single-user install with no API key needs nothing. Set an API
+key and requests need `X-API-Key: <key>`; on a multi-user install, sign in with
+`POST /api/auth/login` and send `Authorization: Bearer <token>`. `X-API-Key` still
+works there, as admin. See [Multi-User and Security](security.md).
+
+**Generated docs:** the running app serves its own documentation at `/docs` (Swagger
+UI) and `/redoc`, with every request and response shape, and the raw schema at
+`/openapi.json`. Add your `ROOT_PATH` in front if you set one. On an open install
+they work straight from the browser. Once a login or API key is required they need
+it too, and a browser's address bar cannot send one, so fetch the schema with curl
+instead:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
+```
+
+
+## Core
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/` | Web UI |
+| `GET` | `/favicon.ico` | Favicon |
+| `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`). On installs that need a login, an unauthenticated caller only gets `version`, `root_path`, `auth_required`, `auth_mode` and `users_exist`; send a Bearer token or `X-API-Key` for the rest |
+| `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
+| `GET` | `/api/music-dirs` | List subdirectories of `MUSIC_DIR` (for download path picker; `?recursive=true` for nested) |
+| `GET` | `/api/playlists` | List watched playlists and `.m3u` files (for playlist routing selector) |
+
+## Authentication
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/auth/login` | Authenticate user and return session token |
+| `POST` | `/api/auth/logout` | Invalidate session token |
+| `GET` | `/api/auth/me` | Get current authenticated user info |
+| `POST` | `/api/auth/download-token` | Issue single-use download token for a job file |
+| `POST` | `/api/auth/stream-token` | Set an HttpOnly playback cookie; returns only `expires_in`. Renew during playback. Query-string playback credentials are refused |
+| `PUT` | `/api/auth/password` | Change own password |
+
+## User Management (admin only)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/users` | List all users |
+| `POST` | `/api/users` | Create new user account |
+| `DELETE` | `/api/users/{id}` | Remove user account |
+| `PUT` | `/api/users/{id}/password` | Reset user password |
+| `PUT` | `/api/users/{id}/role` | Change user role |
+| `PUT` | `/api/users/{id}/force-password-change` | Flag user to change password on next login |
+
+## Settings
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/settings` | Get all settings (admin sees global, users see per-user slice) |
+| `PUT` | `/api/settings` | Update settings (per-user or global based on role) |
+| `POST` | `/api/settings/test/slskd` | Test slskd connection |
+| `POST` | `/api/settings/test/prowlarr` | Test Prowlarr: reachable, key accepted, a Usenet indexer and download client present |
+| `POST` | `/api/settings/test/sabnzbd` | Test SABnzbd: reachable, key accepted, completed folder visible and writable |
+| `POST` | `/api/settings/test/qbittorrent` | Test qBittorrent: reachable, login accepted, download folder readable |
+| `POST` | `/api/settings/test/navidrome` | Test Navidrome connection |
+| `POST` | `/api/settings/test/jellyfin` | Test Jellyfin connection |
+| `POST` | `/api/settings/test/plex` | Test Plex connection and identify music library sections |
+| `POST` | `/api/settings/test/lidarr` | Test Lidarr connection |
+| `POST` | `/api/settings/test/youtube-cookies` | Test YouTube cookie validity |
+| `POST` | `/api/settings/test/spotify-cookies` | Test Spotify cookie validity |
+| `POST` | `/api/settings/test/apprise` | Test Apprise notification URL |
+| `POST` | `/api/settings/test/email` | Send a test email with SMTP settings |
+| `GET` | `/api/settings/youtube-cookies/status` | Get cookie upload status |
+| `GET` | `/api/settings/maintenance` | Preview database maintenance (orphan imports, Queue history counts, indexed paths) without changing anything (admin only) |
+| `POST` | `/api/settings/maintenance` | Run a confirmed maintenance action: purge orphan imports, clear selected Queue history states, or reconcile/rebuild the path index (admin only) |
+
+## Search and Preview
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/sources` | List available search sources for the source selector, with each one's badge, colour, whether it can preview, and which download pipeline (`direct`, `ytdlp` or `slskd`) carries it |
+| `POST` | `/api/sources/{source_id}/diagnostic` | Run a source's full download diagnostic end to end and report each step pass/warn/skip/fail (admin only). Monochrome is the source that has one: it searches, resolves every leg, downloads and probes a real track, then deletes it. Replaces `/api/settings/test/monochrome` |
+| `GET` | `/api/sources/health` | Get current source health, including whether Monochrome's tracks API can serve a download, plus the static `build` token open tabs compare against to notice a redeploy |
+| `POST` | `/api/sources/health/recheck` | Start an admin-only background re-check of every source |
+| `POST` | `/api/search` | Search sources (`{"query": "...", "limit": 15, "source": "all/youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/soulseek"}`); results expose `relevance_score` for ordering and `quality_tier` for declared audio quality |
+| `POST` | `/api/search/stream` | Stream per-source status and ranked results as NDJSON, using the same `relevance_score`/`quality_tier` result contract. A `rescore` event carries updated `relevance_score`s (keyed by `source` and `video_id`) for results sent before the MusicBrainz duration check landed |
+| `POST` | `/api/search/slskd` | Search Soulseek via slskd (if configured); results use the same ranking and quality fields |
+| `GET` | `/api/search/artwork` | Find display artwork for a search result (`?artist=...&title=...` or `?artist=...&album=...`); album lookups use Deezer `/search/album` as the fallback |
+| `GET` | `/api/preview/{video_id}` | Get a streamable audio URL. Monochrome accepts its complete `url` plus optional `artist` and `title` hints for lossless fallback resolution |
+| `POST` | `/api/explore/similar` | Get similar artists via Deezer first, then ListenBrainz Labs (`{"artist": "...", "limit": 25}`); legacy `mode` is accepted but unused |
+
+## Discovery
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/discover/rows` | Get recommendation rows seeded by listening/library history (`?limit=5&per_row=10`); returns `rows` and the seed `signal` |
+| `GET` | `/api/discover/taster` | Get an artist preview track (`?artist=...&deezer_id=...`); 404 when no preview is available |
+
+## Downloads
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/download` | Queue download (`{"video_id": "...", "title": "...", "source": "youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/soulseek", "download_type": "single/playlist"}`). The Tracks UI also returns its valid `search_token` and numeric `selected_duration_secs`; together they enable manual-result completeness checking. For an album replacement, include the `album_repair` selection returned by `/api/albums/repair-track`; the server validates and preserves its destination and metadata |
+| `GET` | `/api/jobs` | List recent jobs, including metadata provenance plus persistent acquisition cycle/attempt summaries and the latest 20 attempt records for linked tracks. `q` searches artist, title, album or playlist name before applying `limit` (default 20). `?import_id=...` instead returns every job belonging to one bulk import, in input order and unlimited; it can be combined with `q`. `status` keeps one exact job status (for example `failed`), also before `limit`, and combines with `q`. Results respect user visibility. `queue_totals` counts all visible jobs by status regardless of the search, status filter or limit, and is `null` when scoped to an import. `slim=1` leaves out twelve columns the web UI never reads (`final_path`, `override_dir`, `album_context`, `search_query`, `m3u_path`, `user_id`, `progress_at`, the bulk track counters and the acquisition ids); the Queue's background refresh uses it, and without it every column is returned as before. `page` (with `per_page`, default 25, at most 100) returns one page of the whole history instead of the newest `limit`, in the Queue tab's order: downloading, then queued, then the status named by `sort` (default `recent`, none), then newest first; the response adds `total`, `page`, `per_page` and `pages`, and a page past the end comes back as the last one. `find=<job id>` returns whichever page holds that job, with `found` saying whether it was there. Unless scoped to an import, `album_fetches` lists the visible album imports still busy before any of their tracks has a job, each with `import_id`, `artist`, `album` and `stage` |
+| `GET` | `/api/jobs/downloadable` | Paginated list of completed jobs available to save to device (`?page=1&per_page=50`) |
+| `GET` | `/api/jobs/{id}` | Get job status, metadata/source provenance, and persistent acquisition attempt history |
+| `GET` | `/api/jobs/{id}/download` | Download the audio file to browser (completed jobs only; use bearer auth, a short-lived `download_token`, or `X-API-Key`) |
+| `GET` | `/api/jobs/{id}/stream` | Stream audio file for in-browser playback (completed jobs only) |
+| `POST` | `/api/jobs/{id}/retry` | Retry a failed download |
+| `POST` | `/api/jobs/{id}/retry-next` | Append a Queue row and run the next automatic rescue cycle using the target's original identity, destination, conversion, and source allowlist |
+| `GET` | `/api/jobs/{id}/rescue-candidates` | List the stored automatic candidates available for explicit manual rescue |
+| `POST` | `/api/jobs/{id}/rescue-candidates/refresh` | Search the target's allowed sources again and refresh its stored rescue choices |
+| `POST` | `/api/jobs/{id}/rescue-candidate` | Queue one server-stored candidate explicitly (`{"candidate_key":"..."}`) while preserving target routing and conversion |
+| `PATCH` | `/api/jobs/{id}/tags` | Correct artist/title/album/year/track tags and rename the file |
+| `GET` | `/api/jobs/{id}/musicbrainz-guess` | Get a MusicBrainz tag suggestion for the tag editor (`?artist=...&title=...&offset=0`) |
+| `GET` | `/api/jobs/{id}/score-rationale` | Explain why an automated search picked this result |
+| `DELETE` | `/api/jobs/{id}/file` | Move downloaded file to trash bin (was permanent delete before v2.5.3). Only the file recorded for the job is touched: `409` if it no longer sits inside your library, `500` if the bin refuses (the file stays put), and a `message` when it had already gone |
+| `DELETE` | `/api/jobs/cleanup?confirm=true` | Deliberately delete Queue history (`status=completed/failed/stale/both`; omitted means completed and failed). Admins clear all users' rows, standard users clear their own, and peons cannot clear it |
+
+## Bulk Import
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately) |
+| `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress. `stage` says what an album import is busy with before its tracks have jobs (a Usenet download, say), and is `null` otherwise |
+| `POST` | `/api/bulk-import/{id}/cancel` | Cancel untouched work; up to two active files may finish and completed files/Queue rows are retained |
+| `GET` | `/api/bulk-imports` | List recent bulk imports |
+
+## Playlist Fetching
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, ListenBrainz) |
+| `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
+
+## Long-Form YouTube Splitting
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/longform/detect` | Probe a single YouTube video for split eligibility (over the length threshold, and whether chapters/a cue sheet were found). No download |
+| `POST` | `/api/longform/split` | Confirm a split: download the video once, then cut and tag each segment (`{url, video_title, album_artist, segments: [{start_seconds, end_seconds, title, artist?}]}`) |
+| `GET` | `/api/longform/{split_id}/status` | Poll a split's progress |
+| `POST` | `/api/longform/{split_id}/cancel` | Ask an in-progress split to stop before its next segment |
+
+## Statistics and Reporting
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/stats` | Get statistics (download counts, daily chart, top artists, search analytics) |
+| `DELETE` | `/api/stats?confirm=true` | Reset stats history (admin only; deletes completed/failed job history and search logs) |
+| `GET` | `/api/mismatches` | Get watched playlist track match mismatches, each with `copy` saying where the held-back copy is now: `trash`, `library`, or `null` once it is gone (admin only) |
+| `DELETE` | `/api/mismatches` | Clear the mismatch log (admin only) |
+| `GET` | `/api/mismatches/{id}/stream` | Stream the held-back copy from its owner's Trash or library, for a listen before deciding (admin only) |
+| `POST` | `/api/mismatches/{id}/restore` | Keep that copy: restore it from the Trash if it was binned, complete the job, and mark the watched track downloaded (admin only) |
+| `POST` | `/api/mismatches/{id}/retry` | Bin a copy still in the library, then retry for another with the name check on, as the job's owner (admin only) |
+| `POST` | `/api/blacklist` | Report a bad track / block an uploader (admin only) |
+| `GET` | `/api/blacklist` | List all blacklist entries (admin only) |
+| `DELETE` | `/api/blacklist/{id}` | Remove a blacklist entry (admin only) |
+
+## Watched Playlists
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/watched-playlists` | List all watched playlists |
+| `POST` | `/api/watched-playlists` | Add a playlist to watch |
+| `GET` | `/api/watched-playlists/schedule` | Get scheduler enablement and maximum sweep interval |
+| `GET` | `/api/watched-playlists/orphans` | Find unclaimed audio left in watched-playlist folders |
+| `POST` | `/api/watched-playlists/orphans/move` | Move selected orphaned files into the normal Singles layout |
+| `GET` | `/api/watched-playlists/{id}` | Get watched playlist details |
+| `PUT` | `/api/watched-playlists/{id}` | Update watched playlist settings |
+| `DELETE` | `/api/watched-playlists/{id}` | Remove a watched playlist and atomically cancel its active refresh/import; up to two active files may finish, untouched jobs are cancelled, and Queue history remains |
+| `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks |
+| `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download |
+| `GET` | `/api/watched-playlists/{id}/tracks` | List all tracks with per-track status |
+| `DELETE` | `/api/watched-playlists/{id}/tracks/{track_hash}/file` | Move a watched track's file to trash and mark it missing, independently of disposable Queue history |
+| `GET` | `/api/watched-playlists/{id}/track-candidates` | Search top candidate matches for a missing watched-playlist track (`?artist=...&title=...&limit=4`) |
+| `POST` | `/api/watched-playlists/{id}/queue-track-candidate` | Queue a specific watched-playlist candidate (`{artist, title, video_id, source, source_url?, slskd_username?, slskd_filename?}`) |
+| `POST` | `/api/watched-playlists/{id}/retry-track` | Retry a specific missing track with the automatic watched-playlist search (`{artist, title}`) |
+| `POST` | `/api/watched-playlists/{id}/tracks/{track_hash}/match` | Use a file already in the library for a missing watched track (`{path}`, absolute); rebuilds the M3U |
+| `POST` | `/api/watched-playlists/check-all` | Check all watched playlists |
+| `POST` | `/api/watched-playlists/tag-all-playlists-comment` | Backfill watched-playlist Comment tags across existing files |
+
+## M3U Files
+
+Paths are relative to the music folder, for example `Playlists/Road Trip.m3u`. Not available to peons.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/m3u` | List playlist files with entry count, missing count, `watched` flag and `mtime_ns` |
+| `POST` | `/api/m3u` | Create an empty playlist (`{name}`), or copy one (`{name, copy_from, mtime_ns?, entries?}`) |
+| `GET` | `/api/m3u/file?path=...` | One playlist's entries: `index`, resolved `path`, `state` (`ok`, `missing`, `external`), and tags from the library index |
+| `PUT` | `/api/m3u/file` | Save (`{path, mtime_ns, entries}`), where each entry is `{index}` to keep an existing line or `{file}` to add a library file. 409 if the file changed since `mtime_ns`, 403 for a watched playlist's M3U |
+| `DELETE` | `/api/m3u/file?path=...` | Move the M3U to Trash; the audio stays put |
+| `GET` | `/api/library/search?q=...` | Library files whose artist, title, album or path contain every word (`limit` up to 100); `index_ready` is false until the library index has finished its first scan |
+
+## Watched Artists
+
+Which releases a follow picks up is explained in [Watched Artists](watched-artists.md#what-following-includes).
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/watched-artists/search` | Search MusicBrainz for an artist (`?q=Artist+Name`); returns up to 5 candidates |
+| `GET` | `/api/watched-artists` | List all watched artists with track counts |
+| `POST` | `/api/watched-artists` | Add an artist to watch (`{mbid, name, from_date, refresh_interval_hours, convert_audio, watch_singles, auto_add_albums}`); `watch_singles` defaults to `true` |
+| `PUT` | `/api/watched-artists/{id}` | Update artist settings (`enabled`, `refresh_interval_hours`, `convert_audio`, `from_date`, `watch_singles`, `auto_add_albums`) |
+| `GET` | `/api/watched-artists/{id}/albums` | List known albums for a followed artist with historical status plus current `display_status`, import state, actual audio count, and expected track count |
+| `DELETE` | `/api/watched-artists/{id}` | Stop watching an artist (downloaded tracks kept) |
+| `POST` | `/api/watched-artists/{id}/refresh` | Manually trigger a singles check for one artist |
+| `GET` | `/api/watched-artists/{id}/tracks` | List all tracked singles with per-track status |
+| `GET` | `/api/watched-artists/{id}/missing` | List singles with no successful download |
+| `POST` | `/api/watched-artists/{id}/retry-track` | Retry a specific missing single (`{artist, title}`) |
+| `POST` | `/api/watched-artists/{id}/retry-all-missing` | Queue all missing singles as a bulk import |
+| `POST` | `/api/watched-artists/check-all` | Check all watched artists |
+
+## Track Upgrades
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/upgrades/candidates` | List library files below the configured quality tier |
+| `POST` | `/api/upgrades/candidates/{id}/search` | Find replacement candidates for one file |
+| `POST` | `/api/upgrades/candidates/{id}/dismiss` | Dismiss one upgrade candidate |
+| `POST` | `/api/upgrades/candidates/{id}/upgrade` | Download, verify and swap one proposed replacement synchronously; original goes to quarantine |
+| `POST` | `/api/upgrades/upgrade-all` | Start a background run of eligible upgrade proposals |
+| `POST` | `/api/upgrades/rescan` | Run a fresh library quality scan (admin only; returns scan totals) |
+| `GET` | `/api/upgrades/upgrade-all/status` | Progress of the current user's background Upgrade All run |
+| `GET` | `/api/upgrades/quarantine` | List replaced originals; admins also see untracked quarantine files |
+| `POST` | `/api/upgrades/quarantine/{entry_id}/restore` | Restore an original and quarantine its replacement |
+| `DELETE` | `/api/upgrades/quarantine/{entry_id}` | Permanently delete one quarantined original; no undo |
+| `DELETE` | `/api/upgrades/quarantine/orphaned` | Permanently delete an untracked quarantine file (`?filename=...`, admin only) |
+
+## Audio Provenance Audit
+
+These endpoints are unavailable to peon accounts. All filters are optional:
+`classification`, `container`, `codec`, `source`, `effective_quality`, and
+`lossless_only=stored|recorded`.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/audio-audit` | Get the current complete snapshot, summary/filter options, and any running scan's progress |
+| `POST` | `/api/audio-audit/scans` | Start a full configured-library read-only audit |
+| `GET` | `/api/audio-audit/files` | List evidence rows (`?page=1&per_page=25` plus optional filters) |
+| `GET` | `/api/audio-audit/export` | Download the filtered dry-run report (`?format=csv|json`) |
+
+## Album Downloads
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/albums/search-artist` | Search MusicBrainz for an artist by name (`?q=Artist+Name`) |
+| `GET` | `/api/albums/artist/{mbid}/albums` | Fetch studio albums for a MusicBrainz artist MBID |
+| `GET` | `/api/albums/release/{release_mbid}/tracks` | Fetch tracklist for a MusicBrainz release |
+| `GET` | `/api/albums/release-group/{release_group_mbid}/tracks` | Resolve a representative pressing and return its `release_mbid` plus tracklist |
+| `POST` | `/api/albums/release/{release_mbid}/match-track` | Match a candidate song to a specific album track |
+| `GET` | `/api/albums/release/{release_mbid}/missing` | Check which tracks are already on disk; returns the actual `album_dir`, stored `release_mbid`, and tracks with disc/track context |
+| `POST` | `/api/albums/repair-track` | Prepare replacement (`{artist, album_title, release_mbid, track_index, album_dir?, track_title?, disc_number?, track_number?, trash_existing?}`). `track_index` is zero-based in the flattened release tracklist. Moving a present copy to Trash requires `trash_existing: true`. Returns validated `selection`, `context` and `trashed`; pass `selection` as `album_repair` to `/api/download` |
+| `GET` | `/api/albums/dirs` | List artist folders under the Albums directory |
+| `GET` | `/api/albums/dirs/{artist}` | List album folders within an artist directory |
+| `GET` | `/api/albums/dirs/{artist}/{album}/info` | Read `.albuminfo` sidecar and return MB tracklist |
+| `POST` | `/api/albums/resolve-url` | Resolve a MusicBrainz release or release-group URL to artist/title/MBID for the album pipeline |
+| `GET` | `/api/albums/search-release` | Search MusicBrainz for an album by name (`?q=Album+Name`, optional `&artist=`). No artist required, so soundtracks and various-artists releases work. `release_mbid` comes back null; resolve the chosen one below |
+| `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
+| `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal or Monochrome album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
+| `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing |
+
+## Trash Bin
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/trash` | List files in the caller's trash bin (with sizes and modification times) |
+| `GET` | `/api/trash/stream` | Stream a trashed audio file for in-browser playback (`?path=relative/path.flac`) |
+| `POST` | `/api/trash/restore` | Restore a file from trash to its original library location (`?path=relative/path.flac`); `409` if something already sits there |
+| `DELETE` | `/api/trash` | Permanently empty the caller's trash bin; available to every account |
+| `DELETE` | `/api/trash/file` | Permanently delete a single file from trash (`?path=relative/path.flac`) |

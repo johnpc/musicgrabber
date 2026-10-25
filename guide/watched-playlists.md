@@ -1,0 +1,221 @@
+# Watched Playlists
+
+Point MusicGrabber at a playlist on Spotify, YouTube (Mixes included), Apple Music,
+Amazon Music, SoundCloud, Tidal, Beatport, Monochrome or ListenBrainz, and it checks
+for new tracks on a schedule and downloads them as they appear. Set it once, and new
+additions turn up in your library without any further help from you.
+
+## Adding a watched playlist
+
+1. Open the **Watched** tab
+2. Paste a playlist URL, or a bare ListenBrainz username
+3. Choose its options:
+   - **Sync mode:** Append or Mirror (see [below](#append-or-mirror))
+   - **Check interval:** 30 minutes, hourly, 6 or 12 hours, daily, weekly, or monthly
+   - **Generate M3U:** write a `.m3u` file and keep it current
+   - **Keep source / Convert to:** keep the original audio, or use your configured output format
+   - **Folder:** the standard Playlists directory, or a custom subfolder under your music root
+   - **Sources and preferred source:** which sources it may use, and which wins a tie
+   - **Re-download missing files:** inherit the global setting, or override it for this playlist
+4. Click **Add**
+
+What each option does once the playlist is running:
+
+- **Limit allowed sources**, useful when a SoundCloud set must stay on SoundCloud. The selection remains strict during automatic fallback and manual job retry; if every selected source is disabled or unavailable, the track fails instead of wandering off to another provider
+- **Preferred source** is a same-quality tie-breaker. It never moves a lossy result ahead of an allowed, confident lossless candidate; if lossless sources are disabled or excluded, acquisition naturally starts at the best remaining lossy tier
+- **Missing-file policy:** inherit the global **Re-download Missing Files** setting, re-download vanished files, or leave previously downloaded tracks alone after an external organiser moves them
+
+Private Spotify playlists need your Spotify cookies, and private Apple Music library
+playlists your user token; see [Bulk Import](bulk-import.md#spotify-private-playlists-and-personal-library).
+
+## Append or Mirror
+
+**Append** (the default): new tracks are downloaded and added to the M3U. Tracks
+removed from the upstream playlist stay in your library and in the M3U, so it grows
+over time. Use this to keep everything that was ever on the playlist.
+
+**Mirror:** the M3U follows the upstream playlist's current state. A track removed
+upstream drops out of the M3U on the next rebuild, and comes back if it reappears.
+The audio file itself is never deleted, only its M3U entry. Audio left behind this
+way can be swept into Singles; see [Playlist housekeeping](#playlist-housekeeping).
+
+## How checking works
+
+1. Add a playlist URL in the "Watched" tab
+2. MusicGrabber fetches the current tracklist and stores a fingerprint of each track
+3. A built-in scheduler checks each playlist at its selected interval
+4. New tracks are queued for download, searching only the selected sources for the best quality available
+5. If "Generate M3U" is enabled, a `.m3u` file is created and updated on every refresh as new tracks are downloaded
+
+Each card shows live refresh state and stage: starting, fetching, diffing,
+reconciling history, queueing, finalising, rebuilding the M3U, and done.
+
+Automatic Bulk, Watch, Artist, and Album tracks use a persistent acquisition ledger.
+Each owning refresh opens one bounded cycle through the currently healthy allowed
+sources, tries confident lossless candidates before lossy ones, and records every
+source attempt with its time and error. If the complete cycle fails, the next
+scheduled refresh may open a fresh cycle in case availability has changed. The
+earlier Queue rows and attempt history remain in place. Manual single-track result
+selections are different by design: MusicGrabber honours the chosen service and does
+not silently swap it for another one; Soulseek may try another peer for the same
+recording before admitting defeat.
+
+### Already in your library
+
+Artist guest lists are not required to agree word-for-word across Spotify,
+Navidrome, Lidarr, and the file on disk. MusicGrabber tries the complete credit
+first, then falls back to the primary artist when a service has written
+`Primary Artist, Guest` or `Primary Artist feat. Guest`. If a manual Search download
+discovers that the primary-artist copy already exists, the watched row is reconciled
+too: it leaves Missing, gains the reusable path where available, and joins the next
+M3U rebuild. The guest artist has not been erased from history; the databases have
+merely stopped arguing over the seating plan.
+
+Filename matching is only the fast path. When that misses, MusicGrabber queries the
+persistent Artist and Title index for audio beneath `music_dir`, excluding trash and
+system folders. External renames, moves and retags become visible at the next daily
+reconciliation (`LIBRARY_INDEX_RECONCILE_HOURS`). Until then, a renamed file may
+escape the tag check. MusicGrabber's own file changes update the index immediately,
+so a download, trashing, restore, upgrade swap or Queue retag is reflected at once
+rather than at the next pass. If no usable completed index exists, the background
+fallback retains its five-minute cache and refresh-on-missing-path behaviour, but
+declines to start its own walk while the index's own first reconciliation is already
+running for that root, so the two never end up racing each other over the same disk.
+See [Library Index and Scans](library-index.md).
+
+With missing-file re-downloads disabled, playlist and watched-artist cards show how
+many previously downloaded tracks are no longer findable. Append playlists include
+their retained historical tracks in that count, not just the tracks still present
+upstream; those departed tracks remain historical and are never re-queued
+automatically. Unresolved tracks that have left an Append playlist are rechecked
+against your library no more often than `WATCHED_HISTORY_RECHECK_HOURS` (default 24).
+
+### The schedule
+
+The scheduler runs automatically inside the container. Control it with:
+
+```yaml
+environment:
+  - WATCHED_PLAYLIST_CHECK_HOURS=24  # Maximum sweep interval (default)
+  # Shorter per-playlist/per-artist deadlines wake sooner; 0 disables automation
+```
+
+Each playlist and watched artist has its own interval. The scheduler sleeps until
+the earliest enabled item is due, without exceeding the global sweep interval above.
+Adding, resuming, or changing an interval wakes it immediately to recalculate; there
+is no restart ritual and no need to leave a sacrificial playlist by the router.
+
+A refresh stuck in `running` for longer than `WATCHED_REFRESH_STALE_SECONDS`
+(default 1800) is failed automatically, so a crashed refresh cannot block a playlist
+for ever.
+
+### Checking now
+
+Click **Check All Now** in the UI, or **Refresh** on an individual playlist, to check
+immediately regardless of the interval. For external automation, the same is
+available over the API (add authentication if your install needs it; see
+[API Reference](api.md)):
+
+```bash
+curl -X POST http://localhost:38274/api/watched-playlists/check-all
+curl -X POST http://localhost:38274/api/watched-playlists/{id}/refresh
+```
+
+## Missing tracks
+
+Each card shows the total, downloaded and missing counts. **Missing** lists the
+tracks that never made it, with:
+
+- **Retry**, which searches again automatically
+- **Search**, which shows candidate results to pick from by hand
+- **From Library**, which matches a missing track to a file already in your library. The chosen file is recorded as the track's file, exactly as a download would be, so it joins the M3U and later refreshes leave it alone. If its tags disagree with the playlist you are asked to confirm, not refused
+
+**Tracks** shows the full list, with each track's status.
+
+A download whose artist or title disagrees with what the playlist asked for goes to
+the Trash rather than into the playlist, so you can listen before deciding; see
+[Watch Mismatches](queue.md#watch-mismatches).
+
+## ListenBrainz weekly playlists
+
+ListenBrainz "Created for You" playlists (Weekly Jams, Weekly Exploration) are
+reissued under a fresh UUID every Monday. Add one by URL, or add your bare
+ListenBrainz username to set up every "Created for You" playlist at once, each as
+its own watched playlist; added by username, they default to Mirror and a weekly
+check. MusicGrabber follows the weekly reissue across automatically, re-querying
+ListenBrainz when a playlist goes stale or its URL starts 404ing.
+
+The playlist's name carries the week (`Weekly Jams for you, week of 2026-09-21`), so
+its folder and M3U are dated and each week gets its own file. Set such a playlist to
+**Mirror** sync and each week's M3U holds that week's tracks, with previous weeks'
+M3Us left intact beside it; on **Append** the newest file accumulates every track
+since you started watching. Audio is never deleted either way, and a track carried
+over from an earlier week is played from where it already lives rather than
+downloaded twice.
+
+## M3U files
+
+With **Generate M3U** on, the playlist's `.m3u` is updated as each track finishes,
+rather than when the whole refresh is done, and rebuilt after every refresh. Entries
+are written relative to the M3U, including tracks reused from elsewhere in your
+library or filed into Albums, so the playlist works wherever the library is mounted.
+Navidrome's real-path mode helps MusicGrabber find a file Navidrome already has; see
+[Navidrome](integrations.md#navidrome).
+
+### Editing M3U files
+
+**Watched → M3U Files** lists every `.m3u` in your Playlists folder (any depth), or
+at the top of Singles if no Playlists folder is set, which is where MusicGrabber
+files playlists itself. Each shows its track count and how many entries point at a
+file that is not there. Admins and normal users only; peons do not see it.
+
+Open one to:
+
+- **Reorder** by dragging the handle (touch works), or with the up and down buttons
+- **Remove** tracks, or **Remove Missing** to drop every entry whose file has gone. Entries pointing outside your music folder, which is how Navidrome and Lidarr write paths, are marked "not checked" and left alone, since MusicGrabber cannot see them to judge
+- **Add Tracks** from your library, searched by artist, title, album or folder through the [library index](library-index.md). New entries are written relative to the M3U, the same way downloads write them
+- **Delete Playlist**, which moves the M3U to Trash (restorable from Queue) and never touches the audio
+
+**New Playlist** creates an empty one in the Playlists folder (or Singles). Saving
+writes a temporary file and renames it over the original, and entries you did not
+touch go back exactly as they were, `#EXTINF` lines and odd character sets included.
+If something else changed the file while you were editing, usually a download
+appending a track, the save is refused; reopen it and redo the edit.
+
+M3Us that a watched playlist with **Generate M3U** switched on writes are rebuilt
+from the database on every refresh, so they open **read-only**. **Save as Copy**
+makes an editable copy beside the original. To stop MusicGrabber writing the
+original at all, switch off Generate M3U on the watched playlist. Album-local M3Us
+and `.m3u8` files are not listed.
+
+## Playlist housekeeping
+
+- **Orphaned audio:** find audio left behind by Mirror-mode removals and move it safely into Singles
+- **Comment tags:** optionally stamp watched-playlist names into each track's Comment tag (`PLAYLIST_COMMENT_TAGGING`), for macOS Music smart playlists. To tag files you already have, call `POST /api/watched-playlists/tag-all-playlists-comment`
+
+## Removing a watched playlist
+
+Removing one cancels its refresh and any untouched import work; up to two active
+downloads may finish. The audio and the Queue history stay.
+
+## From a script
+
+These are request sketches; add authentication when your install needs it. The API
+uses `refresh_interval_hours` and `make_m3u`:
+
+```http
+POST /api/watched-playlists
+{
+  "url": "https://open.spotify.com/playlist/...",
+  "sync_mode": "append",
+  "refresh_interval_hours": 24,
+  "make_m3u": true,
+  "convert_audio": false
+}
+
+GET  /api/watched-playlists/{id}/missing
+POST /api/watched-playlists/{id}/retry-track
+{"artist": "ABBA", "title": "Dancing Queen"}
+```
+
+The full list is in [API Reference](api.md#watched-playlists).

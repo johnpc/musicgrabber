@@ -1,0 +1,157 @@
+# Search and Download
+
+Open **Tracks**, type an artist and title, tap a result, and it downloads. That is
+still the heart of MusicGrabber; the rest of this page is what happens in between.
+`Artist - Title` gives matching a clearer target than a title on its own.
+
+## Using the Tracks tab
+
+1. **Search:** type a song and press Enter. Every enabled source is searched in parallel, and results arrive as each one answers
+2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings → Downloads if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews
+3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, FreeMp3Cloud, and JioSaavn declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
+4. **Download:** tap or click a result. It shows "Processing..." immediately, then "Added to queue", and the job appears in the [Queue](queue.md)
+5. **Send it to a playlist:** pick any watched playlist or existing `.m3u` file from the selector below the search bar, and downloads land there instead of Singles; see [File Organisation](file-organisation.md#playlists-and-m3us)
+
+The single-song search collapses when you leave Tracks, keeping the other
+workspaces focused on their own jobs.
+
+## The sources
+
+| Badge | Source | What it supplies | On by default |
+|-------|--------|------------------|---------------|
+| YT | YouTube | Lossy web audio through yt-dlp | Yes |
+| SC | SoundCloud | Lossy web audio through yt-dlp | Yes |
+| ZV | zvu4no | MP3; bitrate depends on the file | Yes |
+| FMC | FreeMp3Cloud | MP3, with a declared bitrate where available | Yes |
+| JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
+| MONO | Monochrome | 16-bit/44.1 kHz FLAC | Yes |
+| SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
+| NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
+| TOR | Torrents | Whole albums through qBittorrent; never in the track search | No |
+
+Switch them on and off in **Settings, Downloads, Search Sources**. Prowlarr and
+Torrents never take part in this search: they fetch whole albums, and Usenet is
+also the last resort for a song that every other source has failed on in a bulk
+import, a watched playlist or an album; see [Usenet and Torrents](usenet-and-torrents.md).
+
+Each source is self-contained: one that breaks outright, or fails to load at all,
+drops out of play and the rest carry on searching and downloading.
+
+### Monochrome
+
+Monochrome searches Deezer metadata, keeps only results Monochrome's own tracks API
+actually stocks (matched by ISRC), and downloads the FLAC from it, with a Deezer
+ISRC rescue as the fallback. No account or API key is required.
+
+In more detail: MusicGrabber searches Deezer and uses the ISRC to pin down the exact
+recording. Downloads go through Monochrome's own tracks API, the same one its web
+player uses: a plain HTTP catalogue with no account, token or browser involved.
+MusicGrabber searches it by artist and title, keeps only the result carrying exactly
+the right ISRC, and downloads the FLAC directly. The same check runs at search
+time, so Monochrome only offers what it can actually deliver; if the tracks API
+cannot be reached, results are still shown but marked unverified. When Deezer comes
+back light, unconvincing or empty, the tracks API is searched directly to top it up,
+and if Deezer is down altogether, the tracks API is searched instead. At download
+time, a miss gets an ISRC rescue through Deezer and a second try with the corrected
+ISRC. The source health check searches the tracks API and then pulls the first
+megabyte of a real FLAC, so Monochrome is parked when its audio stalls or breaks
+off, even while its search still answers.
+
+Monochrome downloads are 16-bit/44.1kHz FLAC. The tracks API ignores requests for
+anything higher, so 24-bit hi-res is not on offer from this source.
+
+Monochrome has changed domain and playback route several times. MusicGrabber reads
+the tracks API's address from Monochrome's web client (following the redirect a
+retired domain leaves behind) and re-checks every six hours, so a move should be
+picked up on its own. If it is not, the Settings test says so, and
+`MONOCHROME_TRACKS_API_URL` pins the new address by hand.
+
+You can turn it off in Settings, Search Sources, or use:
+
+```yaml
+environment:
+  - SOURCE_MONOCHROME_ENABLED=false
+```
+
+Monochrome results without an ISRC are ignored, because the playback services
+cannot resolve them and pretending otherwise just wastes everyone's afternoon.
+
+### JioSaavn
+
+India's biggest streaming service, asked directly, with no account, token or proxy.
+Most tracks are 320 kbps AAC (saved as `.m4a`), a few only 160, and results say
+which before you download. Superb for Bollywood, Punjabi and other Indian music, and
+decent for Western music too. JioSaavn filters search by country, so MusicGrabber's
+searches present an Indian address to see the full catalogue; downloads come
+straight off its CDN, which does not filter. If JioSaavn stops honouring that, the
+source's health check goes red.
+
+## Ranking
+
+Results are relevance-ranked and include source badges and score explanations,
+plus a separate audio-quality tier where the provider declares one. Ranking is the
+right song first and quality second: the right title by the wrong artist (a cover,
+a tribute, or a namesake such as "Nirvana (UK)"), a named mix, or a medley is pushed
+below the real recording however lossless it is, unless your search asks for that
+version. Official uploads, artist and title agreement, and a plausible duration help
+a result; fan channels, altered audio and unwanted variants count against it.
+
+For "Artist - Title" queries, MusicBrainz's expected duration is used as a scoring
+signal at search time, so a 1:41 DJ edit won't outrank the 3:31 original. Sources
+that answer before MusicBrainz does are rescored when it lands, and the live list
+re-sorts once.
+
+Soulseek results also show the peer's current queue depth and use it as a bounded
+ranking penalty, so an idle peer wins an otherwise equal contest without a busy peer
+disappearing altogether.
+
+The quality filter uses one scale for every source: undeclared, lossy 128, 192,
+256 and 320, then lossless. Undeclared means the provider did not say, not that the
+result is poor; the bytes are checked after download either way.
+
+## Live progress and source health
+
+Results stream in as each source answers, with live status for completed, slow,
+parked, or unavailable sources. One multi-source search waits at most
+`SEARCH_ALL_DEADLINE` seconds (default 30) before leaving slow sources behind, and
+each provider admits `SEARCH_CONCURRENCY` searches at a time (default 1).
+
+Repeated timeouts automatically bench an unhealthy source until a background probe
+clears it, and a failed download re-checks its source before benching it, so one
+missing track never parks a whole provider. yt-dlp searches and metadata lookups
+share a bounded retry policy for throttling, timeouts, gateway failures, and reduced
+format manifests, while genuinely private or deleted media fails immediately.
+
+## What happens after you tap
+
+The source that owns the result does the downloading, through one of three
+pipelines: yt-dlp for YouTube and SoundCloud, slskd for Soulseek, and a direct
+download for the rest. Before any bytes move, MusicGrabber checks the library (and
+Navidrome or Lidarr, if configured) for a copy you already have. After they arrive,
+the file is checked, identified, optionally converted, tagged, given cover art and
+lyrics, and filed, all in a private staging folder, so the library only ever sees
+the finished article. Media servers are told to rescan. The details are in
+[Audio Quality and Metadata](audio-quality-and-metadata.md) and
+[File Organisation](file-organisation.md).
+
+A result you pick by hand is honoured: MusicGrabber downloads from the service you
+chose rather than quietly swapping it for another, though Soulseek may try another
+peer for the same recording before admitting defeat. Choosing a live version, remix
+or edit is allowed to disagree with MusicBrainz, but MusicGrabber remembers the
+duration shown on that exact result and rejects downloaded bytes that are
+substantially shorter. A valid 30-second CDN preview can no longer dress up as the
+four-minute track you clicked.
+
+If a download fails, the Queue offers retries and other candidates; see
+[Queue and Stats](queue.md). Replacing one wrong track on an album has its own
+route that keeps the album intact; see
+[Repairing an album track](albums.md#repairing-an-album-track).
+
+## Similar artists
+
+Hover any result and click **Similar** to explore related artists, via Deezer first
+(no account, no key) and ListenBrainz Labs for the ones Deezer has never heard of.
+Artists already in your library are dropped, since a recommendation you own is not a
+recommendation. Download the lot in one go with "Download All", optionally saved as
+a playlist. For recommendations drawn from what you actually listen to, see
+[Find New Artists](watched-artists.md#find-new-artists).
