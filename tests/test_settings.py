@@ -437,6 +437,60 @@ def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
         _drain(migration_pool)
 
 
+def _settings_db(monkeypatch, global_rows=(), user_rows=()):
+    """core.settings reading an in-memory database holding just these rows."""
+    from contextlib import contextmanager
+    from core import settings
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute("CREATE TABLE user_settings (user_id TEXT, key TEXT, value TEXT)")
+    conn.executemany("INSERT INTO settings VALUES (?, ?)", global_rows)
+    conn.executemany("INSERT INTO user_settings VALUES (?, ?, ?)", user_rows)
+
+    @contextmanager
+    def fake_db_conn():
+        yield conn
+
+    monkeypatch.setattr(settings, "db_conn", fake_db_conn)
+
+
+def test_an_empty_per_user_value_falls_back_to_the_global_one(monkeypatch):
+    """Clearing a field once hid the shared Lidarr URL from that account for good."""
+    from core.settings import get_setting
+
+    monkeypatch.delenv("LIDARR_URL", raising=False)
+    _settings_db(monkeypatch, [("lidarr_url", "http://lidarr:8686")], [("u1", "lidarr_url", "")])
+
+    assert get_setting("lidarr_url", "", user_id="u1") == "http://lidarr:8686"
+
+
+def test_a_per_user_value_still_beats_the_global_one(monkeypatch):
+    from core.settings import get_setting
+
+    monkeypatch.delenv("LIDARR_URL", raising=False)
+    _settings_db(monkeypatch, [("lidarr_url", "http://lidarr:8686")], [("u1", "lidarr_url", "http://mine:8686")])
+
+    assert get_setting("lidarr_url", "", user_id="u1") == "http://mine:8686"
+
+
+def test_empty_stays_empty_where_it_is_a_choice_or_private(monkeypatch):
+    """No Playlists folder and no Music import are choices; notifications never inherit."""
+    from core.settings import get_setting
+
+    for env in ("PLAYLISTS_SUBDIR", "AUTO_IMPORT_DIR", "APPRISE_URL"):
+        monkeypatch.delenv(env, raising=False)
+    _settings_db(
+        monkeypatch,
+        [("playlists_subdir", "Playlists"), ("auto_import_dir", "/import"), ("apprise_url", "ntfy://admin")],
+        [("u1", "playlists_subdir", ""), ("u1", "auto_import_dir", ""), ("u1", "apprise_url", "")],
+    )
+
+    assert get_setting("playlists_subdir", "", user_id="u1") == ""
+    assert get_setting("auto_import_dir", "", user_id="u1") == ""
+    assert get_setting("apprise_url", "", user_id="u1") == ""
+
+
 def test_legacy_env_var_still_drives_the_renamed_setting(tmp_path, monkeypatch):
     """A compose file written for v3 must not silently stop converting."""
     from core.settings import _is_env_override

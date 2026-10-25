@@ -32,7 +32,9 @@ def get_setting(key: str, default: str = "", user_id: str | None = None) -> str:
 
     Lookup order:
     1. Environment variable (always wins)
-    2. user_settings table (if user_id provided and key is a user-scoped setting)
+    2. user_settings table (if user_id provided and key is a user-scoped setting).
+       An empty value there means "use the shared one", except for private keys
+       and the few where empty is itself a choice (USER_EMPTY_MEANS_OFF)
     3. Global settings table
     4. Schema default / provided default
     """
@@ -58,7 +60,12 @@ def get_setting(key: str, default: str = "", user_id: str | None = None) -> str:
                     "SELECT value FROM user_settings WHERE user_id = ? AND key = ?",
                     (user_id, key)
                 ).fetchone()
-            if row and row[0] is not None:
+            # Clearing a field stores an empty value rather than removing the row,
+            # which used to hide the global one for good: an account with a blank
+            # Lidarr URL never asked Lidarr anything, while the URL sat right there.
+            if row and row[0] is not None and (
+                row[0] != "" or key in USER_PRIVATE_KEYS or key in USER_EMPTY_MEANS_OFF
+            ):
                 return row[0]
         except Exception:
             pass
@@ -176,6 +183,11 @@ USER_PRIVATE_KEYS = {
     "spotify_cookies", "spotify_cookies_expired",
     "apple_music_user_token",
 }
+
+# User-scoped keys where an empty value is a choice, not an absence: no separate
+# Playlists folder, no Music import. Every other non-private key falls back to
+# the global value when a user's own is empty.
+USER_EMPTY_MEANS_OFF = {"playlists_subdir", "auto_import_dir"}
 
 # Define all configurable settings with their types and defaults
 SETTINGS_SCHEMA = {

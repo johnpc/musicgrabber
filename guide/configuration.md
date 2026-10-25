@@ -41,9 +41,15 @@ use the global values. Each standard user can have their own:
 
 The music folder itself is shared; each user's subfolders sit inside it.
 Notifications and credentials are private: a user who has not set their own gets a
-blank, never the admin's. Media-server connections do inherit the global value,
-since it is one server and one library either way. An environment variable still
-beats everyone.
+blank, never the admin's. Everything else falls back to the global value whenever a
+user's own is empty, so clearing a field means "use the shared one". That suits the
+media-server connections in particular, since it is one server and one library
+either way. The exceptions are the Playlists folder and the Music import folder,
+where empty means "none". An environment variable still beats everyone.
+
+Once there is a second account, Save writes each person's own values, admins
+included. The global values are whatever was saved before then, in single-user
+mode, plus anything set by environment variable.
 
 ## The Settings tab
 

@@ -59,6 +59,7 @@ const RELEASE_NOTES = {
                     "There's a new button beside Save Settings. Press it and MusicGrabber checks every connection you've set up, your music folder and your notifications, all at once, and lists anything wrong at the top with a Go button that takes you to it.",
                     "It also spots settings that don't work together, like Prowlarr switched on with SABnzbd not set up, or qBittorrent set up while Torrents is switched off.",
                     "It never sends a test notification; the Test buttons beside each channel still do that. Saving settings now checks whatever you just changed, too.",
+                    "With more than one account, clearing a shared connection such as Lidarr in your own settings now goes back to the shared one, rather than quietly switching it off just for you.",
                 ]
             },
             {
