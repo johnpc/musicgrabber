@@ -63,6 +63,7 @@ const RELEASE_NOTES = {
                     "Soulseek album folders split into Disc 1 and Disc 2 now count as one album, and a folder missing one track is taken, with the missing one found elsewhere.",
                     "WavPack, APE, WAV and AIFF files are welcome now, from Soulseek, Usenet and torrents. They end up in the format you convert to, or as FLAC if you keep the original format.",
                     "Albums that come as one big file with a cue sheet are cut into their tracks now, instead of being passed over.",
+                    "The theme button now has a third setting, System, which goes light or dark when your computer or phone does. If you were on dark, one click gets you there.",
                 ]
             },
         ]

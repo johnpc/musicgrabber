@@ -72,7 +72,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 - **Release notes modal:** shows once after each update; also accessible from the Settings tab
 - **Update notice:** when a newer release is out, a banner above the search box says so, with a link to the changelog. It checks GitLab's public list of release tags, caches successful answers for 12 hours, and retries failed checks after an hour. It sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. The comparison uses the running version number, so a development build ahead of the latest release sees no banner; an older development build can still see one
 - **Preview:** hover a result for 2 seconds on desktop, or tap Preview on mobile
-- **Dark/light theme:** toggle in the header; preference saved per browser
+- **Dark/light theme:** follows your system's light or dark setting by default, changing with it; the header button cycles System, Light and Dark, and the choice is saved per browser
 - **Mobile-friendly UI:** designed for quick searches from your phone
 - **Settings tab:** configure all integrations via UI; no docker-compose editing required
 - **Multi-user support:** create user accounts with role-based access. Admins manage global settings; standard users get their own queue, watched playlists/artists, notifications, and credentials. Peon users get the stripped-back tabs and inherit global conversion/source settings, for when you want "download this song", not "reconfigure the mothership". Single-user installs work exactly as before with no configuration changes

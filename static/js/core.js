@@ -550,25 +550,45 @@
         }
 
         // =============================================================================
-        // Theme Toggle - Day and Night Modes
+        // Theme Toggle - System, Day and Night Modes
         // =============================================================================
 
+        // 'system' follows the OS colour scheme, including when it changes mid-session.
+        // Dark comes after light so a dark user is one click from 'system'.
+        const THEME_ORDER = ['system', 'light', 'dark'];
+        const THEME_ICONS = { system: 'fa-circle-half-stroke', light: 'fa-sun', dark: 'fa-moon' };
+        const systemLightQuery = window.matchMedia?.('(prefers-color-scheme: light)');
+
         function getTheme() {
-            return localStorage.getItem('theme') || 'dark';
+            const theme = localStorage.getItem('theme');
+            return THEME_ORDER.includes(theme) ? theme : 'system';
+        }
+
+        function nextTheme(theme) {
+            return THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length];
         }
 
         function setTheme(theme) {
-            document.documentElement.setAttribute('data-theme', theme);
+            const shown = theme === 'system' ? (systemLightQuery?.matches ? 'light' : 'dark') : theme;
+            document.documentElement.setAttribute('data-theme', shown);
             localStorage.setItem('theme', theme);
             const btn = document.getElementById('themeToggle');
-            if (btn) btn.innerHTML = theme === 'dark' ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun"></i>';
+            if (btn) {
+                btn.innerHTML = `<i class="fa-solid ${THEME_ICONS[theme]}"></i>`;
+                const label = theme === 'system' ? `following your system (${shown})` : theme;
+                btn.title = `Theme: ${label}. Click for ${nextTheme(theme)}.`;
+            }
         }
 
         // Apply saved theme immediately
         setTheme(getTheme());
 
+        systemLightQuery?.addEventListener('change', () => {
+            if (getTheme() === 'system') setTheme('system');
+        });
+
         document.getElementById('themeToggle').addEventListener('click', () => {
-            setTheme(getTheme() === 'dark' ? 'light' : 'dark');
+            setTheme(nextTheme(getTheme()));
         });
 
         // =============================================================================
