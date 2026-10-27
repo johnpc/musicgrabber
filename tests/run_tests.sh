@@ -34,7 +34,8 @@ fi
 if [ ! -d "$VENV" ]; then
     echo "Creating venv..."
     python3 -m venv "$VENV"
-    "$VENV/bin/pip" install -q pytest requests
+    # pytest 9.2 cannot undo a monkeypatch on package_view.py's views; pinned until it can.
+    "$VENV/bin/pip" install -q "pytest~=9.0.3" requests
     # Project deps needed for unit tests that import the downloads / db / settings
     # modules directly (otherwise those tests silently skip).
     "$VENV/bin/pip" install -q httpx mutagen bcrypt fastapi pydantic apprise pyflakes
