@@ -53,6 +53,31 @@ def read_artist_title(file_path: Path) -> tuple[str | None, str | None]:
         return None, None
 
 
+def read_editable_tags(file_path: Path) -> dict:
+    """The album, album artist, year and track tags a file carries right now.
+
+    For the Queue's tag editor. The job row only remembers artist, title and
+    album, so the editor used to open with the rest blank, and a blank field is
+    saved as "leave it alone": correct a track's artist and the old album artist
+    stayed put, which is the one Plexamp files the album under.
+    """
+    tags = {"album": "", "album_artist": "", "year": "", "track_number": None, "track_total": None}
+    try:
+        import mutagen
+        audio = mutagen.File(str(file_path), easy=True)
+        if audio:
+            def first(key):
+                return str((audio.get(key) or [""])[0] or "").strip()
+            tags["album"] = first("album")
+            tags["album_artist"] = first("albumartist")
+            year = re.match(r"\d{4}", first("date"))
+            tags["year"] = year.group(0) if year else ""
+    except Exception:
+        pass
+    tags["track_number"], tags["track_total"] = read_existing_track_number(file_path)
+    return tags
+
+
 def _split_track_field(raw) -> tuple[object, object]:
     """Split a "2/14"-style track field into its number and total.
 

@@ -1026,3 +1026,36 @@ def test_split_track_field_handles_the_shapes_that_turn_up():
     assert metadata._split_track_field(" 3 / 12 ") == ("3", "12")
     assert metadata._split_track_field(None) == (None, None)
     assert metadata._split_track_field("") == (None, None)
+
+
+# ---------------------------------------------------------------------------
+# The tag editor opens with what the file carries. It used to open with album
+# artist, year and track numbers blank, and a blank is saved as "leave it", so
+# correcting the artist left the old album artist behind (Reddit, 2026-10-26).
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("suffix", [".flac", ".mp3", ".m4a", ".opus"])
+def test_the_tag_editor_reads_back_what_the_writer_wrote(tmp_path, suffix):
+    import subprocess
+    metadata = _import_metadata_or_skip()
+    path = tmp_path / f"t{suffix}"
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=0.1", str(path)],
+        check=True,
+    )
+    metadata.apply_metadata_to_file(
+        path, artist="Arijit Singh", title="Tum Hi Ho", album="Aashiqui 2",
+        album_artist="Mithoon", year="2013", track_number=3, track_total=11,
+    )
+    assert metadata.read_editable_tags(path) == {
+        "album": "Aashiqui 2", "album_artist": "Mithoon", "year": "2013",
+        "track_number": 3, "track_total": 11,
+    }
+
+
+def test_the_tag_editor_reads_an_untagged_file_as_blank(tmp_path):
+    metadata = _import_metadata_or_skip()
+    assert metadata.read_editable_tags(_flac_with(tmp_path)) == {
+        "album": "", "album_artist": "", "year": "", "track_number": None, "track_total": None,
+    }

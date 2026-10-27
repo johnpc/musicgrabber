@@ -4159,9 +4159,11 @@ h1 {
     margin: 0 0 var(--space-2-5);
     padding: var(--space-2) var(--space-2-5);
     border-radius: 8px;
-    border: 1px solid var(--warning-border, #d97706);
-    background: var(--warning-bg, #fef3c7);
-    color: var(--warning-text, #92400e);
+    /* Tinted like the other warnings, not pale yellow: --warning-bg and friends
+       were never defined, so dark mode got white button text on light-mode cream. */
+    border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    color: var(--text-primary);
     font-size: 12px;
 }
 
@@ -5760,13 +5762,13 @@ h1 {
 -------------------------------------------------------------------------- */
 
 .cookies-expired-banner {
-    background: var(--warning-bg, #fef3c7);
-    border: 1px solid var(--warning-border, #d97706);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
     border-radius: 6px;
     padding: var(--space-2-5) var(--space-3);
     margin-bottom: var(--space-3);
     font-size: 13px;
-    color: var(--warning-text, #92400e);
+    color: var(--text-primary);
 }
 
 /* --------------------------------------------------------------------------

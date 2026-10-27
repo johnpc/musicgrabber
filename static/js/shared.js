@@ -642,6 +642,35 @@
             resetTagEditorDraft();
             tagEditorOverlay.style.display = 'flex';
             setTimeout(() => tagEditorArtist.focus(), 0);
+            fillTagEditorFromFile(activeTagEditor.jobId);
+        }
+
+        // The job only remembers artist, title and album. The rest comes from the
+        // file, or the editor shows blanks that saving then quietly leaves alone.
+        async function fillTagEditorFromFile(jobId) {
+            let tags;
+            try {
+                const res = await apiFetch(`/api/jobs/${jobId}/tags`);
+                if (!res.ok) return;
+                tags = await res.json();
+            } catch (_) {
+                return;
+            }
+            if (!activeTagEditor || activeTagEditor.jobId !== jobId) return;
+            [
+                ['album', tagEditorAlbum],
+                ['album_artist', tagEditorAlbumArtist],
+                ['year', tagEditorYear],
+                ['track_number', tagEditorTrackNumber],
+                ['track_total', tagEditorTrackTotal],
+            ].forEach(([key, input]) => {
+                const value = tags[key] == null ? '' : String(tags[key]);
+                if (!value || activeTagEditor.original[key]) return;
+                activeTagEditor.original[key] = value;
+                // Typed into while the file was being read: the typing wins.
+                if (!input.value) input.value = value;
+            });
+            renderTagEditorPreview();
         }
 
         function closeTagEditor() {

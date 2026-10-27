@@ -30,7 +30,7 @@ from downloads.worker_slskd import process_slskd_download
 from downloads.worker_ytdlp import process_download
 from library import library_index
 from metadata.musicbrainz import guess_musicbrainz_tags
-from metadata.tags import apply_metadata_to_file
+from metadata.tags import apply_metadata_to_file, read_editable_tags
 from routes.common import _AUDIO_MIME_TYPES, _expose_conversion_intent, _user_scope, bin_library_file
 from search.engine import search_all
 import sources
@@ -854,6 +854,39 @@ def delete_job_file(job_id: str, http_request: Request):
         )
 
     return {"deleted": trashed_files, "job_id": job_id, "trashed": bool(trashed_files)}
+
+
+@router.get("/api/jobs/{job_id}/tags")
+def get_job_tags(job_id: str, http_request: Request):
+    """The file's own album, album artist, year and track tags, for the tag editor.
+
+    The same file PATCH below would write: the recorded path, then where a
+    watched playlist or artist last found it.
+    """
+    user_id = http_request.state.user_id
+    is_admin = http_request.state.is_admin
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        _scope_frag, _scope_params = _user_scope(user_id, is_admin)
+        row = conn.execute(
+            f"SELECT final_path, file_deleted FROM jobs WHERE id = ? AND {_scope_frag}",
+            (job_id, *_scope_params)
+        ).fetchone()
+        resolved = conn.execute(
+            """SELECT resolved_path FROM watched_playlist_tracks WHERE job_id = ? AND resolved_path IS NOT NULL
+               UNION ALL
+               SELECT resolved_path FROM watched_artist_tracks WHERE job_id = ? AND resolved_path IS NOT NULL""",
+            (job_id, job_id)
+        ).fetchall()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not row["file_deleted"]:
+        for recorded in (row["final_path"], *(r["resolved_path"] for r in resolved)):
+            file_path = authoritative_audio_file(recorded, user_id)
+            if file_path is not None and file_path.exists():
+                return read_editable_tags(file_path)
+    raise HTTPException(status_code=404, detail="The file MusicGrabber downloaded is no longer where it left it")
 
 
 @router.patch("/api/jobs/{job_id}/tags")
