@@ -77,6 +77,7 @@ const RELEASE_NOTES = {
                     "Edit Tags in the Queue now opens with the track's album artist, year and track numbers already filled in, instead of blank boxes. Change the artist and you can see, and fix, the album artist Plexamp files it under.",
                     "\"Not this one\" in Bulk Import, and the Spotify cookies warning, can be read in dark mode again.",
                     "Soulseek searches for rarer songs now come back with what they found, and sooner. They used to be thrown away if the last answers were still trickling in.",
+                    "Test Prowlarr now tells you if Prowlarr is set to send downloads to a client MusicGrabber can't follow, like NZBGet or Transmission. Only SABnzbd and qBittorrent work.",
                 ]
             },
         ]

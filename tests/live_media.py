@@ -76,9 +76,20 @@ def tidy_up(api, base_url, job_id, timeout=180):
     dupe check without downloading anything.
     """
     deadline = time.time() + timeout
+    job = {}
     while time.time() < deadline:
-        status = api.get(f"{base_url}/api/jobs/{job_id}", timeout=10).json().get("status")
-        if status in ("completed", "failed", "completed_with_errors"):
+        job = api.get(f"{base_url}/api/jobs/{job_id}", timeout=10).json()
+        if job.get("status") in ("completed", "failed", "completed_with_errors"):
             break
         time.sleep(3)
-    api.delete(f"{base_url}/api/jobs/{job_id}/file", timeout=10)
+    resp = api.delete(f"{base_url}/api/jobs/{job_id}/file", timeout=10)
+    # A download that completed and left nothing to bin has left its file
+    # somewhere the job does not know about. Say so here, rather than two tests
+    # later as a baffling "Already exists" (backlog, 2026-10-24).
+    # An "Already exists" job carries an error and may point at somebody else's file.
+    if (job.get("status") == "completed" and not job.get("error")
+            and resp.status_code == 200 and not resp.json().get("trashed")):
+        raise AssertionError(
+            f"Job {job_id} completed but its file was not where it recorded "
+            f"({job.get('final_path')}), so the test left a file in the library"
+        )

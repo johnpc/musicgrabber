@@ -38,9 +38,10 @@ somebody else's address. MusicGrabber reads `X-Forwarded-For` and
 > **Not tested here.** The nginx examples on this page were written from nginx's
 > documentation rather than a running proxy; reports welcome in a GitLab issue.
 
-nginx needs telling to pass those headers on, and to stop buffering: the Tracks
-search streams its results as each source answers, and nginx's default buffering
-holds the lot back until the slowest source has finished.
+nginx needs telling to pass those headers on. The Tracks search streams its results
+as each source answers, and asks nginx not to buffer them; `proxy_buffering off`
+makes sure of it on setups that buffer anyway, so results never arrive all at once
+behind the slowest source.
 
 ```nginx
 location / {

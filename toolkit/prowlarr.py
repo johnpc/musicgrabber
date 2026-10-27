@@ -132,35 +132,55 @@ def usenet_categories() -> list[str]:
     ]
 
 
-def check_connection(url: str, api_key: str) -> tuple[bool, str]:
-    """For the Settings test button: reachable, key right, and able to grab."""
+# The only clients MusicGrabber knows how to watch, by Prowlarr's implementation name.
+# Prowlarr will grab to NZBGet or Transmission perfectly happily, and the album then
+# waits for a job that never turns up in SABnzbd or qBittorrent.
+_WATCHED_CLIENTS = {"usenet": ("Sabnzbd", "SABnzbd"), "torrent": ("QBittorrent", "qBittorrent")}
+
+
+def check_connection(url: str, api_key: str) -> tuple[bool, str, bool]:
+    """For the Settings test button: reachable, key right, and able to grab.
+
+    Returns (usable, message, warning); warning when Prowlarr could send grabs to a
+    client MusicGrabber cannot watch.
+    """
     try:
         version = _request("GET", "/api/v1/system/status", url=url, api_key=api_key).json().get("version", "")
         clients = _request("GET", "/api/v1/downloadclient", url=url, api_key=api_key).json()
         indexers = _request("GET", "/api/v1/indexer", url=url, api_key=api_key).json()
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 401:
-            return False, "Prowlarr refused the API key."
-        return False, f"Prowlarr answered HTTP {exc.response.status_code}."
+            return False, "Prowlarr refused the API key.", False
+        return False, f"Prowlarr answered HTTP {exc.response.status_code}.", False
     except httpx.HTTPError as exc:
-        return False, f"Could not reach Prowlarr: {exc}"
+        return False, f"Could not reach Prowlarr: {exc}", False
 
-    usable = []
+    usable, unwatched = [], []
     for protocol, word in (("usenet", "Usenet"), ("torrent", "torrent")):
+        implementation, wanted = _WATCHED_CLIENTS[protocol]
         protocol_clients = [c for c in clients if c.get("protocol") == protocol and c.get("enable")]
         protocol_indexers = [i for i in indexers if i.get("protocol") == protocol and i.get("enable")]
-        if protocol_clients and protocol_indexers:
-            names = ", ".join(c.get("name") or c.get("implementation") or "?" for c in protocol_clients)
+        watched = [c for c in protocol_clients if c.get("implementation") == implementation]
+        others = [c for c in protocol_clients if c not in watched]
+        if watched and protocol_indexers:
+            names = ", ".join(c.get("name") or implementation for c in watched)
             usable.append(
                 f"{len(protocol_indexers)} {word} indexer{'' if len(protocol_indexers) == 1 else 's'}, "
                 f"sending grabs to {names}"
             )
+        if others and protocol_indexers:
+            names = ", ".join(c.get("name") or c.get("implementation") or "?" for c in others)
+            unwatched.append(
+                f"Prowlarr {'can also send' if watched else 'sends'} {word} grabs to {names}, "
+                f"which MusicGrabber cannot watch; it needs {wanted}."
+            )
     if not usable:
-        return False, (
-            f"Connected to Prowlarr {version}, but none of its indexers has a download client to send "
-            "grabs to. Add SABnzbd (Usenet) or qBittorrent (torrents) under Settings, Download Clients in Prowlarr."
-        )
-    return True, f"Connected to Prowlarr {version}: {'; '.join(usable)}."
+        return False, " ".join([
+            f"Connected to Prowlarr {version}, but none of its indexers has a download client MusicGrabber "
+            "can watch. Add SABnzbd (Usenet) or qBittorrent (torrents) under Settings, Download Clients in Prowlarr.",
+            *unwatched,
+        ]), False
+    return True, " ".join([f"Connected to Prowlarr {version}: {'; '.join(usable)}.", *unwatched]), bool(unwatched)
 
 
 # ---------------------------------------------------------------------------

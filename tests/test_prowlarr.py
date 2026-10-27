@@ -225,18 +225,21 @@ def test_two_cds_are_two_discs_not_a_cd_single():
     )["label"] == "CD MP3"
 
 
-@pytest.mark.parametrize("clients,indexers,ok,said", [
-    ([{"protocol": "usenet", "enable": True, "name": "SABnzbd"}],
-     [{"protocol": "usenet", "enable": True}, {"protocol": "torrent", "enable": True}],
-     True, "1 Usenet indexer, sending grabs to SABnzbd."),
-    ([{"protocol": "torrent", "enable": True, "name": "qBittorrent"}],
-     [{"protocol": "torrent", "enable": True}, {"protocol": "torrent", "enable": True}],
-     True, "2 torrent indexers, sending grabs to qBittorrent."),
-    ([{"protocol": "torrent", "enable": False, "name": "qBittorrent"}],
-     [{"protocol": "torrent", "enable": True}],
-     False, "none of its indexers has a download client"),
+SAB = {"protocol": "usenet", "enable": True, "name": "SABnzbd", "implementation": "Sabnzbd"}
+QBIT = {"protocol": "torrent", "enable": True, "name": "qBittorrent", "implementation": "QBittorrent"}
+NZBGET = {"protocol": "usenet", "enable": True, "name": "NZBGet", "implementation": "Nzbget"}
+USENET, TORRENT = {"protocol": "usenet", "enable": True}, {"protocol": "torrent", "enable": True}
+
+
+@pytest.mark.parametrize("clients,indexers,ok,warned,said", [
+    ([SAB], [USENET, TORRENT], True, False, "1 Usenet indexer, sending grabs to SABnzbd."),
+    ([QBIT], [TORRENT, TORRENT], True, False, "2 torrent indexers, sending grabs to qBittorrent."),
+    ([{**QBIT, "enable": False}], [TORRENT], False, False, "none of its indexers has a download client"),
+    # Prowlarr grabs to NZBGet happily; MusicGrabber would then wait for SABnzbd for ever.
+    ([NZBGET], [USENET], False, False, "sends Usenet grabs to NZBGet, which MusicGrabber cannot watch"),
+    ([SAB, NZBGET, QBIT], [USENET, TORRENT], True, True, "can also send Usenet grabs to NZBGet"),
 ])
-def test_prowlarr_is_usable_with_either_kind_of_client(monkeypatch, clients, indexers, ok, said):
+def test_prowlarr_is_usable_with_either_kind_of_client(monkeypatch, clients, indexers, ok, warned, said):
     answers = {"/api/v1/system/status": {"version": "2.6.5"}, "/api/v1/downloadclient": clients,
                "/api/v1/indexer": indexers}
 
@@ -248,8 +251,8 @@ def test_prowlarr_is_usable_with_either_kind_of_client(monkeypatch, clients, ind
             return answers[self.path]
     monkeypatch.setattr(prowlarr_client, "_request", lambda method, path, **kw: Response(path))
 
-    usable, message = prowlarr_client.check_connection("http://prowlarr", "key")
-    assert usable is ok and said in message
+    usable, message, warning = prowlarr_client.check_connection("http://prowlarr", "key")
+    assert usable is ok and warning is warned and said in message
 
 
 def test_torrents_are_left_out_of_a_usenet_search(monkeypatch):

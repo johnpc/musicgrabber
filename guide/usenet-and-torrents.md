@@ -81,13 +81,14 @@ client sits behind a VPN container, that usually means the VPN container's addre
 
 ### 5. Press the Test buttons
 
-- **Test Prowlarr** checks the key, and that at least one kind of indexer has a download client in Prowlarr to send its grabs to.
+- **Test Prowlarr** checks the key, and that at least one kind of indexer has a download client in Prowlarr to send its grabs to. It warns if Prowlarr could send grabs to a client MusicGrabber cannot watch, such as NZBGet or Transmission.
 - **Test SABnzbd** checks the key, that the completed folder is visible and writable, and that the category Prowlarr sends to unpacks.
 - **Test qBittorrent** checks the address, the login, and that the download folder is readable.
 
 ### When it does not work
 
 - **"none of its indexers has a download client"**: add SABnzbd or qBittorrent under Settings, Download Clients in **Prowlarr**, not just in Lidarr.
+- **"which MusicGrabber cannot watch"**: Prowlarr has a download client other than SABnzbd or qBittorrent switched on. Switch it off in Prowlarr, or add the supported one; a grab sent to it would never be picked up.
 - **"never turned up in qBittorrent"**: Prowlarr sent the torrent somewhere else. Check that Prowlarr's torrent download client is the qBittorrent MusicGrabber is pointed at. The same goes for SABnzbd.
 - **An album says it "arrived packed"**: SABnzbd's category is set not to unpack; see step 2.
 - **"cannot see" or "cannot write to" the folder**: the mount is missing, points at the wrong place, or (for SABnzbd) is read-only.

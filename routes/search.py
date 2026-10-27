@@ -257,7 +257,11 @@ def search_stream(request: SearchRequest, http_request: Request):
             print(f"search stream error: {e}")
             yield json.dumps({"type": "error", "detail": "Search failed"}) + "\n"
 
-    return StreamingResponse(_event_lines(), media_type="application/x-ndjson")
+    # nginx buffers responses by default, which would hold every source's results
+    # back until the slowest had answered. This asks it not to, so nobody has to
+    # remember proxy_buffering off.
+    return StreamingResponse(_event_lines(), media_type="application/x-ndjson",
+                             headers={"X-Accel-Buffering": "no"})
 
 
 @router.post("/api/search/slskd")

@@ -92,8 +92,8 @@ def test_prowlarr_connection(http_request: Request, body: TestProwlarrRequest = 
     api_key = (body.api_key if body and body.api_key else None) or _get_typed_setting("prowlarr_api_key")
     if not (url and api_key):
         return {"success": False, "message": "Prowlarr needs a URL and an API key (Settings, General, Security in Prowlarr)."}
-    ok, message = prowlarr.check_connection(url, api_key)
-    return {"success": ok, "message": message}
+    ok, message, warning = prowlarr.check_connection(url, api_key)
+    return {"success": ok, "message": message, "warning": warning}
 
 
 @router.post("/api/settings/test/sabnzbd")
