@@ -86,6 +86,11 @@ searches present an Indian address to see the full catalogue; downloads come
 straight off its CDN, which does not filter. If JioSaavn stops honouring that, the
 source's health check goes red.
 
+Results show the album and year JioSaavn files each song under, and a download
+keeps them in its tags when MusicBrainz does not know the song, which for Indian
+music is often. The album artist is the album's own (a soundtrack's composers),
+the same on every track, so Plex and Navidrome keep the album together.
+
 ## Ranking
 
 Results are relevance-ranked and include source badges and score explanations,

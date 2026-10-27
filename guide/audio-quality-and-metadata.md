@@ -79,8 +79,9 @@ With `ENABLE_MUSICBRAINZ=true`:
 2. If AcoustID matches confidently (a score of 0.8 or better), uses the correct artist, title, album, and year from MusicBrainz. One fingerprint is often tied to several recordings that fit equally well (the studio take, and bootlegs that reused its audio); a tie goes to a recording whose length fits the file, then to the one released most widely other than live
 3. Falls back to a text-based MusicBrainz search if fingerprinting fails or scores too low. For bootleg-heavy catalogues where the best search hit appears on only a handful of releases, it checks the exact-title single/EP release group and follows the recording reused across its official editions back to a studio album; well-supported results keep the normal two-request path
 4. Falls back to cleaned source metadata if neither lookup finds anything. With `ENABLE_DEEZER_METADATA=true` (the default), Deezer can fill missing album details after a confident artist/title match
-5. Sets album to "Singles" by default when no album is found
-6. Fetches proper cover art using Cover Art Archive, then iTunes/Deezer fallbacks, keeping source thumbnails as the last resort. Album cards use Deezer's album search endpoint rather than sending an album name through its track search
+5. Uses the album the source itself files the track under, where it knows one: JioSaavn does, with the album's year and its own artists as the album artist, so a soundtrack's songs stay one album in Plex however many singers it has
+6. Sets album to "Singles" by default when no album is found
+7. Fetches proper cover art using Cover Art Archive, then iTunes/Deezer fallbacks, keeping source thumbnails as the last resort. Album cards use Deezer's album search endpoint rather than sending an album name through its track search
 
 Clips under 30 seconds are too short to fingerprint, so they skip straight to the
 text search. Every step is confidence-gated: no metadata is better than wrong

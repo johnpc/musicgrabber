@@ -154,6 +154,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 isrc=registered.isrc_of(download_url) if registered and registered.isrc_of else "",
                 # Direct MP3 sites tag their files with all sorts; "Singles" beats a watermark.
                 fallback_album="Singles",
+                source_tags=registered.tags_of(video_id) if registered and registered.tags_of and video_id else None,
                 stem_fallback=job_id,
                 source_url=download_url,
             )

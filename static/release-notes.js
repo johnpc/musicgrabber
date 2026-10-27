@@ -80,6 +80,7 @@ const RELEASE_NOTES = {
                     "Albums that come as one big file with a cue sheet are cut into their tracks now, instead of being passed over.",
                     "The theme button now has a third setting, System, which goes light or dark when your computer or phone does. If you were on dark, one click gets you there.",
                     "The instructions have moved out of one enormous README into a proper guide on GitLab, a page per topic, from installing to troubleshooting. The README is now short enough to read before the kettle boils.",
+                    "Songs from JioSaavn keep their album: results show which album and year each song is from, and the download is tagged with them, with the album's own artists so a film soundtrack stays one album in Plex.",
                     "Edit Tags in the Queue now opens with the track's album artist, year and track numbers already filled in, instead of blank boxes. Change the artist and you can see, and fix, the album artist Plexamp files it under.",
                     "\"Not this one\" in Bulk Import, and the Spotify cookies warning, can be read in dark mode again.",
                     "Soulseek searches for rarer songs now come back with what they found, and sooner. They used to be thrown away if the last answers were still trickling in.",

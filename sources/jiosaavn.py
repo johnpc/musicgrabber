@@ -23,6 +23,7 @@ a front end for the same API through someone else's proxy. We skip the proxy.
 """
 
 import base64
+import functools
 import html
 import re
 from pathlib import Path
@@ -156,6 +157,8 @@ def search_jiosaavn(query: str, limit: int) -> list[dict]:
                 "video_id": f"js_{song.get('id', '')}",
                 "title": title,
                 "channel": artist,
+                "album": _clean_text(more_info.get("album") or ""),
+                "year": str(song.get("year") or ""),
                 "duration": parse_duration(duration_secs) if duration_secs else "",
                 "thumbnail": thumbnail,
                 "is_playlist": False,
@@ -233,6 +236,40 @@ def _download(source_url: str, output_path: Path, artist: str = "", title: str =
     download_jiosaavn_track(source_url, output_path)
 
 
+@functools.lru_cache(maxsize=64)
+def _album_artist(album_id: str) -> str:
+    """The album's own artists, the same for every track on it.
+
+    A song's singers differ from track to track on a soundtrack, and Plexamp files
+    albums by album artist, so tagging each track with its singers would scatter
+    one film's songs across a dozen albums. Cached: an album's tracks ask in a row.
+    """
+    album = _api("content.getAlbumDetails", albumid=album_id)
+    names = ((album.get("more_info") or {}).get("artistMap") or {}).get("primary_artists") or []
+    return ", ".join(_clean_text(n.get("name") or "").strip() for n in names if (n.get("name") or "").strip())
+
+
+def tags_of(result_id: str) -> dict:
+    """Album, year and album artist as JioSaavn files the song, or {}.
+
+    MusicBrainz is thin on Indian music, and without this a JioSaavn download it
+    did not know came out as an album of one called "Singles" (Reddit, 2026-10-26).
+    """
+    song_id = result_id.removeprefix("js_")
+    if not song_id or song_id == result_id:
+        return {}
+    try:
+        song = (_api("song.getDetails", pids=song_id).get("songs") or [{}])[0]
+        more_info = song.get("more_info") or {}
+        tags = {"album": _clean_text(more_info.get("album") or ""), "year": str(song.get("year") or "")}
+        if more_info.get("album_id"):
+            tags["album_artist"] = _album_artist(str(more_info["album_id"]))
+        return {key: value for key, value in tags.items() if value}
+    except Exception as exc:
+        print(f"JioSaavn: could not read the album for {song_id}: {exc}")
+        return {}
+
+
 SOURCE = Source(
     id="jiosaavn",
     label="JioSaavn",
@@ -246,6 +283,7 @@ SOURCE = Source(
     estimate_tier=_estimate_tier,
     max_per_search=SEARCH_MAX_PER_SOURCE_JIOSAAVN,
     download=_download,
+    tags_of=tags_of,
     preview=stream_url_preview,
     download_ext=".m4a",
     normalise_loudness=True,

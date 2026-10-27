@@ -353,6 +353,7 @@ def _finish_track(
     isrc: str = "",
     fallback_album: str = "",
     source_url: str = "",
+    source_tags: dict | None = None,
 ) -> FinishedTrack:
     """Everything that happens to a track once its audio is on disk, for every worker.
 
@@ -375,6 +376,8 @@ def _finish_track(
     while a Soulseek rip keeps whatever album its tags already carry.
     *source_url* is the source's handle for it, which says whether a Usenet
     track came from a whole album or from a single.
+    *source_tags* is the album, year and album artist as the source files it
+    (JioSaavn knows its own albums), used where MusicBrainz has none.
 
     Raises WrongRecording or UnwantedVersion (see each), or a plain Exception
     for anything else that sinks the track.
@@ -431,17 +434,22 @@ def _finish_track(
     # now so that a rejection below can say where the track would have gone.
     forced_title = job.album.get("track_title")
     tag_album_artist = job.album.get("album_artist")
+    known = source_tags or {}
     if mb_metadata:
         tag_artist = job.album.get("track_artist") or mb_metadata.get("artist") or artist
         tag_title = forced_title or mb_metadata.get("title") or title
-        tag_album = job.album.get("album_name") or mb_metadata.get("album") or fallback_album
+        tag_album = job.album.get("album_name") or mb_metadata.get("album") or known.get("album") or fallback_album
         tag_album_artist = tag_album_artist or mb_metadata.get("album_artist")
-        year = job.album.get("year") or mb_metadata.get("year")
+        year = job.album.get("year") or mb_metadata.get("year") or known.get("year")
     else:
         tag_artist = artist
         tag_title = forced_title or title
-        tag_album = job.album.get("album_name") or fallback_album
-        year = job.album.get("year")
+        tag_album = job.album.get("album_name") or known.get("album") or fallback_album
+        year = job.album.get("year") or known.get("year")
+    # Only beside the source's own album: its album artist alongside MusicBrainz's
+    # album would be a pairing nobody released.
+    if not tag_album_artist and known.get("album") and tag_album == known.get("album"):
+        tag_album_artist = known.get("album_artist")
 
     tag_track_num, tag_track_total = _resolve_track_number(
         audio_file, job.track_number, job.track_total, mb_metadata, compilation=job.pl_compilation

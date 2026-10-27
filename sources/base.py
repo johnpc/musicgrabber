@@ -88,6 +88,9 @@ class Source:
     # Optional capabilities, each None when the source cannot do it.
     # (source_url) -> the ISRC baked into it, for exact MusicBrainz lookups.
     isrc_of: Callable[[str], str] | None = None
+    # (result id) -> {"album", "year", "album_artist"} as the source itself files
+    # the track, for tagging when MusicBrainz knows nothing. Missing keys are fine.
+    tags_of: Callable[[str], dict] | None = None
     # (isrc, artist, title) -> a result pinned to that exact recording, or None.
     resolve_isrc: Callable | None = None
     # (artist, album_title, titles, *, various, other_titles) -> {index: result} for
