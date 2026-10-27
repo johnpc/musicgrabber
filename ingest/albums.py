@@ -28,7 +28,7 @@ from downloads.naming import (
     _normalise_album_match_text, album_folder_name, album_stem_counts, album_stem_key,
     album_title_counts, album_title_key, album_title_unique, is_other_album, remember_release_tracks,
 )
-from metadata.releases import fetch_album_release
+from metadata.releases import fetch_album_release, original_release_of_group
 from core.settings import get_albums_dir, get_setting_bool
 from core.utils import sanitize_filename, sanitize_playlist_name, set_file_permissions
 import sources
@@ -679,11 +679,11 @@ def queue_atmos_album(artist: str, album_title: str, release_mbid: str, user_id:
                 "atmos_warning": "No Dolby Atmos version: switch on Prowlarr or Torrents to look for one."}
 
     release = fetch_album_release(release_mbid)
-    tracks = release["tracks"]
-    if not tracks:
+    if not release["tracks"]:
         raise AlbumTracklistUnavailable("Could not fetch tracklist from MusicBrainz")
+    # The folder sits beside the stereo album's, wherever that went.
     status = album_track_status(
-        artist, album_title, tracks, user_id=user_id, year=release["year"],
+        artist, album_title, release["tracks"], user_id=user_id, year=release["year"],
         release_group_mbid=release.get("release_group_mbid"),
         first_release_year=release.get("first_release_year"),
     )
@@ -691,6 +691,15 @@ def queue_atmos_album(artist: str, album_title: str, release_mbid: str, user_id:
     result = {"atmos_import_id": None, "atmos_dir": str(atmos_dir)}
     if atmos_dir.is_dir() and any(p.suffix.lower() in AUDIO_EXTENSIONS for p in atmos_dir.iterdir()):
         return {**result, "atmos_warning": "The Dolby Atmos version is already in its folder."}
+    # But the tracklist is the original album's: an Atmos mix is of the record,
+    # not of the anniversary box an album download prefers, and a 12-track Atmos
+    # release against a 45-track box would be turned down as a quarter short.
+    original = original_release_of_group(release["release_group_mbid"]) if release.get("release_group_mbid") else None
+    if original and original != release_mbid:
+        first = fetch_album_release(original)
+        if first["tracks"]:
+            release_mbid, release = original, first
+    tracks = release["tracks"]
     atmos_dir.mkdir(parents=True, exist_ok=True)
     _write_albuminfo(atmos_dir, {
         "artist": artist,
@@ -702,15 +711,14 @@ def queue_atmos_album(artist: str, album_title: str, release_mbid: str, user_id:
     })
     remember_release_tracks(release_mbid, tracks)
 
-    for t, number in zip(status["tracks"], album_track_numbers(status["tracks"])):
-        t["track_number"] = number
+    numbers = album_track_numbers(tracks)
     try:
         import_id = start_bulk_import_for_tracks(
-            tracks=[(t.get("artist") or artist, t["title"]) for t in status["tracks"]],
+            tracks=[(t.get("artist") or artist, t["title"]) for t in tracks],
             track_positions=[{
-                "track_number": t["track_number"], "track_total": t.get("track_total"),
-                "disc_number": t["disc_number"], "disc_total": t["disc_total"], "seconds": t.get("seconds"),
-            } for t in status["tracks"]],
+                "track_number": number, "track_total": t.get("track_total"),
+                "disc_number": t.get("disc_number"), "disc_total": t.get("disc_total"), "seconds": t.get("seconds"),
+            } for t, number in zip(tracks, numbers)],
             convert_audio=False,
             user_id=user_id,
             preferred_sources=",".join(fetchers),

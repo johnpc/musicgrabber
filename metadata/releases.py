@@ -210,6 +210,39 @@ def _video_or_surround(release: dict) -> bool:
     )
 
 
+def _sortable_date(release: dict) -> str:
+    """A release's date, padded so it sorts properly against the others.
+
+    A bare "1998" sorts before "1998-10-12" as a string, which would hand the
+    prize to the vaguest entry in the group. Imprecise dates go to the end of
+    their year, and no date at all to the very end.
+    """
+    date = (release.get("date") or "").strip()
+    if len(date) == 4:
+        return date + "-12-31"
+    if len(date) == 7:
+        return date + "-31"
+    return date or "9999-12-31"
+
+
+def original_release_of_group(release_group_mbid: str) -> str | None:
+    """The album as it first came out: the group's earliest official release,
+    video and surround pressings aside. None if MusicBrainz will not say.
+
+    Not what an album download picks (the biggest pressing, so a 3CD anniversary
+    set beats the 12-track original), but what an Atmos mix is nearly always of:
+    R.E.M.'s Automatic for the People has a 45-track box and a 12-track Atmos.
+    """
+    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    candidates = [
+        r for r in _browse_group_releases(release_group_mbid, headers)
+        if r.get("id") and (r.get("status") or "").lower() == "official" and not _video_or_surround(r)
+    ]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda r: (_sortable_date(r), len(r.get("media") or []))).get("id")
+
+
 def _pick_release_from_group(releases: list[dict]) -> dict | None:
     """Choose one release to represent a release group.
 
@@ -241,18 +274,8 @@ def _pick_release_from_group(releases: list[dict]) -> dict | None:
 
     def _score(release: dict) -> tuple:
         official = (release.get("status") or "").lower() == "official"
-        # A bare "1998" sorts before "1998-10-12" as a string, which would hand
-        # the prize to the vaguest entry in the group. Pad imprecise dates to the
-        # end of their year so a properly dated early pressing wins instead.
-        date = (release.get("date") or "").strip()
-        if len(date) == 4:
-            date += "-12-31"
-        elif len(date) == 7:
-            date += "-31"
-        elif not date:
-            date = "9999-12-31"
         media_count = len(release.get("media") or [])
-        return (0 if official else 1, -_track_count(release), -media_count, date)
+        return (0 if official else 1, -_track_count(release), -media_count, _sortable_date(release))
 
     candidates = [r for r in releases if r.get("id")]
     candidates = [r for r in candidates if not _video_or_surround(r)] or candidates

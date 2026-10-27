@@ -31,6 +31,7 @@ def queued(monkeypatch, tmp_path):
         "album_dir": album_dir, "tracks": [dict(t) for t in TRACKS],
         "existing_tracks": [], "missing_tracks": [dict(t) for t in TRACKS]})
     monkeypatch.setattr(albums, "remember_release_tracks", lambda *a: None)
+    monkeypatch.setattr(albums, "original_release_of_group", lambda group: None)
     monkeypatch.setattr(Source, "enabled", lambda self, user_id=None: self.id in ("prowlarr", "torrents"))
     calls = []
 
@@ -89,3 +90,22 @@ def test_only_whole_release_sources_are_offered_the_atmos_import(queued, monkeyp
     albums.queue_atmos_album("R.E.M.", "Automatic for the People", "mbid-1")
 
     assert set(calls[0]["preferred_sources"].split(",")) == {"prowlarr", "torrents"}
+
+
+def test_the_atmos_version_is_of_the_original_album_not_the_anniversary_box(queued, monkeypatch):
+    """Album downloads take the biggest pressing; an Atmos mix is of the record."""
+    album_dir, calls = queued
+    box = [dict(TRACKS[0]), dict(TRACKS[1])] + [{"title": f"Demo {n}", "disc_number": 2, "disc_total": 3} for n in range(40)]
+    original = [dict(TRACKS[0]), dict(TRACKS[1])]
+    monkeypatch.setattr(albums, "fetch_album_release", lambda mbid: {
+        "tracks": box if mbid == "box" else original, "year": "2017" if mbid == "box" else "1992",
+        "title": "Automatic for the People", "release_group_mbid": "rg-1", "first_release_year": "1992"})
+    monkeypatch.setattr(albums, "original_release_of_group", lambda group: "original-1992")
+
+    albums.queue_atmos_album("R.E.M.", "Automatic for the People", "box")
+
+    (call,) = calls
+    assert call["album_release_mbid"] == "original-1992" and call["album_year"] == "1992"
+    assert [title for _artist, title in call["tracks"]] == ["Drive", "Try Not to Breathe"]
+    # Still beside the stereo album's folder, wherever that is.
+    assert call["override_dir"] == str(album_dir.with_name(album_dir.name + " (Dolby Atmos)"))

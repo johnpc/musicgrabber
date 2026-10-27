@@ -48,6 +48,7 @@ time, as its Atmos release, beside the stereo one:
 
 - It goes in its own folder, `Albums/Artist/Album (Dolby Atmos)/`, and its tracks are tagged with that album name, so Plex and Navidrome keep the two versions apart rather than listing every song twice.
 - It is left exactly as it arrives, never converted.
+- Its tracklist is the album as it first came out, since that is what an Atmos mix is of, even when the stereo download takes a bigger anniversary edition.
 - Only Usenet and torrents are asked, and only for a release whose name says Atmos. If neither has one, its tracks say so in the Queue; nothing is ever searched for track by track, because that would only find the stereo songs again.
 - What turns up as Atmos in the audio category is almost always "Dolby Atmos for Headphones": a binaural render, ordinary stereo FLAC that plays on anything and sounds spacious on headphones. Multichannel Atmos (E-AC-3 or TrueHD) mostly comes on concert-film Blu-rays, which are passed over like any video.
 
