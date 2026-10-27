@@ -71,13 +71,15 @@ def search_releases(query: str, protocol: str = "usenet") -> list[dict]:
 
 
 def search_album(artist: str, album_titles: list[str], protocol: str = "usenet",
-                 various: bool = False) -> list[dict]:
+                 various: bool = False, atmos: bool = False) -> list[dict]:
     """Every release the indexers have for this album under any of its titles,
     each once, in Prowlarr's order title by title. A compilation is searched
-    for by its title alone: indexers know it as VA, not as its DJ."""
+    for by its title alone: indexers know it as VA, not as its DJ. An Atmos
+    search adds the word, or the stereo releases would crowd it out."""
     found, seen = [], set()
     for title in album_titles:
-        for release in search_releases(title if various else f"{artist} {title}", protocol):
+        query = title if various else f"{artist} {title}"
+        for release in search_releases(f"{query} Atmos" if atmos else query, protocol):
             if release["guid"] not in seen:
                 seen.add(release["guid"])
                 found.append(release)
@@ -223,7 +225,7 @@ _EDITION_WORDS = {
 # Faith, "Grace_Around_The_World" is not Grace.
 _TAG_WORDS = (
     _VINYL_WORDS | _WEB_WORDS | _CD_WORDS | _LOSSLESS_WORDS | _MP3_WORDS | _UNUSABLE_WORDS
-    | _VIDEO_WORDS | _VARIANT_WORDS | _EDITION_WORDS | {"16bit", "24bit", "32bit", "hires", "bit"}
+    | _VIDEO_WORDS | _VARIANT_WORDS | _EDITION_WORDS | {"16bit", "24bit", "32bit", "hires", "bit", "dolby"}
 )
 _YEAR_RE = re.compile(r"^(19|20)\d\d$")
 # How a compilation's release names say Various Artists, as words.
@@ -282,7 +284,8 @@ def _mixed_by_someone_else(title_words: list[str], artist_words: list[str]) -> b
     return False
 
 
-def describe_release(release: dict, artist: str, album_title: str, various: bool = False) -> dict | None:
+def describe_release(release: dict, artist: str, album_title: str, various: bool = False,
+                     atmos: bool = False) -> dict | None:
     """What a release is, or None when it is not this artist's copy of this album.
 
     The album has to come straight after the artist (a year between them is
@@ -293,6 +296,11 @@ def describe_release(release: dict, artist: str, album_title: str, various: bool
     _album_start), and when the name says who mixed it, that has to be the
     artist. Returns the source (CD, WEB, Vinyl), the format, the bit depth and
     whether it is a special edition, plus a label for the user to read.
+
+    atmos turns Atmos around: required rather than refused, beside the album's
+    own title ("Automatic for the People (Dolby Atmos for Headphones)"). What
+    turns up as Atmos in the audio category is binaural or stereo FLAC; anything
+    else that is more than two channels, or video, is still no use.
     """
     title_words, parts = _words_and_parts(release.get("title", ""))
     # An album's first track may be "X featuring Y"; the release is X's.
@@ -314,11 +322,16 @@ def describe_release(release: dict, artist: str, album_title: str, various: bool
     # "[2 CDs]" is two discs, not a CD single.
     extra = {word for i, word in enumerate(tail) if not (word == "cds" and i and tail[i - 1].isdigit())}
 
-    if extra & (_UNUSABLE_WORDS | _VIDEO_WORDS) or {"5", "1"} <= extra or "channels" in extra:
+    if atmos != ("atmos" in extra):
+        return None
+    if extra & ((_UNUSABLE_WORDS - {"atmos"}) | _VIDEO_WORDS) or {"5", "1"} <= extra or "channels" in extra:
         return None
     if (extra & _VARIANT_WORDS) - set(album_words):
         return None
-    return _what_it_is(release, extra)
+    described = _what_it_is(release, extra)
+    if atmos:
+        described["label"] += ", Dolby Atmos"
+    return described
 
 
 def _what_it_is(release: dict, extra: set[str]) -> dict:
@@ -464,15 +477,17 @@ def release_preference(described: dict) -> tuple:
 
 
 def rank_releases(releases: list[dict], artist: str, album_title: str,
-                  various: bool = False, other_titles: tuple[str, ...] = ()) -> list[dict]:
+                  various: bool = False, other_titles: tuple[str, ...] = (),
+                  atmos: bool = False) -> list[dict]:
     """This album's releases in the order to try them, each with its description
     under "described". Anything that is not this album, under its own title or
-    one of its other ones, is left out."""
+    one of its other ones, is left out, as is anything that is not its Atmos
+    release when atmos asks for that."""
     ranked = []
     for release in releases:
         described = next((
             found for title in (album_title, *other_titles)
-            if (found := describe_release(release, artist, title, various))
+            if (found := describe_release(release, artist, title, various, atmos=atmos))
         ), None)
         if described:
             ranked.append({**release, "described": described})

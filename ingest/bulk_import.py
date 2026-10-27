@@ -319,6 +319,7 @@ def start_bulk_import_for_tracks(
     album_title: Optional[str] = None,
     album_artist: Optional[str] = None,
     album_release_title: Optional[str] = None,
+    atmos: bool = False,
 ) -> str:
     """Create a bulk import job from a list of (artist, title) tuples.
 
@@ -350,13 +351,13 @@ def start_bulk_import_for_tracks(
                (id, status, total_tracks, create_playlist, playlist_name, convert_audio,
                 watch_playlist_id, use_playlists_dir, watch_artist_id, user_id, preferred_sources,
                 override_dir, album_release_mbid, album_total_tracks, album_year, custom_subdir,
-                priority_source, album_title, album_artist, album_release_title)
-               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                priority_source, album_title, album_artist, album_release_title, atmos)
+               VALUES (?, 'pending', ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (import_id, len(tracks), int(convert_audio), watch_playlist_id,
              int(use_playlists_dir), watch_artist_id, user_id, preferred_sources or "all",
              override_dir, album_release_mbid, album_total_tracks, album_year or None,
              custom_subdir or None, _priority, album_title or None, album_artist or None,
-             album_release_title or None)
+             album_release_title or None, int(atmos))
         )
 
         for line_num, (artist, song) in enumerate(tracks, 1):
@@ -542,6 +543,7 @@ def _resolve_album_up_front(
     import_id: str,
     override_dir: str,
     allowed_sources: list[str] | None = None,
+    atmos: bool = False,
 ) -> dict[int, dict]:
     """Pin an album import's tracks to a single release before the loop starts.
 
@@ -569,6 +571,9 @@ def _resolve_album_up_front(
 
     Returns {bulk_import_tracks.id: result} for whatever matched. Anything absent
     takes the ordinary per-track route, so a complete miss costs only the lookup.
+
+    An Atmos import (atmos) asks only the sources that fetch whole releases, for
+    the album's Dolby Atmos release; nothing else has one to give.
     """
     # A strict source selection must apply before this shortcut as well as
     # during the ordinary search.
@@ -578,7 +583,7 @@ def _resolve_album_up_front(
     ]
     askers = (
         [s for s in in_play if s.fetch_album and not s.fetch_album_last]
-        + [s for s in in_play if s.resolve_album and not s.fetch_album]
+        + [s for s in in_play if s.resolve_album and not s.fetch_album and not atmos]
         + [s for s in in_play if s.fetch_album and s.fetch_album_last]
     )
     if not askers:
@@ -626,7 +631,7 @@ def _resolve_album_up_front(
                 # it may keep trying past its usual limit.
                 alone = len(in_play) == 1
                 ask = partial(source.fetch_album, album_artist, lengths=lengths, alone=alone,
-                              various=various, other_titles=other_titles, progress=report)
+                              various=various, other_titles=other_titles, progress=report, atmos=atmos)
             else:
                 ask = partial(source.resolve_album, album_artist, various=various, other_titles=other_titles)
                 report(f"Looking for the whole album on {source.label}")
@@ -679,6 +684,7 @@ def process_bulk_import_worker(import_id: str):
             return
 
         convert_audio = bool(import_row["convert_audio"])
+        atmos = bool(import_row["atmos"])
         create_playlist = bool(import_row["create_playlist"])
         playlist_name = import_row["playlist_name"]
         watch_playlist_id = import_row["watch_playlist_id"]
@@ -726,7 +732,7 @@ def process_bulk_import_worker(import_id: str):
     album_picks: dict[int, dict] = {}
     if override_dir and album_release_mbid:
         album_picks = _resolve_album_up_front(
-            import_id, override_dir, preferred_sources_list
+            import_id, override_dir, preferred_sources_list, atmos=atmos
         )
 
     active_downloads = {}
@@ -885,6 +891,23 @@ def process_bulk_import_worker(import_id: str):
                 best_match = album_picks.get(track_id)
                 # Usenet's singles of the track, when nothing else would do (see _singles_for).
                 singles: dict[str, list] = {}
+
+                # An Atmos import is the album's Atmos release or nothing: searching
+                # track by track would only bring the stereo songs back again.
+                if atmos and not best_match:
+                    failure_reason = "No Dolby Atmos version of this album on Usenet or torrents"
+                    with db_conn() as conn:
+                        conn.execute(
+                            "UPDATE bulk_import_tracks SET status = 'failed', error = ? WHERE id = ?",
+                            (failure_reason, track_id)
+                        )
+                        conn.execute(
+                            "UPDATE bulk_imports SET searched = searched + 1, failed = failed + 1, progress_at = datetime('now') WHERE id = ?",
+                            (import_id,)
+                        )
+                        conn.commit()
+                    finish_acquisition_cycle(target_id, "failed", failure_reason)
+                    continue
 
                 # Layer 1: ISRC-first. If the Albums tab handed us an ISRC for this
                 # track, ask the sources that can pin a recording by ISRC

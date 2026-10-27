@@ -74,6 +74,10 @@
                         <label for="${eid('makeM3u')}">Generate M3U playlist</label>
                     </div>
                     <div id="${eid('m3uHint')}" class="album-m3u-hint" style="display:none;"></div>
+                    <div id="${eid('atmosRow')}" class="bulk-playlist-row" style="display:none;">
+                        <input type="checkbox" id="${eid('atmos')}">
+                        <label for="${eid('atmos')}">Also the Dolby Atmos version, if Usenet or torrents have one</label>
+                    </div>
                     <button id="${eid('downloadBtn')}" class="btn btn-primary btn-lg btn-block bulk-import-btn album-download-btn">
                         Download Album
                     </button>
@@ -99,6 +103,8 @@
                 tracklist: document.getElementById(eid('tracklist')),
                 makeM3u: document.getElementById(eid('makeM3u')),
                 m3uHint: document.getElementById(eid('m3uHint')),
+                atmosRow: document.getElementById(eid('atmosRow')),
+                atmos: document.getElementById(eid('atmos')),
                 downloadBtn: document.getElementById(eid('downloadBtn')),
                 resetBtn: document.getElementById(eid('resetBtn')),
                 progress: document.getElementById(eid('progress')),
@@ -305,6 +311,7 @@
                 state.selectedM3uName = null;
                 if (els.makeM3u) els.makeM3u.checked = false;
                 if (els.m3uHint) { els.m3uHint.style.display = 'none'; els.m3uHint.textContent = ''; }
+                if (els.atmos) els.atmos.checked = false;
                 if (els.tracklistSection) els.tracklistSection.style.display = 'block';
                 if (els.tracklistHeading) els.tracklistHeading.textContent = `${album.title}${album.year ? ' (' + album.year + ')' : ''}`;
                 if (els.tracklist) els.tracklist.innerHTML = '<li>Loading…</li>';
@@ -405,6 +412,7 @@
             async function downloadAlbum() {
                 if (!state.selectedArtist || !state.selectedRelease) return;
                 const makeM3u = els.makeM3u?.checked || false;
+                const atmos = Boolean(els.atmos?.checked && els.atmosRow?.style.display !== 'none');
                 setResetVisible(false);
                 if (els.downloadBtn) { els.downloadBtn.disabled = true; els.downloadBtn.textContent = 'Queuing…'; }
 
@@ -419,6 +427,7 @@
                             make_m3u: makeM3u,
                             m3u_name: makeM3u ? (state.selectedM3uName || null) : null,
                             convert_audio: convertAudioCheckbox.checked,
+                            atmos,
                         }),
                     });
                     if (!resp.ok) {
@@ -426,13 +435,18 @@
                         throw new Error(err.detail || 'Download failed');
                     }
                     const data = await resp.json();
+                    // The Atmos version is its own import with its own line in the Queue.
+                    const atmosNote = data.atmos_import_id
+                        ? `Also looking for the Dolby Atmos version, into <code>${escapeHtml(data.atmos_dir)}</code>; it has its own line in the Queue.`
+                        : (data.atmos_warning ? escapeHtml(data.atmos_warning) : '');
+                    const atmosLine = atmosNote ? `<p class="settings-hint-sm" style="margin:0 0 8px;">${atmosNote}</p>` : '';
                     if (els.progress) {
                         els.progress.style.display = 'block';
                         const warningLine = data.warning
                             ? `<p class="settings-hint-sm" style="margin:0 0 8px;">${escapeHtml(data.warning)}</p>`
                             : '';
                         els.progress.innerHTML =
-                            `${warningLine}<p class="settings-hint-sm" style="margin:0 0 8px;">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>`;
+                            `${warningLine}<p class="settings-hint-sm" style="margin:0 0 8px;">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>${atmosLine}`;
                     }
 
                     if (onQueued) { try { onQueued(data); } catch (e) {} }
@@ -444,7 +458,7 @@
                     }
 
                     if (state.pollInterval) clearInterval(state.pollInterval);
-                    const albumDirHint = `<p class="settings-hint-sm" style="margin:0 0 8px;">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>`;
+                    const albumDirHint = `<p class="settings-hint-sm" style="margin:0 0 8px;">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>${atmosLine}`;
                     state.pollInterval = setInterval(async () => {
                         try {
                             const statusResp = await apiFetch(`/api/bulk-import/${data.import_id}/status`);
@@ -507,6 +521,11 @@
             if (els.artistSearchBtn) els.artistSearchBtn.addEventListener('click', searchArtist);
             if (els.artistInput) els.artistInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchArtist(); });
             if (els.downloadBtn) els.downloadBtn.addEventListener('click', downloadAlbum);
+            // Only Usenet and torrents ever carry an Atmos release, so the offer
+            // waits for one of them to be switched on.
+            _fetchSources().then(list => {
+                if (els.atmosRow && list.some(s => s.enabled && s.fetches_releases)) els.atmosRow.style.display = '';
+            });
             if (els.resetBtn) els.resetBtn.addEventListener('click', reset);
 
             const handle = {

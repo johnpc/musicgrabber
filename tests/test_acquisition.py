@@ -167,7 +167,7 @@ def _album_rows(monkeypatch, titles=("One", "Two"), seconds=(None, None), artist
 
 
 def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, usenet_lossless=True,
-                   asked_lengths=None, torrent=None, asked_artists=None):
+                   asked_lengths=None, torrent=None, asked_artists=None, asked_atmos=None):
     """Stand in for every album resolver, recording who was asked.
 
     *folder* is what Soulseek's folder search finds, as (picks, lossless);
@@ -182,6 +182,7 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
     asked = []
     asked_lengths = asked_lengths if asked_lengths is not None else []
     asked_artists = asked_artists if asked_artists is not None else []
+    asked_atmos = asked_atmos if asked_atmos is not None else []
 
     def fake_folder(artist, album, titles, *, various=False, other_titles=()):
         asked.append("soulseek")
@@ -196,9 +197,10 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
         asked.append("monochrome")
         return {idx: {**pick, "quality": "LOSSLESS"} for idx, pick in (monochrome or {}).items()}
 
-    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+    def fake_usenet(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None, atmos=False):
         asked.append(("prowlarr", alone))
         asked_lengths.append(lengths)
+        asked_atmos.append(atmos)
         if progress is not None:
             progress("Usenet: downloading Artist-Album-CD-FLAC, 40%")
         quality = "FLAC 16/44.1" if usenet_lossless else "MP3 320kbps"
@@ -208,8 +210,9 @@ def _album_sources(monkeypatch, *, folder=None, monochrome=None, usenet=None, us
                         dataclasses.replace(sources.get("soulseek"), resolve_album=fake_folder))
     monkeypatch.setitem(sources.SOURCES, "monochrome",
                         dataclasses.replace(sources.get("monochrome"), resolve_album=fake_monochrome))
-    def fake_torrents(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+    def fake_torrents(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None, atmos=False):
         asked.append("torrents")
+        asked_atmos.append(atmos)
         return {idx: {**pick, "quality": "FLAC 16/44.1"} for idx, pick in (torrent or {}).items()}
 
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -306,6 +309,22 @@ def test_torrents_wait_until_the_quick_album_sources_have_had_their_say(monkeypa
     assert {r["source"] for r in resolved.values()} == {"torrents"}
 
 
+def test_an_atmos_album_is_asked_of_usenet_and_torrents_only_and_as_atmos(monkeypatch):
+    """Soulseek and Monochrome only ever have the stereo album, so they are not asked."""
+    _album_rows(monkeypatch)
+    atmos = []
+    asked = _album_sources(monkeypatch, usenet={}, folder=(_picks("soulseek"), True),
+                           monochrome=_picks("monochrome"), torrent=_picks("torrents"), asked_atmos=atmos)
+
+    # Every source allowed: atmos on its own is what keeps the stereo-only ones out.
+    resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Artist/Album (Dolby Atmos)",
+                                                   None, atmos=True)
+
+    assert asked == [("prowlarr", False), "torrents"]
+    assert atmos == [True, True]
+    assert {r["source"] for r in resolved.values()} == {"torrents"}
+
+
 def test_usenet_is_given_each_tracks_length_to_check_the_release_against(monkeypatch):
     _album_rows(monkeypatch, titles=("One", "Two"), seconds=(241, None))
     lengths = []
@@ -365,7 +384,7 @@ def test_usenet_is_asked_for_the_album_by_the_albums_own_artist(monkeypatch, art
     asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), False), asked_artists=folder_asked_as)
     asked_for = []
 
-    def record(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+    def record(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None, atmos=False):
         asked_for.append((artist, various))
         return {}
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -394,7 +413,7 @@ def test_an_album_is_asked_for_by_its_pressings_title_too(monkeypatch, pressing,
     _album_sources(monkeypatch)
     asked = []
 
-    def usenet(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+    def usenet(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None, atmos=False):
         asked.append(("prowlarr", album, other_titles))
         return {}
 
@@ -426,7 +445,7 @@ def test_the_album_is_asked_for_by_its_title_not_its_folder_name(monkeypatch, st
     _album_sources(monkeypatch)
     asked_for = []
 
-    def record(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+    def record(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None, atmos=False):
         asked_for.append(album)
         return {}
     monkeypatch.setitem(sources.SOURCES, "prowlarr",
@@ -472,7 +491,7 @@ def test_cancelling_while_usenet_downloads_stops_the_album_resolution(monkeypatc
     asked = _album_sources(monkeypatch, folder=(_picks("soulseek"), True))
     answers = []
 
-    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None):
+    def cancelled_mid_download(artist, album, titles, *, lengths=None, alone=False, various=False, other_titles=(), progress=None, atmos=False):
         conn.execute("UPDATE bulk_imports SET cancel_requested = 1")
         answers.append(progress("Usenet: downloading, 93%"))
         return {}

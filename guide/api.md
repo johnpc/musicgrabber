@@ -80,7 +80,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/sources` | List available search sources for the source selector, with each one's badge, colour, whether it can preview, and which download pipeline (`direct`, `ytdlp` or `slskd`) carries it |
+| `GET` | `/api/sources` | List available search sources for the source selector, with each one's badge, colour, whether it can preview, which download pipeline (`direct`, `ytdlp` or `slskd`) carries it, and whether it fetches whole releases (`fetches_releases`: Usenet and torrents) |
 | `POST` | `/api/sources/{source_id}/diagnostic` | Run a source's full download diagnostic end to end and report each step pass/warn/skip/fail (admin only). Monochrome is the source that has one: it searches, resolves every leg, downloads and probes a real track, then deletes it. Replaces `/api/settings/test/monochrome` |
 | `GET` | `/api/sources/health` | Get current source health, including whether Monochrome's tracks API can serve a download, plus the static `build` token open tabs compare against to notice a redeploy |
 | `POST` | `/api/sources/health/recheck` | Start an admin-only background re-check of every source |
@@ -262,7 +262,7 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 | `GET` | `/api/albums/search-release` | Search MusicBrainz for an album by name (`?q=Album+Name`, optional `&artist=`). No artist required, so soundtracks and various-artists releases work. `release_mbid` comes back null; resolve the chosen one below |
 | `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
 | `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal or Monochrome album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
-| `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing |
+| `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing. `"atmos": true` also queues its Dolby Atmos release from Usenet or torrents into `Album (Dolby Atmos)/`, answering with `atmos_import_id` and `atmos_dir`, or `atmos_warning` when there is nothing to do |
 
 ## Trash Bin
 

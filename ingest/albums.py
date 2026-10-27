@@ -31,6 +31,7 @@ from downloads.naming import (
 from metadata.releases import fetch_album_release
 from core.settings import get_albums_dir, get_setting_bool
 from core.utils import sanitize_filename, sanitize_playlist_name, set_file_permissions
+import sources
 
 
 class AlbumTracklistUnavailable(ValueError):
@@ -464,6 +465,24 @@ def album_repair_files(context: dict) -> list[Path]:
     return matches
 
 
+def _write_albuminfo(album_dir: Path, info: dict) -> None:
+    """Write a .albuminfo sidecar so the picker can restore MBID context without
+    a DB, unless one is there already. Atomic (mkstemp + rename), so a crash
+    mid-write leaves nothing corrupt."""
+    albuminfo_path = album_dir / ".albuminfo"
+    if albuminfo_path.exists():
+        return
+    tmp_fd, tmp_path = tempfile.mkstemp(dir=album_dir, suffix=".albuminfo.tmp")
+    try:
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(info, indent=2))
+        Path(tmp_path).rename(albuminfo_path)
+        set_file_permissions(albuminfo_path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+
+
 def queue_album_download(
     artist: str,
     album_title: str,
@@ -502,27 +521,15 @@ def queue_album_download(
     # The workers will ask whether each title repeats; they need not ask MusicBrainz.
     remember_release_tracks(release_mbid, tracks)
 
-    # Write a .albuminfo sidecar so the picker can restore MBID context without a DB.
-    # Atomic write (mkstemp + rename) so a crash mid-write leaves nothing corrupt.
-    albuminfo_path = album_dir / ".albuminfo"
-    if not albuminfo_path.exists():
-        tmp_fd, tmp_path = tempfile.mkstemp(dir=album_dir, suffix=".albuminfo.tmp")
-        try:
-            with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
-                fh.write(json.dumps({
-                    "artist": artist,
-                    "album": album_title,
-                    "release_mbid": release_mbid,
-                    # The album itself, any pressing: what tells this folder
-                    # apart from another album that happens to share its name.
-                    "release_group_mbid": release.get("release_group_mbid"),
-                    "year": album_year,
-                }, indent=2))
-            Path(tmp_path).rename(albuminfo_path)
-            set_file_permissions(albuminfo_path)
-        except Exception:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_path)
+    _write_albuminfo(album_dir, {
+        "artist": artist,
+        "album": album_title,
+        "release_mbid": release_mbid,
+        # The album itself, any pressing: what tells this folder
+        # apart from another album that happens to share its name.
+        "release_group_mbid": release.get("release_group_mbid"),
+        "year": album_year,
+    })
 
     # Refuse to queue if an in-flight import is already targeting this album directory.
     # Catches double-clicks and impatient re-submissions before any files have landed.
@@ -649,3 +656,73 @@ def queue_album_download(
         "album_dir": str(album_dir),
         "warning": f"{len(status['existing_tracks'])} track(s) already existed; queued {len(track_pairs)} missing track(s).",
     }
+
+
+ATMOS_SUFFIX = " (Dolby Atmos)"
+
+
+def queue_atmos_album(artist: str, album_title: str, release_mbid: str, user_id: str | None = None) -> dict:
+    """Queue the album's Dolby Atmos release, beside the stereo one.
+
+    Its own folder ("Album (Dolby Atmos)") and its own album tag, so Plex never
+    merges the two copies of each song; untouched, never converted; and fetched
+    whole from Usenet or torrents or not at all, since nothing else carries it
+    and searching track by track would only find the stereo songs again.
+    Returns {atmos_import_id, atmos_dir} and a warning when there is nothing
+    to do: no source that fetches whole releases, the folder already holds
+    audio, or one is already on its way.
+    """
+    from ingest.bulk_import import start_bulk_import_for_tracks
+    fetchers = [s.id for s in sources.SOURCES.values() if s.fetch_album and s.enabled()]
+    if not fetchers:
+        return {"atmos_import_id": None,
+                "atmos_warning": "No Dolby Atmos version: switch on Prowlarr or Torrents to look for one."}
+
+    release = fetch_album_release(release_mbid)
+    tracks = release["tracks"]
+    if not tracks:
+        raise AlbumTracklistUnavailable("Could not fetch tracklist from MusicBrainz")
+    status = album_track_status(
+        artist, album_title, tracks, user_id=user_id, year=release["year"],
+        release_group_mbid=release.get("release_group_mbid"),
+        first_release_year=release.get("first_release_year"),
+    )
+    atmos_dir = status["album_dir"].with_name(status["album_dir"].name + ATMOS_SUFFIX)
+    result = {"atmos_import_id": None, "atmos_dir": str(atmos_dir)}
+    if atmos_dir.is_dir() and any(p.suffix.lower() in AUDIO_EXTENSIONS for p in atmos_dir.iterdir()):
+        return {**result, "atmos_warning": "The Dolby Atmos version is already in its folder."}
+    atmos_dir.mkdir(parents=True, exist_ok=True)
+    _write_albuminfo(atmos_dir, {
+        "artist": artist,
+        # The album tag the tracks get, so the two versions stay two albums.
+        "album": album_title + ATMOS_SUFFIX,
+        "release_mbid": release_mbid,
+        "release_group_mbid": release.get("release_group_mbid"),
+        "year": release["year"],
+    })
+    remember_release_tracks(release_mbid, tracks)
+
+    for t, number in zip(status["tracks"], album_track_numbers(status["tracks"])):
+        t["track_number"] = number
+    try:
+        import_id = start_bulk_import_for_tracks(
+            tracks=[(t.get("artist") or artist, t["title"]) for t in status["tracks"]],
+            track_positions=[{
+                "track_number": t["track_number"], "track_total": t.get("track_total"),
+                "disc_number": t["disc_number"], "disc_total": t["disc_total"], "seconds": t.get("seconds"),
+            } for t in status["tracks"]],
+            convert_audio=False,
+            user_id=user_id,
+            preferred_sources=",".join(fetchers),
+            override_dir=str(atmos_dir),
+            album_release_mbid=release_mbid,
+            album_total_tracks=len(tracks),
+            album_year=release["year"],
+            album_title=album_title,
+            album_artist=artist,
+            album_release_title=release.get("title"),
+            atmos=True,
+        )
+    except sqlite3.IntegrityError:
+        return {**result, "atmos_warning": "The Dolby Atmos version is already on its way."}
+    return {**result, "atmos_import_id": import_id}

@@ -301,7 +301,8 @@ def _dead_posts() -> set[str]:
 
 def fetch_album(artist: str, album_title: str, titles: list[str], *,
                 lengths: list[int | None] | None = None, alone: bool = False,
-                various: bool = False, other_titles: tuple[str, ...] = (), progress=None) -> dict[int, dict]:
+                various: bool = False, other_titles: tuple[str, ...] = (), progress=None,
+                atmos: bool = False) -> dict[int, dict]:
     """Download the best release of this album and say which file is which track.
 
     Releases are tried best first (see toolkit.prowlarr.rank_releases). Each
@@ -319,7 +320,8 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
     as "VA-Deep_And_Chilled_Euphoria_(Mixed_By_Red_Jerry)", and indexers find
     nothing for "Red Jerry Deep & Chilled Euphoria". An album with another
     name (other_titles) is searched for under each, and its releases tried as
-    one list, so a second name never buys a second set of attempts.
+    one list, so a second name never buys a second set of attempts. atmos
+    fetches its Dolby Atmos release instead (see toolkit.prowlarr.describe_release).
     """
     if not (prowlarr_configured() and sabnzbd.sabnzbd_configured() and _downloads_root()):
         print("Prowlarr: needs Prowlarr, SABnzbd and SABnzbd's completed folder all set in Settings")
@@ -330,15 +332,16 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
             raise _Cancelled()
 
     try:
-        report(f"Usenet: asking Prowlarr for {artist} - {album_title}")
-        found = search_album(artist, [album_title, *other_titles], various=various)
+        wanted = f"{artist} - {album_title}" + (" (Dolby Atmos)" if atmos else "")
+        report(f"Usenet: asking Prowlarr for {wanted}")
+        found = search_album(artist, [album_title, *other_titles], various=various, atmos=atmos)
         if not found:
             note = _resting_note()
             if note:
                 report(f"Usenet: nothing found{note}")
             print(f"Prowlarr: no Usenet release of '{artist} - {album_title}'{note}")
             return {}
-        releases = rank_releases(found, artist, album_title, various=various, other_titles=other_titles)
+        releases = rank_releases(found, artist, album_title, various=various, other_titles=other_titles, atmos=atmos)
     except _Cancelled:
         return {}
     except Exception as exc:

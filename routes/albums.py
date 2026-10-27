@@ -22,7 +22,7 @@ from downloads.m3u import _refresh_album_m3u_if_present
 from downloads.naming import remember_release_tracks
 from ingest.album_urls import resolve_album_url
 from ingest.albums import (
-    album_track_status, resolve_album_track_repair, album_repair_files, queue_album_download,
+    album_track_status, resolve_album_track_repair, album_repair_files, queue_album_download, queue_atmos_album,
     album_on_disk, AlbumTracklistUnavailable, _normalise_album_match_text, album_track_numbers,
 )
 from library.audio_provenance import prioritise_over_audio_audit
@@ -542,6 +542,15 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
         )
     except AlbumTracklistUnavailable as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+    # The stereo album is queued whatever becomes of this; an Atmos hiccup is a
+    # line in the reply, not a failed download.
+    if body.atmos:
+        try:
+            result.update(queue_atmos_album(artist, album_title, release_mbid, user_id=user_id))
+        except Exception as e:
+            print(f"Could not queue the Dolby Atmos version of {artist} - {album_title}: {e}")
+            result["atmos_warning"] = "Could not look for the Dolby Atmos version just now."
 
     # Picked by hand from a followed artist's album list? Record it as dealt with,
     # otherwise the auto-add diff spots it as a shiny new arrival on the next

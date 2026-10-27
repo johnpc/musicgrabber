@@ -434,6 +434,9 @@ class AlbumDownloadRequest(BaseModel):
     # recorded as already dealt with and auto-add doesn't cheerfully queue it again.
     watch_artist_id: Optional[str] = None
     release_group_mbid: Optional[str] = None
+    # Also fetch the album's Dolby Atmos release, into its own folder, if Usenet
+    # or torrents have one.
+    atmos: bool = False
     _validate_release_mbid = field_validator("release_mbid")(_validate_mbid)
 
 

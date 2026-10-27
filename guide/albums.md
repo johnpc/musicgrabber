@@ -10,7 +10,7 @@ hidden altogether with Singles Only Mode.
 
 1. In **Artists**, search an artist and pick the right MusicBrainz candidate. Or, in **Bulk Import**, search by album name, or paste an album link
 2. Pick a release and look over its tracklist; tracks already on disk are marked
-3. Choose Keep source or Convert to, and whether to write an album M3U
+3. Choose Keep source or Convert to, whether to write an album M3U, and, with Prowlarr or Torrents on, whether to fetch [the Dolby Atmos version](#the-dolby-atmos-version) too
 4. Download. Only the missing tracks are queued, each as its own Queue job
 
 The album lands in `Albums/Artist/Album/`. Equivalent folders and numbered or fuzzy
@@ -39,6 +39,19 @@ rather than a patchwork of eleven different people's ideas of *Rumours*:
 
 The first complete, lossless answer wins outright. Otherwise lossless beats lossy and
 more tracks beat fewer.
+
+### The Dolby Atmos version
+
+With Prowlarr or Torrents switched on, the album page offers **Also the Dolby Atmos
+version, if Usenet or torrents have one**. Tick it and the album is fetched a second
+time, as its Atmos release, beside the stereo one:
+
+- It goes in its own folder, `Albums/Artist/Album (Dolby Atmos)/`, and its tracks are tagged with that album name, so Plex and Navidrome keep the two versions apart rather than listing every song twice.
+- It is left exactly as it arrives, never converted.
+- Only Usenet and torrents are asked, and only for a release whose name says Atmos. If neither has one, its tracks say so in the Queue; nothing is ever searched for track by track, because that would only find the stereo songs again.
+- What turns up as Atmos in the audio category is almost always "Dolby Atmos for Headphones": a binaural render, ordinary stereo FLAC that plays on anything and sounds spacious on headphones. Multichannel Atmos (E-AC-3 or TrueHD) mostly comes on concert-film Blu-rays, which are passed over like any video.
+
+Atmos releases are scarce, so expect "no Dolby Atmos version" more often than not.
 
 ### Whole albums from Soulseek
 

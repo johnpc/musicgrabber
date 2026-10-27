@@ -731,6 +731,9 @@ def get_available_sources() -> list[dict]:
             "has_preview": source.preview is not None,
             "pipeline": source.pipeline,
             "albums_only": source.albums_only,
+            # Downloads whole releases (Usenet, torrents): what the album
+            # browser's "also the Dolby Atmos version" needs to be there.
+            "fetches_releases": source.fetch_album is not None,
         }
         for source in sources.SOURCES.values()
     ]

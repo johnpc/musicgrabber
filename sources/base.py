@@ -97,7 +97,7 @@ class Source:
     # the tracks it can pin. artist is the album's own; various and other_titles
     # as for fetch_album below.
     resolve_album: Callable | None = None
-    # (artist, album_title, titles, *, lengths, alone, various, other_titles, progress)
+    # (artist, album_title, titles, *, lengths, alone, various, other_titles, progress, atmos)
     # -> {index: result}, like resolve_album, but it downloads a whole release
     # before it can answer (Prowlarr), so it is asked first and may take minutes. artist is the
     # album's own. lengths are the tracks' lengths in seconds, aligned with
@@ -108,6 +108,7 @@ class Source:
     # (the chosen pressing's title, where MusicBrainz names the album in another
     # language), to be searched for too. progress(text) says what it is doing, for
     # the user to see, and returns False once the import has been cancelled.
+    # atmos asks for the album's Dolby Atmos release instead, and nothing else.
     fetch_album: Callable | None = None
     # Its fetch_album can take hours (a torrent swarm), so it is asked after
     # the sources that answer an album in seconds, rather than before them.

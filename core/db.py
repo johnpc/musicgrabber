@@ -434,6 +434,9 @@ def init_db():
             -- The chosen pressing's own title, when MusicBrainz files the album
             -- under another (Computer World is in the group "Computerwelt").
             album_release_title TEXT,
+            -- The album's Dolby Atmos release, from Usenet or torrents, or nothing:
+            -- never searched for track by track, which would only find stereo.
+            atmos INTEGER DEFAULT 0,
             completed_at TIMESTAMP
         )
     """)

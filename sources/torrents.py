@@ -97,7 +97,7 @@ def _local_path(content_path: str) -> Path | None:
 # ---------------------------------------------------------------------------
 
 def _ranked(found: list[dict], artist: str, album_title: str, titles: list[str], various: bool,
-            other_titles: tuple[str, ...] = ()) -> list[dict]:
+            other_titles: tuple[str, ...] = (), atmos: bool = False) -> list[dict]:
     """The album's torrents in the order to try them: best quality first, more
     seeders first within it, and any reporting no seeders at all after the
     rest (not never: The Pirate Bay's counts are often stale). One with fewer
@@ -105,7 +105,7 @@ def _ranked(found: list[dict], artist: str, album_title: str, titles: list[str],
     a cue sheet, so it goes after the torrents of the same quality that have a
     file per track. One without a sheet is turned down from its file names
     seconds after the grab, which costs an attempt but not a download."""
-    ranked = rank_releases(found, artist, album_title, various=various, other_titles=other_titles)
+    ranked = rank_releases(found, artist, album_title, various=various, other_titles=other_titles, atmos=atmos)
     return sorted(ranked, key=lambda r: (
         not r.get("seeders"), release_preference(r["described"]),
         bool(r.get("files") and r["files"] < len(titles)), -(r.get("seeders") or 0),
@@ -284,7 +284,8 @@ def _results(current: qbittorrent.Torrent, release: dict, artist: str, titles: l
 
 def fetch_album(artist: str, album_title: str, titles: list[str], *,
                 lengths: list[int | None] | None = None, alone: bool = False,
-                various: bool = False, other_titles: tuple[str, ...] = (), progress=None) -> dict[int, dict]:
+                various: bool = False, other_titles: tuple[str, ...] = (), progress=None,
+                atmos: bool = False) -> dict[int, dict]:
     """Download the best torrent of this album and say which file is which track.
 
     Torrents are tried in _ranked's order. Each grab is an attempt, whether
@@ -293,7 +294,8 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
     nothing else could fetch it. A torrent already in qBittorrent (an earlier
     try that was given up on, then finished) is looked at again for nothing.
     An album with another name (other_titles) is searched for under each, as
-    one list of torrents and one set of attempts.
+    one list of torrents and one set of attempts. atmos fetches its Dolby Atmos
+    release instead (see toolkit.prowlarr.describe_release).
     """
     if not (prowlarr_configured() and qbittorrent.qbittorrent_configured() and _downloads_root()):
         print("Torrents: needs Prowlarr, qBittorrent and qBittorrent's download folder all set in Settings")
@@ -304,9 +306,10 @@ def fetch_album(artist: str, album_title: str, titles: list[str], *,
             raise _Cancelled()
 
     try:
-        report(f"Torrents: asking Prowlarr for {artist} - {album_title}")
-        found = search_album(artist, [album_title, *other_titles], "torrent", various)
-        releases = _ranked(found, artist, album_title, titles, various, other_titles)
+        wanted = f"{artist} - {album_title}" + (" (Dolby Atmos)" if atmos else "")
+        report(f"Torrents: asking Prowlarr for {wanted}")
+        found = search_album(artist, [album_title, *other_titles], "torrent", various, atmos=atmos)
+        releases = _ranked(found, artist, album_title, titles, various, other_titles, atmos=atmos)
     except _Cancelled:
         return {}
     except Exception as exc:

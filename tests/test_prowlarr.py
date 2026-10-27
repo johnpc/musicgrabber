@@ -1057,3 +1057,44 @@ def test_an_album_track_from_usenet_still_skips_the_length_check():
     assert sources.whole_release_of("prowlarr", "prowlarr://Album/01.flac") is True
     assert sources.whole_release_of("prowlarr", "prowlarr://single:Single/01.flac") is False
     assert sources.whole_release_of("torrents", "torrent://Album/01.flac") is True
+
+
+# --- The album's Dolby Atmos release (Karl, 2026-10-27) ---
+# Names as the VM's indexers had them that day: what audio-only Atmos there is
+# comes as "for Headphones" binaural FLAC; the rest is concert-film video.
+
+@pytest.mark.parametrize("name,artist,album", [
+    ("R.E.M. - Automatic for the People (Dolby Atmos for Headphones)", "R.E.M.", "Automatic for the People"),
+    ("INXS - Kick 30 (Dolby Atmos for Headphones) FLAC [ADHDerby]", "INXS", "Kick 30"),
+    ("Megadeth - 2026 - Megadeth [Dolby Atmos]", "Megadeth", "Megadeth"),
+    ("INXS-Kick_30-Dolby_Atmos-WEB-FLAC-2017-GRP", "INXS", "Kick 30"),
+    ("INXS - Kick 30 Dolby Atmos FLAC", "INXS", "Kick 30"),  # Atmos in the same part as the title
+])
+def test_an_atmos_release_is_taken_only_when_atmos_is_asked_for(name, artist, album):
+    described = prowlarr_client.describe_release(_release(name), artist, album, atmos=True)
+    assert described and "Dolby Atmos" in described["label"]
+    assert prowlarr_client.describe_release(_release(name), artist, album) is None
+
+
+@pytest.mark.parametrize("name", [
+    "R.E.M. - Automatic for the People [FLAC]",  # the stereo album
+    "R.E.M. - Automatic for the People (25th) 1080p Blu-ray Atmos",  # a video disc
+    "R.E.M. - Automatic for the People (Dolby Atmos) 5.1",
+    "R.E.M. - Automatic for the People (Atmos) DTS",
+])
+def test_nothing_but_an_audio_atmos_release_answers_an_atmos_request(name):
+    assert prowlarr_client.describe_release(_release(name), "R.E.M.", "Automatic for the People", atmos=True) is None
+
+
+def test_an_album_called_atmos_is_still_just_an_album():
+    garbarek = _release("Jan Garbarek - Atmos (1993) [EAC-FLAC]")
+    assert prowlarr_client.describe_release(garbarek, "Jan Garbarek", "Atmos")
+    assert prowlarr_client.describe_release(garbarek, "Jan Garbarek", "Atmos", atmos=True) is None
+
+
+def test_an_atmos_search_says_atmos(monkeypatch):
+    asked = []
+    monkeypatch.setattr(prowlarr_client, "search_releases", lambda query, protocol="usenet": asked.append(query) or [])
+    prowlarr_client.search_album("R.E.M.", ["Automatic for the People"], "torrent", atmos=True)
+    prowlarr_client.search_album("R.E.M.", ["Automatic for the People"], "torrent")
+    assert asked == ["R.E.M. Automatic for the People Atmos", "R.E.M. Automatic for the People"]

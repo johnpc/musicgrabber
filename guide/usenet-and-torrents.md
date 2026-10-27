@@ -8,6 +8,9 @@ are for albums: the album downloads from the Artists tab, album links in Bulk
 Import, and followed artists' new albums. Neither ever takes part in the Tracks
 search.
 
+They are also where an album's Dolby Atmos version comes from, when you ask for one;
+see [the Dolby Atmos version](albums.md#the-dolby-atmos-version).
+
 An album is tried on Usenet first, then as a whole
 [Soulseek folder](albums.md#whole-albums-from-soulseek) or Monochrome's matches to
 the release, then as a torrent, and whatever is still missing after that is found

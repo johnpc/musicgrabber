@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.0",
         sections: [
             {
+                heading: "Dolby Atmos, if you can find it",
+                items: [
+                    "Got Prowlarr with Usenet or torrents? The album page now offers the Dolby Atmos version too, if there is one. It lands in its own folder beside the stereo album, untouched, so your music app doesn't list every song twice.",
+                    "Fair warning: Atmos releases are rare, and most are \"Atmos for Headphones\" versions, which sound great on headphones and play on anything.",
+                ]
+            },
+            {
                 heading: "Your database, backed up for you",
                 items: [
                     "This release changes the database, so before it does, MusicGrabber now copies yours aside in your data folder, named for the version you were running, like music_grabber-v4.4.3.db. If you ever need to go back, it's waiting there. A backup of your own is still a good idea for a big upgrade like this one; that copy lives on the same disk.",

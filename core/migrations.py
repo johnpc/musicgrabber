@@ -492,6 +492,17 @@ def _v27_bulk_import_album_release_title(conn):
     return "album imports know what their pressing is called"
 
 
+# An album can be fetched a second time as its Dolby Atmos release, into its
+# own folder; the import says so, because it is tried on Usenet and torrents
+# only and never track by track. 0 for everything queued before.
+def _v28_bulk_import_atmos(conn):
+    try:
+        conn.execute("ALTER TABLE bulk_imports ADD COLUMN atmos INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass  # Column already present (fresh DB built from the new schema)
+    return "album imports can be the Dolby Atmos version"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -517,4 +528,5 @@ MIGRATIONS = (
     (25, _v25_bulk_import_track_seconds),
     (26, _v26_bulk_import_album_artist),
     (27, _v27_bulk_import_album_release_title),
+    (28, _v28_bulk_import_atmos),
 )
