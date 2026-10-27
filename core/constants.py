@@ -353,6 +353,9 @@ ALLOW_API_KEY_QUERY_PARAM = os.getenv("ALLOW_API_KEY_QUERY_PARAM", "false").lowe
 # Configuration from environment - structural paths
 MUSIC_DIR = Path(os.getenv("MUSIC_DIR", "/music"))
 DB_PATH = Path(os.getenv("DB_PATH", "/data/music_grabber.db"))
+# A copy of the database is put aside beside it before a new version changes it,
+# named for the version that wrote it. This many of the newest are kept.
+DB_UPGRADE_BACKUPS_KEPT = 3
 
 # Persistent library index. A disposable, rebuildable cache of facts about every
 # audio file under a library root, living in its own database file so that a

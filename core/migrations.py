@@ -22,6 +22,13 @@ import sqlite3
 MONOCHROME_HIFI_API_URL = ""
 
 
+# Before v4.5.0 nothing recorded which version last ran a database, only how far
+# its migrations had got. This names the newest release at each stamp, so the
+# copy taken before upgrading can say "v4.4.3" rather than "migration 22". From
+# v4.5.0 the version itself is stamped, so this never needs another entry.
+RELEASE_AT_DB_VERSION = {12: "4.0.0", 14: "4.0.3", 15: "4.0.4", 17: "4.2.3", 19: "4.2.4", 21: "4.4.0", 22: "4.4.3"}
+
+
 def run_migrations(conn: sqlite3.Connection) -> None:
     """Apply every migration newer than the stamped version. The caller commits."""
     row = conn.execute("SELECT value FROM settings WHERE key = 'db_version'").fetchone()

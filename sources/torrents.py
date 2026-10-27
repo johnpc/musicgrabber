@@ -101,13 +101,14 @@ def _ranked(found: list[dict], artist: str, album_title: str, titles: list[str],
     """The album's torrents in the order to try them: best quality first, more
     seeders first within it, and any reporting no seeders at all after the
     rest (not never: The Pirate Bay's counts are often stale). One with fewer
-    files than the album has tracks is a cue-sheet image, and left out."""
-    ranked = [
-        release for release in rank_releases(found, artist, album_title, various=various, other_titles=other_titles)
-        if not (release.get("files") and release["files"] < len(titles))
-    ]
+    files than the album has tracks is a disc image, which is only any use with
+    a cue sheet, so it goes after the torrents of the same quality that have a
+    file per track. One without a sheet is turned down from its file names
+    seconds after the grab, which costs an attempt but not a download."""
+    ranked = rank_releases(found, artist, album_title, various=various, other_titles=other_titles)
     return sorted(ranked, key=lambda r: (
-        not r.get("seeders"), release_preference(r["described"]), -(r.get("seeders") or 0),
+        not r.get("seeders"), release_preference(r["described"]),
+        bool(r.get("files") and r["files"] < len(titles)), -(r.get("seeders") or 0),
     ))
 
 

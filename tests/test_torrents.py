@@ -133,14 +133,18 @@ def test_order_is_quality_then_seeders_and_the_unseeded_go_last(swarm):
         _torrent("Kraftwerk - Computer World [FLAC]", 2, seeders=0),
         _torrent("Kraftwerk - Computer World (1981) [FLAC]", 3, seeders=2),
         _torrent("Kraftwerk - Computer World (2009) [FLAC]", 4, seeders=9),
-        # Two files for four tracks: one per side, an image for a cue sheet.
+        # Two files for four tracks: one per side, each with its cue sheet, or not.
         _torrent("Kraftwerk - Computer World (Vinyl rip) [FLAC]", 5, seeders=80, files=2),
+        # A CD image whose name does not say so: worth a go, after the ones with a file per track.
+        _torrent("Kraftwerk - Computer World (1981 CD) [FLAC]", 6, seeders=99, files=2),
     ]
     order = [r["title"] for r in torrents._ranked(found, "Kraftwerk", "Computer World", TITLES, False)]
     assert order == [
         "Kraftwerk - Computer World (2009) [FLAC]",
         "Kraftwerk - Computer World (1981) [FLAC]",
+        "Kraftwerk - Computer World (1981 CD) [FLAC]",
         "Kraftwerk - Computer World [MP3 320]",
+        "Kraftwerk - Computer World (Vinyl rip) [FLAC]",
         "Kraftwerk - Computer World [FLAC]",
     ]
 

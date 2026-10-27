@@ -12,7 +12,9 @@ import threading
 import time
 from pathlib import Path
 from core.constants import (
+    VERSION,
     DB_PATH,
+    DB_UPGRADE_BACKUPS_KEPT,
     DB_BUSY_TIMEOUT_MS,
     DB_LOCK_RETRY_ATTEMPTS,
     DB_LOCK_RETRY_DELAY,
@@ -27,7 +29,7 @@ from core.constants import (
     SEARCH_LOG_RETENTION_DAYS,
     WATCHED_REFRESH_STALE_SECONDS,
 )
-from core.migrations import run_migrations
+from core.migrations import RELEASE_AT_DB_VERSION, run_migrations
 
 def _is_lock_error(exc: sqlite3.Error) -> bool:
     """True for the two flavours of "someone else is writing, go away"."""
@@ -200,7 +202,55 @@ def db_conn() -> sqlite3.Connection:
         _return_pooled_conn(conn)
 
 
+def backup_before_upgrade() -> Path | None:
+    """Put a copy of the database aside before a new version changes it.
+
+    Named for the version that last ran it ("music_grabber-v4.4.3.db"), which is
+    stamped in settings as 'app_version' from v4.5.0. Older databases are named
+    from their migration stamp, or "before-v<this version>" when even that is no
+    help. Same version, a fresh install, or no database yet: nothing to do.
+    """
+    if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
+        return None
+    src = sqlite3.connect(str(DB_PATH))
+    try:
+        try:
+            stamps = dict(src.execute(
+                "SELECT key, value FROM settings WHERE key IN ('app_version', 'db_version')"
+            ).fetchall())
+        except sqlite3.OperationalError:
+            return None  # No settings table: nothing has been stored here yet
+        previous = stamps.get("app_version")
+        if previous == VERSION:
+            return None
+        if not previous:
+            previous = RELEASE_AT_DB_VERSION.get(int(stamps.get("db_version") or 0))
+        name = f"v{previous}" if previous else f"before-v{VERSION}"
+        target = DB_PATH.with_name(f"{DB_PATH.stem}-{name}{DB_PATH.suffix}")
+        # SQLite's own backup, so a WAL database is copied whole and consistent.
+        dst = sqlite3.connect(str(target))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+    backups = sorted(DB_PATH.parent.glob(f"{DB_PATH.stem}-*v*{DB_PATH.suffix}"),
+                     key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in backups[DB_UPGRADE_BACKUPS_KEPT:]:
+        old.unlink(missing_ok=True)
+    print(f"Database backed up to {target.name} before upgrading to v{VERSION}")
+    return target
+
+
 def init_db():
+    # A failed copy (a full disk, say) is no reason to refuse to start, but it is
+    # worth saying out loud.
+    try:
+        backup_before_upgrade()
+    except Exception as exc:
+        print(f"WARNING: could not back up the database before upgrading: {exc}")
     with db_conn() as conn:
         conn.execute("""
         CREATE TABLE IF NOT EXISTS jobs (
@@ -1323,6 +1373,8 @@ def init_db():
         except sqlite3.OperationalError:
             pass
 
+        # Which version last ran this database, for backup_before_upgrade().
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('app_version', ?)", (VERSION,))
         conn.commit()
 
 

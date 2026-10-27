@@ -318,6 +318,16 @@ docker compose up -d --build music-grabber
 
 Wait for `docker compose ps` to report `healthy`.
 
+### Your database is backed up for you
+
+The first time a new version starts, before it changes anything, it copies the
+database aside in `/data`, named for the version that was running before:
+`music_grabber-v4.4.3.db`, say. The three newest copies are kept. To go back, stop
+MusicGrabber, run the older image, and if it complains, replace `music_grabber.db`
+with the copy (deleting `music_grabber.db-wal` and `music_grabber.db-shm` beside it
+first). Your own backup of `/data` before a big upgrade is still a fine idea: the
+copy lives on the same disk as the original.
+
 ### Updating yt-dlp
 
 YouTube changes frequently, and yt-dlp keeps up. It updates itself every time the

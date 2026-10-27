@@ -11,6 +11,12 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.0",
         sections: [
             {
+                heading: "Your database, backed up for you",
+                items: [
+                    "This release changes the database, so before it does, MusicGrabber now copies yours aside in your data folder, named for the version you were running, like music_grabber-v4.4.3.db. If you ever need to go back, it's waiting there. A backup of your own is still a good idea for a big upgrade like this one; that copy lives on the same disk.",
+                ]
+            },
+            {
                 heading: "Albums from your Usenet indexers",
                 items: [
                     "Got Prowlarr and SABnzbd? Switch Prowlarr on under Search Sources, fill both in under Connections, and album downloads ask your Usenet indexers first. Each release is labelled CD, WEB or Vinyl, and CD-quality FLAC gets first go.",
