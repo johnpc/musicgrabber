@@ -13,35 +13,92 @@ An album is tried on Usenet first, then as a whole
 the release, then as a torrent, and whatever is still missing after that is found
 track by track; see [where an album comes from](albums.md#where-an-album-comes-from).
 
-## Prowlarr and SABnzbd
+## Setting it up
 
-For single tracks Usenet is only ever the last resort (see
-[single tracks, as a last resort](#single-tracks-as-a-last-resort)).
+Prowlarr does the searching, but it never downloads anything itself: it hands what
+it picks to a download client. MusicGrabber then talks to that client directly, to
+watch the download and pick up the files when it finishes. So Prowlarr on its own is
+not enough; each route needs Prowlarr, its download client, and that client's folder
+mounted into MusicGrabber.
 
-You need Prowlarr with your Usenet indexers and SABnzbd added under its Download
-Clients, and SABnzbd's completed folder mounted into MusicGrabber. Mounting it at the
-same path SABnzbd itself uses is easiest, because SABnzbd's paths then need no
-translating:
+| For | You need |
+|-----|----------|
+| Usenet | Prowlarr with Usenet indexers, SABnzbd, and SABnzbd's completed folder mounted read-write |
+| Torrents | Prowlarr with torrent indexers, qBittorrent, and qBittorrent's download folder mounted (read-only is fine) |
+
+Set up either or both. Only SABnzbd and qBittorrent are supported: NZBGet,
+Transmission, Deluge and the rest are not, even though Prowlarr will happily send
+to them.
+
+### 1. Prowlarr
+
+- **Indexers:** add your Usenet and/or torrent indexers under Indexers, Add Indexer. MusicGrabber searches Prowlarr's Audio category, so an indexer with no music section finds nothing.
+- **Download clients:** under Settings, Download Clients, add SABnzbd (for Usenet) and/or qBittorrent (for torrents), with each one's address and key or login. **This is the one most often missed**: Prowlarr has its own list of download clients, separate from Lidarr's or Sonarr's, and MusicGrabber's grabs go through Prowlarr's. Each client has a Category; the default, `prowlarr`, is fine.
+- **API key:** Settings, General, Security, API Key. MusicGrabber needs it.
+
+### 2. SABnzbd, for Usenet
+
+- **API key:** Config, General, Security, API Key.
+- **Unpacking:** under Config, Categories, set the category Prowlarr sends to (`prowlarr` unless you changed it) to a Processing of **+Unpack** or **+Delete**. A category SABnzbd has never heard of follows the Default (`*`) row. MusicGrabber never unpacks anything itself, so a release left packed is no use to it.
+- **Completed folder:** Config, Folders, Completed Download Folder. This is the folder to mount into MusicGrabber, **read-write**, because tracks are moved out of it.
+
+### 3. qBittorrent, for torrents
+
+- **Web UI:** switched on under Tools, Options, Web UI (it already is in most Docker images). Note its port, and its username and password, or let MusicGrabber's network in without a login under "Bypass authentication for clients in whitelisted IP subnets".
+- **Download folder:** Tools, Options, Downloads, Default Save Path. Mount it into MusicGrabber; **read-only** is best, because tracks are only ever copied out so the torrents keep seeding. qBittorrent reports paths from inside its own container, and MusicGrabber works out where they are under the folder you mounted by asking qBittorrent where it saves, so the two paths need not match.
+
+### 4. Mount the folders and fill it in
+
+Mounting SABnzbd's completed folder at the same path SABnzbd itself uses is easiest,
+because SABnzbd's paths then need no translating:
 
 ```yaml
 musicgrabber:
   volumes:
     - /srv/music:/music
     - /srv/downloads/complete:/srv/downloads/complete   # SABnzbd's completed folder
+    - /srv/torrents:/torrents:ro                        # qBittorrent's download folder
   environment:
-    - SOURCE_PROWLARR_ENABLED=true
+    - SOURCE_PROWLARR_ENABLED=true          # Usenet
+    - SOURCE_TORRENTS_ENABLED=true          # torrents
     - PROWLARR_URL=http://prowlarr:9696
     - PROWLARR_API_KEY=your-prowlarr-api-key
     - SABNZBD_URL=http://sabnzbd:8080
     - SABNZBD_API_KEY=your-sabnzbd-api-key
     - SABNZBD_DOWNLOADS_PATH=/srv/downloads/complete
+    - QBITTORRENT_URL=http://qbittorrent:8080
+    - QBITTORRENT_USERNAME=admin          # leave both empty if qBittorrent
+    - QBITTORRENT_PASSWORD=your-password  # lets your network in without a login
+    - QBITTORRENT_DOWNLOADS_PATH=/torrents
 ```
 
-All of it can be set in Settings instead, under Connections, where **Test Prowlarr**
-checks that Prowlarr has indexers (Usenet, torrent or both) and a client to send
-their grabs to, and **Test SABnzbd** checks the key, that the completed folder is
-visible and writable, and that the category Prowlarr sends grabs to is set to unpack
-them. Switch the source on under Downloads, Search Sources.
+Leave out whichever half you do not use. All of it can be set in Settings instead:
+the addresses, keys and folders under Connections, "Prowlarr, SABnzbd and
+qBittorrent", and the two switches, **Prowlarr** and **Torrents**, under Downloads,
+Search Sources. The addresses are as MusicGrabber's container reaches them; if a
+client sits behind a VPN container, that usually means the VPN container's address
+(see [Networking](networking.md)).
+
+### 5. Press the Test buttons
+
+- **Test Prowlarr** checks the key, and that at least one kind of indexer has a download client in Prowlarr to send its grabs to.
+- **Test SABnzbd** checks the key, that the completed folder is visible and writable, and that the category Prowlarr sends to unpacks.
+- **Test qBittorrent** checks the address, the login, and that the download folder is readable.
+
+### When it does not work
+
+- **"none of its indexers has a download client"**: add SABnzbd or qBittorrent under Settings, Download Clients in **Prowlarr**, not just in Lidarr.
+- **"never turned up in qBittorrent"**: Prowlarr sent the torrent somewhere else. Check that Prowlarr's torrent download client is the qBittorrent MusicGrabber is pointed at. The same goes for SABnzbd.
+- **An album says it "arrived packed"**: SABnzbd's category is set not to unpack; see step 2.
+- **"cannot see" or "cannot write to" the folder**: the mount is missing, points at the wrong place, or (for SABnzbd) is read-only.
+- **Prowlarr finds nothing for anything**: Prowlarr rests an indexer for hours after a run of errors; check Indexers in Prowlarr. The album's line in the Queue says so when every Usenet indexer is resting.
+
+## Prowlarr and SABnzbd
+
+For single tracks Usenet is only ever the last resort (see
+[single tracks, as a last resort](#single-tracks-as-a-last-resort)).
+
+Setting it up is [above](#setting-it-up).
 
 ### What happens when an album is downloaded
 
@@ -138,26 +195,7 @@ torrents are asked after Usenet and the Soulseek folder search, never before the
 and tracks are **copied** out of qBittorrent's folder, never moved. Nothing in
 qBittorrent is ever stopped, removed or deleted by MusicGrabber.
 
-You need qBittorrent added to Prowlarr's Download Clients, its Web UI reachable from
-MusicGrabber, and its download folder mounted into MusicGrabber. Read-only is best,
-because then copying is all MusicGrabber can do:
-
-```yaml
-musicgrabber:
-  volumes:
-    - /srv/torrents:/torrents:ro   # qBittorrent's download folder
-  environment:
-    - SOURCE_TORRENTS_ENABLED=true
-    - QBITTORRENT_URL=http://qbittorrent:8080
-    - QBITTORRENT_USERNAME=admin          # leave both empty if qBittorrent
-    - QBITTORRENT_PASSWORD=your-password  # lets your network in without a login
-    - QBITTORRENT_DOWNLOADS_PATH=/torrents
-```
-
-qBittorrent reports paths from inside its own container ("/downloads/Album");
-MusicGrabber finds them under the folder you mounted by asking qBittorrent where it
-saves. **Test qBittorrent** in Settings, Connections checks the address, the login
-and that the folder is readable. Switch Torrents on under Downloads, Search Sources.
+Setting it up is [above](#setting-it-up).
 
 Torrents are read and checked exactly as Usenet releases are (the same names, the
 same CD before MP3 before vinyl, the same look inside before anything is taken). On

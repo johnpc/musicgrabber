@@ -16,7 +16,7 @@ from typing import Optional
 import httpx
 
 from core.constants import (
-    TIMEOUT_HTTP_REQUEST, TIMEOUT_SLSKD_API, TIMEOUT_SLSKD_SEARCH, TIMEOUT_SLSKD_ALBUM_SEARCH,
+    TIMEOUT_HTTP_REQUEST, TIMEOUT_SLSKD_API, TIMEOUT_SLSKD_SEARCH, TIMEOUT_SLSKD_ALBUM_SEARCH, SLSKD_STOP_GRACE,
     TIMEOUT_SLSKD_DOWNLOAD, SLSKD_MAX_RESULTS, SLSKD_MIN_QUALITY_SCORE,
     SLSKD_REQUIRE_FREE_SLOT, SLSKD_MATCH_CONFIDENCE_FLOOR,
     SLSKD_PRUNE_MAX_DEPTH, SLSKD_ARTIST_MATCH_FLOOR, SLSKD_ALBUM_FOLDER_SPARE,
@@ -749,15 +749,34 @@ def _run_slskd_search(query: str, timeout_secs: int) -> list[dict]:
                         print(f"slskd: Search complete. {file_count} files total")
                         break
 
+            # slskd files a search's responses only when the search finishes, and a
+            # sparse one finishes 15s after the last peer answers, which can be long
+            # after our deadline. Deleting it unfinished threw away everything it had
+            # heard (GitLab #104). Stopping it finishes it, responses and all, in
+            # about a second.
+            if not (final_status or {}).get("isComplete"):
+                client.put(f"{slskd_url}/api/v0/searches/{search_id}", headers=headers)
+                stop_deadline = time.time() + SLSKD_STOP_GRACE
+                while time.time() < stop_deadline:
+                    time.sleep(0.5)
+                    status_response = client.get(
+                        f"{slskd_url}/api/v0/searches/{search_id}",
+                        headers=headers
+                    )
+                    if status_response.status_code == 200:
+                        final_status = status_response.json()
+                        if final_status.get("isComplete"):
+                            print("slskd: Search stopped at the deadline")
+                            break
+
             if final_status:
                 print(f"slskd: Final status - {final_status.get('fileCount', 0)} files, {final_status.get('responseCount', 0)} responses")
 
-            # Small delay to allow responses to be fully indexed
-            time.sleep(1)
-
-            # Get responses with a short retry window in case indexing lags
+            # A finished search has its responses filed already; the retry only
+            # covers a slow write. Nobody answering means there is nothing to wait for.
             responses = []
-            responses_deadline = time.time() + max(10, min(20, timeout_secs))
+            heard = (final_status or {}).get("responseCount", 1)
+            responses_deadline = time.time() + (SLSKD_STOP_GRACE if heard else 0)
             while time.time() < responses_deadline:
                 responses_response = client.get(
                     f"{slskd_url}/api/v0/searches/{search_id}/responses",

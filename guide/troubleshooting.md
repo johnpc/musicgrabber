@@ -189,7 +189,7 @@ some reputation by sharing.
 
 - Switch Soulseek on in Settings, Search Sources (or `SOURCE_SOULSEEK_ENABLED=true`); credentials alone do not enable it
 - `SLSKD_REQUIRE_FREE_SLOT=true` (the default) hides peers with no free upload slot; set it to `false` if that leaves too little
-- Soulseek searches wait 12 seconds for answers, so very slow peers can miss the boat
+- Soulseek searches listen for 12 seconds (30 for a whole album folder) and keep whatever has answered by then, so very slow peers can miss the boat
 - Check slskd itself is running and connected to the Soulseek network
 
 ## Media servers

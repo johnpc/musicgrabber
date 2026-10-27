@@ -27,6 +27,7 @@ exactly like an honest "no matches".
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -549,3 +550,72 @@ def test_album_mode_bypasses_preflight_album_duplicate_check(monkeypatch):
             override_dir="/music/Albums/Artist/Album",
             skip_dupe_check=True,
         )
+
+
+# ---------------------------------------------------------------------------
+# GitLab #104: slskd files a search's responses only when the search finishes,
+# and a sparse search finishes 15s after its last answer, not 15s after it
+# starts. One still running at the deadline was deleted, responses and all.
+# Seen on the VM: 3 peers answered inside 4s and /responses stayed empty until
+# 19s; stopping the search instead had them filed within a second.
+# ---------------------------------------------------------------------------
+
+class _SparseSlskd(_FakeClient):
+    """Peers have answered, but the search runs on until somebody stops it."""
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.calls = []
+        self.stopped = False
+
+    def put(self, url, **_kwargs):
+        self.calls.append("stop")
+        self.stopped = True
+        return _FakeResponse({})
+
+    def get(self, url, **_kwargs):
+        if url.endswith("/responses"):
+            return _FakeResponse(self._responses if self.stopped else [])
+        return _FakeResponse({"fileCount": len(self._responses), "responseCount": len(self._responses),
+                              "isComplete": self.stopped})
+
+    def delete(self, url, **_kwargs):
+        self.calls.append("delete")
+        return _FakeResponse({})
+
+
+@pytest.fixture
+def sparse_slskd(slskd_ready, monkeypatch):
+    """A slow search, and a clock that only moves when slskd.py sleeps."""
+    now = [0.0]
+
+    def sleep(secs):
+        now[0] += secs
+
+    monkeypatch.setattr(slskd, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
+
+    def _install(responses):
+        fake = _SparseSlskd(responses)
+        monkeypatch.setattr(slskd.httpx, "Client", lambda **_kw: fake)
+        return fake
+
+    return _install, now
+
+
+def test_a_search_still_running_at_the_deadline_is_stopped_not_thrown_away(sparse_slskd):
+    install, clock = sparse_slskd
+    fake = install([_flac_hit()])
+
+    assert slskd._run_slskd_search("Fleetwood Mac - Dreams", 12) == [_flac_hit()]
+    assert fake.calls == ["stop", "delete"]
+    # It used to sit out another twelve seconds hoping /responses would fill.
+    assert clock[0] < 14
+
+
+def test_a_search_nobody_answers_comes_back_at_the_deadline(sparse_slskd):
+    install, clock = sparse_slskd
+    fake = install([])
+
+    assert slskd._run_slskd_search("Nobody - Has This", 12) == []
+    assert fake.calls == ["stop", "delete"]
+    assert clock[0] < 14
