@@ -178,7 +178,7 @@ def get_config(request: Request):
     default_convert_audio = get_setting_bool("default_convert_audio", False)
     return {
         "version": VERSION,
-        "listen_addr": os.getenv("LISTEN_ADDR") or "0.0.0.0",
+        "listen_addr": os.getenv("LISTEN_ADDR") or "0.0.0.0",  # nosec B104 (reporting the default, not binding it)
         "listen_port": int(os.getenv("LISTEN_PORT") or "8080"),
         "default_convert_audio": default_convert_audio,
         # Compatibility for pre-v4 browsers and API clients. The stored setting and

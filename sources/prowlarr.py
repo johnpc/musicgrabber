@@ -248,7 +248,7 @@ def _results(job: sabnzbd.SabJob, release: dict, artist: str, titles: list[str],
         if "start" in track:
             # One of the tracks a cue sheet finds in an image, cut out when it downloads.
             url = cue.handle(url, track["start"], track["end"])
-        file_id = "prowlarr_" + hashlib.md5(url.encode()).hexdigest()[:12]
+        file_id = "prowlarr_" + hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()[:12]
         seconds = track["seconds"]
         results[index] = {
             "id": file_id,

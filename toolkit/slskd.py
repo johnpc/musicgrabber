@@ -929,7 +929,7 @@ def search_slskd(query: str, timeout_secs: int = TIMEOUT_SLSKD_SEARCH) -> list[d
                     # file gets the same id across searches, so blacklists
                     # and already-tried lists actually stick (a random uuid
                     # here made every retry a case of amnesia).
-                    "id": "slskd_" + hashlib.md5(f"{username}|{filepath}".encode()).hexdigest()[:12],
+                    "id": "slskd_" + hashlib.md5(f"{username}|{filepath}".encode(), usedforsecurity=False).hexdigest()[:12],
                     "title": title,
                     "artist": artist,
                     "album": parsed["album"],
@@ -1065,7 +1065,7 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
         filepath = file_info.get("filename", "")
         length = file_info.get("length")
         length = int(length) if isinstance(length, (int, float)) and length > 0 else 0
-        file_id = "slskd_" + hashlib.md5(f"{username}|{filepath}".encode()).hexdigest()[:12]
+        file_id = "slskd_" + hashlib.md5(f"{username}|{filepath}".encode(), usedforsecurity=False).hexdigest()[:12]
         results[index] = {
             "id": file_id,
             "video_id": file_id,

@@ -99,7 +99,7 @@ def search_zvu4no(query: str, limit: int) -> list[dict]:
 
             img_m = _RE_IMG.search(block)
             thumb = "https:" + html.unescape(img_m.group(1)) if img_m else ""
-            video_id = "zv_" + hashlib.md5(href.encode()).hexdigest()[:12]
+            video_id = "zv_" + hashlib.md5(href.encode(), usedforsecurity=False).hexdigest()[:12]
 
             results.append({
                 "video_id": video_id,

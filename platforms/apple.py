@@ -401,7 +401,7 @@ def _fetch_html(url: str) -> str:
 def _fetch_text(url: str) -> str:
     req = urllib.request.Request(url, headers=_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 - http(s) only, and the matcher pinned the host
             return resp.read().decode("utf-8", errors="ignore")
     except urllib.error.HTTPError as exc:
         raise HTTPException(
@@ -421,7 +421,7 @@ def _fetch_json(url: str, headers: dict[str, str] | None = None) -> dict:
     req_headers = {**_HEADERS, **(headers or {})}
     req = urllib.request.Request(url, headers=req_headers)
     try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 - http(s) only, and the matcher pinned the host
             return json.loads(resp.read().decode("utf-8", errors="ignore"))
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="ignore")

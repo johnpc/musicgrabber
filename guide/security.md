@@ -130,6 +130,10 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
 - The trash bin is per-account on multi-user installs; nobody can browse, restore, or empty another user's bin. Single-user installs and the `X-API-Key` identity use a bin of their own (`/data/.trash/_shared`), so a script emptying the Trash only ever empties that one
 - Delete, tag editing and renaming only act on the file MusicGrabber recorded for that download. If it has since moved, nothing else that happens to share its name is touched
 - Before login, `/api/config` only says what the login screen needs; the music path and listen address wait until you are signed in
+- Test buttons that make the server reach out (Apprise, email, cookies) are refused to peons, and the saved SMTP password is only ever used for the saved mail server, login and recipient. Change any of them and the password has to be typed again
+- Amazon Music links are only accepted from Amazon's own storefronts, since the server opens them in its own browser
+- Every route that is not the page, the login, or the login screen's config asks who you are; a test fails the build if a new one forgets
+- Each build is scanned: static analysis of the code on every push, and the finished image checked for known vulnerabilities (fixable HIGH and CRITICAL ones fail it) before a release. What is left in a scan is mostly Debian packages Debian has not patched yet, which clear as it does and the image is rebuilt
 - The application runs unprivileged, as UID/GID `1000:1000` unless you choose otherwise; see [Container user and file ownership](installation.md#container-user-and-file-ownership)
 
 ## Reporting a vulnerability

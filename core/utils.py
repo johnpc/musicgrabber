@@ -1017,7 +1017,8 @@ def set_file_permissions(file_path: Path):
 def subsonic_auth_params(username: str, password: str) -> dict:
     """Build Subsonic API authentication parameters (for Navidrome)."""
     salt = secrets.token_hex(8)
-    token = hashlib.md5(f"{password}{salt}".encode()).hexdigest()
+    # Subsonic's token scheme is md5(password + salt); the server dictates it, not us.
+    token = hashlib.md5(f"{password}{salt}".encode()).hexdigest()  # nosec B324
     return {
         "u": username,
         "t": token,

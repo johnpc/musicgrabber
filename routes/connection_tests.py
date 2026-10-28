@@ -22,6 +22,7 @@ from core.models import (
 )
 from core.notifications import send_test_email
 from core.settings import get_setting, _get_typed_setting
+from routes.common import _is_peon
 from core.utils import subsonic_auth_params
 from downloads.media_servers import jellyfin_auth_headers
 from toolkit import prowlarr, qbittorrent, sabnzbd
@@ -381,10 +382,21 @@ def test_lidarr_connection(http_request: Request, body: TestLidarrRequest = None
         return {"success": False, "message": "Connection failed  -  check server logs for details"}
 
 
+def _no_peons(http_request: Request) -> None:
+    """Peons have no Settings, so nothing on this page is theirs to press."""
+    if _is_peon(http_request):
+        raise HTTPException(status_code=403, detail="Not available for this account")
+
+
+def _same_setting(supplied, saved) -> bool:
+    return str(supplied).strip().lower() == str(saved if saved is not None else "").strip().lower()
+
+
 @router.post("/api/settings/test/youtube-cookies")
 def test_youtube_cookies(http_request: Request, body: TestYouTubeCookiesRequest = None):
     """Test YouTube cookies by fetching info for a known public video.
     Uses form value if provided, otherwise the saved cookies."""
+    _no_peons(http_request)
     user_id = http_request.state.user_id
     cookies_text = (body.cookies if body and body.cookies else None)
     if cookies_text is None:
@@ -458,6 +470,7 @@ def test_spotify_cookies(http_request: Request, body: TestSpotifyCookiesRequest 
     """Test Spotify cookies by hitting a known private-friendly endpoint.
     Uses the form value if provided, otherwise the saved cookies.
     """
+    _no_peons(http_request)
     user_id = http_request.state.user_id
     cookies_text = (body.cookies if body and body.cookies else None)
     if cookies_text is None:
@@ -514,7 +527,11 @@ def test_spotify_cookies(http_request: Request, body: TestSpotifyCookiesRequest 
 
 @router.post("/api/settings/test/apprise")
 def test_apprise_notification(http_request: Request, body: TestAppriseRequest = None):
-    """Send a test notification via Apprise. Uses form URL if provided, otherwise saved setting."""
+    """Send a test notification via Apprise. Uses form URL if provided, otherwise saved setting.
+
+    Whatever URL it is given, the server goes and calls it, so it is not for peons.
+    """
+    _no_peons(http_request)
     user_id = http_request.state.user_id
     url = (body.url if body and body.url else None) or get_setting("apprise_url", "", user_id=user_id)
 
@@ -539,18 +556,43 @@ def test_apprise_notification(http_request: Request, body: TestAppriseRequest = 
 
 @router.post("/api/settings/test/email")
 def test_email_notification(http_request: Request, body: TestEmailRequest = None):
-    """Send a test email using current form values and saved secret fallbacks."""
+    """Send a test email using current form values and saved secret fallbacks.
+
+    The saved password goes only where the saved settings already send mail. Name
+    a different server, login or recipient and the password has to be typed again;
+    otherwise anyone signed in could aim this at a mail server of their own and
+    be handed the real one.
+    """
+    _no_peons(http_request)
     user_id = http_request.state.user_id
 
+    def supplied(key: str):
+        return getattr(body, key, None) if body else None
+
     def supplied_or_saved(key: str):
-        supplied = getattr(body, key, None) if body else None
-        return supplied if supplied is not None else _get_typed_setting(key, user_id=user_id)
+        value = supplied(key)
+        return value if value is not None else _get_typed_setting(key, user_id=user_id)
+
+    saved_password = _get_typed_setting("smtp_pass", user_id=user_id)
+    password = supplied("smtp_pass")
+    if password is None:
+        moved = any(
+            supplied(key) is not None and not _same_setting(supplied(key), _get_typed_setting(key, user_id=user_id))
+            for key in ("smtp_host", "smtp_port", "smtp_user", "smtp_to")
+        )
+        if moved and saved_password:
+            return {
+                "success": False,
+                "message": "The mail server, login or recipient has changed, so type the password again. "
+                           "The saved one is only used for the saved settings",
+            }
+        password = saved_password
 
     success, message = send_test_email(
         smtp_host=supplied_or_saved("smtp_host"),
         smtp_port=supplied_or_saved("smtp_port"),
         smtp_user=supplied_or_saved("smtp_user"),
-        smtp_pass=supplied_or_saved("smtp_pass"),
+        smtp_pass=password,
         smtp_from=supplied_or_saved("smtp_from"),
         smtp_to=supplied_or_saved("smtp_to"),
         smtp_tls=supplied_or_saved("smtp_tls"),

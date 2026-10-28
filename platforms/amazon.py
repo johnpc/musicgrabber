@@ -166,13 +166,20 @@ def fetch_amazon_album_info(url: str) -> dict:
     return {"artist": data.get("artist"), "album": data.get("album")}
 
 
-# A user or curated playlist, on any regional TLD. No extractable id, so the
-# full URL is what gets filed.
-_PLAYLIST_RE = re.compile(r'https?://music\.amazon\.[a-z.]+/(user-playlists|playlists)/\S+')
-# Albums are /albums/<ASIN> on any regional TLD. A playlist lives at
+# Amazon Music's own storefronts, and nothing that merely starts "music.amazon.".
+# These links are opened by this server's own browser, so `[a-z.]+` here once
+# meant music.amazon.attacker.com was an Amazon link too.
+_AMAZON_HOST = (
+    r'music\.amazon\.(?:com|co\.uk|de|fr|it|es|nl|se|pl|ie|ca|com\.mx|com\.br|'
+    r'in|co\.jp|com\.au|ae|sa|sg|com\.tr|eg|co\.za)'
+)
+# A user or curated playlist, on any regional storefront. No extractable id, so
+# the full URL is what gets filed.
+_PLAYLIST_RE = re.compile(rf'https?://{_AMAZON_HOST}/(user-playlists|playlists)/\S+')
+# Albums are /albums/<ASIN> on any regional storefront. A playlist lives at
 # /playlists/ or /user-playlists/ and must not be caught here.
 _ALBUM_RE = re.compile(
-    r'^https?://music\.amazon\.[a-z.]+/albums/([A-Z0-9]{10})(?:[/?#].*)?$',
+    rf'^https?://{_AMAZON_HOST}/albums/([A-Z0-9]{{10}})(?:[/?#].*)?$',
     re.IGNORECASE,
 )
 

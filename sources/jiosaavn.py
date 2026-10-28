@@ -29,8 +29,10 @@ import re
 from pathlib import Path
 
 import httpx
-from Crypto.Cipher import DES
-from Crypto.Util.Padding import unpad
+# JioSaavn's own links are DES-encrypted with a key that has been public for years (see the
+# top of this file); decrypting them is not something we get to choose the cipher for.
+from Crypto.Cipher import DES  # nosec B413
+from Crypto.Util.Padding import unpad  # nosec B413
 
 from core.constants import (
     SEARCH_MAX_PER_SOURCE_JIOSAAVN, TIER_LOSSY_320,
@@ -84,7 +86,7 @@ def _clean_text(value: str) -> str:
 
 def _decrypt_media_url(encrypted: str) -> str:
     """encrypted_media_url -> the 96 kbps CDN link it hides."""
-    raw = DES.new(_DES_KEY, DES.MODE_ECB).decrypt(base64.b64decode(encrypted))
+    raw = DES.new(_DES_KEY, DES.MODE_ECB).decrypt(base64.b64decode(encrypted))  # nosec B304
     return unpad(raw, DES.block_size).decode("utf-8").replace("http://", "https://", 1)
 
 

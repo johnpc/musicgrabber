@@ -57,7 +57,7 @@ def fetch_beatport_playlist(url: str) -> dict:
 def _fetch_html(url: str) -> str:
     req = urllib.request.Request(url, headers=_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 - http(s) only, and the matcher pinned the host
             return resp.read().decode("utf-8", errors="ignore")
     except urllib.error.HTTPError as exc:
         raise HTTPException(

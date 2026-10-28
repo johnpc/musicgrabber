@@ -196,7 +196,7 @@ def _api_get(path: str, params: dict, probe_uuid: str) -> dict:
         token = _api_token
         req = urllib.request.Request(url, headers={**_HEADERS, "X-Tidal-Token": token})
         try:
-            with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 - http(s) only, and the matcher pinned the host
                 return json.loads(resp.read().decode("utf-8", errors="ignore"))
         except urllib.error.HTTPError as exc:
             if exc.code == 401 and attempt == 1:
@@ -234,7 +234,7 @@ def _scrape_api_token(uuid: str) -> str | None:
 def _fetch_html(url: str) -> str:
     req = urllib.request.Request(url, headers=_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 - http(s) only, and the matcher pinned the host
             return resp.read().decode("utf-8", errors="ignore")
     except urllib.error.HTTPError as exc:
         raise HTTPException(

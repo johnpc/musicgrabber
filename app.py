@@ -89,6 +89,7 @@ for _area in _AREAS:
 
 if __name__ == "__main__":
     import uvicorn
-    host = os.getenv("LISTEN_ADDR", "0.0.0.0")
+    # A container has to listen on every interface to be reachable at all; LISTEN_ADDR narrows it.
+    host = os.getenv("LISTEN_ADDR", "0.0.0.0")  # nosec B104
     port = int(os.getenv("LISTEN_PORT", "8080"))
     uvicorn.run(app, host=host, port=port)

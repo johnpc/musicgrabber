@@ -199,7 +199,7 @@ def _build_monochrome_result(track_id, isrc: str, quality: str, src: str,
     """
     params = urlencode({"isrc": isrc, "quality": quality, "src": src})
     source_url = f"monochrome://{track_id}?{params}"
-    video_id = f"mono_{hashlib.md5(source_url.encode()).hexdigest()[:12]}"
+    video_id = f"mono_{hashlib.md5(source_url.encode(), usedforsecurity=False).hexdigest()[:12]}"
     return {
         "video_id": video_id,
         "title": title,

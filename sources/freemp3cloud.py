@@ -140,7 +140,7 @@ def search_freemp3cloud(query: str, limit: int) -> list[dict]:
                 score_breakdown.append("source_quality=+5 (non-HQ)")
                 quality_label = "128kbps"
 
-            video_id = "fmc_" + hashlib.md5(href.encode()).hexdigest()[:12]
+            video_id = "fmc_" + hashlib.md5(href.encode(), usedforsecurity=False).hexdigest()[:12]
 
             results.append({
                 "video_id": video_id,

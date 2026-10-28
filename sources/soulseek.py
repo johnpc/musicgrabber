@@ -42,7 +42,8 @@ def search_soulseek(query: str, limit: int = 10) -> list[dict]:
         # "identity" every search, and blacklists would never stick.
         result["video_id"] = item.get("id") or (
             "slskd_" + hashlib.md5(
-                f"{item.get('slskd_username', '')}|{item.get('slskd_filename', '')}".encode()
+                f"{item.get('slskd_username', '')}|{item.get('slskd_filename', '')}".encode(),
+                usedforsecurity=False,
             ).hexdigest()[:12]
         )
         result["duration"] = duration

@@ -257,7 +257,7 @@ def _results(current: qbittorrent.Torrent, release: dict, artist: str, titles: l
         if "start" in track:
             # One of the tracks a cue sheet finds in an image, cut out when it downloads.
             url = cue.handle(url, track["start"], track["end"])
-        file_id = "torrent_" + hashlib.md5(url.encode()).hexdigest()[:12]
+        file_id = "torrent_" + hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()[:12]
         seconds = track["seconds"]
         results[index] = {
             "id": file_id,
