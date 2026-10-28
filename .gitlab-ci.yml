@@ -8,7 +8,8 @@
 #                 test_sql_interpolation.py (nothing unreviewed is built into a query)
 #   docker-build  scans the finished image and fails on any fixable HIGH or CRITICAL
 # A new CVE needs no commit to appear, so set a weekly pipeline schedule too
-# (CI/CD > Schedules) and the image gets rescanned while nobody is looking.
+# (CI/CD > Schedules) and the image gets rescanned while nobody is looking. "Run
+# pipeline" on any branch builds and scans it too, for when you would like to know now.
 
 stages:
   - check
@@ -102,4 +103,4 @@ docker-build:
     - docker save musicgrabber:ci -o /tmp/musicgrabber.tar
     - trivy image --input /tmp/musicgrabber.tar --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore --exit-code 1 --no-progress
   rules:
-    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG || $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG || $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
