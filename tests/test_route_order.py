@@ -35,7 +35,16 @@ def api_routes():
     from fastapi.routing import APIRoute
     import app
 
-    return [r for r in app.app.routes if isinstance(r, APIRoute)]
+    # Newer FastAPI includes a router lazily, as one wrapper holding the router's
+    # routes; older versions copied them straight into app.routes. Either way the
+    # list comes out in include order, which is the order that matters.
+    routes = []
+    for entry in app.app.routes:
+        inner = getattr(entry, "original_router", None)
+        if inner is not None:
+            assert not entry.include_context.prefix, "app.py includes routers with no prefix; so does this test"
+        routes.extend(r for r in (inner.routes if inner is not None else [entry]) if isinstance(r, APIRoute))
+    return routes
 
 
 def test_overlapping_routes_share_a_router(api_routes):

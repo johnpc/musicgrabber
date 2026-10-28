@@ -2,7 +2,10 @@ FROM python:3.12-slim
 
 # Install system dependencies
 # gosu drops privileges after the entrypoint prepares /data ownership
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The upgrade brings the base image up to Debian's current security fixes; the
+# python:3.12-slim tag is only rebuilt now and then, and a security scan of the
+# stock image finds whatever Debian has fixed since.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
     gosu \
@@ -31,16 +34,24 @@ RUN ARCH=$(dpkg --print-architecture) && \
 COPY --from=denoland/deno:bin-2.9.7 /deno /usr/local/bin/deno
 
 # Install Python dependencies
-RUN pip install --no-cache-dir \
-    fastapi~=0.128.0 \
-    uvicorn[standard]~=0.40.0 \
+# pip first: the image's own pip, setuptools and wheel carry vendored copies of
+# urllib3, msgpack and certifi that scanners read as ours, and only a newer pip
+# replaces them. certifi has a floor because a CA bundle that still trusts
+# revoked roots is the one thing here worth refusing to cache.
+# bcrypt stays on 4.x on purpose: 5.x refuses passwords over 72 bytes, which
+# would lock out anyone who set a long one.
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir \
+    fastapi~=0.162.0 \
+    uvicorn[standard]~=0.54.0 \
     httpx~=0.28.1 \
-    pydantic~=2.12.5 \
-    mutagen~=1.47.0 \
-    playwright~=1.58.0 \
-    apprise~=1.9.3 \
-    bcrypt~=4.2.0 \
-    pycryptodome~=3.23.0
+    pydantic~=2.14.1 \
+    mutagen~=1.48.1 \
+    playwright~=1.64.1 \
+    "apprise>=1.13.1,<2" \
+    bcrypt~=4.3.0 \
+    pycryptodome~=4.2.0 \
+    "certifi>=2026.10.18"
 
 # SeleniumBase is kept beside Playwright rather than replacing the working
 # Spotify/Amazon playlist scrapers. Its undetected mode is what gets an Amazon
@@ -91,6 +102,13 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # Undetected mode patches its bundled driver on first use. Do that while building
 # so the unprivileged server can launch it without write access to installed code.
 RUN python -c "from pathlib import Path; import seleniumbase; from seleniumbase.undetected.patcher import Patcher; driver = Path(seleniumbase.__file__).parent / 'drivers' / 'uc_driver'; Patcher(executable_path=str(driver)).auto(); driver.chmod(0o755)"
+
+# Nothing past this point installs anything, and the server runs unprivileged
+# with no write access to site-packages, so pip could not install at runtime
+# either. What it can do is carry its own vendored urllib3, msgpack and
+# setuptools, which scanners count as ours and which no amount of upgrading the
+# rest of the image will touch. Without pip they have nowhere to be.
+RUN pip uninstall -y pip
 
 # The code lives in /opt/musicgrabber, not /app. /app/downloads has been one of
 # the places we look for slskd's finished files since Soulseek support arrived,

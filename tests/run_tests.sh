@@ -38,7 +38,8 @@ if [ ! -d "$VENV" ]; then
     "$VENV/bin/pip" install -q "pytest~=9.0.3" requests
     # Project deps needed for unit tests that import the downloads / db / settings
     # modules directly (otherwise those tests silently skip).
-    "$VENV/bin/pip" install -q httpx mutagen bcrypt fastapi pydantic apprise pyflakes
+    # Pinned to the Dockerfile's versions so the tests see what ships.
+    "$VENV/bin/pip" install -q 'httpx~=0.28.1' 'mutagen~=1.48.1' 'bcrypt~=4.3.0' 'fastapi~=0.162.0' 'pydantic~=2.14.1' 'apprise>=1.13.1,<2' pyflakes
 fi
 
 if [ ! -x "$VENV/bin/pyflakes" ]; then
@@ -46,7 +47,7 @@ if [ ! -x "$VENV/bin/pyflakes" ]; then
 fi
 
 if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'pycryptodome~=3.23.0'
+    "$VENV/bin/pip" install -q 'pycryptodome~=4.2.0'
 fi
 
 PYTEST="$VENV/bin/pytest"

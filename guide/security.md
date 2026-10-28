@@ -131,3 +131,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
 - Delete, tag editing and renaming only act on the file MusicGrabber recorded for that download. If it has since moved, nothing else that happens to share its name is touched
 - Before login, `/api/config` only says what the login screen needs; the music path and listen address wait until you are signed in
 - The application runs unprivileged, as UID/GID `1000:1000` unless you choose otherwise; see [Container user and file ownership](installation.md#container-user-and-file-ownership)
+
+## Reporting a vulnerability
+
+Found something? Please open a confidential issue on GitLab rather than a public one; the steps, what to include, and what is in scope are in [SECURITY.md](../SECURITY.md).
