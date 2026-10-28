@@ -181,7 +181,7 @@ def test_a_result_says_which_album_it_is_from(monkeypatch):
 def test_a_download_is_tagged_with_the_album_jiosaavn_files_it_under(monkeypatch):
     calls = []
     monkeypatch.setattr(jiosaavn, "_api", _album_api(calls))
-    jiosaavn._album_artist.cache_clear()
+    jiosaavn._album_details.cache_clear()
 
     assert jiosaavn.tags_of("js_8uPa3n9H") == {
         # The album's own artists, not the song's singers, so every track agrees.

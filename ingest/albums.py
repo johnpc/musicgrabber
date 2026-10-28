@@ -43,6 +43,39 @@ class AlbumTracklistUnavailable(ValueError):
     """
 
 
+def fetch_source_album(source_id: str, album_id: str) -> dict:
+    """A source's own album, in the shape fetch_album_release hands out.
+
+    For music MusicBrainz has never heard of, which a film soundtrack often is.
+    There is no release or release group to name, so folders and sidecars go by
+    the album's name, as they do for any album MusicBrainz knows nothing about.
+    Raises AlbumTracklistUnavailable if the source has no such album.
+    """
+    source = sources.get(source_id)
+    if not (source and source.album_of):
+        raise AlbumTracklistUnavailable(f"{source_id} does not list albums")
+    album = source.album_of(album_id)
+    if not album or not album.get("tracks"):
+        raise AlbumTracklistUnavailable(f"{source.label} has no tracklist for that album")
+    total = len(album["tracks"])
+    return {
+        "title": album["title"],
+        "artist": album["artist"],
+        "year": album.get("year") or "",
+        "thumbnail": album.get("thumbnail"),
+        "release_group_mbid": None,
+        "first_release_year": None,
+        "tracks": [
+            {
+                "position": number, "title": track["title"], "artist": track.get("artist") or album["artist"],
+                "disc_number": 1, "disc_total": 1, "track_total": total,
+                "seconds": track.get("seconds"), "isrc": None,
+            }
+            for number, track in enumerate(album["tracks"], 1)
+        ],
+    }
+
+
 def _album_track_stem(artist: str, title: str, user_id: str | None = None) -> str:
     """Build the expected filename stem for an album track in override_dir mode."""
     safe_title = sanitize_filename(title or "") or "Unknown Title"
@@ -491,10 +524,15 @@ def queue_album_download(
     m3u_name: str = "",
     convert_audio: bool | None = None,
     user_id: str | None = None,
+    *,
+    source_id: str | None = None,
+    source_album_id: str | None = None,
 ) -> dict:
     """Queue a full album for download.
 
-    Fetches the tracklist from MusicBrainz, creates a bulk import job routed to
+    Fetches the tracklist from MusicBrainz (or, with source_album_id, from the
+    source that lists the album itself, and release_mbid is then empty),
+    creates a bulk import job routed to
     Albums/Artist/Album/ instead of the normal Singles layout, and queues only
     the tracks not already present. Returns the same dict shape the
     /api/albums/download route has always returned (import_id, track_count,
@@ -504,7 +542,10 @@ def queue_album_download(
     Raises AlbumTracklistUnavailable if MusicBrainz has no tracklist for the
     release.
     """
-    release = fetch_album_release(release_mbid)
+    if source_album_id:
+        release = fetch_source_album(source_id or "", source_album_id)
+    else:
+        release = fetch_album_release(release_mbid)
     tracks = release["tracks"]
     album_year = release["year"]
     if not tracks:
@@ -521,15 +562,19 @@ def queue_album_download(
     # The workers will ask whether each title repeats; they need not ask MusicBrainz.
     remember_release_tracks(release_mbid, tracks)
 
-    _write_albuminfo(album_dir, {
+    info = {
         "artist": artist,
         "album": album_title,
-        "release_mbid": release_mbid,
+        "release_mbid": release_mbid or None,
         # The album itself, any pressing: what tells this folder
         # apart from another album that happens to share its name.
         "release_group_mbid": release.get("release_group_mbid"),
         "year": album_year,
-    })
+    }
+    if source_album_id:
+        # Read back when the import starts, to take each track from that album.
+        info.update({"source": source_id, "source_album_id": source_album_id})
+    _write_albuminfo(album_dir, info)
 
     # Refuse to queue if an in-flight import is already targeting this album directory.
     # Catches double-clicks and impatient re-submissions before any files have landed.
@@ -602,12 +647,13 @@ def queue_album_download(
             convert_audio=convert_audio,
             user_id=user_id,
             override_dir=str(album_dir),
-            album_release_mbid=release_mbid,
+            album_release_mbid=release_mbid or None,
             album_total_tracks=len(tracks),
             album_year=album_year,
             album_title=album_title,
             album_artist=artist,
             album_release_title=release.get("title"),
+            priority_source=source_id if source_album_id else None,
         )
     except sqlite3.IntegrityError:
         # Someone else got there between our check above and this insert. The

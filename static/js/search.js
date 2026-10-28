@@ -1283,7 +1283,9 @@
                         e.preventDefault();
                         openAlbumFromSearch({
                             artistName: albumLink.dataset.artist,
-                            albumTitle: albumLink.dataset.album
+                            albumTitle: albumLink.dataset.album,
+                            sourceId: albumLink.dataset.source,
+                            sourceAlbumId: albumLink.dataset.albumId,
                         });
                     });
                 }

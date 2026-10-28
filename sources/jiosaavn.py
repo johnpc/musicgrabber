@@ -37,6 +37,7 @@ from core.constants import (
     TIMEOUT_JIOSAAVN_DOWNLOAD, TIMEOUT_JIOSAAVN_SEARCH,
     kbps_to_tier,
 )
+from toolkit.matching import normalise_string
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration
 from sources.base import Source, declared_kbps, hosts, stream_url_preview
 
@@ -111,6 +112,35 @@ def _artist_of(song: dict) -> str:
     return _clean_text((song.get("subtitle") or "").split(" - ")[0])
 
 
+def _result_of(song: dict, title: str, artist: str, duration_secs: int, stream_url: str,
+               kbps: int, relevance_score: int, score_breakdown: list[str]) -> dict:
+    """A search result for one song, as a search and an album's tracklist both hand them out."""
+    more_info = song.get("more_info") or {}
+    thumbnail = (song.get("image") or "").replace("150x150", "500x500")
+    return {
+        "video_id": f"js_{song.get('id', '')}",
+        "title": title,
+        "channel": artist,
+        "album": _clean_text(more_info.get("album") or ""),
+        # What the album link needs to open JioSaavn's own tracklist, which
+        # MusicBrainz has no say in.
+        "album_id": str(more_info.get("album_id") or ""),
+        "year": str(song.get("year") or ""),
+        "duration": parse_duration(duration_secs) if duration_secs else "",
+        "thumbnail": thumbnail,
+        "is_playlist": False,
+        "video_count": None,
+        "source": "jiosaavn",
+        "source_url": stream_url,
+        "quality": f"AAC {kbps}kbps",
+        "relevance_score": relevance_score,
+        "score_breakdown": score_breakdown,
+        "slskd_username": None,
+        "slskd_filename": None,
+        "slskd_size": None,
+    }
+
+
 def search_jiosaavn(query: str, limit: int) -> list[dict]:
     """Search JioSaavn and return normalised result dicts."""
     try:
@@ -152,26 +182,8 @@ def search_jiosaavn(query: str, limit: int) -> list[dict]:
                 relevance_score += 5
                 score_breakdown.append("source_quality=+5 (160kbps)")
 
-            thumbnail = (song.get("image") or "").replace("150x150", "500x500")
-            results.append({
-                "video_id": f"js_{song.get('id', '')}",
-                "title": title,
-                "channel": artist,
-                "album": _clean_text(more_info.get("album") or ""),
-                "year": str(song.get("year") or ""),
-                "duration": parse_duration(duration_secs) if duration_secs else "",
-                "thumbnail": thumbnail,
-                "is_playlist": False,
-                "video_count": None,
-                "source": "jiosaavn",
-                "source_url": stream_url,
-                "quality": f"AAC {kbps}kbps",
-                "relevance_score": relevance_score,
-                "score_breakdown": score_breakdown,
-                "slskd_username": None,
-                "slskd_filename": None,
-                "slskd_size": None,
-            })
+            results.append(_result_of(song, title, artist, duration_secs, stream_url, kbps,
+                                      relevance_score, score_breakdown))
 
         results.sort(key=lambda x: x["relevance_score"], reverse=True)
         return results
@@ -237,16 +249,93 @@ def _download(source_url: str, output_path: Path, artist: str = "", title: str =
 
 
 @functools.lru_cache(maxsize=64)
+def _album_details(album_id: str) -> dict:
+    """An album as JioSaavn files it: its songs, in order, and its own artists.
+
+    Cached: an album's tracks ask in a row, and so does the page showing it.
+    """
+    return _api("content.getAlbumDetails", albumid=album_id)
+
+
 def _album_artist(album_id: str) -> str:
     """The album's own artists, the same for every track on it.
 
     A song's singers differ from track to track on a soundtrack, and Plexamp files
     albums by album artist, so tagging each track with its singers would scatter
-    one film's songs across a dozen albums. Cached: an album's tracks ask in a row.
+    one film's songs across a dozen albums.
     """
-    album = _api("content.getAlbumDetails", albumid=album_id)
-    names = ((album.get("more_info") or {}).get("artistMap") or {}).get("primary_artists") or []
+    names = ((_album_details(album_id).get("more_info") or {}).get("artistMap") or {}).get("primary_artists") or []
     return ", ".join(_clean_text(n.get("name") or "").strip() for n in names if (n.get("name") or "").strip())
+
+
+def _seconds_of(song: dict) -> int | None:
+    try:
+        return int((song.get("more_info") or {}).get("duration") or 0) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def album_of(album_id: str) -> dict | None:
+    """JioSaavn's own tracklist for an album, for music MusicBrainz has not got.
+
+    Soundtracks are the usual case: *Aashiqui 2* is filed under neither of its
+    composers there. JioSaavn numbers nothing, so the order of its list is the
+    tracklist.
+    """
+    album_id = (album_id or "").strip()
+    if not album_id.isdigit():
+        return None
+    try:
+        album = _album_details(album_id)
+    except Exception as exc:
+        print(f"JioSaavn: could not read album {album_id}: {exc}")
+        return None
+    songs = [s for s in album.get("list") or [] if _clean_text(s.get("title", ""))]
+    if not songs:
+        return None
+    return {
+        "title": _clean_text(album.get("title") or ""),
+        "artist": _album_artist(album_id),
+        "year": str(album.get("year") or ""),
+        "thumbnail": (album.get("image") or "").replace("150x150", "500x500"),
+        "tracks": [
+            {"title": _clean_text(song["title"]), "artist": _artist_of(song), "seconds": _seconds_of(song)}
+            for song in songs
+        ],
+    }
+
+
+def album_picks(album_id: str, titles: list[str]) -> dict[int, dict]:
+    """Each of `titles` pinned to JioSaavn's own copy on that album, by index.
+
+    The titles came from album_of, so they match exactly; anything that does
+    not (a song with no stream, here or in this country) is left out and takes
+    the ordinary search like any other track.
+    """
+    try:
+        songs = _album_details((album_id or "").strip()).get("list") or []
+    except Exception as exc:
+        print(f"JioSaavn: could not read album {album_id}: {exc}")
+        return {}
+    by_title: dict[str, list[dict]] = {}
+    for song in songs:
+        by_title.setdefault(normalise_string(_clean_text(song.get("title", ""))), []).append(song)
+    picks: dict[int, dict] = {}
+    for index, wanted in enumerate(titles):
+        candidates = by_title.get(normalise_string(wanted)) or []
+        if not candidates:
+            continue
+        # The same title twice on one album: hand them out in album order.
+        song = candidates.pop(0)
+        stream = _stream_url(song.get("more_info") or {})
+        if not stream:
+            continue
+        stream_url, kbps = stream
+        picks[index] = _result_of(
+            song, _clean_text(song.get("title", "")), _artist_of(song), _seconds_of(song) or 0,
+            stream_url, kbps, 1000, ["album_pick=its own copy of the album's track"],
+        )
+    return picks
 
 
 def tags_of(result_id: str) -> dict:
@@ -284,6 +373,8 @@ SOURCE = Source(
     max_per_search=SEARCH_MAX_PER_SOURCE_JIOSAAVN,
     download=_download,
     tags_of=tags_of,
+    album_of=album_of,
+    album_picks=album_picks,
     preview=stream_url_preview,
     download_ext=".m4a",
     normalise_loudness=True,

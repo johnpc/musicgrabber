@@ -405,7 +405,11 @@
                 const albumArtist = escapeAttr(artist || uploader);
                 const albumTitle = escapeAttr(result.album);
                 const year = result.year ? ` <span class="result-year">(${escapeHtml(String(result.year))})</span>` : '';
-                parts.push(`<span class="album-link" data-artist="${albumArtist}" data-album="${albumTitle}" title="View album in Artists tab">${escapeHtml(result.album)}</span>${year}`);
+                // A source that lists albums itself (JioSaavn) names the album it means, so the
+                // link can open that tracklist and does not depend on MusicBrainz knowing it.
+                const ownAlbum = result.album_id && result.source
+                    ? ` data-source="${escapeAttr(result.source)}" data-album-id="${escapeAttr(result.album_id)}"` : '';
+                parts.push(`<span class="album-link" data-artist="${albumArtist}" data-album="${albumTitle}"${ownAlbum} title="View album in Artists tab">${escapeHtml(result.album)}</span>${year}`);
             }
             return parts.filter(Boolean).join(' • ');
         }

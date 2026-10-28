@@ -251,6 +251,8 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 | `GET` | `/api/albums/search-artist` | Search MusicBrainz for an artist by name (`?q=Artist+Name`) |
 | `GET` | `/api/albums/artist/{mbid}/albums` | Fetch studio albums for a MusicBrainz artist MBID |
 | `GET` | `/api/albums/release/{release_mbid}/tracks` | Fetch tracklist for a MusicBrainz release |
+| `GET` | `/api/albums/source/{source_id}/{album_id}/tracks` | The tracklist of an album a source lists itself (JioSaavn: a search result's `album_id`), for music MusicBrainz lacks. Returns `{title, artist, year, thumbnail, tracks}`; 404 if the source does not know it |
+| `GET` | `/api/albums/source/{source_id}/{album_id}/missing` | As `/missing` below, for a source's own album (`?artist=&album_title=`); `release_mbid` is null |
 | `GET` | `/api/albums/release-group/{release_group_mbid}/tracks` | Resolve a representative pressing and return its `release_mbid` plus tracklist |
 | `POST` | `/api/albums/release/{release_mbid}/match-track` | Match a candidate song to a specific album track |
 | `GET` | `/api/albums/release/{release_mbid}/missing` | Check which tracks are already on disk; returns the actual `album_dir`, stored `release_mbid`, and tracks with disc/track context |
@@ -262,7 +264,7 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 | `GET` | `/api/albums/search-release` | Search MusicBrainz for an album by name (`?q=Album+Name`, optional `&artist=`). No artist required, so soundtracks and various-artists releases work. `release_mbid` comes back null; resolve the chosen one below |
 | `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
 | `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal or Monochrome album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
-| `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing. `"atmos": true` also queues its Dolby Atmos release from Usenet or torrents into `Album (Dolby Atmos)/`, answering with `atmos_import_id` and `atmos_dir`, or `atmos_warning` when there is nothing to do |
+| `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing, or (`"source_id"` and `"source_album_id"` in place of `release_mbid`) from a source's own album. `"atmos": true` also queues its Dolby Atmos release from Usenet or torrents into `Album (Dolby Atmos)/`, answering with `atmos_import_id` and `atmos_dir`, or `atmos_warning` when there is nothing to do |
 
 ## Trash Bin
 

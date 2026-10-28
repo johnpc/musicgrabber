@@ -29,6 +29,16 @@ def _validate_mbid(v: str | None) -> str | None:
     return v
 
 
+_SOURCE_REF_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _validate_source_ref(v: str | None) -> str | None:
+    """A source's id or its album id: plain word characters, because both end up in paths and URLs."""
+    if v and not _SOURCE_REF_RE.match(v):
+        raise ValueError("Invalid source album reference")
+    return v
+
+
 def _validate_subdir(v: str | None) -> str | None:
     """Keep a custom destination relative, and pointing inwards.
 
@@ -329,6 +339,7 @@ class SearchResult(BaseModel):
     slskd_filename: Optional[str] = None
     slskd_size: Optional[int] = None
     album: Optional[str] = None
+    album_id: Optional[str] = None  # the source's own id for it, where the source lists albums
     year: Optional[int] = None
     size_bytes: Optional[int] = None  # File size where the source declares one
     bitrate: Optional[int] = None     # kbps, declared or worked out from size/duration
@@ -426,7 +437,8 @@ class WatchedArtistUpdate(BaseModel):
 class AlbumDownloadRequest(BaseModel):
     artist: str
     album_title: str
-    release_mbid: str
+    # Empty when the album is a source's own (source_id and source_album_id).
+    release_mbid: str = ""
     make_m3u: bool = False
     m3u_name: Optional[str] = None
     convert_audio: bool = _convert_audio_field()
@@ -437,7 +449,12 @@ class AlbumDownloadRequest(BaseModel):
     # Also fetch the album's Dolby Atmos release, into its own folder, if Usenet
     # or torrents have one.
     atmos: bool = False
+    # An album a source lists itself, for music MusicBrainz lacks: the source's
+    # id and its own id for the album, as a search result's "album_id" gave it.
+    source_id: Optional[str] = None
+    source_album_id: Optional[str] = None
     _validate_release_mbid = field_validator("release_mbid")(_validate_mbid)
+    _validate_source_ref = field_validator("source_id", "source_album_id")(_validate_source_ref)
 
 
 class ReleaseGroupResolveRequest(BaseModel):

@@ -277,6 +277,8 @@
                     const disc = (track.disc_total || 1) > 1 ? `Disc ${track.disc_number}, ${track.position}. ` : '';
                     title.textContent = disc + track.title;
                     li.appendChild(title);
+                    // Replacing a track means finding it again on a MusicBrainz release.
+                    if (album.source_album_id) { els.tracklist.appendChild(li); return; }
                     const repairBtn = document.createElement('button');
                     repairBtn.type = 'button';
                     repairBtn.className = 'btn btn-ghost btn-sm album-track-repair-btn';
@@ -312,6 +314,8 @@
                 if (els.makeM3u) els.makeM3u.checked = false;
                 if (els.m3uHint) { els.m3uHint.style.display = 'none'; els.m3uHint.textContent = ''; }
                 if (els.atmos) els.atmos.checked = false;
+                // Usenet and torrents look for an Atmos release by MusicBrainz's album.
+                if (els.atmosRow) els.atmosRow.style.display = atmosAvailable && !album.source_album_id ? '' : 'none';
                 if (els.tracklistSection) els.tracklistSection.style.display = 'block';
                 if (els.tracklistHeading) els.tracklistHeading.textContent = `${album.title}${album.year ? ' (' + album.year + ')' : ''}`;
                 if (els.tracklist) els.tracklist.innerHTML = '<li>Loading…</li>';
@@ -321,9 +325,11 @@
                     // The list only knows the release-group; the specific pressing
                     // to download is resolved here, lazily, for the one album the
                     // user actually opened (see fetch_artist_albums for why).
-                    const resp = album.release_mbid
-                        ? await apiFetch(`/api/albums/release/${encodeURIComponent(album.release_mbid)}/tracks`)
-                        : await apiFetch(`/api/albums/release-group/${encodeURIComponent(album.release_group_mbid)}/tracks`);
+                    const resp = album.source_album_id
+                        ? await apiFetch(`/api/albums/source/${encodeURIComponent(album.source_id)}/${encodeURIComponent(album.source_album_id)}/tracks`)
+                        : album.release_mbid
+                            ? await apiFetch(`/api/albums/release/${encodeURIComponent(album.release_mbid)}/tracks`)
+                            : await apiFetch(`/api/albums/release-group/${encodeURIComponent(album.release_group_mbid)}/tracks`);
                     if (!resp.ok) {
                         const detail = await _readApiErrorDetail(resp);
                         _renderRetryError(els.tracklist, `Failed to load tracklist: ${detail}`, () => selectAlbum(album, btn), true);
@@ -345,8 +351,9 @@
                                 artist: state.selectedArtist.name,
                                 album_title: album.title,
                             });
-                            const statusResp = await apiFetch(
-                                `/api/albums/release/${encodeURIComponent(album.release_mbid)}/missing?${params.toString()}`
+                            const statusResp = await apiFetch(album.source_album_id
+                                ? `/api/albums/source/${encodeURIComponent(album.source_id)}/${encodeURIComponent(album.source_album_id)}/missing?${params.toString()}`
+                                : `/api/albums/release/${encodeURIComponent(album.release_mbid)}/missing?${params.toString()}`
                             );
                             if (!statusResp.ok) throw new Error(await _readApiErrorDetail(statusResp));
                             if (statusResp.ok) {
@@ -423,7 +430,9 @@
                         body: JSON.stringify({
                             artist: state.selectedArtist.name,
                             album_title: state.selectedRelease.title,
-                            release_mbid: state.selectedRelease.release_mbid,
+                            release_mbid: state.selectedRelease.release_mbid || '',
+                            source_id: state.selectedRelease.source_id || null,
+                            source_album_id: state.selectedRelease.source_album_id || null,
                             make_m3u: makeM3u,
                             m3u_name: makeM3u ? (state.selectedM3uName || null) : null,
                             convert_audio: convertAudioCheckbox.checked,
@@ -523,8 +532,10 @@
             if (els.downloadBtn) els.downloadBtn.addEventListener('click', downloadAlbum);
             // Only Usenet and torrents ever carry an Atmos release, so the offer
             // waits for one of them to be switched on.
+            let atmosAvailable = false;
             _fetchSources().then(list => {
-                if (els.atmosRow && list.some(s => s.enabled && s.fetches_releases)) els.atmosRow.style.display = '';
+                atmosAvailable = list.some(s => s.enabled && s.fetches_releases);
+                if (els.atmosRow && atmosAvailable) els.atmosRow.style.display = '';
             });
             if (els.resetBtn) els.resetBtn.addEventListener('click', reset);
 
@@ -556,6 +567,28 @@
                     if (els.tracklistSection) els.tracklistSection.style.display = 'none';
                     if (els.progress) els.progress.style.display = 'none';
                     setResetVisible(false);
+
+                    if (opts.sourceId && opts.sourceAlbumId) {
+                        // A source's own album (JioSaavn's soundtracks): its tracklist, not MusicBrainz's.
+                        if (els.artistResults) { els.artistResults.style.display = 'none'; els.artistResults.innerHTML = ''; }
+                        if (els.listSection) els.listSection.style.display = 'none';
+                        if (els.tracklistSection) els.tracklistSection.style.display = 'block';
+                        if (els.tracklist) els.tracklist.innerHTML = '<li>Loading…</li>';
+                        try {
+                            const resp = await apiFetch(`/api/albums/source/${encodeURIComponent(opts.sourceId)}/${encodeURIComponent(opts.sourceAlbumId)}/tracks`);
+                            if (!resp.ok) throw new Error(await _readApiErrorDetail(resp));
+                            const album = await resp.json();
+                            state.selectedArtist = { mbid: null, name: album.artist };
+                            await selectAlbum({
+                                title: album.title, year: album.year,
+                                source_id: opts.sourceId, source_album_id: opts.sourceAlbumId,
+                            }, null);
+                        } catch (e) {
+                            if (els.tracklist) els.tracklist.innerHTML = '';
+                            showToast(`Could not open that album: ${e.message}`, true);
+                        }
+                        return;
+                    }
 
                     if (opts.artistMbid && opts.releaseMbid) {
                         // Fast path: caller already resolved MBIDs (e.g. a MusicBrainz URL paste)
@@ -715,7 +748,8 @@
             // one album.
             const artistsTabBtn = document.querySelector('[data-tab="artists"]');
             if (artistsTabBtn) artistsTabBtn.click();
-            const handle = showOneOffAlbumSection(opts.artistName);
+            // A source's own album has its own artists, which the search result's singers are not.
+            const handle = showOneOffAlbumSection(opts.sourceAlbumId ? '' : opts.artistName);
             if (!handle) return;
             await handle.openAlbum(opts);
             document.getElementById('artistOneOffPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

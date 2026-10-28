@@ -248,6 +248,9 @@ def project_search_result(item: dict) -> dict:
         # supplies size and bitrate per file and a match confidence per path;
         # every other source leaves these None and the card simply omits them.
         "album": item.get("album") or None,
+        # The source's own id for that album, for the sources that list albums
+        # themselves; the album link opens their tracklist instead of MusicBrainz's.
+        "album_id": item.get("album_id") or None,
         "year": item.get("year"),
         "size_bytes": item.get("size") or item.get("slskd_size"),
         "bitrate": item.get("bitrate"),
@@ -734,6 +737,7 @@ def get_available_sources() -> list[dict]:
             # Downloads whole releases (Usenet, torrents): what the album
             # browser's "also the Dolby Atmos version" needs to be there.
             "fetches_releases": source.fetch_album is not None,
+            "lists_albums": source.album_of is not None,
         }
         for source in sources.SOURCES.values()
     ]

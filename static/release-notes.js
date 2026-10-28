@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.0",
         sections: [
             {
+                heading: "Soundtracks MusicBrainz has never heard of",
+                items: [
+                    "Search JioSaavn, click the album name under a result, and you get JioSaavn's own tracklist for it, not MusicBrainz's. That matters for film soundtracks, which MusicBrainz often has under nobody at all (Aashiqui 2 is one).",
+                    "Download Album then takes every track off that very album, tagged with its name, year and composers, instead of searching for each song and hoping.",
+                ]
+            },
+            {
                 heading: "Dolby Atmos, if you can find it",
                 items: [
                     "Got Prowlarr with Usenet or torrents? The album page now offers the Dolby Atmos version too, if there is one. It lands in its own folder beside the stereo album, untouched, so your music app doesn't list every song twice.",

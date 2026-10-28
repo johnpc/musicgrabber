@@ -24,6 +24,7 @@ from ingest.album_urls import resolve_album_url
 from ingest.albums import (
     album_track_status, resolve_album_track_repair, album_repair_files, queue_album_download, queue_atmos_album,
     album_on_disk, AlbumTracklistUnavailable, _normalise_album_match_text, album_track_numbers,
+    fetch_source_album,
 )
 from library.audio_provenance import prioritise_over_audio_audit
 from metadata.artists import search_artist_mbid, fetch_artist_albums
@@ -97,6 +98,54 @@ def albums_get_tracklist(release_mbid: str):
     if not tracks:
         raise HTTPException(status_code=404, detail="No tracks found for this release")
     return {"tracks": tracks}
+
+
+@router.get("/api/albums/source/{source_id}/{album_id}/tracks")
+def albums_source_tracklist(source_id: str, album_id: str):
+    """The tracklist of an album a source lists itself (JioSaavn's soundtracks).
+
+    For music MusicBrainz has no record of, so the album link on such a search
+    result has somewhere to go. Returns {title, artist, year, thumbnail, tracks}.
+    404 when the source does not know the album.
+    """
+    try:
+        album = fetch_source_album(source_id.strip(), album_id.strip())
+    except AlbumTracklistUnavailable as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {
+        "title": album["title"], "artist": album["artist"], "year": album["year"],
+        "thumbnail": album.get("thumbnail"), "tracks": album["tracks"],
+    }
+
+
+@router.get("/api/albums/source/{source_id}/{album_id}/missing")
+def albums_source_missing_tracks(source_id: str, album_id: str, artist: str, album_title: str, request: Request):
+    """Which tracks of a source's own album are already on disk, as for a MusicBrainz release."""
+    artist = (artist or "").strip()
+    album_title = (album_title or "").strip()
+    if not artist or not album_title:
+        raise HTTPException(status_code=400, detail="artist and album_title are required")
+    try:
+        album = fetch_source_album(source_id.strip(), album_id.strip())
+    except AlbumTracklistUnavailable as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    status = album_track_status(
+        artist, album_title, album["tracks"], user_id=getattr(request.state, "user_id", None), year=album["year"],
+    )
+    return {
+        "release_mbid": None,
+        "artist": artist,
+        "album_title": album_title,
+        "album_dir": str(status["album_dir"]),
+        "total_tracks": len(status["tracks"]),
+        "tracks": status["tracks"],
+        "existing_count": len(status["existing_tracks"]),
+        "missing_count": len(status["missing_tracks"]),
+        "existing_tracks": status["existing_tracks"],
+        "missing_tracks": status["missing_tracks"],
+        "has_existing_m3u": bool(status["m3u_files"]),
+        "existing_m3u_files": status["m3u_files"],
+    }
 
 
 @router.get("/api/albums/release-group/{release_group_mbid}/tracks")
@@ -527,8 +576,14 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
     album_title = body.album_title.strip()
     release_mbid = body.release_mbid.strip()
 
-    if not artist or not album_title or not release_mbid:
-        raise HTTPException(status_code=400, detail="artist, album_title, and release_mbid are required")
+    source_id = (body.source_id or "").strip()
+    source_album_id = (body.source_album_id or "").strip()
+
+    if not artist or not album_title or not (release_mbid or (source_id and source_album_id)):
+        raise HTTPException(
+            status_code=400,
+            detail="artist, album_title, and release_mbid (or source_id and source_album_id) are required",
+        )
 
     try:
         result = queue_album_download(
@@ -539,13 +594,15 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
             m3u_name=(body.m3u_name or "").strip(),
             convert_audio=body.convert_audio,
             user_id=user_id,
+            source_id=source_id or None,
+            source_album_id=source_album_id or None,
         )
     except AlbumTracklistUnavailable as e:
         raise HTTPException(status_code=404, detail=str(e))
 
     # The stereo album is queued whatever becomes of this; an Atmos hiccup is a
     # line in the reply, not a failed download.
-    if body.atmos:
+    if body.atmos and release_mbid:
         try:
             result.update(queue_atmos_album(artist, album_title, release_mbid, user_id=user_id))
         except Exception as e:

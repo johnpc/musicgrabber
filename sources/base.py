@@ -91,6 +91,15 @@ class Source:
     # (result id) -> {"album", "year", "album_artist"} as the source itself files
     # the track, for tagging when MusicBrainz knows nothing. Missing keys are fine.
     tags_of: Callable[[str], dict] | None = None
+    # An album the source lists itself, for music MusicBrainz has never heard of
+    # (a film soundtrack). Its results carry an "album_id". album_of(album_id) ->
+    # {"title", "artist", "year", "tracks": [{"title", "artist", "seconds"}, ...]}
+    # in tracklist order, or None when it does not know the album.
+    # album_picks(album_id, titles) -> {index: result}: the tracks of that album
+    # matched to titles, each pinned to the source's own copy, like resolve_album
+    # but for one named album rather than a search for it.
+    album_of: Callable[[str], dict | None] | None = None
+    album_picks: Callable[[str, list[str]], dict] | None = None
     # (isrc, artist, title) -> a result pinned to that exact recording, or None.
     resolve_isrc: Callable | None = None
     # (artist, album_title, titles, *, various, other_titles) -> {index: result} for
@@ -146,6 +155,8 @@ class Source:
             raise ValueError(f"{self.id}: a direct source needs a download function")
         if self.identified_by not in IDENTITIES:
             raise ValueError(f"{self.id}: unknown identity {self.identified_by!r}")
+        if bool(self.album_of) != bool(self.album_picks):
+            raise ValueError(f"{self.id}: album_of and album_picks come as a pair")
         if self.albums_only and not (self.fetch_album or self.resolve_album):
             raise ValueError(f"{self.id}: an albums-only source needs a way to find albums")
 

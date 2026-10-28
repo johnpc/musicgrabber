@@ -4,6 +4,7 @@ MusicGrabber - Bulk Import Logic
 Line cleaning, import job creation, and background worker.
 """
 
+import json
 import re
 import sqlite3
 import time
@@ -539,6 +540,51 @@ def _tracks_by_others(album_artist: str, track_artists: list[str]) -> bool:
     return others * 2 > len(track_artists)
 
 
+def _source_album_of(override_dir: str | None) -> tuple["sources.Source", str] | None:
+    """The source and album an import was queued from, when the album is the source's own.
+
+    Written into the folder's .albuminfo when a source lists an album itself
+    (JioSaavn's soundtracks), which is where the import finds it again after a
+    restart. A source that is gone, or has stopped listing albums, is as good
+    as no source.
+    """
+    if not override_dir:
+        return None
+    try:
+        info = json.loads((Path(override_dir) / ".albuminfo").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    source = sources.get(info.get("source")) if isinstance(info, dict) else None
+    album_id = str(info.get("source_album_id") or "") if isinstance(info, dict) else ""
+    if not (source and source.album_picks and album_id):
+        return None
+    return source, album_id
+
+
+def _source_album_picks(import_id: str, override_dir: str, allowed_sources: list[str] | None) -> dict[int, dict]:
+    """Each track of the import pinned to the source's own copy on its album.
+
+    Whatever it cannot pin takes the ordinary search, like any other track.
+    """
+    pinned = _source_album_of(override_dir)
+    if not pinned:
+        return {}
+    source, album_id = pinned
+    if (allowed_sources is not None and source.id not in allowed_sources) or not source.enabled():
+        return {}
+    try:
+        with db_conn() as conn:
+            rows = conn.execute(
+                "SELECT id, song FROM bulk_import_tracks WHERE import_id = ? ORDER BY line_num",
+                (import_id,),
+            ).fetchall()
+        found = source.album_picks(album_id, [r[1] or "" for r in rows]) or {}
+    except Exception as exc:
+        print(f"Bulk import {import_id}: {source.label} album could not be read: {exc}")
+        return {}
+    return {rows[index][0]: result for index, result in found.items()}
+
+
 def _resolve_album_up_front(
     import_id: str,
     override_dir: str,
@@ -730,7 +776,11 @@ def process_bulk_import_worker(import_id: str):
     # Album imports get one go at matching the whole release before we start
     # picking tracks off individually. Empty dict is a perfectly normal answer.
     album_picks: dict[int, dict] = {}
-    if override_dir and album_release_mbid:
+    if override_dir and _source_album_of(override_dir):
+        # A source's own album, such as a soundtrack MusicBrainz lacks: every
+        # track comes off that album, rather than wherever a search says.
+        album_picks = _source_album_picks(import_id, override_dir, preferred_sources_list)
+    elif override_dir and album_release_mbid:
         album_picks = _resolve_album_up_front(
             import_id, override_dir, preferred_sources_list, atmos=atmos
         )

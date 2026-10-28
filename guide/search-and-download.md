@@ -91,6 +91,14 @@ keeps them in its tags when MusicBrainz does not know the song, which for Indian
 music is often. The album artist is the album's own (a soundtrack's composers),
 the same on every track, so Plex and Navidrome keep the album together.
 
+The album name under a JioSaavn result is a link, and it opens JioSaavn's own tracklist
+for that album, not MusicBrainz's. That is the way in for music MusicBrainz lacks, soundtracks
+above all: *Aashiqui 2* is filed there under neither of its composers. Download Album
+takes every track off that very album, rather than searching for each song and
+hoping, and anything JioSaavn cannot give (a track with no stream) falls back to the
+ordinary search like any other. These albums are not on MusicBrainz, so there is no
+Dolby Atmos offer and no replace-a-track button on them.
+
 ## Ranking
 
 Results are relevance-ranked and include source badges and score explanations,

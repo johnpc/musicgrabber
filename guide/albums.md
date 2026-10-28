@@ -27,6 +27,11 @@ pipeline; see [Bulk Import](bulk-import.md#album-links-and-album-names). Followe
 artists can also collect new albums as they come out; see
 [Watched Artists](watched-artists.md).
 
+Music MusicBrainz has never heard of, such as most film soundtracks, can come from
+JioSaavn instead: the album link on one of its search results opens JioSaavn's own
+tracklist, and Download Album takes each track off that album. See
+[JioSaavn](search-and-download.md#jiosaavn).
+
 ## Where an album comes from
 
 An album is fetched whole where it can be, so it arrives as one rip of one pressing

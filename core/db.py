@@ -1554,7 +1554,10 @@ def cleanup_stale_bulk_imports(orphaned: bool = False) -> tuple[int, int]:
     An import runs in a daemon thread, so a crash or a container restart leaves
     the row saying 'processing' with nobody behind it, forever. That is how a
     test instance ended up with 36 of them, the oldest claiming to have been busy
-    since January.
+    since January. A row still 'pending' is the same story one step earlier: the
+    process that inserted it died before its worker thread got going (a script
+    run through `docker exec` does it every time), and the worker is what turns
+    pending into processing, so nobody was ever going to.
 
     `orphaned=True` is the boot pass: nothing survives a restart, so every
     processing row is dead by definition and there is no point waiting out the
@@ -1579,7 +1582,7 @@ def cleanup_stale_bulk_imports(orphaned: bool = False) -> tuple[int, int]:
                         AND NOT EXISTS (SELECT 1 FROM watched_artists wa WHERE wa.id = bi.watch_artist_id))
                        AS orphaned_watch
                 FROM bulk_imports bi
-                WHERE bi.status = 'processing'
+                WHERE bi.status IN ('pending', 'processing')
                   AND COALESCE(bi.progress_at, bi.created_at) < datetime('now', '{cutoff}')""",
         ).fetchall()
         rows = [dict(r) for r in rows]
