@@ -103,6 +103,12 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # so the unprivileged server can launch it without write access to installed code.
 RUN python -c "from pathlib import Path; import seleniumbase; from seleniumbase.undetected.patcher import Patcher; driver = Path(seleniumbase.__file__).parent / 'drivers' / 'uc_driver'; Patcher(executable_path=str(driver)).auto(); driver.chmod(0o755)"
 
+# Selenium ships Selenium Manager, a Rust binary that downloads drivers. Nothing
+# here asks it to: the driver is seeded above, and a build that needed it would
+# fail loudly rather than fetch one. Its bundled zip crate carries fixable HIGH and
+# CRITICAL CVEs that no Selenium release has picked up yet, so it does not ship.
+RUN find /usr/local/lib/python3.12/site-packages/selenium/webdriver/common -name 'selenium-manager*' -delete
+
 # Nothing past this point installs anything, and the server runs unprivileged
 # with no write access to site-packages, so pip could not install at runtime
 # either. What it can do is carry its own vendored urllib3, msgpack and
