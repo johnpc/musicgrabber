@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.5.0 (DEV)
+## v4.5.0 (2026-10-29)
 
 The better things, arriving as advertised. First on the bench: Prowlarr.
 
