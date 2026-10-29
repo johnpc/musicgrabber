@@ -189,3 +189,170 @@ def test_peons_are_turned_away(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         config_check.check_config(_request(admin=False, role="peon", user_id="p1"))
     assert refused.value.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# The rest of the checks that send nothing: folders, notification channels
+# ---------------------------------------------------------------------------
+
+def test_a_music_folder_that_is_not_there_says_to_mount_it(monkeypatch, tmp_path):
+    _settings(monkeypatch, music_dir=str(tmp_path / "nowhere"))
+
+    found = config_check._music(_request())
+
+    assert found["status"] == "error" and "does not exist" in found["message"]
+
+
+def test_a_music_folder_that_cannot_be_written_to_says_whose_it_is(monkeypatch, tmp_path):
+    _settings(monkeypatch, music_dir=str(tmp_path))
+    monkeypatch.setattr(config_check.os, "access", lambda path, mode: False)
+
+    found = config_check._music(_request())
+
+    assert found["status"] == "error" and "PUID" in found["message"]
+
+
+def test_a_music_folder_inside_the_container_is_a_warning(monkeypatch, tmp_path):
+    _settings(monkeypatch, music_dir=str(tmp_path))
+    monkeypatch.setattr(config_check, "_is_volume_mounted", lambda: False)
+
+    assert config_check._music(_request())["status"] == "warn"
+
+
+def test_a_mounted_writable_music_folder_is_fine(monkeypatch, tmp_path):
+    _settings(monkeypatch, music_dir=str(tmp_path))
+    monkeypatch.setattr(config_check, "_is_volume_mounted", lambda: True)
+
+    assert config_check._music(_request()) == {"status": "ok", "message": f"{tmp_path} is mounted and writable"}
+
+
+def test_a_folder_that_does_not_exist_yet_is_writable_if_its_parent_is(tmp_path):
+    assert config_check._writable(tmp_path / "Albums" / "deeper")
+
+
+def test_library_folders_name_the_ones_that_are_stuck(monkeypatch, tmp_path):
+    monkeypatch.setattr(config_check, "get_singles_dir", lambda user_id=None: tmp_path / "Singles")
+    monkeypatch.setattr(config_check, "get_albums_dir", lambda user_id=None: tmp_path / "Albums")
+    monkeypatch.setattr(config_check, "get_playlists_dir", lambda user_id=None: None)
+    assert config_check._folders(_request()) == {"status": "ok", "message": "Singles and Albums folders are writable"}
+
+    monkeypatch.setattr(config_check, "_writable", lambda path: path.name != "Albums")
+    monkeypatch.setattr(config_check, "get_playlists_dir", lambda user_id=None: tmp_path / "Playlists")
+    found = config_check._folders(_request())
+    assert found["status"] == "error" and "Albums" in found["message"] and "Singles" not in found["message"]
+
+
+def test_the_import_folder_is_only_mentioned_once_it_is_set(monkeypatch, tmp_path):
+    _settings(monkeypatch, auto_import_dir="")
+    assert config_check._auto_import(_request()) is None
+
+    _settings(monkeypatch, auto_import_dir=str(tmp_path / "missing"))
+    assert config_check._auto_import(_request())["status"] == "error"
+
+    _settings(monkeypatch, auto_import_dir=str(tmp_path))
+    monkeypatch.setattr(config_check.os, "access", lambda path, mode: False)
+    assert "cannot write" in config_check._auto_import(_request())["message"]
+
+    monkeypatch.setattr(config_check.os, "access", lambda path, mode: True)
+    assert config_check._auto_import(_request())["status"] == "ok"
+
+
+def test_parked_sources_are_a_warning_and_a_healthy_set_is_not(monkeypatch):
+    well = {"label": "YouTube", "enabled": True, "healthy": True, "available": True, "reason": ""}
+    parked = {"label": "Monochrome", "enabled": True, "healthy": False, "available": True, "reason": "HTTP 503"}
+    off = {"label": "Soulseek", "enabled": False, "healthy": False, "available": False, "reason": ""}
+
+    monkeypatch.setattr(config_check, "health_snapshot", lambda: [well, off])
+    assert config_check._sources(_request())["message"] == "All 1 switched-on sources are answering"
+
+    monkeypatch.setattr(config_check, "health_snapshot", lambda: [well, parked, off])
+    found = config_check._sources(_request())
+    assert found["status"] == "warn" and "Monochrome: HTTP 503" in found["message"] and "Soulseek" not in found["message"]
+
+
+def test_apprise_unset_unknown_and_known(monkeypatch):
+    _settings(monkeypatch, apprise_url="")
+    assert config_check._apprise(_request())["status"] == "off"
+
+    _settings(monkeypatch, apprise_url="nonsense://nowhere")
+    assert config_check._apprise(_request())["status"] == "error"
+
+    _settings(monkeypatch, apprise_url="json://localhost/hook")
+    found = config_check._apprise(_request())
+    assert found["status"] == "ok" and "Nothing was sent" in found["message"]
+
+
+def test_apprise_missing_from_the_image_says_to_rebuild(monkeypatch):
+    _settings(monkeypatch, apprise_url="json://localhost/hook")
+    monkeypatch.setitem(sys.modules, "apprise", None)  # an import of None raises ImportError
+
+    assert "rebuild" in config_check._apprise(_request())["message"]
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("", "off"),
+    ("ftp://api.telegram.org/bot1:a/sendMessage?chat_id=1", "warn"),
+    ("https://example.com/hook", "warn"),
+])
+def test_telegram_that_is_unset_or_not_telegram_is_not_asked(monkeypatch, url, expected):
+    _settings(monkeypatch, telegram_webhook_url=url)
+    monkeypatch.setattr(config_check.httpx, "get", lambda *a, **k: pytest.fail("asked Telegram"))
+
+    assert config_check._telegram(_request())["status"] == expected
+
+
+@pytest.mark.parametrize("status_code,body,fragment", [
+    (401, {"ok": False, "description": "Unauthorized"}, "rejected the bot token"),
+    (400, {"ok": False, "description": "Bad Request: chat not found"}, "send the bot a message first"),
+    (500, {"ok": False, "description": "Internal oops"}, "Telegram said: Internal oops"),
+])
+def test_telegram_refusals_are_explained(monkeypatch, status_code, body, fragment):
+    _settings(monkeypatch, telegram_webhook_url="https://api.telegram.org/bot123:abc/sendMessage?chat_id=42")
+    monkeypatch.setattr(config_check.httpx, "get", lambda *a, **k: SimpleNamespace(status_code=status_code, json=lambda: body))
+
+    found = config_check._telegram(_request())
+
+    assert found["status"] == "error" and fragment in found["message"]
+
+
+def test_telegram_unreachable_is_an_error_not_a_crash(monkeypatch):
+    _settings(monkeypatch, telegram_webhook_url="https://api.telegram.org/bot123:abc/sendMessage?chat_id=42")
+
+    def down(*args, **kwargs):
+        raise config_check.httpx.ConnectError("no route")
+    monkeypatch.setattr(config_check.httpx, "get", down)
+
+    assert "Could not reach Telegram" in config_check._telegram(_request())["message"]
+
+
+def test_email_logs_in_with_the_saved_details_and_sends_nothing(monkeypatch):
+    _settings(monkeypatch, smtp_host="")
+    assert config_check._email(_request())["status"] == "off"
+
+    _settings(monkeypatch, smtp_host="smtp.example.com")
+    saved = {"smtp_host": "smtp.example.com", "smtp_port": 587, "smtp_pass": "pw"}
+    monkeypatch.setattr(config_check, "_get_typed_setting", lambda key, user_id=None: saved.get(key))
+    seen = []
+    monkeypatch.setattr(config_check, "check_email_login", lambda **kw: (seen.append(kw) or (False, "login refused")))
+
+    found = config_check._email(_request())
+
+    assert found == {"status": "error", "message": "login refused"}
+    assert seen[0]["smtp_host"] == "smtp.example.com" and seen[0]["smtp_pass"] == "pw"
+
+
+def test_a_webhook_is_checked_for_shape_only(monkeypatch):
+    _settings(monkeypatch, webhook_url="")
+    assert config_check._webhook(_request())["status"] == "off"
+
+    _settings(monkeypatch, webhook_url="not a url")
+    assert config_check._webhook(_request())["status"] == "error"
+
+    _settings(monkeypatch, webhook_url="https://hooks.example.com/abc")
+    assert config_check._webhook(_request())["status"] == "ok"
+
+
+def test_notify_on_names_what_is_ticked(monkeypatch):
+    _settings(monkeypatch, apprise_url="json://localhost/hook", notify_on="playlists, errors")
+
+    assert config_check._notify(_request()) == {"status": "ok", "message": "Notifying on playlists and errors"}

@@ -305,3 +305,262 @@ def test_a_file_list_that_is_the_album_passes():
     check_file_names([f"Kraftwerk - Computer World/0{n} - Kraftwerk - {t}.flac" for n, t in enumerate(TITLES, 1)]
                      + ["Kraftwerk - Computer World/cover.jpg", "Kraftwerk - Computer World/.DS_Store"],
                      "Kraftwerk", TITLES)
+
+
+# --- When qBittorrent or the swarm misbehaves ---
+#
+# The torrent is the user's, and stays in qBittorrent whatever happens. What
+# these check is that every way it can go wrong ends the attempt, says why, and
+# never leaves an import hanging.
+
+def _grab_raises(monkeypatch, make_error):
+    """Indexer 7 always refuses; returns the titles it was asked to hand over."""
+    real = torrents.grab
+    refused = []
+
+    def grab(release):
+        if release["indexerId"] == 7:
+            refused.append(release["title"])
+            raise make_error()
+        return real(release)
+    monkeypatch.setattr(torrents, "grab", grab)
+    return refused
+
+
+@pytest.mark.parametrize("make_error", [
+    lambda: __import__("httpx").HTTPStatusError("429", request=None, response=__import__("httpx").Response(429)),
+    lambda: __import__("httpx").ConnectError("Prowlarr is rebooting"),
+], ids=["indexer-refused", "prowlarr-unreachable"])
+def test_a_refused_or_unreachable_grab_costs_nothing_and_skips_that_indexer(swarm, monkeypatch, capsys, make_error):
+    swarm["releases"] = [
+        _torrent("Kraftwerk - Computer World [FLAC] A", 1, indexer_id=7),
+        _torrent("Kraftwerk - Computer World [FLAC] B", 2, indexer_id=7),
+        _torrent("Kraftwerk - Computer World [FLAC] C", 3),
+    ]
+    _lands(swarm, 3)
+    refused = _grab_raises(monkeypatch, make_error)
+
+    assert sorted(torrents.fetch_album("Kraftwerk", "Computer World", TITLES)) == [0, 1, 2, 3]
+    assert swarm["grabbed"] == ["Kraftwerk - Computer World [FLAC] C"]
+    assert len(refused) == 1, "the refusing indexer's other torrent is not even asked for"
+    assert "skipping that indexer for this album" in capsys.readouterr().out
+
+
+def test_a_torrent_qbittorrent_errors_on_is_given_up_and_left_there(swarm, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1)]
+    swarm["states"][_hash(1)] = [_state(1, state="missingFiles")]
+    swarm["files"][_hash(1)] = [f"{title}.flac" for title in TITLES]
+
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "stopped with an error in qBittorrent (missingFiles), and is left there" in capsys.readouterr().out
+
+
+def test_a_file_list_that_cannot_be_read_yet_is_asked_for_again(swarm, monkeypatch):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World (1981) [FLAC]", 1)]
+    _lands(swarm, 1, states=[_state(1), _state(1, progress=0.6)])
+    real_files = torrents.qbittorrent.files
+    asked = []
+
+    def files(info_hash):
+        asked.append(info_hash)
+        if len(asked) == 1:
+            raise RuntimeError("qBittorrent is busy")
+        return real_files(info_hash)
+    monkeypatch.setattr(torrents.qbittorrent, "files", files)
+
+    assert sorted(torrents.fetch_album("Kraftwerk", "Computer World", TITLES)) == [0, 1, 2, 3]
+    assert len(asked) == 2
+
+
+def test_a_blip_asking_qbittorrent_mid_download_does_not_lose_the_torrent(swarm, monkeypatch, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World (1981) [FLAC]", 1)]
+    _lands(swarm, 1)
+    real_look = torrents.qbittorrent.torrent
+    looks = []
+
+    def look(info_hash):
+        looks.append(info_hash)
+        if len(looks) == 3:
+            raise RuntimeError("the VPN is having a moment")
+        return real_look(info_hash)
+    monkeypatch.setattr(torrents.qbittorrent, "torrent", look)
+
+    assert sorted(torrents.fetch_album("Kraftwerk", "Computer World", TITLES)) == [0, 1, 2, 3]
+    assert "the VPN is having a moment" in capsys.readouterr().out
+
+
+def test_a_torrent_removed_by_hand_mid_download_fails_the_attempt(swarm, monkeypatch, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1)]
+    swarm["states"][_hash(1)] = [_state(1)]
+    swarm["files"][_hash(1)] = [f"{title}.flac" for title in TITLES]
+    looks = []
+
+    def look(info_hash):
+        looks.append(info_hash)
+        return _state(1) if len(looks) == 1 else None
+    monkeypatch.setattr(torrents.qbittorrent, "torrent", look)
+
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "vanished from qBittorrent" in capsys.readouterr().out
+
+
+def test_a_grab_that_never_reaches_qbittorrent_says_to_check_prowlarrs_client(swarm, monkeypatch, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1)]
+    monkeypatch.setattr(torrents, "PROWLARR_GRAB_APPEAR_SECONDS", 0)
+    monkeypatch.setattr(torrents, "grab", lambda release: None)
+
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "never turned up in qBittorrent" in capsys.readouterr().out
+
+
+def test_waiting_for_a_grab_to_appear_survives_qbittorrent_being_busy(swarm, monkeypatch):
+    calls = []
+    found = _state(1)
+
+    def look(info_hash):
+        calls.append(info_hash)
+        if len(calls) == 1:
+            raise RuntimeError("busy")
+        return found if len(calls) == 3 else None
+    monkeypatch.setattr(torrents.qbittorrent, "torrent", look)
+    said = []
+
+    assert torrents._find_new_torrent(_hash(1), "Album", said.append) is found
+    assert said == ["Torrents: waiting for qBittorrent to pick up Album"] * 2
+
+
+def test_if_qbittorrent_cannot_be_asked_at_all_torrents_stop_there(swarm, monkeypatch, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1), _torrent("Kraftwerk - Computer World [FLAC] B", 2)]
+
+    def down(info_hash):
+        raise RuntimeError("qBittorrent is down")
+    monkeypatch.setattr(torrents.qbittorrent, "torrent", down)
+
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert swarm["grabbed"] == []
+    assert "torrents stop here" in capsys.readouterr().out
+
+
+def test_without_settings_a_search_failure_or_no_torrents_it_declines(swarm, monkeypatch, capsys):
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "no torrent of" in capsys.readouterr().out
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("Prowlarr said something odd")
+    monkeypatch.setattr(torrents, "search_album", boom)
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "failed: Prowlarr said something odd" in capsys.readouterr().out
+
+    monkeypatch.setattr(torrents, "_downloads_root", lambda: None)
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "needs Prowlarr, qBittorrent and qBittorrent's download folder" in capsys.readouterr().out
+
+
+def test_cancelling_leaves_the_torrent_in_qbittorrent(swarm, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1)]
+    _lands(swarm, 1)
+
+    # Cancelled while it is grabbing: said in the log, and nothing was added to qBittorrent.
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES, progress=lambda text: "grabbing" not in text) == {}
+    assert "cancelled; anything in qBittorrent is left as it is" in capsys.readouterr().out
+    assert swarm["grabbed"] == []
+
+    # Cancelled before it has even searched: just as gone.
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES, progress=lambda text: False) == {}
+    assert swarm["grabbed"] == []
+
+
+def test_what_the_queue_shows_follows_what_qbittorrent_is_doing():
+    assert "asking the swarm what X holds" in torrents._stage(_state(1, has_metadata=False), "X")
+    assert torrents._stage(_state(1, state="queuedDL"), "X") == "Torrents: X is waiting in qBittorrent's queue"
+    assert "stopped in qBittorrent" in torrents._stage(_state(1, state="stoppedDL"), "X")
+    assert "stopped in qBittorrent" in torrents._stage(_state(1, state="pausedDL"), "X")
+
+
+def test_files_qbittorrent_reports_where_we_cannot_see_are_said_so(swarm, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1)]
+    swarm["states"][_hash(1)] = [_state(1, state="stalledUP", progress=1.0, content="/somewhere/else/entirely")]
+    swarm["files"][_hash(1)] = [f"{title}.flac" for title in TITLES]
+
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "which MusicGrabber cannot see" in capsys.readouterr().out
+
+
+def test_an_archive_is_not_unpacked_for_you(swarm, capsys):
+    swarm["releases"] = [_torrent("Kraftwerk - Computer World [FLAC]", 1)]
+    folder = swarm["root"] / "torrent 1"
+    folder.mkdir()
+    (folder / "Kraftwerk - Computer World.rar").write_bytes(b"x")
+    swarm["files"][_hash(1)] = ["torrent 1/Kraftwerk - Computer World.rar"]
+    swarm["states"][_hash(1)] = [_state(1, state="stalledUP", progress=1.0)]
+
+    assert torrents.fetch_album("Kraftwerk", "Computer World", TITLES) == {}
+    assert "arrived packed in archives" in capsys.readouterr().out
+
+
+def test_qbittorrents_folder_is_found_even_when_its_own_save_path_cannot_be_asked(swarm, monkeypatch):
+    (swarm["root"] / "Album").mkdir()
+
+    def down():
+        raise RuntimeError("qBittorrent is down")
+    monkeypatch.setattr(torrents.qbittorrent, "save_path", down)
+
+    assert torrents._local_path("/their/downloads/Album") == swarm["root"] / "Album"
+    assert torrents._local_path("") is None
+
+
+def test_a_track_cannot_be_copied_with_no_download_folder_set_or_after_it_has_gone(swarm, monkeypatch, tmp_path):
+    with pytest.raises(Exception, match="no longer in qBittorrent's folder"):
+        torrents.download("torrent://torrent 1/Gone.flac", tmp_path / "out.flac")
+
+    monkeypatch.setattr(torrents, "_downloads_root", lambda: None)
+    with pytest.raises(Exception, match="download folder is not set"):
+        torrents.download("torrent://torrent 1/Gone.flac", tmp_path / "out.flac")
+
+
+def test_a_copy_that_fails_its_check_is_binned_and_the_original_is_untouched(swarm, monkeypatch, tmp_path):
+    (swarm["root"] / "Album").mkdir()
+    source = swarm["root"] / "Album" / "01.flac"
+    source.write_bytes(b"flac bytes")
+    monkeypatch.setattr(torrents, "verify_copy", lambda a, b: (False, "SHA-256 mismatch"))
+    dest = tmp_path / "out.flac"
+
+    with pytest.raises(Exception, match="failed its check \\(SHA-256 mismatch\\)"):
+        torrents.download("torrent://Album/01.flac", dest)
+
+    assert not dest.exists() and source.read_bytes() == b"flac bytes"
+
+
+def test_the_extension_follows_the_file_and_defaults_to_flac():
+    assert torrents._download_ext("torrent://Album/01.MP3") == ".mp3"
+    assert torrents._download_ext("torrent://Album/01") == ".flac"
+
+
+def test_torrents_are_never_part_of_a_track_search():
+    assert torrents._search("anything") == []
+
+
+def test_off_is_healthy_and_on_needs_both_services_to_answer(monkeypatch):
+    monkeypatch.setattr(torrents, "prowlarr_configured", lambda: False)
+    assert torrents._health() == (True, "")
+
+    monkeypatch.setattr(torrents, "prowlarr_configured", lambda: True)
+    monkeypatch.setattr(torrents.qbittorrent, "qbittorrent_configured", lambda: True)
+    monkeypatch.setattr(torrents.qbittorrent, "save_path", lambda: "/downloads")
+    assert torrents._health() == (True, "")
+
+    def down():
+        raise RuntimeError("refused")
+    monkeypatch.setattr(torrents.qbittorrent, "save_path", down)
+    assert torrents._health() == (False, "qBittorrent unreachable (refused)")
+
+
+@pytest.mark.parametrize("quality,tier_name,believed", [
+    ("FLAC 16/44.1", "TIER_LOSSLESS", True), ("ALAC", "TIER_LOSSLESS", True), ("WAV", "TIER_LOSSLESS", True),
+    ("MP3 320kbps", "TIER_LOSSY_320", True), ("MP3 128kbps", "TIER_LOSSY_128", True),
+    ("MP3", "TIER_LOSSY_320", False), ("", "TIER_LOSSY_320", False),
+])
+def test_quality_is_read_from_the_file_so_it_is_believed_when_it_says_enough(quality, tier_name, believed):
+    from core import constants
+
+    assert torrents._estimate_tier({"quality": quality}) == (getattr(constants, tier_name), believed)

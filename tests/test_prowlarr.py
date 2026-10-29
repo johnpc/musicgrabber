@@ -1098,3 +1098,244 @@ def test_an_atmos_search_says_atmos(monkeypatch):
     prowlarr_client.search_album("R.E.M.", ["Automatic for the People"], "torrent", atmos=True)
     prowlarr_client.search_album("R.E.M.", ["Automatic for the People"], "torrent")
     assert asked == ["R.E.M. Automatic for the People Atmos", "R.E.M. Automatic for the People"]
+
+
+# --- When the Usenet side misbehaves ---
+#
+# The happy path is above. These are the afternoons where Prowlarr is
+# rebooting, SABnzbd loses a job, or the indexer says no: each should cost the
+# album a little patience, never a crash and never a stuck import.
+
+def _said_last(usenet):
+    return usenet["said"][-1]
+
+
+def test_a_prowlarr_that_cannot_be_reached_is_a_free_skip_not_an_attempt(usenet, monkeypatch):
+    import httpx
+    usenet["releases"] = [_cd("A", indexer_id=1), _cd("B", indexer_id=1), _cd("C")]
+    usenet["contents"] = {_cd("C")["title"]: TITLES}
+    real_grab = prowlarr.grab
+
+    def grab(release):
+        if release["indexerId"] == 1:
+            raise httpx.ConnectError("Prowlarr is rebooting")
+        return real_grab(release)
+    monkeypatch.setattr(prowlarr, "grab", grab)
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert usenet["grabbed"] == [_cd("C")["title"]]
+
+
+def test_a_blip_asking_sabnzbd_does_not_lose_the_job(usenet, monkeypatch):
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+    real_job = prowlarr.sabnzbd.job
+    asked = []
+
+    def job(nzo_id):
+        asked.append(nzo_id)
+        if len(asked) == 1:
+            raise RuntimeError("SABnzbd is restarting")
+        return real_job(nzo_id)
+    monkeypatch.setattr(prowlarr.sabnzbd, "job", job)
+    # The job as the first look found it: still going, so the blip has to be survived, not skipped.
+    running = sabnzbd.SabJob(nzo_id="nzo_0", name=_cd("A")["title"], state="downloading", percentage=50)
+    monkeypatch.setattr(prowlarr, "_wait_for_new_job", lambda title, before, report: running)
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+    assert len(asked) == 2
+
+
+def test_a_job_that_vanishes_from_sabnzbd_fails_the_attempt_and_says_so(usenet, monkeypatch):
+    usenet["releases"] = [_cd("A")]
+    monkeypatch.setattr(prowlarr.sabnzbd, "job", lambda nzo_id: None)
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+    assert "vanished from SABnzbd" in _said_last(usenet)
+
+
+def test_a_download_that_never_finishes_is_left_to_sabnzbd_and_the_album_moves_on(usenet, monkeypatch):
+    usenet["releases"] = [_cd("A")]
+    monkeypatch.setattr(prowlarr, "TIMEOUT_PROWLARR_DOWNLOAD", 0)
+    monkeypatch.setattr(prowlarr.sabnzbd, "job", lambda nzo_id: sabnzbd.SabJob(
+        nzo_id=nzo_id, name=_cd("A")["title"], state="downloading", percentage=7))
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+    assert "still downloading" in _said_last(usenet) and "left in SABnzbd to finish" in _said_last(usenet)
+    assert any("downloading" in line and "7%" in line for line in usenet["said"])
+
+
+def test_a_grab_that_never_turns_up_in_sabnzbd_is_a_failed_attempt(usenet, monkeypatch):
+    usenet["releases"] = [_cd("A")]
+    monkeypatch.setattr(prowlarr, "PROWLARR_GRAB_APPEAR_SECONDS", 0)
+    monkeypatch.setattr(prowlarr.sabnzbd, "jobs_named", lambda title: [])
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+    assert "never turned up in SABnzbd" in _said_last(usenet)
+
+
+def test_what_the_queue_shows_follows_what_sabnzbd_is_doing():
+    def job(state, **kw):
+        return sabnzbd.SabJob(nzo_id="n", name="X", state=state, **kw)
+
+    assert "queue is paused" in prowlarr._stage(job("queued", queue_paused=True), "X")
+    assert prowlarr._stage(job("downloading", percentage=42), "X") == "Usenet: downloading X, 42%"
+    assert prowlarr._stage(job("queued", detail="Queued"), "X") == "Usenet: X is queued in SABnzbd"
+    assert prowlarr._stage(job("queued"), "X") == "Usenet: X is queued in SABnzbd"
+    assert "checking and unpacking X (extracting)" in prowlarr._stage(job("processing", detail="Extracting"), "X")
+
+
+def test_a_second_run_cannot_claim_a_job_the_first_already_has():
+    job = sabnzbd.SabJob(nzo_id="only-one", name="X", state="queued")
+    prowlarr._claimed.discard("only-one")
+
+    assert prowlarr._claim(job) is True
+    assert prowlarr._claim(job) is False
+    prowlarr._claimed.discard("only-one")
+
+
+def test_a_finished_job_with_no_folder_to_show_is_not_picked_up_again(usenet):
+    usenet["jobs"].append(sabnzbd.SabJob(nzo_id="done", name=_cd("A")["title"], state="completed", storage=""))
+
+    assert prowlarr._already_there(_cd("A")["title"]) is None
+
+
+def test_a_dead_posts_lookup_that_fails_does_not_stop_the_album(usenet, monkeypatch):
+    def down():
+        raise RuntimeError("SABnzbd is restarting")
+    monkeypatch.setattr(prowlarr.sabnzbd, "failed_links", down)
+    usenet["releases"] = [_cd("A")]
+    usenet["contents"] = {_cd("A")["title"]: TITLES}
+
+    assert len(prowlarr.fetch_album("Artist", "Album", TITLES)) == 4
+
+
+def test_a_resting_lookup_that_fails_does_not_hide_the_empty_search(usenet, monkeypatch):
+    def down():
+        raise RuntimeError("Prowlarr is rebooting")
+    monkeypatch.setattr(prowlarr, "usenet_resting_until", down)
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=usenet["progress"]) == {}
+
+
+def test_a_search_that_blows_up_gives_up_on_the_album_quietly(usenet, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("Prowlarr said something odd")
+    monkeypatch.setattr(prowlarr, "search_album", boom)
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES) == {}
+
+
+def test_cancelling_while_waiting_leaves_sabnzbd_to_finish(usenet, monkeypatch):
+    usenet["releases"] = [_cd("A")]
+    calls = []
+
+    def progress(text):
+        calls.append(text)
+        return "waiting" not in text and "downloading" not in text and len(calls) < 3
+    monkeypatch.setattr(prowlarr.sabnzbd, "job", lambda nzo_id: sabnzbd.SabJob(
+        nzo_id=nzo_id, name=_cd("A")["title"], state="downloading", percentage=1))
+
+    assert prowlarr.fetch_album("Artist", "Album", TITLES, progress=progress) == {}
+    assert len(calls) >= 3
+
+
+def test_a_single_search_that_blows_up_finds_nothing(usenet, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("Prowlarr said something odd")
+    monkeypatch.setattr(prowlarr, "search_album", boom)
+
+    assert prowlarr.find_single("Artist", "Song") == []
+
+
+def test_singles_are_not_searched_for_when_usenet_is_not_set_up(usenet, monkeypatch):
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: None)
+
+    assert prowlarr.find_single("Artist", "Song") == []
+
+
+def test_a_track_cannot_be_taken_with_no_completed_folder_set(monkeypatch):
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: None)
+
+    with pytest.raises(Exception, match="completed folder is not set"):
+        prowlarr.download("prowlarr://Release/01.flac", Path("/tmp/never"))
+
+
+def test_a_rename_that_is_refused_falls_back_to_a_checked_copy(tmp_path, monkeypatch):
+    root = tmp_path / "complete"
+    (root / "Release").mkdir(parents=True)
+    source = root / "Release" / "01.flac"
+    source.write_bytes(b"flac bytes")
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+
+    def refused(a, b):
+        raise OSError(errno.EPERM, "Operation not permitted")
+    monkeypatch.setattr(prowlarr.os, "replace", refused)
+    dest = tmp_path / "Track.flac"
+
+    prowlarr.download("prowlarr://Release/01.flac", dest)
+
+    assert dest.read_bytes() == b"flac bytes" and not source.exists()
+
+
+def test_a_copy_whose_original_cannot_be_removed_still_counts_as_delivered(tmp_path, monkeypatch):
+    root = tmp_path / "complete"
+    (root / "Release").mkdir(parents=True)
+    source = root / "Release" / "01.flac"
+    source.write_bytes(b"flac bytes")
+    monkeypatch.setattr(prowlarr, "_downloads_root", lambda: root)
+
+    def cross_device(a, b):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    monkeypatch.setattr(prowlarr.os, "replace", cross_device)
+    monkeypatch.setattr(prowlarr, "verify_copy", lambda a, b: (True, ""))
+    real_unlink = Path.unlink
+
+    def read_only(self, missing_ok=False):
+        if self == source:
+            raise PermissionError(errno.EACCES, "Read-only file system")
+        return real_unlink(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", read_only)
+    dest = tmp_path / "Track.flac"
+
+    prowlarr.download("prowlarr://Release/01.flac", dest)
+
+    assert dest.read_bytes() == b"flac bytes" and source.exists()
+
+
+# --- What the registry asks of it ---
+
+def test_prowlarr_is_never_part_of_a_track_search():
+    assert prowlarr._search("anything") == []
+    assert prowlarr.SOURCE.albums_only is True
+
+
+def test_off_is_healthy_and_on_needs_both_services_to_answer(monkeypatch):
+    monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: False)
+    assert prowlarr._health() == (True, "")
+
+    monkeypatch.setattr(prowlarr, "prowlarr_configured", lambda: True)
+    monkeypatch.setattr(prowlarr.sabnzbd, "sabnzbd_configured", lambda: True)
+    monkeypatch.setattr(prowlarr, "prowlarr_version", lambda: "1.0")
+    monkeypatch.setattr(prowlarr.sabnzbd, "list_jobs", lambda: [])
+    assert prowlarr._health() == (True, "")
+
+    def down(*args, **kwargs):
+        raise RuntimeError("refused")
+    monkeypatch.setattr(prowlarr, "prowlarr_version", down)
+    healthy, reason = prowlarr._health()
+    assert not healthy and reason == "Prowlarr unreachable (refused)"
+
+    monkeypatch.setattr(prowlarr, "prowlarr_version", lambda: "1.0")
+    monkeypatch.setattr(prowlarr.sabnzbd, "list_jobs", down)
+    healthy, reason = prowlarr._health()
+    assert not healthy and reason == "SABnzbd unreachable (refused)"
+
+
+@pytest.mark.parametrize("quality,verified", [("FLAC", True), ("ALAC 16", True), ("WAV", True), ("320kbps", True), ("", False), ("MP3", False)])
+def test_quality_is_read_from_the_file_so_it_is_believed(quality, verified):
+    tier, believed = prowlarr._estimate_tier({"quality": quality})
+
+    assert believed is verified
+    if quality in ("FLAC", "ALAC 16", "WAV"):
+        assert tier == prowlarr.TIER_LOSSLESS

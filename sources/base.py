@@ -15,6 +15,7 @@ Rules, enforced by tests/test_source_layering.py:
 - Core reaches sources only through the registry in sources/__init__.py.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlsplit
@@ -229,9 +230,11 @@ def http_alive(url: str, method: str = "GET") -> tuple[bool, str]:
 
 
 def declared_kbps(quality: str) -> int | None:
-    """The digits in a quality label such as "320kbps" or "AAC 160kbps", if any."""
-    digits = "".join(ch for ch in (quality or "") if ch.isdigit())
-    return int(digits) if digits else None
+    """The bitrate a quality label states, such as "320kbps", "AAC 160kbps" or a
+    bare "192", if any. The digits in a format's name are not one: "MP3" and
+    "M4A" say nothing about bitrate, and used to read as 3 and 4 kbps."""
+    match = re.search(r"(\d+)\s*k", quality or "", re.IGNORECASE) or re.fullmatch(r"\s*(\d+)\s*", quality or "")
+    return int(match.group(1)) if match else None
 
 
 def stream_url_preview(video_id: str, source_url: str, artist: str = "", title: str = "") -> str:

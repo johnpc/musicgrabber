@@ -118,3 +118,25 @@ def test_upgrades_still_uses_the_shared_tier_scale():
     assert upgrades.TIER_LOSSLESS == TIER_LOSSLESS
     assert upgrades.TIER_LOSSY_320 == TIER_LOSSY_320
     assert upgrades._kbps_to_tier is kbps_to_tier
+
+
+@pytest.mark.parametrize("label,expected", [
+    ("320kbps", 320), ("AAC 160kbps", 160), ("MP3 320kbps", 320), ("MP3 128 kbps", 128), ("OPUS 96k", 96),
+    ("192", 192), (" 256 ", 256),
+    # The digits in a format's name are not a bitrate: these were read as 3, 4, and 4 kbps.
+    ("MP3", None), ("M4A", None), ("MP4", None), ("", None), (None, None), ("HQ", None),
+])
+def test_a_bitrate_is_what_the_label_states_not_whatever_digits_it_holds(label, expected):
+    from sources.base import declared_kbps
+
+    assert declared_kbps(label) == expected
+
+
+def test_a_lossy_file_with_no_readable_bitrate_is_not_believed_to_be_128():
+    """Usenet and torrents label such a file just 'MP3'; it used to be filed as a verified 128."""
+    from sources import prowlarr, torrents
+    from sources import soulseek
+
+    for source in (prowlarr, torrents):
+        assert source._estimate_tier({"quality": "MP3"}) == (TIER_LOSSY_320, False)
+    assert soulseek._estimate_tier({"quality": "MP3"}) == (TIER_LOSSY_320, False)
