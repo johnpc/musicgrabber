@@ -27,6 +27,7 @@ from toolkit.matching import (
     score_track_against_filename,
     similarity,
     split_path_segments,
+    words_only,
 )
 
 
@@ -62,6 +63,18 @@ def test_normalise_handles_latin_extended():
 def test_normalise_preserves_cjk():
     text = "命の灯火"
     assert normalise_string(text) == text
+
+
+def test_normalise_preserves_cyrillic():
+    # The ASCII-only squash this replaced turned every Cyrillic title into "",
+    # which made "Фильмы" match nothing at all: not its own YouTube upload, not
+    # its own MusicBrainz track. The CJK carve-out above was the same bug,
+    # noticed for one script only.
+    assert normalise_string("Фильмы") == "фильмы"
+    assert normalise_string("Molchat Doma - Фильмы") == "molchat doma фильмы"
+    assert core_string("Этажи") == "этажи"
+    assert words_only("  Molchat Doma - Фильмы (Official Audio) ") == \
+        "Molchat Doma Фильмы Official Audio"
 
 
 def test_core_string_strips_everything():
@@ -127,6 +140,31 @@ def test_similarity_handles_typos():
     # SequenceMatcher should give credit for near-misses where token overlap
     # would give 0 (different token sets).
     assert similarity("kraftwerk", "kraftwork") >= 0.85
+
+
+def test_similarity_matches_across_scripts():
+    # MusicBrainz credits this act in Cyrillic while streaming services
+    # romanise it. No character is shared, so only transliteration can meet
+    # the two, and without it the artist half of an album match scores 0.
+    assert similarity("молчат дома", "molchat doma") == 1.0
+    assert similarity("этажи", "etazhi") == 1.0
+
+
+def test_similarity_cross_script_keeps_version_penalty():
+    assert similarity("фильмы", "фильмы live") <= 0.30
+
+
+def test_similarity_does_not_merge_unrelated_cyrillic_titles():
+    assert similarity("судно", "фильмы") < 0.5
+
+
+def test_normalise_keeps_cyrillic_letters_nfkd_would_split():
+    # й and ё decompose to и/е plus a combining mark. Stripping the mark turned
+    # "Рыжий" into "Рыжии" and "Мой" into "Мои", so the transliteration
+    # fallback lost the y that every romanisation of those words has.
+    assert normalise_string("Рыжий") == "рыжий"
+    assert normalise_string("Тёплый") == "тёплый"
+    assert similarity("рыжий", "ryzhiy") == 1.0
 
 
 # ---- duration -------------------------------------------------------------
@@ -317,6 +355,33 @@ def test_streaming_diacritic_match():
         candidate_artist="BeyonceVEVO",
     )
     assert conf >= 0.80
+
+
+def test_streaming_cyrillic_title_passes_the_gate():
+    # The reported failure: an album track titled "Фильмы" came back from
+    # YouTube as "Molchat Doma - Фильмы" and scored 0.00 on the title, so every
+    # candidate was rejected with "No candidate passed the recording match
+    # gate". Same title, same artist, same upload.
+    conf, breakdown = compute_match_confidence(
+        expected_artist="Molchat Doma",
+        expected_title="Фильмы",
+        candidate_title="Molchat Doma - Фильмы",
+        candidate_artist="Molchat Doma",
+        query="Molchat Doma - Фильмы",
+    )
+    assert conf >= 0.70, f"expected the gate to pass, got {conf} ({breakdown})"
+
+
+def test_streaming_cyrillic_artist_credit_matches_latin_expected():
+    # MusicBrainz credits the act as "Молчат Дома" while the import asked for
+    # "Molchat Doma"; the artist half must still score, not collapse to 0.
+    conf, breakdown = compute_match_confidence(
+        expected_artist="Molchat Doma",
+        expected_title="Фильмы",
+        candidate_title="Молчат Дома - Фильмы",
+        candidate_artist="Молчат Дома",
+    )
+    assert conf >= 0.70, f"expected the gate to pass, got {conf} ({breakdown})"
 
 
 def test_streaming_remix_demoted_for_plain_query():

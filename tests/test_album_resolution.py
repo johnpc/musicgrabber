@@ -160,6 +160,17 @@ def test_unmatched_titles_are_left_for_the_per_track_fallback():
     assert sorted(resolved) == [0, 2]  # index 1 falls through, as it should
 
 
+def test_album_text_matches_across_scripts():
+    """MusicBrainz names this album "Этажи" and Deezer may list it romanised;
+    album mode has to pair the two rather than give up on the album."""
+    monochrome = _import_monochrome_or_skip()
+
+    assert monochrome._normalise_album_text("Этажи") == monochrome._normalise_album_text("Etazhi")
+    assert (monochrome._normalise_album_text("Молчат Дома")
+            == monochrome._normalise_album_text("Molchat Doma"))
+    assert monochrome._normalise_album_text("Этажи") != monochrome._normalise_album_text("Фильмы")
+
+
 def test_a_deezer_track_is_never_handed_out_twice():
     """Ask for the same title twice and only one copy may be claimed."""
     monochrome = _import_monochrome_or_skip()

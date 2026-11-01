@@ -34,7 +34,7 @@ from core.constants import (
     SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD,
 )
-from toolkit.matching import compute_match_confidence
+from toolkit.matching import compute_match_confidence, fold_script, words_only
 from core.settings import get_setting_bool
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
 from sources.base import Source, scheme
@@ -298,8 +298,10 @@ def _normalise_album_text(text: str) -> str:
     t = t.replace("&", " and ")
     t = re.sub(r"\s*[\(\[].*?[\)\]]", " ", t)
     t = re.sub(r"\b(?:feat\.?|ft\.?|featuring)\b.*$", " ", t, flags=re.IGNORECASE)
-    t = re.sub(r"[^a-z0-9]+", " ", t.lower())
-    return re.sub(r"\s+", " ", t).strip()
+    # Folded as well as squashed: MusicBrainz names this album "Этажи" and
+    # Deezer often lists the same release romanised, and album mode should pair
+    # them rather than fall back to searching track by track.
+    return fold_script(words_only(t.lower()))
 
 
 def _pick_deezer_album(artist: str, album_title: str, expected_count: int, various: bool = False) -> dict | None:

@@ -20,6 +20,7 @@ from core.constants import (
     MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES,
 )
 from core.settings import get_setting_bool
+from toolkit.matching import normalise_string
 from metadata.acoustid import (
     _lookup_acoustid, _release_group_is_poor_album_context, _run_fpcalc, _score_release_group,
 )
@@ -163,8 +164,13 @@ def _mb_merge_recordings(*batches: list[dict]) -> list[dict]:
 
 
 def _normalise_track_title(value: str) -> str:
-    """Lowercase, strip punctuation and squash spaces, for comparing titles."""
-    return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
+    """Lowercase, strip punctuation and squash spaces, for comparing titles.
+
+    Script-agnostic on purpose: an ASCII-only squash turned every Cyrillic or
+    CJK title into "", which made two unrelated recordings compare as a match
+    (both empty) and the right one compare as a mismatch.
+    """
+    return normalise_string(value or "")
 
 
 def _score_recording_canonicity(rec: dict, expected_artist: str,

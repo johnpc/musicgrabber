@@ -4,6 +4,11 @@
 
 Whatever comes after the big one.
 
+### Fixed
+- **Albums and tracks whose titles are not written in Latin letters can be imported** (reported with Molchat Doma's *Этажи* from Spotify and *Фильмы* from YouTube): every normaliser the matcher owns squashed a title down to `[a-z0-9]`, so "Фильмы" became the empty string. Both reported symptoms came from that one line. A Spotify album link scraped as "Molchat Doma - Этажи" could not be matched to MusicBrainz at all ("Couldn't confidently match that to a MusicBrainz album"), and every track of the same album from a YouTube link failed its recording match gate ("No candidate passed the recording match gate") even though the upload was the right song by the right artist. Letters and digits are now kept from every script, not just ASCII plus the CJK carve-out that had been patched in earlier, and the same fix covers album-folder matching, duplicate detection, watched-playlist track checks and Monochrome's album pick, each of which turned a Cyrillic title into "" and so treated every one of them as the same track.
+  - Cyrillic is folded to Latin for comparison only, so a MusicBrainz credit written in the act's own script ("Молчат Дома") can meet the romanised name a streaming service gives ("Molchat Doma"). Tags keep whichever script the source used.
+  - An album search that finds nothing under the artist's name is retried once by artist MBID. The release-group index searches the *credited* name, so `artist:"Molchat Doma"` never finds a release credited to "Молчат Дома", while `arid:` finds it either way. Proven against MusicBrainz: "Molchat Doma - Этажи" now resolves to the 2018 release group at 1.0 confidence and its tracklist imports.
+
 ## v4.5.0 (2026-10-29)
 
 The better things, arriving as advertised. First on the bench: Prowlarr.

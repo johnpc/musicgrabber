@@ -37,7 +37,7 @@ import sources
 from search.engine import search_all_cached, log_ranked_results, quality_tier_of_result
 from core.settings import get_setting_int
 from core.utils import hash_track, spawn_daemon_thread
-from toolkit.matching import clean_artist, normalise_string
+from toolkit.matching import clean_artist, fold_script, normalise_string
 
 # Limits concurrent downloads spawned by bulk imports to avoid overwhelming
 # YouTube with simultaneous requests and starving the DB connection pool.
@@ -186,8 +186,7 @@ def request_bulk_import_cancellation(
 
 def _normalise_candidate_match_text(text: str) -> str:
     """Normalise text for loose artist matching in search candidates."""
-    t = re.sub(r"[^a-z0-9]+", " ", (text or "").lower())
-    return re.sub(r"\s+", " ", t).strip()
+    return normalise_string(text or "")
 
 
 def _candidate_mentions_expected_artist(candidate: dict, expected_artist: str) -> bool:
@@ -203,6 +202,9 @@ def _candidate_mentions_expected_artist(candidate: dict, expected_artist: str) -
     title_norm = _normalise_candidate_match_text(candidate.get("title", ""))
     channel_norm = _normalise_candidate_match_text(candidate.get("channel", ""))
     combined = f"{title_norm} {channel_norm}".strip()
+    # Same text, Cyrillic folded to Latin, so an upload titled "Молчат Дома -
+    # Фильмы" still mentions the act an import asked for as "Molchat Doma".
+    combined_folded = fold_script(combined)
 
     # Split comma-separated multi-artist credits and check each one separately.
     # 'OGUZ, Nyctonian' becomes ['OGUZ', 'Nyctonian']; single-artist strings
@@ -212,11 +214,12 @@ def _candidate_mentions_expected_artist(candidate: dict, expected_artist: str) -
         artist_norm = _normalise_candidate_match_text(artist)
         if not artist_norm:
             continue
-        if artist_norm in combined:
+        artist_folded = fold_script(artist_norm)
+        if artist_norm in combined or artist_folded in combined_folded:
             return True
         # Fallback: all significant tokens must appear for multi-word artist names.
-        tokens = [t for t in artist_norm.split() if len(t) > 1]
-        if len(tokens) > 1 and all(t in combined for t in tokens):
+        tokens = [t for t in artist_folded.split() if len(t) > 1]
+        if len(tokens) > 1 and all(t in combined_folded for t in tokens):
             return True
 
     return False
@@ -255,17 +258,36 @@ def _candidate_channel_matches_expected_artist(candidate: dict, expected_artist:
     if not channel_norm:
         return False
 
-    if channel_norm == expected_norm:
+    # Compare the script-folded pair as well: MusicBrainz credits this album's
+    # artist as "Молчат Дома" while the YouTube channel is "Molchat Doma -
+    # Topic", and a strict gate that only knew Latin threw every candidate away
+    # ("No strict artist match found") for a whole album it had just matched.
+    expected_folded = fold_script(expected_norm)
+    channel_folded = fold_script(channel_norm)
+
+    if channel_norm == expected_norm or channel_folded == expected_folded:
         return True
 
     allowed_suffixes = {"topic", "official", "music", "records", "channel"}
-    if channel_norm.startswith(f"{expected_norm} "):
-        suffix_tokens = channel_norm[len(expected_norm):].strip().split()
+    for expected_base, channel_base in (
+        (expected_norm, channel_norm),
+        (expected_folded, channel_folded),
+    ):
+        if not expected_base or not channel_base.startswith(f"{expected_base} "):
+            continue
+        suffix_tokens = channel_base[len(expected_base):].strip().split()
         if suffix_tokens and all(tok in allowed_suffixes for tok in suffix_tokens):
             return True
 
     compact_suffixes = ("vevo", "official")
-    return any(channel_norm == f"{expected_norm}{suffix}" for suffix in compact_suffixes)
+    return any(
+        channel_base == f"{expected_base}{suffix}"
+        for expected_base, channel_base in (
+            (expected_norm, channel_norm),
+            (expected_folded, channel_folded),
+        )
+        for suffix in compact_suffixes
+    )
 
 
 def clean_bulk_import_line(line: str) -> str:

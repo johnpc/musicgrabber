@@ -141,6 +141,15 @@ def test_watched_match_still_rejects_a_different_track():
                                                       "Moby", "Porcelain")
 
 
+def test_watched_match_works_for_cyrillic_titles():
+    """An ASCII-only squash left both sides empty, and the guard against empty
+    titles then reported every Cyrillic watched track as a mismatch."""
+    assert checks._watched_track_matches_expected("Молчат Дома", "Фильмы",
+                                                  "Молчат Дома", "Фильмы")
+    assert not checks._watched_track_matches_expected("Молчат Дома", "Фильмы",
+                                                      "Молчат Дома", "Судно")
+
+
 # ---------------------------------------------------------------------------
 # process_longform_split: folder naming, no clobbering, indexing
 # ---------------------------------------------------------------------------
