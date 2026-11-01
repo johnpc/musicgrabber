@@ -16,6 +16,7 @@ from pathlib import Path
 
 from core.settings import get_setting_bool
 from core.utils import clean_title, sanitize_filename, cap_filename_stem, set_file_permissions
+from toolkit.matching import words_only
 from metadata.releases import fetch_album_release, release_group_of
 from metadata.tags import read_existing_track_number
 
@@ -28,8 +29,7 @@ def _normalise_album_match_text(text: str) -> str:
     t = "".join(ch for ch in t if not unicodedata.combining(ch))
     t = re.sub(r"\b(?:feat\.?|ft\.?|featuring)\b.*$", "", t, flags=re.IGNORECASE)
     t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
-    t = re.sub(r"[^a-z0-9]+", " ", t.lower())
-    return re.sub(r"\s+", " ", t).strip()
+    return words_only(t.lower())
 
 
 def _safe_sanitized_title(title: str, fallback: str) -> str:

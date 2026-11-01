@@ -8,7 +8,7 @@ and matching an album name found elsewhere to MusicBrainz.
 
 import re
 
-from core.constants import VERSION, TIMEOUT_MUSICBRAINZ_ARTIST
+from core.constants import VERSION, MB_TEXT_SCORE_FLOOR, TIMEOUT_MUSICBRAINZ_ARTIST
 from core.settings import get_setting_bool
 from metadata.musicbrainz import MusicBrainzUnavailable, _mb_get_with_retry
 from toolkit.matching import similarity, clean_title, clean_artist, is_junk_artist
@@ -492,7 +492,8 @@ def _resolve_representative_release(release_group_mbid: str, headers: dict) -> s
 
 
 def search_release_groups(
-    query: str, artist: str | None = None, limit: int = 10, resolve_releases: bool = True
+    query: str, artist: str | None = None, limit: int = 10, resolve_releases: bool = True,
+    artist_mbid: str | None = None,
 ) -> list[dict]:
     """Search MusicBrainz release-groups by title, optionally narrowed by artist.
 
@@ -523,6 +524,13 @@ def search_release_groups(
     chosen candidate afterwards with fetch_release_summary("release-group", id);
     candidates then come back with release_mbid set to None. It defaults True
     so existing callers keep the behaviour they were written against.
+
+    artist_mbid narrows by MBID rather than by name and wins over artist when
+    both are given. The release-group index stores the artist *as credited on
+    the release*, so an album credited to "Молчат Дома" is invisible to
+    artist:"Molchat Doma" even though MusicBrainz resolves both names to one
+    artist; arid: is the only narrowing that survives that. Callers reach for
+    it when a name search came back empty, see match_album_to_musicbrainz.
     """
     if not get_setting_bool("enable_musicbrainz", True):
         return []
@@ -534,7 +542,9 @@ def search_release_groups(
 
     headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
     lucene_query = f'releasegroup:"{query}"'
-    if artist and artist.strip():
+    if artist_mbid and artist_mbid.strip():
+        lucene_query += f' AND arid:"{artist_mbid.strip()}"'
+    elif artist and artist.strip():
         lucene_query += f' AND artist:"{artist.strip()}"'
 
     response = _mb_get_with_retry(
@@ -612,6 +622,33 @@ def _album_artist_score(expected_artist: str, candidate_artist: str) -> float:
     return similarity(clean_artist(expected_artist), clean_artist(candidate_artist or ""))
 
 
+def _album_artist_mbid(name: str, headers: dict) -> str | None:
+    """Resolve a scraped artist name to its MusicBrainz artist MBID.
+
+    The artist index matches aliases, which is exactly what the release-group
+    index does not: "Molchat Doma" and "Молчат Дома" are one artist, but only
+    the release credited in Cyrillic exists in the album index under that
+    credit. One request here turns an empty album search into a precise one.
+    """
+    response = _mb_get_with_retry(
+        "https://musicbrainz.org/ws/2/artist/",
+        params={"query": f'artist:"{name}"', "fmt": "json", "limit": 1},
+        headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
+    )
+    if response.status_code != 200:
+        return None
+    try:
+        artists = response.json().get("artists") or []
+    except Exception:
+        return None
+    if not artists:
+        return None
+    best = artists[0]
+    if int(best.get("score", 0)) < MB_TEXT_SCORE_FLOOR:
+        return None
+    return best.get("id") or None
+
+
 def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     """Fuzzy-match a scraped artist/album pair to a MusicBrainz release.
 
@@ -619,6 +656,12 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     against the input using matching.py's existing similarity()/clean_title()/
     clean_artist() primitives (the same fuzzy stack the rest of MusicGrabber
     already trusts for tracks), rather than a new one invented for albums.
+
+    When that name-narrowed search finds nothing and an artist was supplied,
+    it retries once by artist MBID (see _album_artist_mbid) so a release
+    credited in another script than the one the streaming service used still
+    matches. Cross-script artist credit is scored by similarity()'s
+    transliteration fallback, so "Molchat Doma" can meet "Молчат Дома".
 
     Returns:
         {
@@ -637,6 +680,28 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     # candidates when nine of them are about to lose. The winner gets its
     # release resolved below.
     candidates = search_release_groups(album, artist=artist, limit=10, resolve_releases=False)
+    if (
+        not candidates
+        and (artist or "").strip()
+        and get_setting_bool("enable_musicbrainz", True)
+    ):
+        # Nothing under that exact artist name. The usual reason is not a
+        # missing album but a script mismatch: the release is credited in the
+        # act's own writing system ("Молчат Дома") while the service that
+        # named it romanised the same artist ("Molchat Doma"). Resolve the
+        # artist once, then ask by MBID, which ignores how the credit spells
+        # the name. Only an empty result gets this second request, so the
+        # ordinary path is unchanged.
+        import time as _time
+
+        _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec
+        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+        artist_mbid = _album_artist_mbid(artist.strip(), headers)
+        if artist_mbid:
+            _time.sleep(1)
+            candidates = search_release_groups(
+                album, artist_mbid=artist_mbid, limit=10, resolve_releases=False,
+            )
     if not candidates:
         return {"match": None, "confidence": 0.0, "confident": False, "candidates": []}
 

@@ -176,6 +176,16 @@ def test_live_needs_to_be_a_whole_word():
     assert utils._normalise_duplicate_stem("Deliver Us (Deliverance)") == "deliver us"
 
 
+def test_cyrillic_titles_are_not_all_the_same_song():
+    """An ASCII-only squash turned every Cyrillic stem into "", so "Судно" and
+    "Фильмы" compared equal and the second was refused as a duplicate of the
+    first. They are two different tracks on the same album."""
+    from core import utils
+
+    assert utils._normalise_duplicate_stem("Судно") == "судно"
+    assert utils._normalise_duplicate_stem("Судно") != utils._normalise_duplicate_stem("Фильмы")
+
+
 def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeypatch):
     from package_view import metadata
     import time

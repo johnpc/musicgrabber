@@ -26,6 +26,7 @@ from core.settings import get_setting, get_setting_bool
 from core.utils import move_to_trash
 from downloads.audio import probe_audio_quality
 from metadata.versions import verify_recording, parse_reject_keywords, title_has_version_annotation
+from toolkit.matching import words_only
 
 
 _AUDIO_RECHECK_MAX_ATTEMPTS = 2
@@ -513,7 +514,7 @@ def _normalise_watched_match_text(text: str) -> str:
         "",
         t,
     )
-    t = re.sub(r"[^a-z0-9\s]", " ", t)
+    t = words_only(t)
     return re.sub(r"\s+", " ", t).strip()
 
 

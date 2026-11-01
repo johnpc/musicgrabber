@@ -24,7 +24,7 @@ from core.constants import (
     EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES, EXCLUDED_SCAN_DIR_ROOT_ONLY,
 )
 from core.settings import get_singles_dir, get_albums_dir, get_download_dir, get_playlists_dir, get_trash_dir, get_setting
-from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE
+from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, words_only
 
 
 def truncate_to_bytes(name: str, max_bytes: int) -> str:
@@ -204,8 +204,7 @@ def _normalise_duplicate_stem(stem: str) -> str:
     s = clean_title(stem or "")
     s = s.replace("’", "'").replace("‘", "'").replace("`", "'")
     s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", _keep_version_bracket, s)
-    s = re.sub(r"[^a-z0-9]+", " ", s.lower())
-    return re.sub(r"\s+", " ", s).strip()
+    return words_only(s.lower())
 
 
 _FEATURED_ARTIST_SUFFIX_RE = re.compile(

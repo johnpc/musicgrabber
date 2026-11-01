@@ -43,6 +43,22 @@ def test_album_strict_match_reads_soulseek_artist_not_username():
     assert not matches({"source": "youtube", "channel": "flacgoblin", "artist": "Radiohead"}, "Radiohead")
 
 
+def test_album_strict_match_reads_a_cyrillic_credit_as_the_romanised_name():
+    """MusicBrainz credits Molchat Doma's Этажи to "Молчат Дома" while the
+    YouTube channel is "Molchat Doma - Topic". The strict gate compared bare
+    strings, so it threw away every candidate for the album it had just
+    matched, one track at a time."""
+    from ingest.bulk_import import _candidate_channel_matches_expected_artist as matches
+    from ingest.bulk_import import _candidate_mentions_expected_artist as mentions
+
+    assert matches({"source": "youtube", "channel": "Molchat Doma - Topic"}, "Молчат Дома")
+    assert matches({"source": "youtube", "channel": "Молчат Дома - Topic"}, "Molchat Doma")
+    assert not matches({"source": "youtube", "channel": "Molchat Doma Tribute"}, "Молчат Дома")
+
+    assert mentions({"title": "Molchat Doma - Фильмы", "channel": "Molchat Doma"}, "Молчат Дома")
+    assert mentions({"title": "Молчат Дома - Фильмы", "channel": ""}, "Molchat Doma")
+
+
 def test_bulk_imports_list(api, base_url):
     r = api.get(f"{base_url}/api/bulk-imports", timeout=10)
     assert r.status_code == 200

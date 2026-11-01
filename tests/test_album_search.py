@@ -130,6 +130,33 @@ def test_search_release_groups_narrows_by_artist_in_the_query(monkeypatch):
     assert 'artist:"Daft Punk"' in captured_params["query"]
 
 
+def test_search_release_groups_narrows_by_artist_mbid(monkeypatch):
+    """arid: is what a Cyrillic-credited album needs: the release-group index
+    stores the artist as credited, so artist:"Molchat Doma" finds nothing under
+    a release credited to "Молчат Дома", while the MBID finds it either way."""
+    metadata = _import_metadata_or_skip()
+    _enable_mb(monkeypatch, metadata)
+    captured_params = {}
+
+    class _CapturingClient(_FakeClient):
+        def get(self, url, params=None, headers=None):
+            captured_params.update(params or {})
+            return super().get(url, params=params, headers=headers)
+
+    monkeypatch.setattr(metadata.httpx, "Client",
+                        lambda *a, **kw: _CapturingClient([_FakeResp(200, {"release-groups": []})]))
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+
+    metadata.search_release_groups(
+        "Этажи", artist="Molchat Doma", artist_mbid="11bcbbf4-1252-496a-b747-06942f3d76db",
+        resolve_releases=False,
+    )
+    assert 'releasegroup:"Этажи"' in captured_params["query"]
+    assert 'arid:"11bcbbf4-1252-496a-b747-06942f3d76db"' in captured_params["query"]
+    assert 'artist:"' not in captured_params["query"], "the MBID wins over the name"
+
+
 def test_search_release_groups_returns_empty_for_blank_query(monkeypatch):
     metadata = _import_metadata_or_skip()
     _enable_mb(monkeypatch, metadata)
@@ -281,9 +308,100 @@ def test_match_album_to_musicbrainz_weak_match_is_not_confident_but_offers_candi
 def test_match_album_to_musicbrainz_no_candidates_returns_no_match(monkeypatch):
     metadata = _import_metadata_or_skip()
     _stub_search_release_groups(monkeypatch, metadata, [])
+    # The name search came back empty, so the MBID retry is attempted; stub it
+    # out to "that artist is not in MusicBrainz either" so this test stays
+    # about the final answer rather than about the retry.
+    monkeypatch.setattr(metadata, "_album_artist_mbid", lambda name, headers: None)
 
     result = metadata.match_album_to_musicbrainz("Nobody", "Nothing At All")
     assert result == {"match": None, "confidence": 0.0, "confident": False, "candidates": []}
+
+
+def test_match_album_to_musicbrainz_retries_by_artist_mbid_when_the_credit_is_in_another_script(monkeypatch):
+    """The reported failure: a Spotify album scraped as "Molchat Doma - Этажи"
+    found nothing, because MusicBrainz credits the release to "Молчат Дома" and
+    the release-group index searches the credit, not the artist's aliases."""
+    metadata = _import_metadata_or_skip()
+    calls = []
+
+    def _search(query, artist=None, limit=10, resolve_releases=True, artist_mbid=None):
+        calls.append((query, artist, artist_mbid))
+        if artist_mbid == "mbid-molchat":
+            return [{"title": "Этажи", "artist": "Молчат Дома", "year": "2018",
+                     "release_group_mbid": "rg-etazhi", "release_mbid": "rel-etazhi",
+                     "primary_type": "Album", "secondary_types": [], "score": 100}]
+        return []
+
+    monkeypatch.setattr(metadata, "search_release_groups", _search)
+    monkeypatch.setattr(metadata, "_album_artist_mbid",
+                        lambda name, headers: "mbid-molchat" if name == "Molchat Doma" else None)
+
+    result = metadata.match_album_to_musicbrainz("Molchat Doma", "Этажи")
+
+    assert calls == [
+        ("Этажи", "Molchat Doma", None),
+        ("Этажи", None, "mbid-molchat"),
+    ]
+    assert result["confident"] is True
+    assert result["match"]["release_group_mbid"] == "rg-etazhi"
+
+
+def test_match_album_to_musicbrainz_does_not_retry_when_musicbrainz_is_switched_off(monkeypatch):
+    """The MBID retry is a MusicBrainz request like any other, so the kill
+    switch has to stop it too."""
+    metadata = _import_metadata_or_skip()
+    monkeypatch.setattr(metadata, "get_setting_bool", lambda *a, **kw: False)
+    _stub_search_release_groups(monkeypatch, metadata, [])
+
+    def _never(name, headers):
+        raise AssertionError("switched-off MusicBrainz must not be asked for an artist")
+
+    monkeypatch.setattr(metadata, "_album_artist_mbid", _never)
+
+    result = metadata.match_album_to_musicbrainz("Molchat Doma", "Этажи")
+    assert result["confident"] is False
+
+
+def test_match_album_to_musicbrainz_does_not_retry_when_the_name_search_found_something(monkeypatch):
+    """The MBID retry costs two requests, so it only ever runs on an empty
+    result; the ordinary path stays exactly one request."""
+    metadata = _import_metadata_or_skip()
+    calls = []
+
+    def _search(query, artist=None, limit=10, resolve_releases=True, artist_mbid=None):
+        calls.append((artist, artist_mbid))
+        return [{"title": "Discovery", "artist": "Daft Punk", "year": "2001",
+                 "release_group_mbid": "rg-1", "release_mbid": "rel-1",
+                 "primary_type": "Album", "secondary_types": [], "score": 100}]
+
+    monkeypatch.setattr(metadata, "search_release_groups", _search)
+
+    def _never(name, headers):
+        raise AssertionError("should not resolve an artist when the search already hit")
+
+    monkeypatch.setattr(metadata, "_album_artist_mbid", _never)
+
+    result = metadata.match_album_to_musicbrainz("Daft Punk", "Discovery")
+    assert result["confident"] is True
+    assert calls == [("Daft Punk", None)]
+
+
+def test_album_artist_mbid_ignores_a_weak_artist_hit(monkeypatch):
+    """A 60-scoring artist is somebody else with a similar name; narrowing an
+    album search by their MBID would only find the wrong albums."""
+    metadata = _import_metadata_or_skip()
+    _patch_httpx(monkeypatch, metadata, [
+        _FakeResp(200, {"artists": [{"id": "mbid-weak", "score": 60}]}),
+    ])
+    assert metadata._album_artist_mbid("Molchat Doma", {}) is None
+
+
+def test_album_artist_mbid_returns_the_top_hit(monkeypatch):
+    metadata = _import_metadata_or_skip()
+    _patch_httpx(monkeypatch, metadata, [
+        _FakeResp(200, {"artists": [{"id": "mbid-molchat", "score": 100}]}),
+    ])
+    assert metadata._album_artist_mbid("Molchat Doma", {}) == "mbid-molchat"
 
 
 def test_match_album_to_musicbrainz_does_not_zero_out_various_artists(monkeypatch):

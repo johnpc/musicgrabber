@@ -80,6 +80,31 @@ def _has_cjk(text: str) -> bool:
     return False
 
 
+# Cyrillic folded to Latin, for comparison only. MusicBrainz routinely credits
+# an act in its own script ("Молчат Дома") while the streaming service that
+# named the album romanises it ("Molchat Doma"); without this the two never
+# meet, because no character is shared. The stored metadata keeps the original
+# script either way, this is only ever a second opinion for similarity().
+_CYRILLIC_LOWER_MAP = {
+    'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e',
+    'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm',
+    'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
+    'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'ch', 'ш': 'sh', 'щ': 'shch',
+    'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
+    # Ukrainian and Belarusian letters, same catalogues.
+    'і': 'i', 'ї': 'yi', 'є': 'ye', 'ґ': 'g', 'ў': 'u',
+}
+_CYRILLIC_MAP = str.maketrans({
+    **_CYRILLIC_LOWER_MAP,
+    **{k.upper(): v.capitalize() for k, v in _CYRILLIC_LOWER_MAP.items()},
+})
+
+
+def _transliterate(text: str) -> str:
+    """Fold Cyrillic to Latin; leave every other script untouched."""
+    return text.translate(_CYRILLIC_MAP) if text else ""
+
+
 _LATIN_EXTENDED_MAP = str.maketrans({
     # NFKD doesn't decompose these because the diacritic is part of the
     # glyph itself, not a combining mark. Common in metal track names
@@ -94,41 +119,67 @@ _LATIN_EXTENDED_MAP = str.maketrans({
 })
 
 
+_CYRILLIC_RUN_RE = re.compile(r'([\u0400-\u04FF]+)')
+
+
 def _strip_diacritics(text: str) -> str:
-    """NFKD fold accented Latin characters back to ASCII; leave CJK alone."""
+    """NFKD fold accented Latin characters back to ASCII; leave CJK and Cyrillic alone.
+
+    Cyrillic is excluded from the decomposition rather than merely kept: й and ё
+    decompose to и/е plus a combining mark, and stripping that mark turns
+    "Рыжий" into "Рыжии" and "Мой" into "Мои", losing the y the transliteration
+    fallback needs and quietly giving two different words the same form.
+    """
     if not text:
         return ""
     if _has_cjk(text):
         return text
     text = text.translate(_LATIN_EXTENDED_MAP)
-    decomposed = unicodedata.normalize('NFKD', text)
-    return ''.join(c for c in decomposed if not unicodedata.combining(c))
+    parts = _CYRILLIC_RUN_RE.split(text)
+    return ''.join(
+        part if index % 2 else ''.join(
+            c for c in unicodedata.normalize('NFKD', part)
+            if not unicodedata.combining(c)
+        )
+        for index, part in enumerate(parts)
+    )
 
 
 def normalise_string(text: str) -> str:
     """Lowercase, fold accents, collapse separators to spaces, drop punctuation.
 
-    Keeps the dollar sign so A$AP Rocky still matches itself. CJK characters
-    are preserved verbatim because slskd users routinely share Japanese and
-    Korean tracks under their original kanji/hangul filenames.
+    Keeps the dollar sign so A$AP Rocky still matches itself, and keeps letters
+    and digits from *every* script. An ASCII-only filter used to delete
+    Cyrillic, Greek and Arabic outright, so "Фильмы" normalised to the empty
+    string and matched nothing at all; the CJK carve-out was the same bug
+    noticed earlier and only patched for one script.
     """
     if not text:
         return ""
-    cjk = _has_cjk(text)
     text = _strip_diacritics(text).lower()
     text = re.sub(r'[._/&\-]+', ' ', text)
-    if cjk:
-        # Strip ASCII punctuation but keep non-ASCII letters (CJK, etc.)
-        text = re.sub(r'[!-/:-@\[-`{-~]', '', text)
-    else:
-        text = re.sub(r'[^a-z0-9\s$]', '', text)
+    # \w is every script's letters and digits (plus the underscore, already
+    # turned into a space above), so this is the C-speed form of keeping them.
+    text = re.sub(r'[^\w\s$]', '', text)
     return re.sub(r'\s+', ' ', text).strip()
 
 
 def core_string(text: str) -> str:
     """Strip everything except letters and numbers, used for an exact-match
     shortcut where punctuation and spacing cannot be trusted."""
-    return re.sub(r'[^a-z0-9]', '', normalise_string(text))
+    return re.sub(r'[^\w]', '', normalise_string(text))
+
+
+def words_only(text: str) -> str:
+    """Collapse everything that is not a letter or digit into single spaces.
+
+    The script-agnostic version of the ``[^a-z0-9]+`` squash that album, file
+    and duplicate matching all used to do by hand, each of which silently
+    deleted every non-ASCII title it was handed.
+    """
+    if not text:
+        return ""
+    return re.sub(r'[\W_]+', ' ', text).strip()
 
 
 def clean_title(title: str) -> str:
@@ -175,6 +226,37 @@ _TYPO_RATIO_FLOOR = 0.85
 def similarity(a: str, b: str) -> float:
     """Fuzzy similarity 0.0-1.0 with a version-aware penalty.
 
+    Falls back to a transliterated comparison when the direct score is low and
+    either side is non-Latin: "Молчат Дома" against "Molchat Doma" shares no
+    character at all, and a release-group credit is often in the act's own
+    script while the streaming service romanises the same name.
+    """
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    score = _similarity_core(a, b)
+    if score >= _TYPO_RATIO_FLOOR:
+        return score
+    folded_a, folded_b = _transliterate(a), _transliterate(b)
+    if folded_a != a or folded_b != b:
+        return max(score, _similarity_core(folded_a, folded_b))
+    return score
+
+
+def fold_script(text: str) -> str:
+    """The comparison form of a name, with Cyrillic folded to Latin.
+
+    Callers that compare artist credits by equality rather than by similarity()
+    need this to see "Молчат Дома" and "Molchat Doma" as one act. Never store
+    the result; it is for comparisons only.
+    """
+    return _transliterate(text)
+
+
+def _similarity_core(a: str, b: str) -> float:
+    """Direct character comparison behind similarity(), no cross-script help.
+
     If one string is the prefix of the other and the trailing content names
     a different version (remix, live, acoustic), the score collapses so
     "Stay" never matches "Stay (Live in Tokyo)" above the confidence floor.
@@ -183,10 +265,6 @@ def similarity(a: str, b: str) -> float:
     that happen to share characters; "silver" and "utsider" both contain
     s/i/e/r and would otherwise score 0.6 despite being different songs.
     """
-    if not a or not b:
-        return 0.0
-    if a == b:
-        return 1.0
     base = SequenceMatcher(None, a, b).ratio()
 
     shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
