@@ -9,7 +9,16 @@
 const RELEASE_NOTES = {
     "4.5.1": {
         title: "What's New in v4.5.1",
-        sections: []
+        sections: [
+            {
+                heading: "Music in every alphabet",
+                items: [
+                    "Albums and songs with titles in Cyrillic (and other non-Latin scripts) now match and download properly. Before, MusicGrabber quietly read \"Фильмы\" as a blank, which is no way to treat a song.",
+                    "Russian and Ukrainian artist names now match their romanised spelling, so \"Молчат Дома\" and \"Molchat Doma\" are recognised as the same band.",
+                    "Two different songs with non-Latin titles in the same folder are no longer mistaken for duplicates of each other.",
+                ]
+            },
+        ]
     },
     "4.5.0": {
         title: "What's New in v4.5.0",

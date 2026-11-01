@@ -129,9 +129,14 @@ def _strip_diacritics(text: str) -> str:
     decompose to и/е plus a combining mark, and stripping that mark turns
     "Рыжий" into "Рыжии" and "Мой" into "Мои", losing the y the transliteration
     fallback needs and quietly giving two different words the same form.
+
+    Composed (NFC) first, because macOS and some SMB shares hand over filenames
+    already decomposed, and "й" arriving as "и" plus a loose mark would lose
+    its mark here while the tag's precomposed "й" kept it.
     """
     if not text:
         return ""
+    text = unicodedata.normalize('NFC', text)
     if _has_cjk(text):
         return text
     text = text.translate(_LATIN_EXTENDED_MAP)
@@ -175,11 +180,12 @@ def words_only(text: str) -> str:
 
     The script-agnostic version of the ``[^a-z0-9]+`` squash that album, file
     and duplicate matching all used to do by hand, each of which silently
-    deleted every non-ASCII title it was handed.
+    deleted every non-ASCII title it was handed. Composed (NFC) first, so a
+    decomposed filename's accent marks are not taken for word breaks.
     """
     if not text:
         return ""
-    return re.sub(r'[\W_]+', ' ', text).strip()
+    return re.sub(r'[\W_]+', ' ', unicodedata.normalize('NFC', text)).strip()
 
 
 def clean_title(title: str) -> str:

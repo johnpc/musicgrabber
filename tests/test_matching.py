@@ -167,6 +167,17 @@ def test_normalise_keeps_cyrillic_letters_nfkd_would_split():
     assert similarity("рыжий", "ryzhiy") == 1.0
 
 
+def test_decomposed_filenames_normalise_like_composed_tags():
+    # macOS and some SMB shares store filenames decomposed (NFD), so "й" turns
+    # up as "и" plus a combining breve. The tag on the same file is composed;
+    # both have to land on one form or the exact-match paths never meet.
+    import unicodedata
+    for text in ("Рыжий", "Тёплый", "ガラス", "Björk"):
+        nfd = unicodedata.normalize("NFD", text)
+        assert normalise_string(nfd) == normalise_string(text), text
+        assert words_only(nfd) == words_only(text), text
+
+
 # ---- duration -------------------------------------------------------------
 
 def test_duration_within_5s():
