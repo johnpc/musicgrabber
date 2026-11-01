@@ -20,13 +20,18 @@ from difflib import SequenceMatcher
 from typing import Iterable
 
 
+# A feat. clause is stripped only when nothing but the clause follows. An
+# upload shaped "Beyoncé featuring Jack White - Don't Hurt Yourself" carries
+# the credit in the ARTIST half, and a strip-to-end deleted the title with it,
+# scoring a perfect upload 0.24 and failing the gate.
+_FEAT_TO_END = r'(?:(?!\s-\s).)*$'
 _FEAT_PATTERNS = (
     re.compile(r'\s*\(feat\.?[^)]*\)', re.IGNORECASE),
     re.compile(r'\s*\(ft\.?[^)]*\)', re.IGNORECASE),
     re.compile(r'\s*\(featuring[^)]*\)', re.IGNORECASE),
-    re.compile(r'\s+feat\.?\s.*$', re.IGNORECASE),
-    re.compile(r'\s+ft\.?\s.*$', re.IGNORECASE),
-    re.compile(r'\s+featuring\s.*$', re.IGNORECASE),
+    re.compile(r'\s+feat\.?\s' + _FEAT_TO_END, re.IGNORECASE),
+    re.compile(r'\s+ft\.?\s' + _FEAT_TO_END, re.IGNORECASE),
+    re.compile(r'\s+featuring\s' + _FEAT_TO_END, re.IGNORECASE),
 )
 
 _TITLE_NOISE = (
@@ -182,10 +187,22 @@ def words_only(text: str) -> str:
     and duplicate matching all used to do by hand, each of which silently
     deleted every non-ASCII title it was handed. Composed (NFC) first, so a
     decomposed filename's accent marks are not taken for word breaks.
+
+    A title that is nothing but symbols ("?", "÷", "( )") keeps its symbols
+    instead of collapsing to "": an album really is called "?", and two empty
+    strings comparing equal made every such title look like every other one.
     """
     if not text:
         return ""
-    return re.sub(r'[\W_]+', ' ', unicodedata.normalize('NFC', text)).strip()
+    return (
+        re.sub(r'[\W_]+', ' ', unicodedata.normalize('NFC', text)).strip()
+        or _symbol_form(text)
+    )
+
+
+def _symbol_form(text: str) -> str:
+    """Whitespace-collapsed, case-folded text with its punctuation intact."""
+    return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', text or '')).strip().casefold()
 
 
 def clean_title(title: str) -> str:
@@ -202,7 +219,7 @@ def clean_title(title: str) -> str:
         cleaned = pat.sub('', cleaned)
     for pat in _TITLE_NOISE:
         cleaned = pat.sub('', cleaned)
-    return normalise_string(cleaned)
+    return normalise_string(cleaned) or _symbol_form(cleaned)
 
 
 def clean_artist(artist: str) -> str:
@@ -213,7 +230,7 @@ def clean_artist(artist: str) -> str:
     cleaned = artist
     for pat in _ARTIST_FEAT:
         cleaned = pat.sub('', cleaned)
-    return normalise_string(cleaned)
+    return normalise_string(cleaned) or _symbol_form(cleaned)
 
 
 def is_junk_artist(text: str) -> bool:
@@ -571,34 +588,44 @@ def compute_match_confidence(
     candidate_title_clean = clean_title(candidate_title or "")
     expected_artist_norm = clean_artist(expected_artist or "")
 
+    # Every form of the candidate worth comparing against the expected title.
+    # "Artist - Title" uploads whose artist half carries a feat credit
+    # ("Beyoncé featuring Jack White - Don't Hurt Yourself") put the real title
+    # after the separator, and comparing the whole credit against the title
+    # scored that upload 0.24. The part after the first separator is the title.
+    title_variants = [candidate_title_clean]
+    if " - " in (candidate_title or ""):
+        tail = clean_title((candidate_title or "").split(" - ", 1)[1])
+        if tail and tail not in title_variants:
+            title_variants.append(tail)
+
     # YouTube titles routinely look like "Artist - Title (Official Video)";
     # strip the leading artist clause when present so the title comparison
     # actually compares titles.
-    candidate_for_title_compare = candidate_title_clean
     if expected_artist_norm and candidate_title_clean:
         prefix = f"{expected_artist_norm} "
         if candidate_title_clean.startswith(prefix):
             stripped = candidate_title_clean[len(prefix):].strip()
-            if stripped:
-                candidate_for_title_compare = stripped
+            if stripped and stripped not in title_variants:
+                title_variants.insert(0, stripped)
 
     # Core title fast path: alphanumeric exact match.
     expected_core = core_string(expected_title or "")
-    candidate_core = core_string(candidate_for_title_compare)
-    full_candidate_core = core_string(candidate_title_clean)
+    variant_cores = [core_string(variant) for variant in title_variants]
 
-    if expected_core and expected_core == candidate_core:
+    if expected_core and expected_core in variant_cores:
         title_score = 1.0
-    elif expected_core and expected_core == full_candidate_core:
-        title_score = 1.0
-    elif expected_core and len(expected_core) >= 4 and expected_core in full_candidate_core:
+    elif (
+        expected_core
+        and len(expected_core) >= 4
+        and any(expected_core in core for core in variant_cores)
+    ):
         # Expected title appears verbatim inside a longer candidate title
         # (typical "Artist - Title (Official Audio)" shape).
         title_score = 0.92
     else:
         title_score = max(
-            similarity(expected_title_clean, candidate_for_title_compare),
-            similarity(expected_title_clean, candidate_title_clean),
+            similarity(expected_title_clean, variant) for variant in title_variants
         )
     breakdown.append(f"title={title_score:.2f}")
 

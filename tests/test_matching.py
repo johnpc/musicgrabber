@@ -154,6 +154,43 @@ def test_similarity_cross_script_keeps_version_penalty():
     assert similarity("фильмы", "фильмы live") <= 0.30
 
 
+def test_a_feat_credit_in_the_artist_half_keeps_the_title():
+    """The shape every collaboration upload has: "Artist featuring Guest -
+    Title". The feat strip ran to the end of the string and took the title with
+    it, so a perfect upload scored 0.24 and failed the gate."""
+    assert "hurt yourself" in clean_title("Beyoncé featuring Jack White - Don’t Hurt Yourself")
+    conf, breakdown = compute_match_confidence(
+        "Beyoncé", "Don’t Hurt Yourself",
+        "Beyoncé featuring Jack White - Don’t Hurt Yourself",
+        candidate_artist="Beyoncé",
+    )
+    assert conf >= 0.70, breakdown
+    conf, breakdown = compute_match_confidence(
+        "Calvin Harris", "This Is What You Came For",
+        "Calvin Harris ft. Rihanna - This Is What You Came For",
+        candidate_artist="Calvin Harris",
+    )
+    assert conf >= 0.70, breakdown
+
+
+def test_a_trailing_feat_clause_is_still_stripped():
+    assert clean_title("Stay feat. Justin Bieber") == "stay"
+    assert clean_title("Song feat. Jay-Z") == "song"
+
+
+def test_symbol_only_titles_are_still_titles():
+    """An album really is called "?" and another "÷". Both normalised to "",
+    which compares equal to every other symbol-only title."""
+    assert clean_title("?") == "?"
+    assert clean_title("÷") == "÷"
+    assert words_only("?") == "?"
+    assert words_only("?") != words_only("÷")
+    conf, breakdown = compute_match_confidence(
+        "XXXTentacion", "?", "XXXTENTACION - ?", candidate_artist="XXXTENTACION",
+    )
+    assert conf >= 0.70, breakdown
+
+
 def test_similarity_does_not_merge_unrelated_cyrillic_titles():
     assert similarity("судно", "фильмы") < 0.5
 
