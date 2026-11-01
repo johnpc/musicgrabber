@@ -20,18 +20,20 @@ from difflib import SequenceMatcher
 from typing import Iterable
 
 
-# A feat. clause is stripped only when nothing but the clause follows. An
+# A feat. clause is stripped up to a " - " separator, never across one. An
 # upload shaped "Beyoncé featuring Jack White - Don't Hurt Yourself" carries
 # the credit in the ARTIST half, and a strip-to-end deleted the title with it,
-# scoring a perfect upload 0.24 and failing the gate.
-_FEAT_TO_END = r'(?:(?!\s-\s).)*$'
+# scoring a perfect upload 0.24 and failing the gate. Stopping at the separator
+# (rather than not stripping at all) keeps "Song feat. Guest - Radio Edit" as
+# "song radio edit", version and all, without the guest's name in the way.
+_FEAT_TO_SEPARATOR = r'(?:(?!\s-\s).)*'
 _FEAT_PATTERNS = (
     re.compile(r'\s*\(feat\.?[^)]*\)', re.IGNORECASE),
     re.compile(r'\s*\(ft\.?[^)]*\)', re.IGNORECASE),
     re.compile(r'\s*\(featuring[^)]*\)', re.IGNORECASE),
-    re.compile(r'\s+feat\.?\s' + _FEAT_TO_END, re.IGNORECASE),
-    re.compile(r'\s+ft\.?\s' + _FEAT_TO_END, re.IGNORECASE),
-    re.compile(r'\s+featuring\s' + _FEAT_TO_END, re.IGNORECASE),
+    re.compile(r'\s+feat\.?\s' + _FEAT_TO_SEPARATOR, re.IGNORECASE),
+    re.compile(r'\s+ft\.?\s' + _FEAT_TO_SEPARATOR, re.IGNORECASE),
+    re.compile(r'\s+featuring\s' + _FEAT_TO_SEPARATOR, re.IGNORECASE),
 )
 
 _TITLE_NOISE = (

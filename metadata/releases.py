@@ -626,10 +626,18 @@ def _album_artist_score(expected_artist: str, candidate_artist: str) -> float:
         # which folds to "tatu": the same act once the spacing goes. The track
         # scorer already compares squashed artist names for exactly this, and
         # an album that misses it by 0.02 sits just under the confidence gate.
-        squashed_expected = expected_norm.replace(" ", "")
-        if squashed_expected and squashed_expected == fold_script(candidate_norm).replace(" ", ""):
+        # Both sides are folded, so it works whichever one is in Cyrillic, and
+        # a leading "The" is ignored: "Beatles" is not a different band from
+        # "The Beatles", just a more casual one, and it sat under the floor.
+        squashed_expected = _squashed_artist(expected_norm)
+        if squashed_expected and squashed_expected == _squashed_artist(candidate_norm):
             return 1.0
     return score
+
+
+def _squashed_artist(name: str) -> str:
+    """An artist name with its script folded, a leading "the" dropped, and no spaces."""
+    return re.sub(r"^the\s+", "", fold_script(name)).replace(" ", "")
 
 
 def match_album_to_musicbrainz(artist: str, album: str) -> dict:
@@ -728,6 +736,10 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
             and (
                 not (artist or "").strip()
                 or best_artist_score >= ALBUM_MATCH_ARTIST_FLOOR
+                # A compilation asked for as "Various Artists" and credited
+                # that way: _album_artist_score pins VA at 0.6 by design, so
+                # the floor would refuse every soundtrack Spotify sends.
+                or (is_junk_artist(artist) and is_junk_artist(best_candidate.get("artist", "")))
             )
         ),
         "candidates": [cand for _, cand, _ in scored[:5]],

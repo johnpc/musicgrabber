@@ -178,6 +178,13 @@ def test_a_trailing_feat_clause_is_still_stripped():
     assert clean_title("Song feat. Jay-Z") == "song"
 
 
+def test_a_feat_clause_before_a_separator_goes_and_the_version_stays():
+    # Not stripping at all kept the guest's name in the title; stripping to
+    # the end took "Radio Edit" or "Live" with it. Up to the separator is right.
+    assert clean_title("One More Time feat. Romanthony - Radio Edit") == "one more time radio edit"
+    assert clean_title("Song ft. Guest - Live") == "song live"
+
+
 def test_symbol_only_titles_are_still_titles():
     """An album really is called "?" and another "÷". Both normalised to "",
     which compares equal to every other symbol-only title."""

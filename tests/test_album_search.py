@@ -391,6 +391,43 @@ def test_album_artist_score_ignores_spacing_between_initials(monkeypatch):
     assert result["confident"] is True
 
 
+def test_album_artist_score_works_both_ways_and_ignores_a_leading_the():
+    """The squash folded only MusicBrainz's side, so a Cyrillic request missed
+    a Latin credit; and "Beatles" sat under the artist floor against "The
+    Beatles", which turned a confident Abbey Road into a pick-one list."""
+    metadata = _import_metadata_or_skip()
+    assert metadata._album_artist_score("Тату", "t.A.T.u.") == 1.0
+    assert metadata._album_artist_score("Beatles", "The Beatles") == 1.0
+    assert metadata._album_artist_score("The Beatles", "Beatles") == 1.0
+    assert metadata._album_artist_score("Beatles", "The Beat") < 1.0
+
+
+def test_a_various_artists_compilation_is_still_confident(monkeypatch):
+    """Spotify scrapes a soundtrack as "Various Artists", and the artist floor
+    refused every one, because a VA credit scores 0.6 by design. Trainspotting
+    was confident before the floor arrived and has to stay that way."""
+    metadata = _import_metadata_or_skip()
+    _stub_search_release_groups(monkeypatch, metadata, [
+        {"title": "Trainspotting", "artist": "Various Artists", "year": "1996",
+         "release_group_mbid": "rg-3", "release_mbid": "rel-3",
+         "primary_type": "Album", "secondary_types": ["Soundtrack"], "score": 100},
+    ])
+    result = metadata.match_album_to_musicbrainz("Various Artists", "Trainspotting")
+    assert result["confident"] is True
+
+
+def test_a_named_artist_does_not_take_a_various_artists_compilation(monkeypatch):
+    """The VA exemption is for asking for a compilation, not for landing on one."""
+    metadata = _import_metadata_or_skip()
+    _stub_search_release_groups(monkeypatch, metadata, [
+        {"title": "Trainspotting", "artist": "Various Artists", "year": "1996",
+         "release_group_mbid": "rg-3", "release_mbid": "rel-3",
+         "primary_type": "Album", "secondary_types": ["Soundtrack"], "score": 100},
+    ])
+    result = metadata.match_album_to_musicbrainz("Underworld", "Trainspotting")
+    assert result["confident"] is False
+
+
 def test_a_collaboration_credit_is_not_the_same_act(monkeypatch):
     """MusicBrainz's "Ryuichi Sakamoto & Jess Gillam" is a different release
     from Sakamoto's own album, and an exact title match scored it 0.90: a

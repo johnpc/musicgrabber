@@ -18,6 +18,14 @@ const RELEASE_NOTES = {
                     "Two different songs with non-Latin titles in the same folder are no longer mistaken for duplicates of each other.",
                 ]
             },
+            {
+                heading: "Better at spotting the right album",
+                items: [
+                    "Uploads named like \"Artist featuring Guest - Song\" are recognised as that song, instead of being turned away for having too many names in them.",
+                    "Albums called \"?\" or \"÷\" can be found and downloaded. Yes, those are real albums.",
+                    "If MusicBrainz's best match is the right title by a different artist, you're now asked to pick instead of getting the wrong album.",
+                ]
+            },
         ]
     },
     "4.5.0": {
