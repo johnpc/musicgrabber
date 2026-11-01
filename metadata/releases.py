@@ -8,10 +8,10 @@ and matching an album name found elsewhere to MusicBrainz.
 
 import re
 
-from core.constants import VERSION, MB_TEXT_SCORE_FLOOR, TIMEOUT_MUSICBRAINZ_ARTIST
+from core.constants import VERSION, TIMEOUT_MUSICBRAINZ_ARTIST
 from core.settings import get_setting_bool
 from metadata.musicbrainz import MusicBrainzUnavailable, _mb_get_with_retry
-from toolkit.matching import similarity, clean_title, clean_artist, is_junk_artist
+from toolkit.matching import similarity, clean_title, clean_artist, fold_script, is_junk_artist
 
 
 def resolve_album_release(release_group_mbid: str) -> str | None:
@@ -492,8 +492,7 @@ def _resolve_representative_release(release_group_mbid: str, headers: dict) -> s
 
 
 def search_release_groups(
-    query: str, artist: str | None = None, limit: int = 10, resolve_releases: bool = True,
-    artist_mbid: str | None = None,
+    query: str, artist: str | None = None, limit: int = 10, resolve_releases: bool = True
 ) -> list[dict]:
     """Search MusicBrainz release-groups by title, optionally narrowed by artist.
 
@@ -524,13 +523,6 @@ def search_release_groups(
     chosen candidate afterwards with fetch_release_summary("release-group", id);
     candidates then come back with release_mbid set to None. It defaults True
     so existing callers keep the behaviour they were written against.
-
-    artist_mbid narrows by MBID rather than by name and wins over artist when
-    both are given. The release-group index stores the artist *as credited on
-    the release*, so an album credited to "Молчат Дома" is invisible to
-    artist:"Molchat Doma" even though MusicBrainz resolves both names to one
-    artist; arid: is the only narrowing that survives that. Callers reach for
-    it when a name search came back empty, see match_album_to_musicbrainz.
     """
     if not get_setting_bool("enable_musicbrainz", True):
         return []
@@ -542,9 +534,7 @@ def search_release_groups(
 
     headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
     lucene_query = f'releasegroup:"{query}"'
-    if artist_mbid and artist_mbid.strip():
-        lucene_query += f' AND arid:"{artist_mbid.strip()}"'
-    elif artist and artist.strip():
+    if artist and artist.strip():
         lucene_query += f' AND artist:"{artist.strip()}"'
 
     response = _mb_get_with_retry(
@@ -602,6 +592,15 @@ def search_release_groups(
 # ever needs tuning against real-world data.
 ALBUM_MATCH_CONFIDENCE_THRESHOLD = 0.75
 
+# How well the artist has to match before any album match counts as confident,
+# however the search was narrowed. A weighted score alone cannot express "this
+# is a different act": "Ryuichi Sakamoto" against MusicBrainz's "Ryuichi
+# Sakamoto & Jess Gillam" scores 0.73, which is 0.90 confidence on an exact
+# title, and that release is a different album. At 0.85 the artist has to be
+# the same act or a typo of it, not merely "a name that shares a word". The
+# cost of being wrong here is a whole wrong album's worth of downloads.
+ALBUM_MATCH_ARTIST_FLOOR = 0.85
+
 
 def _album_artist_score(expected_artist: str, candidate_artist: str) -> float:
     """Artist half of an album match score.
@@ -619,34 +618,18 @@ def _album_artist_score(expected_artist: str, candidate_artist: str) -> float:
         return 0.6
     if not expected_artist:
         return 0.5  # Nothing supplied to compare against.
-    return similarity(clean_artist(expected_artist), clean_artist(candidate_artist or ""))
-
-
-def _album_artist_mbid(name: str, headers: dict) -> str | None:
-    """Resolve a scraped artist name to its MusicBrainz artist MBID.
-
-    The artist index matches aliases, which is exactly what the release-group
-    index does not: "Molchat Doma" and "Молчат Дома" are one artist, but only
-    the release credited in Cyrillic exists in the album index under that
-    credit. One request here turns an empty album search into a precise one.
-    """
-    response = _mb_get_with_retry(
-        "https://musicbrainz.org/ws/2/artist/",
-        params={"query": f'artist:"{name}"', "fmt": "json", "limit": 1},
-        headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
-    )
-    if response.status_code != 200:
-        return None
-    try:
-        artists = response.json().get("artists") or []
-    except Exception:
-        return None
-    if not artists:
-        return None
-    best = artists[0]
-    if int(best.get("score", 0)) < MB_TEXT_SCORE_FLOOR:
-        return None
-    return best.get("id") or None
+    expected_norm = clean_artist(expected_artist)
+    candidate_norm = clean_artist(candidate_artist or "")
+    score = similarity(expected_norm, candidate_norm)
+    if score < 1.0:
+        # "t.A.T.u." normalises to "t a t u" while MusicBrainz credits "Тату",
+        # which folds to "tatu": the same act once the spacing goes. The track
+        # scorer already compares squashed artist names for exactly this, and
+        # an album that misses it by 0.02 sits just under the confidence gate.
+        squashed_expected = expected_norm.replace(" ", "")
+        if squashed_expected and squashed_expected == fold_script(candidate_norm).replace(" ", ""):
+            return 1.0
+    return score
 
 
 def match_album_to_musicbrainz(artist: str, album: str) -> dict:
@@ -658,16 +641,29 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     already trusts for tracks), rather than a new one invented for albums.
 
     When that name-narrowed search finds nothing and an artist was supplied,
-    it retries once by artist MBID (see _album_artist_mbid) so a release
-    credited in another script than the one the streaming service used still
-    matches. Cross-script artist credit is scored by similarity()'s
-    transliteration fallback, so "Molchat Doma" can meet "Молчат Дома".
+    it asks again by title alone and lets the score decide, because the reason
+    the first search failed is usually that MusicBrainz credits the act in
+    another script ("Молчат Дома" for "Molchat Doma", "Кино" for "Kino") and
+    the release-group index only searches the credit. similarity()'s
+    transliteration fallback is what makes that score work. A widened result
+    is only called confident when the artist also clears
+    ALBUM_MATCH_ARTIST_FLOOR, which applies to every search, not just a
+    widened one.
+
+    Deliberately no artist-index lookup here: resolving "Kino" through
+    /ws/2/artist returns a namesake ("Kino", British prog supergroup, score
+    100) ahead of "Кино", and narrowing an album search by the wrong MBID
+    finds nothing at all. The album title plus a cross-script artist score is
+    the reliable pair; the artist index is not.
 
     Returns:
         {
             "match": the best candidate (search_release_groups shape) or None,
             "confidence": float 0.0-1.0,
-            "confident": bool,  # True only once confidence clears ALBUM_MATCH_CONFIDENCE_THRESHOLD
+            "confident": bool,  # True only once confidence clears
+                                # ALBUM_MATCH_CONFIDENCE_THRESHOLD and the
+                                # artist clears ALBUM_MATCH_ARTIST_FLOOR (or no
+                                # artist was given to check against)
             "candidates": up to 5 candidates, best first, for the UI to offer
                           when not confident,
         }
@@ -687,21 +683,15 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     ):
         # Nothing under that exact artist name. The usual reason is not a
         # missing album but a script mismatch: the release is credited in the
-        # act's own writing system ("Молчат Дома") while the service that
-        # named it romanised the same artist ("Molchat Doma"). Resolve the
-        # artist once, then ask by MBID, which ignores how the credit spells
-        # the name. Only an empty result gets this second request, so the
-        # ordinary path is unchanged.
+        # act's own writing system ("Молчат Дома", "Кино") while the service
+        # that named it romanised the same artist ("Molchat Doma", "Kino").
+        # Ask by title alone and let the cross-script score pick the artist
+        # out; only an empty result gets this second request, so the ordinary
+        # path stays exactly one request.
         import time as _time
 
         _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec
-        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
-        artist_mbid = _album_artist_mbid(artist.strip(), headers)
-        if artist_mbid:
-            _time.sleep(1)
-            candidates = search_release_groups(
-                album, artist_mbid=artist_mbid, limit=10, resolve_releases=False,
-            )
+        candidates = search_release_groups(album, limit=10, resolve_releases=False)
     if not candidates:
         return {"match": None, "confidence": 0.0, "confident": False, "candidates": []}
 
@@ -712,10 +702,10 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
         # Title carries most of the weight, same balance compute_match_confidence
         # strikes for tracks: the title is what the user actually typed/scraped.
         confidence = title_score * 0.65 + artist_score * 0.35
-        scored.append((confidence, cand))
+        scored.append((confidence, cand, artist_score))
 
-    scored.sort(key=lambda pair: pair[0], reverse=True)
-    best_confidence, best_candidate = scored[0]
+    scored.sort(key=lambda entry: entry[0], reverse=True)
+    best_confidence, best_candidate, best_artist_score = scored[0]
 
     # Resolve a real release for the winner only; the album pipeline needs a
     # release MBID, and one request beats ten. A wobble here leaves it None,
@@ -733,6 +723,12 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     return {
         "match": best_candidate,
         "confidence": round(best_confidence, 3),
-        "confident": best_confidence >= ALBUM_MATCH_CONFIDENCE_THRESHOLD,
-        "candidates": [cand for _, cand in scored[:5]],
+        "confident": (
+            best_confidence >= ALBUM_MATCH_CONFIDENCE_THRESHOLD
+            and (
+                not (artist or "").strip()
+                or best_artist_score >= ALBUM_MATCH_ARTIST_FLOOR
+            )
+        ),
+        "candidates": [cand for _, cand, _ in scored[:5]],
     }
