@@ -97,7 +97,7 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
             "monochrome://123?isrc=GBAYE9200070&quality=LOSSLESS",
             artist_hint="Radiohead", title_hint="Creep", trace=trace,
         )
-    assert trace[0]["leg"] == "Monochrome tracks API"
+    assert trace[0]["leg"] == "Indiachrome relay"
     assert trace[0]["ok"] is False
     assert "tracks API down" in trace[0]["detail"]
 
@@ -152,7 +152,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert len(results) == 1
     r = results[0]
     assert r["source"] == "monochrome"
-    assert r["quality"] == "LOSSLESS"          # all the tracks API ever serves
+    assert r["quality"] == "LOSSLESS"          # only verified FLAC is offered
     assert r["channel"] == "Daft Punk"         # the lead artist; features are in the title
     assert r["title"].startswith("Get Lucky")
     assert r["duration"] == "6:09"
@@ -160,7 +160,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert r["source_url"].startswith("monochrome://155142501534011392?")
     assert "isrc=USQX91300108" in r["source_url"]
     assert "src=tracks" in r["source_url"]
-    assert any("tracks-api" in b for b in r["score_breakdown"])
+    assert "via=relay-checked-deezer" in r["score_breakdown"]
 
 
 def test_tracks_search_leg_skips_junk_and_unplayable(monkeypatch):
@@ -198,7 +198,7 @@ def test_tracks_search_leg_shrugs_off_an_outage(monkeypatch):
     assert monochrome._tracks_search_leg("x", 5) == []
 
 
-def test_search_monochrome_uses_the_tracks_api_when_deezer_is_empty(monkeypatch):
+def test_search_monochrome_uses_plain_search_when_structured_results_are_empty(monkeypatch):
     from sources import monochrome
     monkeypatch.setattr(monochrome, "_deezer_search_leg", lambda q, limit: [])
     monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda q, limit: [_make_tracks_item()])
@@ -207,7 +207,7 @@ def test_search_monochrome_uses_the_tracks_api_when_deezer_is_empty(monkeypatch)
 
     assert results
     assert results[0]["title"].startswith("Get Lucky")
-    assert any("tracks-api" in b for b in results[0]["score_breakdown"])
+    assert "via=relay-checked-deezer" in results[0]["score_breakdown"]
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +395,8 @@ def test_download_rescues_malformed_isrc_via_deezer(monkeypatch, tmp_path):
         lambda isrc, *a: stream_calls.append(isrc) or "https://tracks.test/track/3",
     )
     monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **k: _FakeStreamResponse())
+    monkeypatch.setattr("toolkit.monochrome_tracks.stream_recording", lambda *a: {})
+    monkeypatch.setattr("toolkit.monochrome_tracks.validate_download", lambda *a: None)
     output = tmp_path / "track.flac"
     monochrome.download_monochrome_track(
         "monochrome://12345?isrc=QT%26JC2622262&quality=LOSSLESS&src=tidal",
@@ -413,6 +415,8 @@ def test_jobs_from_older_releases_still_resolve_by_isrc(monkeypatch, tmp_path):
         lambda isrc, artist, title: asked.append(isrc) or "https://tracks.test/track/9",
     )
     monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **k: _FakeStreamResponse())
+    monkeypatch.setattr("toolkit.monochrome_tracks.stream_recording", lambda *a: {})
+    monkeypatch.setattr("toolkit.monochrome_tracks.validate_download", lambda *a: None)
     for n, src in enumerate(("tidal", "qbdlx")):
         output = tmp_path / f"track-{n}.flac"
         monochrome.download_monochrome_track(
@@ -427,6 +431,8 @@ def test_jobs_from_older_releases_still_resolve_by_isrc(monkeypatch, tmp_path):
     "https://monochrome.tf/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c",
     "https://monochrome.st/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c",
     "https://monochrome.st/playlist/t/0dfc3b10-fbdb-4419-bf54-11b90051fa6c",
+    "https://indiachrome.pages.dev/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c",
+    "https://indiachrome.pages.dev/playlist/t:0dfc3b10-fbdb-4419-bf54-11b90051fa6c",
 ])
 def test_monochrome_playlist_urls_detect_as_monochrome(url):
     from ingest.watched_playlists import detect_playlist_platform
@@ -466,3 +472,18 @@ def test_vocals_only_version_is_penalised_unless_asked_for(version):
     penalty, reason = monochrome._version_penalty(version, "Adele Hello")
     assert (penalty, reason) == (-45, "version_instrumental=-45")
     assert monochrome._version_penalty(version, f"Adele Hello {version}") == (0, None)
+
+
+def test_download_removes_a_file_rejected_by_relay_validation(monkeypatch, tmp_path):
+    from sources import monochrome
+    from toolkit.monochrome_tracks import RecordingMismatch
+    monkeypatch.setattr(monochrome, "_resolve_monochrome_stream_url", lambda *a, **kw: "https://relay.test/s/audio")
+    monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **kw: _FakeStreamResponse())
+    def reject(*args):
+        raise RecordingMismatch("Downloaded FLAC carries a different ISRC")
+    monkeypatch.setattr("toolkit.monochrome_tracks.stream_recording", lambda *a: {})
+    monkeypatch.setattr("toolkit.monochrome_tracks.validate_download", reject)
+    target = tmp_path / "wrong.flac"
+    with pytest.raises(RecordingMismatch):
+        monochrome.download_monochrome_track("monochrome://1?isrc=GBAYE9200070", target)
+    assert not target.exists()

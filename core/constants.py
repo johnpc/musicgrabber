@@ -161,7 +161,7 @@ TIMEOUT_FREEMP3CLOUD_SEARCH = 20    # FreeMp3Cloud landing + form POST (two roun
 TIMEOUT_FREEMP3CLOUD_DOWNLOAD = int(os.getenv("TIMEOUT_FREEMP3CLOUD_DOWNLOAD", "120"))  # FreeMp3Cloud direct MP3 stream
 TIMEOUT_JIOSAAVN_SEARCH = 15     # JioSaavn api.php search
 TIMEOUT_JIOSAAVN_DOWNLOAD = int(os.getenv("TIMEOUT_JIOSAAVN_DOWNLOAD", "120"))  # JioSaavn direct AAC stream
-TIMEOUT_MONOCHROME_SEARCH = 15   # Monochrome tracks API catalogue lookups
+TIMEOUT_MONOCHROME_SEARCH = 15   # Indiachrome relay matching and stream resolution
 TIMEOUT_MONOCHROME_DOWNLOAD = int(os.getenv("TIMEOUT_MONOCHROME_DOWNLOAD", "300"))  # Monochrome FLAC download (FLACs are big)
 # The health probe pulls this much FLAC and wants it inside the deadline. A
 # search answering proves nothing about audio: on 2026-10-04 searches were fine
@@ -490,15 +490,11 @@ DEFAULT_CONVERT_AUDIO = os.getenv(
     os.getenv("DEFAULT_CONVERT_TO_FLAC", "false"),
 ).lower() == "true"
 
-# Monochrome's tracks API: plain HTTP search plus a direct FLAC per track, no
-# auth and no browser. Its address is read from the web client at
-# MONOCHROME_WEB_URL, so the next house move is followed on its own; the
-# fallback is where it lived when last checked. Set MONOCHROME_TRACKS_API_URL
-# to pin an address and skip the discovery entirely.
-MONOCHROME_WEB_URL = os.getenv("MONOCHROME_WEB_URL", "https://monochrome.st")
-MONOCHROME_TRACKS_API_URL = os.getenv("MONOCHROME_TRACKS_API_URL", "")
-MONOCHROME_TRACKS_API_FALLBACK = "https://tracks.monochrome.st"
-MONOCHROME_TRACKS_DISCOVERY_TTL = 6 * 3600
+# Indiachrome's relay has its own protocol. Other frontends need not use it,
+# so this integration is deliberately fixed rather than a configurable URL.
+MONOCHROME_RELAY_API_URL = "https://audio-relay.geekedapi.workers.dev"
+MONOCHROME_STREAM_CACHE_TTL = 5 * 60
+MONOCHROME_STREAM_CACHE_SIZE = 256
 # The Settings "Test Monochrome" diagnostic downloads this for real, then throws
 # it away. Radiohead's Creep is also the health-check probe track: old, everywhere,
 # and staying everywhere. Keep it to something no catalogue is likely to lose.

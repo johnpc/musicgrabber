@@ -78,7 +78,7 @@ lot.
 - **Apple Music**: add a user token for private library playlists
 - **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
 - **Prowlarr, SABnzbd and qBittorrent (albums)**: each one's address and key (or qBittorrent's login) with its own Test button, and SABnzbd's completed folder and qBittorrent's download folder as MusicGrabber sees them
-- **Monochrome**: a Test Downloads button that proves the whole route end to end
+- **Monochrome**: a Test Downloads button that proves Indiachrome’s fixed relay route end to end. There is no custom URL field; other frontends may use different protocols
 
 **Notifications**
 - Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings; see [Notifications](notifications.md)
@@ -210,8 +210,11 @@ enjoy finding out why they were set that way.
 | `SEARCH_CONCURRENCY` | `1` | Maximum simultaneous searches admitted per provider, from 1 to 5. This does not increase download concurrency |
 | `SEARCH_ALL_DEADLINE` | `30` | Maximum collection time for one multi-source search before slow sources are left behind. Per-provider admission is bounded by `SEARCH_CONCURRENCY`, so abandoned calls cannot stack without limit |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Internal bulk/watched download-worker limit. Kept out of the normal Settings UI to discourage accidental provider hammering |
-| `MONOCHROME_WEB_URL` | `https://monochrome.st` | Monochrome web client, read to discover where its tracks API currently lives. A retired domain's redirect is followed automatically |
-| `MONOCHROME_TRACKS_API_URL` | *(blank)* | Pin the Monochrome tracks API address and skip discovery. Only needed if Monochrome moves and discovery cannot follow; blank uses what the web client says, falling back to `https://tracks.monochrome.st` |
+
+Monochrome now uses Indiachrome's fixed audio-relay protocol. The former
+`MONOCHROME_WEB_URL` and `MONOCHROME_TRACKS_API_URL` environment variables are
+retired and ignored; remove them from old Compose files. A different frontend URL
+is not necessarily compatible. See [Monochrome](search-and-download.md#monochrome).
 
 ### YouTube and yt-dlp
 

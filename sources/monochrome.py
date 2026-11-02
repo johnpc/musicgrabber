@@ -4,12 +4,12 @@ MusicGrabber - Monochrome Source
 The resolution ladder, in order of preference:
 
   Search:   Deezer (clean ISRCs, typo-tolerant, machine-readable version labels),
-            each result checked against the tracks API
-            -> tracks API search (Deezer light, unconvincing or face-down)
-  Download: Monochrome tracks API -> Deezer ISRC rescue -> fail honestly
+            each result checked against the relay
+            -> plain Deezer search when structured results come back light
+  Download: Indiachrome relay -> Deezer ISRC rescue -> fail honestly
 
 Deezer:      a lookup, not a source; see deezer.py (ISRCs arrive inline, free of charge)
-Tracks API:  see monochrome_tracks.py (search by artist/title, match the ISRC)
+Relay:       see monochrome_tracks.py (ISRC metadata, matching, and FLAC validation)
 
 source_url format: monochrome://track_id?isrc=ISRC&quality=LOSSLESS&src=deezer
 The download keys off the ISRC alone; the netloc and `src` (deezer/tracks, or
@@ -69,8 +69,8 @@ def monochrome_enabled() -> bool:
 def download_leg_healthy() -> tuple[bool, str]:
     """Health check for the source layer: can Monochrome actually stream a FLAC?
 
-    One small live search against the tracks API, the route that serves
-    Monochrome downloads, then the first megabyte of the FLAC it found.
+    Resolve a known recording through the relay, then fetch the first megabyte
+    of the FLAC it serves. A resolver answering alone is not enough.
     """
     from toolkit.monochrome_tracks import health as tracks_health
     return tracks_health()
@@ -149,7 +149,7 @@ def _album_edition_penalty(album_title: str, query: str) -> tuple[int, str | Non
 
 
 def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None, bool]:
-    """Ask Monochrome's tracks API whether it stocks this exact recording.
+    """Ask Indiachrome for a FLAC matching this recording’s metadata.
 
     Returns (track, transport_failure). A clean "not stocked" is (None, False);
     (None, True) means the API could not be asked, so absence proves nothing.
@@ -158,12 +158,12 @@ def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None
         from toolkit.monochrome_tracks import find_track
         return find_track(isrc, artist, title), False
     except Exception as exc:
-        print(f"Monochrome: tracks API ISRC lookup failed for {isrc}: {exc}")
+        print(f"Monochrome: relay ISRC lookup failed for {isrc}: {exc}")
         return None, True
 
 
 def _tracks_result_fields(track: dict) -> dict:
-    """Title, primary artist, cover and duration (seconds) from a tracks API entry.
+    """Title, primary artist, cover and duration (seconds) from a relay entry.
 
     The first listed artist is the primary one; features already sit in the
     title, the same way Deezer's primary artist does.
@@ -224,11 +224,11 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
 
     The precise first attempt for a track whose studio recording we have already
     identified (e.g. from a MusicBrainz album fetch). Returns a normalised result
-    dict on a hit, or None when the tracks API cleanly has nothing for this ISRC,
+    dict on a hit, or None when the relay cleanly has nothing for this ISRC,
     which is the caller's signal to fall back to a free-text search. The API can
     only be searched by name, so a missing title is also a None.
 
-    Deliberately conservative when the tracks API is unavailable: we return
+    Deliberately conservative when the relay is unavailable: we return
     None rather than gambling on a maybe-dead ISRC. The fallback search
     is safer than blindly queueing a recording we could not confirm exists. This
     differs on purpose from _deezer_search_leg's optimistic "label it and hope"
@@ -245,10 +245,10 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
 
     track, _transport_failure = _tracks_isrc_lookup(isrc, artist, title)
     if not track:
-        # Clean miss or tracks API unavailable; let the caller fall back.
+        # Clean miss or relay unavailable; let the caller fall back.
         return None
 
-    # The tracks API serves 16/44.1 FLAC, full stop.
+    # The relay must provide real FLAC; lossy fallbacks are refused.
     quality = "LOSSLESS"
     # Prefer the catalogue's own metadata; fall back to the caller's hints when a
     # field is missing (the download keys off the ISRC, so this is cosmetic).
@@ -434,13 +434,13 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
         if not _isrc_valid(isrc):
             continue
         if not track and not transport_failure:
-            continue  # The tracks API answered and does not stock it; let the per-track search try.
+            continue  # The relay answered and does not stock it; let the per-track search try.
         breakdown = [f"via=deezer-album:{album.get('id')}"]
         quality = "LOSSLESS"
         if not track:
             # Same bargain the search leg strikes: unverifiable is not the same
-            # as absent, and the tracks API may be back by download time.
-            breakdown.append("unverified (tracks API unavailable)")
+            # as absent, and the relay may be back by download time.
+            breakdown.append("unverified (relay unavailable)")
 
         bonus = _QUALITY_BONUS[quality]
         breakdown.append(f"source_quality=+{bonus}")
@@ -469,12 +469,12 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
 
 
 def _deezer_search_leg(query: str, limit: int) -> list[dict]:
-    """Primary Monochrome search leg: Deezer finds the track, the tracks API confirms it.
+    """Primary Monochrome search leg: Deezer finds the track, the relay confirms it.
 
     Deezer's catalogue search is far more forgiving of typos than the hifi-api,
     every result carries a clean ISRC, and `title_version` flags live/karaoke
     versions explicitly instead of making us guess from punctuation. Each
-    candidate ISRC is then checked against Monochrome's tracks API so we only
+    candidate ISRC is then checked against Indiachrome's audio relay so we only
     show tracks we can actually download.
     """
     try:
@@ -534,7 +534,7 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
     if not candidates:
         return []
 
-    # Only verify the contenders; no point asking the tracks API about the
+    # Only verify the contenders; no point asking the relay about the
     # page-two also-rans.
     candidates.sort(key=lambda c: c["relevance_score"], reverse=True)
     candidates = candidates[:limit]
@@ -547,14 +547,14 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
     results = []
     for cand, (track, transport_failure) in zip(candidates, lookups):
         if not track and not transport_failure:
-            # The tracks API answered and does not stock this ISRC: not downloadable.
+            # The relay answered and does not stock this ISRC: not downloadable.
             continue
-        # The tracks API serves 16/44.1 FLAC whatever the master, so that is the label.
+        # Only FLAC answers pass the relay check, so that is the label.
         quality_str = "LOSSLESS"
         if not track:
             # Could not ask, which is not the same as absent. Label it honestly
             # rather than dropping it; the download will find out.
-            cand["score_breakdown"].append("unverified (tracks API unavailable)")
+            cand["score_breakdown"].append("unverified (relay unavailable)")
 
         bonus = _QUALITY_BONUS[quality_str]
         relevance_score = cand["relevance_score"] + bonus
@@ -581,7 +581,7 @@ def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
     """Find the canonical studio ISRC for artist/title via Deezer.
 
     Used when the ISRC we were handed (usually by Tidal's metadata) is either
-    malformed or unknown to the tracks API. Returns "" rather than guessing: a confident
+    malformed or unknown to the relay. Returns "" rather than guessing: a confident
     miss beats a wrong track.
     """
     artist = (artist or "").strip()
@@ -620,19 +620,16 @@ def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
 
 
 def _tracks_search_leg(query: str, limit: int) -> list[dict]:
-    """Search Monochrome's tracks API directly.
+    """Top up structured results with a plain Deezer search and relay checks.
 
-    Deezer is the usual front door; this tops it up when Deezer comes back light
-    or unconvincing, and keeps Monochrome searchable when Deezer has a bad day.
-    Anything it returns is by definition something the tracks API can serve, so
-    there is nothing to verify, and the quality is honestly LOSSLESS (16/44.1),
-    which is all it ever serves.
+    This uses the same metadata service as the primary leg. It can rescue a
+    weak query, but cannot stand in for a complete Deezer outage.
     """
     try:
         from toolkit.monochrome_tracks import search_tracks, track_id
         raw_items = search_tracks(query, limit * 2)
     except Exception as exc:
-        print(f"Monochrome: tracks API search leg errored: {exc}")
+        print(f"Monochrome: relay search leg errored: {exc}")
         return []
 
     results = []
@@ -657,7 +654,7 @@ def _tracks_search_leg(query: str, limit: int) -> list[dict]:
         bonus = _QUALITY_BONUS["LOSSLESS"]
         relevance_score += bonus
         score_breakdown.append(f"source_quality=+{bonus}")
-        score_breakdown.append("via=tracks-api")
+        score_breakdown.append("via=relay-checked-deezer")
 
         results.append(_build_monochrome_result(
             track_id=tid,
@@ -715,9 +712,8 @@ def search_monochrome(query: str, limit: int) -> list[dict]:
     """Search the Monochrome ladder and return normalised result dicts.
 
     Deezer is the primary leg (clean ISRCs, typo-tolerant, each result checked
-    against the tracks API). A direct tracks API search tops it up when Deezer
-    comes back light or unconvincing, and is the whole answer when Deezer has
-    nothing at all.
+    against the relay). A plain Deezer search tops it up when the structured
+    query comes back light or unconvincing. Both legs need Deezer metadata.
     """
     deezer_results = _deezer_search_leg(query, limit)
     # A full page of Deezer hits is only worth trusting if one of them actually
@@ -741,7 +737,7 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
                                    trace: list | None = None) -> str:
     """Resolve a Monochrome result to a direct FLAC URL.
 
-    Monochrome's own tracks API does the work; if it has nothing under the ISRC
+    Indiachrome's audio relay does the work; if it has nothing under the ISRC
     we were handed, a Deezer ISRC rescue gives it a second go with the right one.
 
     Pass ``trace`` (a list) to collect a per-leg record of what was tried and
@@ -773,8 +769,8 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
             rescued = True
 
     def _resolve_via_tracks_api() -> str:
-        """Resolve through Monochrome's tracks API: one search, exact ISRC match."""
-        leg = "Monochrome tracks API"
+        """Identify the ISRC in Deezer, then match and probe the relay audio."""
+        leg = "Indiachrome relay"
         if not title_hint:
             _note(leg, False, "no title to search by, so this route was not tried")
             return ""
@@ -782,25 +778,25 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
             from toolkit.monochrome_tracks import resolve_stream_url
             url = resolve_stream_url(isrc, artist_hint, title_hint) or ""
         except Exception as exc:
-            print(f"Monochrome: tracks API errored for ISRC {isrc}: {exc}")
+            print(f"Monochrome: relay errored for ISRC {isrc}: {exc}")
             _note(leg, False, f"{type(exc).__name__}: {exc}")
             return ""
         if url:
-            print(f"Monochrome: served ISRC {isrc} via the tracks API")
-            _note(leg, True, f"FLAC for ISRC {isrc}")
+            print(f"Monochrome: served ISRC {isrc} via the relay")
+            _note(leg, True, f"FLAC matched using metadata for ISRC {isrc}")
         else:
-            _note(leg, False, f"no track with ISRC {isrc} in the catalogue")
+            _note(leg, False, f"no matching FLAC for ISRC {isrc}")
         return url
 
     cdn_url = _resolve_via_tracks_api()
 
-    # The tracks API genuinely has nothing under this ISRC. Before giving up,
+    # The relay genuinely has nothing under this ISRC. Before giving up,
     # ask Deezer whether the ISRC we were handed is simply wrong for the
     # recording (Tidal metadata strikes again) and retry with the real one.
     if not cdn_url and not rescued:
         rescue_isrc = _deezer_isrc_rescue(artist_hint, title_hint, isrc)
         if rescue_isrc and rescue_isrc != isrc.upper():
-            print(f"Monochrome: tracks API had nothing for ISRC {isrc}; retrying with Deezer's {rescue_isrc}")
+            print(f"Monochrome: relay had nothing for ISRC {isrc}; retrying with Deezer's {rescue_isrc}")
             _note("Deezer ISRC rescue", True, f"swapped ISRC {isrc} -> {rescue_isrc}, retrying")
             isrc = rescue_isrc
             cdn_url = _resolve_via_tracks_api()
@@ -808,7 +804,7 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
     if not cdn_url:
         raise RuntimeError(
             f"Monochrome: no stream available for ISRC {isrc} "
-            f"(tracks API, then Deezer ISRC rescue)"
+            f"(relay, then Deezer ISRC rescue)"
         )
     return cdn_url
 
@@ -822,6 +818,8 @@ def download_monochrome_track(source_url: str, output_path: Path,
         artist_hint=artist_hint,
         title_hint=title_hint,
     )
+    from toolkit.monochrome_tracks import stream_recording, validate_download
+    expected = stream_recording(cdn_url)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -848,6 +846,12 @@ def download_monochrome_track(source_url: str, output_path: Path,
             f"Monochrome: download truncated for track {track_ref}: "
             f"got {actual_size} of {expected_size} bytes"
         )
+
+    try:
+        validate_download(output_path, expected)
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
 
 
 def get_monochrome_preview_url(source_url: str, artist_hint: str = "",
@@ -881,10 +885,10 @@ _DIAGNOSTIC_HINTS = [
       "network is unreachable", "certificate"),
      "The container cannot reach the outside world properly. Check DNS, egress and, if the "
      "container is behind a VPN, that the VPN is actually up."),
-    (("tracks api reachable",),
-     "Monochrome's tracks API is not answering. Monochrome has moved house before; MusicGrabber "
-     "follows a move within a few hours on its own, or you can pin the new address with "
-     "MONOCHROME_TRACKS_API_URL. Until then, Monochrome downloads will fail."),
+    (("relay audio reachable",),
+     "Indiachrome's audio relay is not serving a usable FLAC. This integration uses a fixed "
+     "protocol; changing a frontend URL cannot repair it. Try again later or update MusicGrabber "
+     "if a newer version supports the changed service."),
     (("timed out", "timeout"),
      "Something ran out of patience. Check the container's network; if that is fine, Monochrome "
      "is having a slow day."),
@@ -902,7 +906,7 @@ def _diagnostic_hint(failure_text: str) -> str:
 def run_download_diagnostic(verify_audio, query: str = "") -> dict:
     """Prove (or disprove) that Monochrome can put a real FLAC on disk.
 
-    Walks the whole path an ordinary download takes: tracks API reachability,
+    Walks the whole path an ordinary download takes: relay reachability,
     search, the full stream-resolution ladder, a genuine download to a temp
     file, and an ffprobe of the bytes that arrived. The file is deleted
     afterwards, so this costs bandwidth and a minute of patience, nothing else.
@@ -956,11 +960,11 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
         else:
             add("Monochrome source", "ok", "Enabled in Search Sources")
 
-        # ---- 2. Can we reach the tracks API at all --------------------------
+        # ---- 2. Can we reach the relay at all --------------------------
         from toolkit.monochrome_tracks import health as tracks_health
         probe_started = time.monotonic()
         tracks_ok, tracks_detail = tracks_health()
-        add("Tracks API reachable", "ok" if tracks_ok else "fail",
+        add("Relay audio reachable", "ok" if tracks_ok else "fail",
             f"{tracks_detail} ({int((time.monotonic() - probe_started) * 1000)}ms)"
             if tracks_ok else tracks_detail)
 
@@ -1058,7 +1062,7 @@ def _download(source_url: str, output_path: Path, artist: str = "", title: str =
 
 
 def _estimate_tier(result: dict) -> tuple[int, bool]:
-    """Monochrome says what it is serving, so this one is verified up front."""
+    """The relay check validates the FLAC header before claiming lossless."""
     if "LOSSLESS" in (result.get("quality") or "").upper():  # HI_RES_LOSSLESS or LOSSLESS
         return TIER_LOSSLESS, True
     return TIER_LOSSY_320, True  # HIGH

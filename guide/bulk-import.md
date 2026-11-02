@@ -60,7 +60,7 @@ once, watch it; see [Watched Playlists](watched-playlists.md).
 - **Tidal playlists**: Fetches Tidal's public API in pages of 100 items, using the public token from its embed player and refreshing that token on an authentication failure. If the API is unavailable, falls back to the embed page, which only exposes the first 50 tracks; that fallback can therefore produce a partial import. Downloads can use any enabled source
 - **Beatport playlists**: Top 100, genre charts, and editorial charts read straight from the page's server-rendered JSON. Folder names are derived from the URL (`/top-100` becomes "Beatport Top 100", `/genre/techno/6/top-100` becomes "Techno Top 100")
 - **UK Official Charts**: any song chart on officialcharts.com, read from the page after it loads in the bundled headless Chromium (the site turns away anything that is not a browser), which takes about five seconds. Album charts are turned away. See [UK Official Charts](watched-playlists.md#uk-official-charts)
-- **Monochrome playlists**: Public `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
+- **Monochrome playlists**: Public `indiachrome.pages.dev/playlist/...`, `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
 - **ListenBrainz**: A playlist URL, or a bare username to fetch every "Created for You" playlist; see [ListenBrainz](watched-playlists.md#listenbrainz-weekly-playlists)
 
 ### Spotify private playlists and personal library
@@ -166,8 +166,10 @@ M3U name comes from the playlist name field.
 Album links from Spotify, Apple Music, YouTube Music (the auto-generated `OLAK5uy_`
 album playlists), Amazon Music, Beatport releases, Tidal and Monochrome are
 recognised too, and go down the same album pipeline. Monochrome album links work on
-both `monochrome.st` and the older `monochrome.tf`; a `.st` album from Monochrome's
-own catalogue is named by its tracks API, and an older Tidal one by Tidal. Unlike a
+`indiachrome.pages.dev`, `monochrome.st`, and the older `monochrome.tf`. Indiachrome
+Tidal album links are named by Tidal, and its `/album/d:ID` links by Deezer. Older
+`.st` links to Monochrome’s own catalogue still need that catalogue’s original
+tracks API to answer; Indiachrome cannot translate those retired release IDs. Unlike a
 MusicBrainz link there is no MBID in the URL, so MusicGrabber reads the artist and
 album name off the page and matches that against MusicBrainz behind a confidence
 gate: a clear winner downloads, anything doubtful asks which release you meant

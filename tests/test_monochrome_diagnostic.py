@@ -42,7 +42,7 @@ def happy_monochrome(monkeypatch, tmp_path):
 
     monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
     monkeypatch.setattr(
-        "toolkit.monochrome_tracks.health", lambda: (True, "Monochrome tracks API answering at https://tracks.example")
+        "toolkit.monochrome_tracks.health", lambda: (True, "Indiachrome relay answering at https://tracks.example")
     )
 
     class FakeResponse:
@@ -55,7 +55,7 @@ def happy_monochrome(monkeypatch, tmp_path):
         monochrome,
         "_resolve_monochrome_stream_url",
         lambda url, artist_hint="", title_hint="", trace=None, **kw: (
-            trace.append({"leg": "Monochrome tracks API", "ok": True, "detail": "FLAC"})
+            trace.append({"leg": "Indiachrome relay", "ok": True, "detail": "FLAC"})
             if trace is not None else None
         ) or "https://cdn.example/track.flac",
     )
@@ -104,7 +104,7 @@ def test_diagnostic_reports_the_leg_that_failed(happy_monochrome, monkeypatch):
     def resolve_with_dead_legs(url, artist_hint="", title_hint="", trace=None, **kw):
         if trace is not None:
             trace.append({
-                "leg": "Monochrome tracks API",
+                "leg": "Indiachrome relay",
                 "ok": False,
                 "detail": "no track with ISRC GBAYE9200070 in the catalogue",
             })
@@ -115,28 +115,29 @@ def test_diagnostic_reports_the_leg_that_failed(happy_monochrome, monkeypatch):
 
     assert report["success"] is False
     statuses = _statuses(report)
-    assert statuses["Monochrome tracks API"] == "fail"
+    assert statuses["Indiachrome relay"] == "fail"
     assert statuses["Stream URL"] == "fail"
     # No point downloading anything once no leg produced a URL.
     assert "Audio downloaded" not in statuses
 
 
-def test_diagnostic_points_at_the_address_override_when_tracks_api_is_down(happy_monochrome, monkeypatch):
+def test_diagnostic_explains_the_fixed_protocol_when_relay_is_down(happy_monochrome, monkeypatch):
     monkeypatch.setattr(
         "toolkit.monochrome_tracks.health",
-        lambda: (False, "Monochrome tracks API unreachable: HTTPStatusError: 503 Service Unavailable"),
+        lambda: (False, "Indiachrome relay unreachable: HTTPStatusError: 503 Service Unavailable"),
     )
 
     def resolve_nothing(url, artist_hint="", title_hint="", trace=None, **kw):
         if trace is not None:
-            trace.append({"leg": "Monochrome tracks API", "ok": False, "detail": "HTTPStatusError: 503"})
+            trace.append({"leg": "Indiachrome relay", "ok": False, "detail": "HTTPStatusError: 503"})
         return ""
 
     monkeypatch.setattr(happy_monochrome, "_resolve_monochrome_stream_url", resolve_nothing)
     report = happy_monochrome.run_download_diagnostic(_verify)
     assert report["success"] is False
-    assert _statuses(report)["Tracks API reachable"] == "fail"
-    assert "MONOCHROME_TRACKS_API_URL" in report["hint"]
+    assert _statuses(report)["Relay audio reachable"] == "fail"
+    assert "fixed" in report["hint"]
+    assert "MONOCHROME_TRACKS_API_URL" not in report["hint"]
 
 
 def test_a_network_timeout_is_blamed_on_the_network(happy_monochrome, monkeypatch):
@@ -144,7 +145,7 @@ def test_a_network_timeout_is_blamed_on_the_network(happy_monochrome, monkeypatc
     def resolve_no_network(url, artist_hint="", title_hint="", trace=None, **kw):
         if trace is not None:
             trace.append({
-                "leg": "Monochrome tracks API",
+                "leg": "Indiachrome relay",
                 "ok": False,
                 "detail": "ConnectError: [Errno -2] Name or service not known (timed out)",
             })
@@ -218,9 +219,9 @@ def test_resolver_records_each_leg_it_tries(monkeypatch):
         )
     legs = [(entry["leg"], entry["ok"]) for entry in trace]
     assert legs == [
-        ("Monochrome tracks API", False),
+        ("Indiachrome relay", False),
         ("Deezer ISRC rescue", True),
-        ("Monochrome tracks API", False),
+        ("Indiachrome relay", False),
     ]
 
 

@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.1",
         sections: [
             {
+                heading: "Monochrome has moved house again",
+                items: [
+                    "Monochrome downloads now use Indiachrome's working audio service. Only FLAC is accepted, with checks for the recording's length and any ISRC carried in the file.",
+                    "Test Downloads under Settings, Connections, Monochrome checks a complete track. The old URL overrides have retired: different sites need different playback methods, so a new address alone will not mend one.",
+                ]
+            },
+            {
                 heading: "The UK charts, one tap away",
                 items: [
                     "New to MusicGrabber and not sure where to start? In Watched, open \"+ UK Official Charts\" and tap the UK Top 40, the Top 100, the End of Year chart, or a Dance, Rock & Metal, or Hip Hop & R&B chart. It keeps the playlist in step with the chart every week.",

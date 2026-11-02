@@ -101,8 +101,9 @@ That is for a source build. An image-based install pulls and recreates instead; 
 
 Run **Test Downloads** under Settings, Connections, Monochrome. It searches,
 downloads and probes a real track, so it proves the whole route rather than just
-the search. If Monochrome has moved and MusicGrabber has not followed it, the test
-says so, and `MONOCHROME_TRACKS_API_URL` pins the new address by hand; see
+the search. MusicGrabber now uses Indiachrome’s fixed relay protocol. If the relay
+changes or goes down, try again later or update MusicGrabber; changing a frontend
+URL cannot repair a different playback protocol. The old URL overrides are ignored; see
 [Monochrome](search-and-download.md#monochrome). With cross-source fallback on
 (`SOURCE_OFFLINE_FALLBACK`, the default), other enabled sources pick up the slack in
 the meantime.

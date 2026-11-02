@@ -298,7 +298,7 @@ _ALBUM_RE = re.compile(
 # own host; monochrome.st may also spell them /playlist/t/UUID. Its tracks
 # catalogue has no playlists, so there is no second kind to tell apart.
 _MONOCHROME_PLAYLIST_RE = re.compile(
-    r'https?://(?:www\.)?(?:monochrome\.tf|monochrome\.st|monochrome\.samidy\.com)/playlist/(?:t/)?([0-9a-f-]{36})',
+    r'https?://(?:www\.)?(?:monochrome\.tf|monochrome\.st|monochrome\.samidy\.com|indiachrome\.pages\.dev)/playlist/(?:t/|t:)?([0-9a-f-]{36})(?:[/?#].*)?$',
     re.IGNORECASE,
 )
 # Monochrome album shares come in two catalogues. The old ones (monochrome.tf,
@@ -308,8 +308,8 @@ _MONOCHROME_PLAYLIST_RE = re.compile(
 # digits at most, so the length alone tells them apart, as Monochrome's own
 # router does.
 _MONOCHROME_ALBUM_RE = re.compile(
-    r'^https?://(?:www\.)?(?:monochrome\.tf|monochrome\.st|monochrome\.samidy\.com)'
-    r'/album/(?:(t|tracks|mono|monochrome)/)?(\d+)(?:[/?#].*)?$',
+    r'^https?://(?:www\.)?(?:monochrome\.tf|monochrome\.st|monochrome\.samidy\.com|indiachrome\.pages\.dev)'
+    r'/album/(?:(t|tracks|mono|monochrome)/|(t:|d:))?(\d+)(?:[/?#].*)?$',
     re.IGNORECASE,
 )
 _MONOCHROME_RELEASE_ID_RE = re.compile(r'^\d{17,20}$')
@@ -354,9 +354,18 @@ def _parse_monochrome_album(url: str) -> dict | None:
     found = _MONOCHROME_ALBUM_RE.match(url)
     if not found:
         return None
-    prefix, album_id = found.group(1), found.group(2)
+    prefix, provider, album_id = found.group(1), found.group(2), found.group(3)
+    if provider == "d:":
+        from toolkit import deezer
+        try:
+            album = deezer.album(album_id)
+            return {"id": f"d:{album_id}", "artist": (album.get("artist") or {}).get("name"),
+                    "album": album.get("title")}
+        except Exception as exc:
+            print(f"Indiachrome Deezer album lookup failed for {album_id}: {exc}")
+            return {"id": f"d:{album_id}", "artist": None, "album": None}
     own_catalogue = (prefix or "").lower() in ("tracks", "mono", "monochrome") or (
-        not prefix and _MONOCHROME_RELEASE_ID_RE.match(album_id)
+        not prefix and not provider and _MONOCHROME_RELEASE_ID_RE.match(album_id)
     )
     if not own_catalogue:
         return _name_tidal_album(album_id)

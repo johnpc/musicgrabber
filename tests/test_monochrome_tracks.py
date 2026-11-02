@@ -1,221 +1,45 @@
-"""Tests for Monochrome's tracks API leg: discovery, ISRC matching, health."""
+"""Indiachrome's fixed relay: identity metadata, real FLAC, bounded probes."""
 
-import os
-import sys
 from types import SimpleNamespace
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import httpx
 import pytest
 
 from toolkit import monochrome_tracks as tracks
 
-
-class FakeResponse:
-    def __init__(self, url, text="", json_body=None, status=200):
-        self.url = httpx.URL(url)
-        self.text = text
-        self._json = json_body
-        self.status_code = status
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise httpx.HTTPStatusError(
-                f"{self.status_code}", request=httpx.Request("GET", str(self.url)), response=None
-            )
-
-    def json(self):
-        return self._json
+ISRC = "GBAYE9200070"
+TRACK = {
+    "id": 138547415, "isrc": ISRC, "title": "Creep", "duration": 238,
+    "artist": {"name": "Radiohead"}, "album": {"title": "Pablo Honey"},
+    "explicit_lyrics": True,
+}
 
 
-# A trimmed copy of the real thing, minified names and all.
-BUNDLE = (
-    'const Jb="https://tracks.example.st";function Ua(t){return t}'
-    'class wR{constructor(e=Jb){this.baseUrl=e.replace(/\\/+$/,"")}}'
-)
-PAGE = '<html><script type="module" crossorigin src="./assets/index-AbC123.js"></script></html>'
-RETIRED = ("<head><meta http-equiv='refresh' content='0; url=https://new.example''>"
-           "</head><h1>meow :3</h1>")
-
-
-def _forget_discovery(monkeypatch):
-    """Clear the cache under its lock, so a background lookup already under way
-    finishes first rather than writing its answer in straight afterwards."""
-    with tracks._discovery_lock:
-        monkeypatch.setattr(tracks, "_discovered", None)
+def flac(duration=238.64, size=65536):
+    """A real STREAMINFO header; no decoder is asked to play the filler."""
+    rate = 44100
+    packed = (rate << 44) | (1 << 41) | (15 << 36) | int(duration * rate)
+    block = b"\x10\x00\x10\x00" + b"\x00" * 6 + packed.to_bytes(8, "big") + b"\x00" * 16
+    header = b"fLaC\x80\x00\x00\x22" + block
+    return header + b"\x00" * max(0, size - len(header))
 
 
 @pytest.fixture(autouse=True)
-def fresh_discovery(monkeypatch):
-    _forget_discovery(monkeypatch)
-    monkeypatch.setattr(tracks, "MONOCHROME_TRACKS_API_URL", "")
-    monkeypatch.setattr(tracks, "MONOCHROME_WEB_URL", "https://old.example")
-    monkeypatch.setattr(tracks.time, "sleep", lambda seconds: None)
+def isolate(monkeypatch, request):
+    with tracks._cache_lock:
+        tracks._streams.clear()
+    if request.node.get_closest_marker("slow"):
+        return
+    monkeypatch.setattr(tracks, "MONOCHROME_RELAY_API_URL", "https://relay.test")
+    monkeypatch.setattr(tracks.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(tracks.deezer, "get", lambda path: dict(TRACK))
 
 
-def _serve(monkeypatch, routes):
-    seen = []
-
-    def fake_get(url, **kwargs):
-        seen.append(str(url))
-        for prefix, response in routes.items():
-            if str(url).startswith(prefix):
-                return response(url, kwargs) if callable(response) else response
-        raise AssertionError(f"unexpected request to {url}")
-
-    monkeypatch.setattr(tracks.httpx, "get", fake_get)
-    return seen
-
-
-# ---------------------------------------------------------------------------
-# Discovery
-#
-# Importing app.py starts the boot-time source health sweep in a daemon thread,
-# and some earlier tests do import it, so Monochrome's health check can call
-# api_base() at any moment during this file. The discovery tests therefore call
-# _discover_api_base() directly, and the caching tests count discoveries rather
-# than inspecting the shared cache, so a stray background call cannot change
-# what they see.
-# ---------------------------------------------------------------------------
-
-def test_discovery_follows_a_retired_domain_to_the_new_one(monkeypatch):
-    """monochrome.tf answers 503 with a meta refresh; that must not stop us."""
-    _serve(monkeypatch, {
-        "https://old.example": FakeResponse("https://old.example", RETIRED, status=503),
-        "https://new.example/assets/": FakeResponse("https://new.example/assets/index-AbC123.js", BUNDLE),
-        "https://new.example": FakeResponse("https://new.example", PAGE),
-    })
-    assert tracks._discover_api_base() == "https://tracks.example.st"
-
-
-def test_discovery_raises_when_the_site_is_down(monkeypatch):
-    _serve(monkeypatch, {"https://old.example": FakeResponse("https://old.example", "", status=500)})
-    with pytest.raises(httpx.HTTPStatusError):
-        tracks._discover_api_base()
-
-
-def test_discovery_raises_when_the_bundle_has_no_client(monkeypatch):
-    _serve(monkeypatch, {
-        "https://old.example/assets/": FakeResponse("https://old.example/assets/x.js", "nothing to see"),
-        "https://old.example": FakeResponse("https://old.example", PAGE),
-    })
-    with pytest.raises(RuntimeError, match="not found"):
-        tracks._discover_api_base()
-
-
-def test_failed_discovery_falls_back_to_last_known_address(monkeypatch):
-    monkeypatch.setattr(tracks, "_discover_api_base",
-                        lambda: (_ for _ in ()).throw(RuntimeError("bundle moved")))
-    _forget_discovery(monkeypatch)
-    assert tracks.api_base() == tracks.MONOCHROME_TRACKS_API_FALLBACK
-
-
-def test_discovery_is_remembered_between_calls(monkeypatch):
-    calls = []
-    monkeypatch.setattr(tracks, "_discover_api_base",
-                        lambda: calls.append(1) or "https://tracks.example.st")
-    _forget_discovery(monkeypatch)
-    assert tracks.api_base() == "https://tracks.example.st"
-    assert tracks.api_base() == "https://tracks.example.st"
-    assert len(calls) == 1  # whoever asked first, nobody asked twice
-
-
-def test_explicit_address_skips_discovery(monkeypatch):
-    monkeypatch.setattr(tracks, "MONOCHROME_TRACKS_API_URL", "https://pinned.example/")
-    monkeypatch.setattr(tracks, "_discover_api_base",
-                        lambda: (_ for _ in ()).throw(AssertionError("pinned means no discovery")))
-    assert tracks.api_base() == "https://pinned.example"
-
-
-# ---------------------------------------------------------------------------
-# Resolving a stream
-# ---------------------------------------------------------------------------
-
-def _catalogue(monkeypatch, by_query):
-    monkeypatch.setattr(tracks, "api_base", lambda: "https://tracks.test")
-    queries = []
-
-    def search(url, kwargs):
-        query = kwargs["params"]["q"]
-        queries.append(query)
-        return FakeResponse(url, json_body={"tracks": by_query.get(query, [])})
-
-    _serve(monkeypatch, {"https://tracks.test/search/tracks": search})
-    return queries
-
-
-def test_only_an_exact_isrc_match_counts(monkeypatch):
-    _catalogue(monkeypatch, {"Radiohead Creep": [
-        {"trackId": "111", "isrc": "GBAYE9300465", "title": "Creep - Acoustic"},
-        {"trackId": "222", "isrc": "gbaye9200070", "title": "Creep"},
-    ]})
-    assert tracks.resolve_stream_url("GBAYE9200070", "Radiohead", "Creep") == "https://tracks.test/track/222"
-
-
-def test_unplayable_tracks_are_skipped(monkeypatch):
-    _catalogue(monkeypatch, {"Radiohead Creep": [
-        {"trackId": "111", "isrc": "GBAYE9200070", "playable": False},
-        {"trackId": "222", "isrc": "GBAYE9200070", "playable": True},
-    ]})
-    assert tracks.resolve_stream_url("GBAYE9200070", "Radiohead", "Creep") == "https://tracks.test/track/222"
-
-
-def test_title_alone_is_tried_when_artist_and_title_miss(monkeypatch):
-    queries = _catalogue(monkeypatch, {"Get Lucky": [{"trackId": "333", "isrc": "USQX91300108"}]})
-    url = tracks.resolve_stream_url("USQX91300108", "Daft Punk & Pharrell Williams", "Get Lucky")
-    assert url == "https://tracks.test/track/333"
-    assert queries == ["Daft Punk Pharrell Williams Get Lucky", "Get Lucky"]
-
-
-def test_a_miss_is_none_not_an_error(monkeypatch):
-    _catalogue(monkeypatch, {})
-    assert tracks.resolve_stream_url("GBZZZ9900001", "Nobody", "Nothing") is None
-
-
-def test_no_title_means_no_search(monkeypatch):
-    _serve(monkeypatch, {})
-    assert tracks.resolve_stream_url("GBAYE9200070", "Radiohead", "") is None
-
-
-def test_an_outage_raises_so_the_ladder_can_say_so(monkeypatch):
-    monkeypatch.setattr(tracks, "api_base", lambda: "https://tracks.test")
-    seen = _serve(monkeypatch, {"https://tracks.test": FakeResponse("https://tracks.test", status=502)})
-    with pytest.raises(httpx.HTTPStatusError):
-        tracks.resolve_stream_url("GBAYE9200070", "Radiohead", "Creep")
-    assert len(seen) == 3  # the first try and two retries, then it gives up
-
-
-def test_a_lone_gateway_blip_is_retried(monkeypatch):
-    """Seen live: one 502 between clean answers. It must not fail a download."""
-    monkeypatch.setattr(tracks, "api_base", lambda: "https://tracks.test")
-    replies = iter([
-        FakeResponse("https://tracks.test", status=502),
-        FakeResponse("https://tracks.test", json_body={"tracks": [{"trackId": "7", "isrc": "GBAYE9200070"}]}),
-    ])
-    _serve(monkeypatch, {"https://tracks.test": lambda url, kwargs: next(replies)})
-    assert tracks.resolve_stream_url("GBAYE9200070", "Radiohead", "Creep") == "https://tracks.test/track/7"
-
-
-def test_a_client_error_is_not_retried(monkeypatch):
-    monkeypatch.setattr(tracks, "api_base", lambda: "https://tracks.test")
-    seen = _serve(monkeypatch, {"https://tracks.test": FakeResponse("https://tracks.test", status=400)})
-    with pytest.raises(httpx.HTTPStatusError):
-        tracks.search_tracks("anything")
-    assert len(seen) == 1
-
-
-# ---------------------------------------------------------------------------
-# Health
-# ---------------------------------------------------------------------------
-
-class FakeStream:
-    """httpx.stream stand-in: hands out chunks, then optionally drops the line."""
-
-    def __init__(self, chunks, broken=None, status=206):
-        self.chunks = chunks
+class Stream:
+    def __init__(self, data=None, *, broken=None, status=206, chunks=None):
+        self.chunks = chunks if chunks is not None else [flac() if data is None else data]
         self.broken = broken
-        self.status_code = status
+        self.status = status
 
     def __enter__(self):
         return self
@@ -224,8 +48,7 @@ class FakeStream:
         return False
 
     def raise_for_status(self):
-        if self.status_code >= 400:
-            raise httpx.HTTPStatusError(f"{self.status_code}", request=None, response=None)
+        httpx.Response(self.status, request=httpx.Request("GET", "https://relay.test/s/secret")).raise_for_status()
 
     def iter_bytes(self, chunk_size=None):
         yield from self.chunks
@@ -233,50 +56,237 @@ class FakeStream:
             raise self.broken
 
 
-def _stream(monkeypatch, fake):
+def relay(monkeypatch, *, match=None, resolutions=None, stream=None):
+    calls = []
+    resolutions = resolutions or {"primary": {"url": "/s/audio", "format": "flac"}}
+
+    def request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        body = (match if match is not None else {"id": "primary"}) if url.endswith("/match") else resolutions[kwargs["params"]["id"]]
+        if isinstance(body, int):
+            return httpx.Response(body, request=httpx.Request(method, url))
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(tracks.httpx, "request", request)
+    monkeypatch.setattr(tracks.httpx, "stream", lambda *a, **kw: stream or Stream())
+    return calls
+
+
+def test_fixed_route_ignores_retired_address_overrides(monkeypatch):
+    monkeypatch.setenv("MONOCHROME_WEB_URL", "https://old.test")
+    monkeypatch.setenv("MONOCHROME_TRACKS_API_URL", "https://old-api.test")
+    assert tracks.api_base() == "https://relay.test"
+
+
+def test_isrc_metadata_drives_full_recording_match(monkeypatch):
+    calls = relay(monkeypatch)
+    assert tracks.resolve_stream_url(ISRC.lower(), "Wrong hint", "Wrong hint") == "https://relay.test/s/audio"
+    assert calls[0][2]["json"] == {
+        "title": "Creep", "artist": "Radiohead", "album": "Pablo Honey",
+        "duration": 238, "explicit": True,
+    }
+    assert calls[1][2]["params"] == {"id": "primary", "q": "flac"}
+    assert calls[0][2]["headers"]["X-Relay-Client"] == "relay/2"
+
+
+def test_deezer_isrc_mismatch_never_reaches_the_relay(monkeypatch):
+    monkeypatch.setattr(tracks.deezer, "get", lambda path: {**TRACK, "isrc": "GBZZZ9900001"})
+    calls = relay(monkeypatch)
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
+    assert calls == []
+
+
+@pytest.mark.parametrize("code,title", [("invalid", "Creep"), (ISRC, "")])
+def test_invalid_lookup_is_a_clean_miss(monkeypatch, code, title):
+    calls = relay(monkeypatch)
+    assert tracks.find_track(code, "Radiohead", title) is None
+    assert calls == []
+
+
+def test_unknown_isrc_is_a_clean_miss(monkeypatch):
+    def missing(path):
+        raise tracks.deezer.DeezerError("Deezer API error: {'code': 800, 'message': 'no data'}")
+    monkeypatch.setattr(tracks.deezer, "get", missing)
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
+
+
+def test_empty_match_is_a_clean_miss(monkeypatch):
+    relay(monkeypatch, match={})
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
+
+
+@pytest.mark.parametrize("format", ["mp3", "aac", "ogg", "", None])
+def test_lossy_fallback_is_refused(monkeypatch, format):
+    relay(monkeypatch, resolutions={"primary": {"url": "/s/audio", "format": format}})
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
+
+
+@pytest.mark.parametrize("url", [
+    "https://elsewhere.test/s/audio", "http://relay.test/s/audio", "//elsewhere.test/s/audio",
+    "/s/audio?token=secret", "/s/audio#fragment", "/anything", None,
+])
+def test_unexpected_stream_url_is_refused(monkeypatch, url):
+    relay(monkeypatch, resolutions={"primary": {"url": url, "format": "flac"}})
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
+
+
+@pytest.mark.parametrize("data", [b"not FLAC" * 10000, flac(30), flac(200)])
+def test_format_lies_and_wrong_recording_lengths_are_refused(monkeypatch, data):
+    relay(monkeypatch, stream=Stream(data))
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
+
+
+def test_fallback_match_is_tried_when_primary_is_lossy(monkeypatch):
+    calls = relay(monkeypatch, match={"id": "primary", "fallbackId": "secondary"}, resolutions={
+        "primary": {"url": "/s/low", "format": "mp3"},
+        "secondary": {"url": "/s/lossless", "format": "flac"},
+    })
+    assert tracks.resolve_stream_url(ISRC, "Radiohead", "Creep") == "https://relay.test/s/lossless"
+    assert len(calls) == 3
+
+
+def test_inaccessible_primary_does_not_hide_a_working_fallback(monkeypatch):
+    relay(monkeypatch, match={"id": "primary", "fallbackId": "secondary"}, resolutions={
+        "primary": 403, "secondary": {"url": "/s/good", "format": "flac"},
+    })
+    assert tracks.resolve_stream_url(ISRC, "Radiohead", "Creep") == "https://relay.test/s/good"
+
+
+def test_gateway_blips_get_bounded_retries(monkeypatch):
+    replies = iter([503, 502, 200])
     seen = []
-
-    def fake_stream(method, url, **kwargs):
-        seen.append((url, kwargs.get("headers", {}).get("Range")))
-        return fake
-
-    monkeypatch.setattr(tracks.httpx, "stream", fake_stream)
-    return seen
-
-
-def test_health_is_true_when_search_finds_something_and_audio_flows(monkeypatch):
-    _catalogue(monkeypatch, {"Radiohead Creep": [{"trackId": "1", "isrc": "GBAYE9200070"}]})
-    seen = _stream(monkeypatch, FakeStream([b"x" * 65536] * 16))
-    ok, reason = tracks.health()
-    assert ok is True
-    assert "https://tracks.test" in reason
-    assert seen == [("https://tracks.test/track/1", "bytes=0-1048575")]
+    def request(method, url, **kwargs):
+        status = next(replies)
+        seen.append(status)
+        return httpx.Response(status, json={"id": "primary"}, request=httpx.Request(method, url))
+    monkeypatch.setattr(tracks.httpx, "request", request)
+    assert tracks._request("POST", "/match", json={}) == {"id": "primary"}
+    assert seen == [503, 502, 200]
 
 
-def test_health_fails_when_audio_is_cut_off_mid_file(monkeypatch):
-    """2026-10-04: search answered, downloads died a few hundred KB in."""
-    _catalogue(monkeypatch, {"Radiohead Creep": [{"trackId": "1", "isrc": "GBAYE9200070"}]})
-    cut = httpx.RemoteProtocolError("peer closed connection without sending complete message body")
-    _stream(monkeypatch, FakeStream([b"x" * 65536] * 4, broken=cut))
-    ok, reason = tracks.health()
-    assert ok is False
-    assert "256 KB" in reason
-    assert "peer closed" in reason
+def test_outage_is_not_mistaken_for_an_absent_recording(monkeypatch):
+    relay(monkeypatch, resolutions={"primary": 503})
+    with pytest.raises(httpx.HTTPStatusError):
+        tracks.find_track(ISRC, "Radiohead", "Creep")
 
 
-def test_health_fails_when_audio_crawls(monkeypatch):
-    _catalogue(monkeypatch, {"Radiohead Creep": [{"trackId": "1", "isrc": "GBAYE9200070"}]})
-    clock = iter(range(0, 1000, 10))  # ten seconds a chunk, which is no way to live
-    monkeypatch.setattr(tracks, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _s: None))
-    _stream(monkeypatch, FakeStream([b"x" * 12288] * 50))
-    ok, reason = tracks.health()
-    assert ok is False
-    assert "too slow" in reason
+def test_short_lived_cache_avoids_repeated_resolution(monkeypatch):
+    clock = [10]
+    monkeypatch.setattr(tracks, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _: None))
+    calls = relay(monkeypatch)
+    first = tracks.find_track(ISRC, "Radiohead", "Creep")
+    first["title"] = "changed by caller"
+    assert tracks.find_track(ISRC, "Radiohead", "Creep")["title"] == "Creep"
+    assert len(calls) == 2
+    clock[0] += tracks.MONOCHROME_STREAM_CACHE_TTL + 1
+    assert tracks.find_track(ISRC, "Radiohead", "Creep")
+    assert len(calls) == 4
 
 
-def test_health_reports_an_outage(monkeypatch):
-    monkeypatch.setattr(tracks, "api_base", lambda: "https://tracks.test")
-    _serve(monkeypatch, {"https://tracks.test": FakeResponse("https://tracks.test", status=503)})
-    ok, reason = tracks.health()
-    assert ok is False
-    assert "unreachable" in reason
+def test_cache_is_bounded(monkeypatch):
+    monkeypatch.setattr(tracks, "MONOCHROME_STREAM_CACHE_SIZE", 1)
+    relay(monkeypatch)
+    tracks.find_track(ISRC, "Radiohead", "Creep")
+    second = "GBZZZ9900001"
+    monkeypatch.setattr(tracks.deezer, "get", lambda _: {**TRACK, "isrc": second})
+    tracks.find_track(second, "Radiohead", "Creep")
+    assert list(tracks._streams) == [second]
+
+
+def test_audio_probe_checks_header_split_across_chunks(monkeypatch):
+    relay(monkeypatch, stream=Stream(chunks=[flac()[:5], flac()[5:]]))
+    assert tracks.find_track(ISRC, "Radiohead", "Creep")
+
+
+def test_health_checks_a_megabyte_of_audio(monkeypatch):
+    relay(monkeypatch, stream=Stream(flac(size=1024 * 1024)))
+    ok, detail = tracks.health()
+    assert ok
+    assert "1024 KB" in detail
+
+
+def test_health_fails_when_audio_breaks_off(monkeypatch):
+    relay(monkeypatch, stream=Stream(flac(size=65536)))
+    ok, _detail = tracks.health()
+    assert not ok
+
+
+def test_health_fails_when_audio_stalls(monkeypatch):
+    relay(monkeypatch)
+    assert tracks.find_track(ISRC, "Radiohead", "Creep")
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(tracks, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    ok, _detail = tracks.health()
+    assert not ok
+
+
+def test_health_hides_opaque_tokens_on_failure(monkeypatch):
+    relay(monkeypatch)
+    assert tracks.find_track(ISRC, "Radiohead", "Creep")
+    monkeypatch.setattr(tracks.httpx, "stream", lambda *a, **kw: Stream(status=403))
+    ok, detail = tracks.health()
+    assert not ok
+    assert "secret" not in detail
+
+
+def test_complete_download_rejects_a_conflicting_embedded_isrc(monkeypatch, tmp_path):
+    relay(monkeypatch)
+    url = tracks.resolve_stream_url(ISRC, "Radiohead", "Creep")
+    monkeypatch.setattr(tracks, "FLAC", lambda _: SimpleNamespace(
+        info=SimpleNamespace(length=238.64), tags={"isrc": ["GBZZZ9900001"]}))
+    with pytest.raises(tracks.RecordingMismatch, match="different ISRC"):
+        tracks.validate_download(tmp_path / "audio.flac", tracks.stream_recording(url))
+
+
+def test_complete_download_accepts_matching_isrc(monkeypatch, tmp_path):
+    relay(monkeypatch)
+    url = tracks.resolve_stream_url(ISRC, "Radiohead", "Creep")
+    monkeypatch.setattr(tracks, "FLAC", lambda _: SimpleNamespace(
+        info=SimpleNamespace(length=238.64), tags={"isrc": [ISRC.lower()]}))
+    tracks.validate_download(tmp_path / "audio.flac", tracks.stream_recording(url))
+
+
+def test_search_without_inline_isrc_fetches_detail(monkeypatch):
+    relay(monkeypatch)
+    monkeypatch.setattr(tracks.deezer, "search_tracks", lambda *a: [{"id": TRACK["id"], "title": "Creep"}])
+    monkeypatch.setattr(tracks.deezer, "track", lambda _: TRACK)
+    found = tracks.search_tracks("Radiohead Creep", 1)
+    assert found[0]["isrc"] == ISRC
+    assert found[0]["duration"] == 238000
+
+
+@pytest.mark.slow
+def test_indiachrome_downloads_a_complete_real_flac(tmp_path):
+    """Use the real adapter, outside the library, and decode the whole file."""
+    import subprocess
+    from sources import monochrome
+    target = tmp_path / "indiachrome.flac"
+    monochrome.download_monochrome_track(
+        f"monochrome://138547415?isrc={ISRC}&quality=LOSSLESS", target,
+        artist_hint="Radiohead", title_hint="Creep",
+    )
+    audio = tracks.FLAC(target)
+    assert 236 <= audio.info.length <= 241
+    assert target.stat().st_size > 1024 * 1024
+    decoded = subprocess.run(["ffmpeg", "-v", "error", "-i", str(target), "-f", "null", "-"],
+                             capture_output=True, timeout=60)
+    assert decoded.returncode == 0, decoded.stderr.decode(errors="replace")
+
+
+def test_deezer_outage_is_not_mistaken_for_a_missing_isrc(monkeypatch):
+    def outage(_path):
+        raise tracks.deezer.DeezerError("Deezer HTTP 503")
+    monkeypatch.setattr(tracks.deezer, "get", outage)
+    with pytest.raises(tracks.deezer.DeezerError, match="503"):
+        tracks.find_track(ISRC, "Radiohead", "Creep")
+
+
+def test_download_validation_survives_cache_eviction(monkeypatch, tmp_path):
+    relay(monkeypatch)
+    url = tracks.resolve_stream_url(ISRC, "Radiohead", "Creep")
+    expected = tracks.stream_recording(url)
+    with tracks._cache_lock:
+        tracks._streams.clear()
+    monkeypatch.setattr(tracks, "FLAC", lambda _: SimpleNamespace(
+        info=SimpleNamespace(length=238.64), tags={"isrc": [ISRC]}))
+    tracks.validate_download(tmp_path / "audio.flac", expected)

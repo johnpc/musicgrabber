@@ -125,6 +125,8 @@ def test_out_of_scope_and_junk_urls_are_not_recognised(url):
     ("https://monochrome.st/album/t/77646169", "77646169", "tidal"),
     ("https://monochrome.st/album/77646169", "77646169", "tidal"),
     ("https://monochrome.tf/album/77646169", "77646169", "tidal"),
+    ("https://indiachrome.pages.dev/album/77646169", "77646169", "tidal"),
+    ("https://indiachrome.pages.dev/album/t:77646169", "77646169", "tidal"),
 ])
 def test_monochrome_album_urls_route_to_the_right_catalogue(url, expected_id, expected_route, monkeypatch):
     album_urls = _import_album_urls_or_skip()
@@ -465,3 +467,16 @@ def test_resolve_album_url_scrape_failure_skips_matching(monkeypatch):
     assert result["match"] is None
     assert result["confident"] is False
     assert called == []
+
+
+def test_indiachrome_deezer_album_uses_deezer_metadata(monkeypatch):
+    album_urls = _import_album_urls_or_skip()
+    from toolkit import deezer
+    asked = []
+    monkeypatch.setattr(deezer, "album", lambda album_id: asked.append(album_id) or {
+        "title": "Pablo Honey", "artist": {"name": "Radiohead"},
+    })
+    assert album_urls.parse_album_url("https://indiachrome.pages.dev/album/d:14880711") == {
+        "service": "monochrome", "id": "d:14880711", "artist": "Radiohead", "album": "Pablo Honey",
+    }
+    assert asked == ["14880711"]

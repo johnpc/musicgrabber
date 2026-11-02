@@ -48,7 +48,7 @@ What each source supplies:
 
 | Source | Quality |
 |--------|---------|
-| Monochrome | 16-bit/44.1 kHz FLAC; no hi-res |
+| Monochrome | FLAC through Indiachrome’s relay; lossy fallbacks refused, actual bit depth and sample rate measured after download |
 | YouTube, SoundCloud | Lossy web audio; converting it to FLAC cannot restore anything |
 | JioSaavn | Usually 320 kbps AAC, sometimes 160, saved as `.m4a` |
 | zvu4no, FreeMp3Cloud | MP3; quality depends on the file |
