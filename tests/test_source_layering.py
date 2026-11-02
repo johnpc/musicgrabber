@@ -234,6 +234,7 @@ def test_every_registered_importer_keeps_the_contract():
     assert set(platforms.PLATFORMS) == {
         "spotify", "spotify_likes", "youtube", "apple", "amazon", "listenbrainz",
         "listenbrainz_user", "soundcloud", "monochrome", "tidal", "beatport",
+        "officialcharts",
     }
     assert not platforms.UNAVAILABLE
     for platform in platforms.PLATFORMS.values():

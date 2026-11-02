@@ -1262,7 +1262,7 @@
                 }
             }
 
-            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport
+            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport, Official Charts
             const isSpotifyAlbum = url.match(/^https?:\/\/open\.spotify\.com\/album\//);
             const isSpotify = isSpotifyAlbum || url.match(/^https?:\/\/open\.spotify\.com\/playlist\//);
             const isAmazon = url.match(/^https?:\/\/music\.amazon\.[a-z.]+\/(user-playlists|playlists)\//);
@@ -1285,6 +1285,8 @@
             // Beatport calls an album a "release"; charts and Top 100 are not albums.
             const isBeatportRelease = url.match(/^https?:\/\/(?:www\.)?beatport\.com\/release\/[^/?#]+\/\d+/i);
             const isBeatport = isBeatportRelease || url.match(/^https?:\/\/(?:www\.)?beatport\.com\/(top-100|genre\/[^/]+\/\d+\/top-100|chart\/[^/]+\/\d+)/i);
+            // Song charts read as playlists; the server turns an album chart away with its reason.
+            const isOfficialCharts = url.match(/^https?:\/\/(?:www\.)?officialcharts\.com\/charts\/[a-z0-9-]+\//i);
             // YouTube's auto-generated album playlists are the OLAK5uy_ ones. An
             // ordinary PL... playlist or an RD... mix is not an album.
             const isYouTubeAlbum = url.match(/^https?:\/\/(?:www\.|music\.)?youtube\.com\/(?:playlist|watch)\?[^"]*list=OLAK5uy_/i);
@@ -1307,14 +1309,14 @@
                 await fetchAlbumUrl(url);
                 return;
             }
-            if (!isSpotify && !isAmazon && !isApple && !isYouTube && !isSoundCloud && !isListenBrainz && !isTidal && !isMonochrome && !isBeatport) {
+            if (!isSpotify && !isAmazon && !isApple && !isYouTube && !isSoundCloud && !isListenBrainz && !isTidal && !isMonochrome && !isBeatport && !isOfficialCharts) {
                 if (!looksLikeUrl) {
                     // No scheme at all, and not a bare ListenBrainz-shaped word:
                     // this is somebody typing an album (or "Artist - Album") name.
                     await searchReleaseByName(url);
                     return;
                 }
-                spotifyError.textContent = 'Unsupported URL. Paste a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets/likes, ListenBrainz, Tidal, Monochrome, MusicBrainz release, or Beatport link, or type an artist/album name to search.';
+                spotifyError.textContent = 'Unsupported URL. Paste a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets/likes, ListenBrainz, Tidal, Monochrome, MusicBrainz release, Beatport, or UK Official Charts link, or type an artist/album name to search.';
                 spotifyError.style.display = 'block';
                 return;
             }

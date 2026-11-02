@@ -504,7 +504,7 @@ def detect_playlist_platform(url: str) -> tuple[str, str]:
     )
     raise HTTPException(
         status_code=400,
-        detail="Invalid playlist URL. Supported: Spotify playlists/albums/liked songs, YouTube/YouTube Music playlists, Apple Music playlists/albums, Amazon Music playlists, ListenBrainz playlists or usernames, SoundCloud sets/likes, Tidal/Monochrome playlists, Beatport charts/Top 100." + unavailable
+        detail="Invalid playlist URL. Supported: Spotify playlists/albums/liked songs, YouTube/YouTube Music playlists, Apple Music playlists/albums, Amazon Music playlists, ListenBrainz playlists or usernames, SoundCloud sets/likes, Tidal/Monochrome playlists, Beatport charts/Top 100, UK Official Charts song charts." + unavailable
     )
 
 

@@ -1,7 +1,8 @@
 # Watched Playlists
 
 Point MusicGrabber at a playlist on Spotify, YouTube (Mixes included), Apple Music,
-Amazon Music, SoundCloud, Tidal, Beatport, Monochrome or ListenBrainz, and it checks
+Amazon Music, SoundCloud, Tidal, Beatport, Monochrome or ListenBrainz, or a UK
+Official Chart, and it checks
 for new tracks on a schedule and downloads them as they appear. Set it once, and new
 additions turn up in your library without any further help from you.
 
@@ -27,6 +28,25 @@ What each option does once the playlist is running:
 
 Private Spotify playlists need your Spotify cookies, and private Apple Music library
 playlists your user token; see [Bulk Import](bulk-import.md#spotify-private-playlists-and-personal-library).
+
+## UK Official Charts
+
+New and not sure what to watch first? Open **+ UK Official Charts** under the URL box
+and tap a chart: the UK Top 40, the Top 100, the End of Year chart, or the Dance, Rock
+& Metal, and Hip Hop & R&B singles charts. It is watched straight away with **Sync**
+set to Mirror and **Generate M3U** on (you can see both change in the form), so the
+playlist follows the chart week by week. Songs that drop out of the chart drop out of
+the M3U and stay in your library. Nothing is added unless you tap.
+
+Any other song chart on officialcharts.com can be pasted in like a playlist link,
+including a past week's chart (`/charts/singles-chart/20261023/7501/`), which never
+changes. Album, film and video charts list things a playlist cannot hold, and are
+turned away with a note saying so.
+
+The site only answers browsers, so each check opens the page in the bundled headless
+Chromium. It takes about five seconds. The site writes every name in capitals, which
+are turned into title case for the Watched list; tags come from MusicBrainz as usual,
+which knows that it is Tate McRae and not Tate Mcrae.
 
 ## Append or Mirror
 

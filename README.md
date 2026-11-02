@@ -18,7 +18,7 @@ If you find it useful, consider buying me a coffee: https://ko-fi.com/geekphreek
 
 It started as the "I want one song, not a commitment" tool: Lidarr's great for albums, but grabbing a single track you heard on the radio shouldn't require navigating menus or pulling an artist's entire discography. Search, tap, done; that's still the heart of it.
 
-It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking nine playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches proper lossless Monochrome and Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
+It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking ten playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches proper lossless Monochrome and Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
 
 ## How it works
 
@@ -58,12 +58,12 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Find New Artists:** suggestions drawn from what you actually play, each with a thirty-second taster
 
 **Grab a lot at once**
-- **Bulk Import** a pasted list, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome or ListenBrainz
+- **Bulk Import** a pasted list, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, ListenBrainz or the UK Official Charts
 - **Whole albums** from MusicBrainz, numbered and tagged properly, taken from Usenet, a single Soulseek peer, or a torrent where possible, track by track where not
 - **Long DJ mixes** on YouTube cut into proper tracks, by chapters or cue sheet
 
 **Keep it current**
-- **Watched playlists** download new additions on a schedule and keep an M3U in step, appending or mirroring
+- **Watched playlists** download new additions on a schedule and keep an M3U in step, appending or mirroring; the UK Top 40 and friends are one tap away
 - **Watched artists** bring in new singles, and new albums if you like, without ever hoovering up the back catalogue
 
 **Look after the library**

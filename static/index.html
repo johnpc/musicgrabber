@@ -282,7 +282,7 @@
                     <details class="album-search-note url-types-note">
                         <summary>Which links work?</summary>
                         <p><strong>Albums</strong>, downloaded as proper albums: MusicBrainz releases, and album links from Spotify, Apple Music, YouTube Music, Tidal, Amazon Music, Beatport and Monochrome.</p>
-                        <p><strong>Playlists</strong>: Spotify playlists and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, ListenBrainz playlists, and Beatport Top 100, genre and DJ charts.</p>
+                        <p><strong>Playlists</strong>: Spotify playlists and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, ListenBrainz playlists, Beatport Top 100, genre and DJ charts, and any UK Official Charts song chart.</p>
                         <p><strong>No link?</strong> Type an artist and album (e.g. "Portishead - Dummy") or just an album name to search MusicBrainz.</p>
                         <p>For a playlist that keeps growing, add it in Watched instead: it fetches new tracks on its own, in the best quality the sources can find.</p>
                     </details>
@@ -567,7 +567,7 @@
                 </p>
                 <details class="album-search-note url-types-note">
                     <summary>Which links work?</summary>
-                    <p>Spotify playlists and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, ListenBrainz playlists or a ListenBrainz username, and Beatport Top 100, genre and DJ charts. Spotify and Apple Music album links can be watched too.</p>
+                    <p>Spotify playlists and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, ListenBrainz playlists or a ListenBrainz username, Beatport Top 100, genre and DJ charts, and any UK Official Charts song chart (album charts are not supported). Spotify and Apple Music album links can be watched too.</p>
                     <p>A ListenBrainz username follows its "Created for You" playlists; the button below sets that up for you.</p>
                 </details>
                 <p id="watchedScheduleInfo" class="watched-schedule-info"></p>
@@ -602,6 +602,20 @@
                     >
                         Add
                     </button>
+                </div>
+                <div class="lb-toggle-row">
+                    <button type="button" id="chartsToggleBtn" data-ui-click="toggleChartsRow" class="lb-toggle-btn">+ UK Official Charts</button>
+                </div>
+                <div id="chartsRow" style="display: none;" class="charts-row">
+                    <p class="settings-hint-sm">One tap watches a chart, with Sync set to Mirror and an M3U, so the playlist follows the chart week by week. Songs that drop out stay in your library.</p>
+                    <div class="charts-presets">
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/uk-top-40-singles-chart/"]'>UK Top 40</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/singles-chart/"]'>UK Top 100</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/end-of-year-singles-chart/"]'>End of Year</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/dance-singles-chart/"]'>Dance</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/rock-and-metal-singles-chart/"]'>Rock &amp; Metal</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/official-hip-hop-and-r-and-b-singles-chart/"]'>Hip Hop &amp; R&amp;B</button>
+                    </div>
                 </div>
                 <div class="watched-controls-row">
                     <label class="watched-control-label">

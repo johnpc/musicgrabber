@@ -43,7 +43,8 @@ gets a last go at it; see [single tracks, as a last resort](usenet-and-torrents.
 ## Playlist links
 
 MusicGrabber can import tracks from Spotify, Apple Music, Amazon Music, YouTube,
-SoundCloud, Tidal, Beatport, Monochrome, and ListenBrainz playlists. Paste a
+SoundCloud, Tidal, Beatport, Monochrome, and ListenBrainz playlists, and UK Official
+Charts song charts. Paste a
 supported URL in the Bulk Import tab to fetch the track list, then import them via
 the enabled search sources. To keep a playlist topped up instead of importing it
 once, watch it; see [Watched Playlists](watched-playlists.md).
@@ -58,6 +59,7 @@ once, watch it; see [Watched Playlists](watched-playlists.md).
 - **Amazon Music**: Playwright bootstraps Amazon's anonymous web session, then reads the complete ordered playlist from the app's JSON response. This avoids the rendered page's virtualised scrolling on long playlists; DOM scraping remains as a fallback
 - **Tidal playlists**: Fetches Tidal's public API in pages of 100 items, using the public token from its embed player and refreshing that token on an authentication failure. If the API is unavailable, falls back to the embed page, which only exposes the first 50 tracks; that fallback can therefore produce a partial import. Downloads can use any enabled source
 - **Beatport playlists**: Top 100, genre charts, and editorial charts read straight from the page's server-rendered JSON. Folder names are derived from the URL (`/top-100` becomes "Beatport Top 100", `/genre/techno/6/top-100` becomes "Techno Top 100")
+- **UK Official Charts**: any song chart on officialcharts.com, read from the page after it loads in the bundled headless Chromium (the site turns away anything that is not a browser), which takes about five seconds. Album charts are turned away. See [UK Official Charts](watched-playlists.md#uk-official-charts)
 - **Monochrome playlists**: Public `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
 - **ListenBrainz**: A playlist URL, or a bare username to fetch every "Created for You" playlist; see [ListenBrainz](watched-playlists.md#listenbrainz-weekly-playlists)
 

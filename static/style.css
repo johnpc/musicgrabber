@@ -4415,6 +4415,20 @@ h1 {
     align-items: center;
 }
 
+.charts-row {
+    margin-bottom: var(--space-3);
+}
+
+.charts-row .settings-hint-sm {
+    margin: 0 0 var(--space-2);
+}
+
+.charts-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
 
 /* Status feedback box (watched add, artist add) */
 .watched-status-box {

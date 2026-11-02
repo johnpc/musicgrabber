@@ -208,7 +208,8 @@
                     soundcloud: '<i class="fa-brands fa-soundcloud" title="SoundCloud"></i>',
                     tidal: '<img src="/static/images/tidal-round-black-icon.svg" title="Tidal" style="width:1em;height:1em;vertical-align:-0.125em;">',
                     monochrome: '<span title="Monochrome" style="font-size:0.75em;font-weight:700;">MONO</span>',
-                    beatport: '<img src="/static/images/BeatPortLogo.svg" title="Beatport" style="width:1em;height:1em;vertical-align:-0.125em;">'
+                    beatport: '<img src="/static/images/BeatPortLogo.svg" title="Beatport" style="width:1em;height:1em;vertical-align:-0.125em;">',
+                    officialcharts: '<i class="fa-solid fa-ranking-star" title="UK Official Charts"></i>'
                 };
                 const platformIcon = platformIcons[p.platform] || '<i class="fa-solid fa-list"></i>';
                 const lastChecked = p.last_checked ? formatTimeAgo(p.last_checked) : 'Never';
@@ -501,6 +502,28 @@
             row.style.display = visible ? 'none' : 'flex';
             btn.textContent = visible ? '+ ListenBrainz "Created for You" playlists' : '− ListenBrainz "Created for You" playlists';
             if (!visible) document.getElementById('lbUsernameInput').focus();
+        }
+
+        // The easy-add for people starting out: a UK chart in one tap.
+        function toggleChartsRow() {
+            const row = document.getElementById('chartsRow');
+            const btn = document.getElementById('chartsToggleBtn');
+            const visible = row.style.display !== 'none';
+            row.style.display = visible ? 'none' : 'block';
+            btn.textContent = visible ? '+ UK Official Charts' : '− UK Official Charts';
+        }
+
+        // A chart changes every week, so its playlist mirrors it: the settings
+        // change in the form where they can be seen, then it is watched as if
+        // the link had been pasted.
+        function watchChartPreset(url) {
+            if (addWatchedBtn.disabled) return;
+            watchedUrlInput.value = url;
+            const syncMode = document.getElementById('watchedSyncModeSelect');
+            if (syncMode) syncMode.value = 'mirror';
+            const makeM3u = document.getElementById('watchedMakeM3u');
+            if (makeM3u) makeM3u.checked = true;
+            addWatchedPlaylist();
         }
 
         // ---------------------------------------------------------------

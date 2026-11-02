@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.1",
         sections: [
             {
+                heading: "The UK charts, one tap away",
+                items: [
+                    "New to MusicGrabber and not sure where to start? In Watched, open \"+ UK Official Charts\" and tap the UK Top 40, the Top 100, the End of Year chart, or a Dance, Rock & Metal, or Hip Hop & R&B chart. It keeps the playlist in step with the chart every week.",
+                    "Songs that drop out of the chart stay in your library. Any other Official Charts song chart works too: paste its link like any playlist.",
+                ]
+            },
+            {
                 heading: "Pick the tracks you want",
                 items: [
                     "Album tracklists now have a tick box beside each missing song. Untick the ones you don't want and Download takes only the rest. Two songs off a 20-track deluxe edition, without the other eighteen.",

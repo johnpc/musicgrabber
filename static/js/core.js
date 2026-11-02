@@ -21,6 +21,8 @@
             loadM3uFiles: function(event, args) { loadM3uFiles(); },
             toggleLbRow: function(event, args) { toggleLbRow(); },
             addListenBrainzPlaylists: function(event, args) { addListenBrainzPlaylists(); },
+            toggleChartsRow: function(event, args) { toggleChartsRow(); },
+            watchChartPreset: function(event, args) { watchChartPreset(args[0]); },
             chooseWatchedCustomFolder: function(event, args) { openDestPicker(document.getElementById('watchedCustomSubdir').value, v => { document.getElementById('watchedCustomSubdir').value = v; updateWatchedDestDisplay(); }); },
             clearWatchedCustomSubdir: function(event, args) { clearWatchedCustomSubdir(); },
             findPlaylistOrphans: function(event, args) { findPlaylistOrphans(); },
