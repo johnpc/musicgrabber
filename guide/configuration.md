@@ -175,6 +175,7 @@ enjoy finding out why they were set that way.
 | `AUTO_ALBUM_SINGLES` | `false` | If MusicBrainz finds album context for a single or playlist track, move it into `Albums/Artist/Album/` automatically. Playlist tracks only move when the playlist keeps an M3U |
 | `PLAYLIST_ALBUM_AS_NAME` | `false` | Tag playlist-routed tracks as one compilation using the playlist name as the album |
 | `SINGLES_ONLY_MODE` | `false` | Hide the album browsing surfaces (Artists and Bulk Import) while keeping single-track auto-album routing available |
+| `ALBUM_TRACKS_FROM_LIBRARY` | `false` | Albums as individual tracks: an album download skips any song already anywhere in the library, the same check a single gets, rather than only looking in the album's folder. For libraries an organiser such as beets rearranges; see [Albums](albums.md#albums-as-individual-tracks). Global, admin-only in the UI |
 | `FILE_PERMISSIONS` | `666` | File mode applied after downloads. `777` is available for stubborn NAS/share setups |
 | `AUTO_IMPORT_DIR` | *(empty)* | Copy completed downloads into this directory, such as macOS Music's Automatically Add folder |
 | `PLAYLIST_COMMENT_TAGGING` | `false` | Write watched-playlist names into each track's Comment tag |

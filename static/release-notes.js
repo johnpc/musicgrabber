@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.1",
         sections: [
             {
+                heading: "Albums as individual tracks",
+                items: [
+                    "Use beets or another tool to file your music after it downloads? An admin can now switch on \"Albums as individual tracks\" under Settings, Library. Album downloads then skip any song you already have anywhere in your library, instead of only checking the album's own folder.",
+                    "Each song is checked again just before it's fetched, so nothing comes down twice while a big album is on its way. It's off unless you switch it on.",
+                ]
+            },
+            {
                 heading: "Music in every alphabet",
                 items: [
                     "Albums and songs with titles in Cyrillic (and other non-Latin scripts) now match and download properly. Before, MusicGrabber quietly read \"Фильмы\" as a blank, which is no way to treat a song.",

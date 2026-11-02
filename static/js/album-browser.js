@@ -272,6 +272,7 @@
                     const li = document.createElement('li');
                     li.className = 'album-track-item';
                     if (statusData) li.classList.add(track.exists ? 'album-track-existing' : 'album-track-missing');
+                    if (track.in_library) li.title = 'Already in your library, outside this album\'s folder';
                     const title = document.createElement('span');
                     title.className = 'album-track-title';
                     const disc = (track.disc_total || 1) > 1 ? `Disc ${track.disc_number}, ${track.position}. ` : '';
@@ -371,7 +372,15 @@
                                     els.trackLegend.innerHTML = `<span class="missing">Green</span> = missing (will queue) &nbsp;·&nbsp; <span class="existing">dim</span> = already on disk`;
                                 }
 
-                                if (existing > 0) {
+                                // Albums as individual tracks: some of the songs live elsewhere in the library.
+                                const elsewhere = Array.isArray(statusData.tracks)
+                                    ? statusData.tracks.filter(t => t.in_library).length : 0;
+                                if (existing > 0 && elsewhere > 0) {
+                                    els.existingWarning.style.display = 'block';
+                                    els.existingWarning.textContent = missing <= 0
+                                        ? `All ${total} tracks are already in your library. Download will queue nothing.`
+                                        : `${existing}/${total} track(s) are already in your library. Only ${missing} missing track(s) will be queued.`;
+                                } else if (existing > 0) {
                                     els.existingWarning.style.display = 'block';
                                     if (missing <= 0) {
                                         els.existingWarning.textContent = `Album already exists in ${statusData.album_dir} (${existing}/${total} tracks). Download will queue nothing.`;

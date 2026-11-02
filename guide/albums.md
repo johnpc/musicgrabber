@@ -20,6 +20,24 @@ release (passing over Blu-ray, DVD and surround editions) and keep the canonical
 release-group credit and title. Artist browsing filters release groups by type, so
 it is not a list of every release MusicBrainz has ever heard of.
 
+### Albums as individual tracks
+
+If something else files your music after MusicGrabber has downloaded it (beets,
+say, moving each album from a staging folder into a read-only library), the album
+folder never holds the songs for long, so every album looks missing and comes down
+again. An admin can switch on **Albums as individual tracks** under Settings,
+Library, Layout (or `ALBUM_TRACKS_FROM_LIBRARY`), and then:
+
+- A track counts as already there if it is anywhere in the library, found the same way a single's duplicate check finds it, by name or by its artist and title tags. The tracklist marks it, and Download Album skips it.
+- Each track is asked again just before it is searched for, since a whole-album download from Usenet or torrents can take a while and the song may have arrived meanwhile. A track skipped that way says **Already in your library**, and where, in Bulk Import.
+- Every source is still tried, whole albums first, as above. New tracks still get the album's tags and track numbers, and land in the album's folder for your organiser to pick up.
+- A followed artist's album counts what its import found and fetched, rather than what is in the folder.
+
+It means one copy of each song: a track you already have on a compilation counts,
+and an album that lists the same title twice gets it once. The Dolby Atmos version
+is never affected, since your stereo songs are not its Atmos mix. The library has to
+be inside the music folder MusicGrabber indexes, which is where it looks.
+
 Album search in Bulk Import does not need an artist, so soundtracks and
 various-artists compilations work, and album links from MusicBrainz, Spotify, Apple
 Music, YouTube Music, Amazon Music, Beatport, Tidal and Monochrome go down the same

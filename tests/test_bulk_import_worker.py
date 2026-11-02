@@ -189,3 +189,67 @@ def test_a_track_nobody_has_fails_with_the_reason_and_nothing_is_queued(nothing_
     assert tracks == [("Radio Free Europe", "failed", "No results found")]
     assert (imp["searched"], imp["failed"]) == (1, 1)
     assert nothing_else_has_it.submitted == [] and _job_rows() == []
+
+
+# ---------------------------------------------------------------------------
+# Albums as individual tracks (GitLab #105): each album track asks the library
+# ---------------------------------------------------------------------------
+
+def _albums_as_tracks(monkeypatch, on=True):
+    monkeypatch.setattr(bulk_import, "get_setting_bool",
+                        lambda name, default=False, user_id=None: on if name == "album_tracks_from_library" else default)
+    monkeypatch.setattr(bulk_import, "_resolve_album_up_front", lambda *a, **k: {})
+
+
+def test_an_album_track_already_in_the_library_is_skipped_before_any_search(nothing_else_has_it, tmp_path, monkeypatch):
+    """Whatever the whole-album sources brought, a song the library already has
+    is not searched for, downloaded, or filed a second time."""
+    _import(tmp_path, ["Drive", "Nightswimming"], override_dir=str(tmp_path / "Albums"), album_release_mbid="mbid-1")
+    _albums_as_tracks(monkeypatch)
+    owned = tmp_path / "Music" / "R.E.M." / "Drive.flac"
+    monkeypatch.setattr(bulk_import, "check_duplicate",
+                        lambda artist, title, user_id=None: owned if title == "Drive" else None)
+    searched = []
+    monkeypatch.setattr(bulk_import, "search_all_cached",
+                        lambda query, *a, **k: (searched.append(query), ([], {}))[1])
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    imp, tracks = _state()
+    assert tracks[0] == ("Drive", "skipped", f"Already in your library: found at {owned}")
+    assert tracks[1][:2] == ("Nightswimming", "failed")
+    assert searched and all("Drive" not in q for q in searched)
+    with db.db_conn() as conn:
+        assert conn.execute("SELECT skipped FROM bulk_imports WHERE id = 'imp'").fetchone()[0] == 1
+    assert imp["searched"] == 2
+
+
+def test_with_the_setting_off_album_tracks_never_ask_the_library(nothing_else_has_it, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive"], override_dir=str(tmp_path / "Albums"), album_release_mbid="mbid-1")
+    _albums_as_tracks(monkeypatch, on=False)
+    monkeypatch.setattr(bulk_import, "check_duplicate", lambda *a, **k: pytest.fail("asked the library"))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert _state()[1][0][:2] == ("Drive", "failed")
+
+
+def test_an_atmos_album_never_takes_a_stereo_song_for_its_own(fresh_db, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive"], atmos=1, override_dir=str(tmp_path), album_release_mbid="mbid-1")
+    _albums_as_tracks(monkeypatch)
+    monkeypatch.setattr(bulk_import, "check_duplicate", lambda *a, **k: pytest.fail("asked the library for Atmos"))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert _state()[1][0][:2] == ("Drive", "failed")
+
+
+def test_a_plain_bulk_import_is_not_an_album_and_is_left_alone(nothing_else_has_it, tmp_path, monkeypatch):
+    """Ordinary imports already get the singles check inside the download job."""
+    _import(tmp_path, ["Drive"])
+    _albums_as_tracks(monkeypatch)
+    monkeypatch.setattr(bulk_import, "check_duplicate", lambda *a, **k: pytest.fail("asked the library"))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert _state()[1][0][:2] == ("Drive", "failed")

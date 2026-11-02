@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.db import db_conn
 from core.models import WatchedArtistRequest, WatchedArtistUpdate, RetryMissingTrackRequest
+from core.settings import get_setting_bool
 from core.utils import spawn_daemon_thread
 from ingest.albums import album_audio_file_count, watched_album_display_state
 from ingest.bulk_import import start_bulk_import_for_tracks
@@ -371,7 +372,14 @@ def get_watched_artist_albums(artist_id: str, http_request: Request):
                       waa.release_group_mbid, waa.status, waa.queued_at,
                       waa.import_id, waa.attempt_count, waa.last_attempt_at,
                       waa.last_error, bi.status AS import_status,
-                      bi.album_total_tracks AS expected_track_count
+                      bi.album_total_tracks AS expected_track_count,
+                      bi.total_tracks AS import_track_count,
+                      (SELECT COUNT(*) FROM bulk_import_tracks t
+                         LEFT JOIN jobs j ON j.id = t.job_id
+                        WHERE t.import_id = waa.import_id
+                          AND (t.status = 'skipped'
+                               OR j.status IN ('completed', 'completed_with_errors'))
+                      ) AS import_owned_count
                FROM watched_artist_albums waa
                LEFT JOIN bulk_imports bi ON bi.id = waa.import_id
                WHERE waa.artist_id = ?
@@ -380,6 +388,7 @@ def get_watched_artist_albums(artist_id: str, http_request: Request):
         ).fetchall()
 
     artist_name = artist["name"]
+    from_library = get_setting_bool("album_tracks_from_library", False)
     out = []
     for r in rows:
         d = dict(r)
@@ -389,12 +398,27 @@ def get_watched_artist_albums(artist_id: str, http_request: Request):
         audio_count = album_audio_file_count(
             artist_name, d["title"], user_id=user_id
         )
+        if from_library and d.get("import_id") and d.get("expected_track_count"):
+            # Albums as individual tracks: the folder proves nothing once an
+            # organiser has moved the songs, so the import is the record. What
+            # it did not have to queue was already owned; add what it skipped
+            # as already in the library and what it downloaded.
+            recorded = (
+                int(d["expected_track_count"]) - int(d.get("import_track_count") or 0)
+                + int(d.get("import_owned_count") or 0)
+            )
+            audio_count = max(audio_count, recorded)
         d.update(watched_album_display_state(
             d.get("status"),
             d.get("import_status"),
             audio_count,
             d.get("expected_track_count"),
         ))
+        if from_library and not d.get("import_id") and d.get("status") == "queued" and not audio_count:
+            # Queued with nothing to fetch: every song was already in the library.
+            d.update({"display_status": "complete", "status_detail": "Already in your library"})
+        for key in ("import_track_count", "import_owned_count"):
+            d.pop(key, None)
         if d.get("status") == "failed" and d.get("last_error"):
             count = int(d.get("attempt_count") or 0)
             d["status_detail"] = (

@@ -35,8 +35,8 @@ from ingest.acquisition import (
 from core.notifications import send_notification
 import sources
 from search.engine import search_all_cached, log_ranked_results, quality_tier_of_result
-from core.settings import get_setting_int
-from core.utils import hash_track, spawn_daemon_thread
+from core.settings import get_setting_bool, get_setting_int
+from core.utils import check_duplicate, hash_track, spawn_daemon_thread
 from toolkit.matching import clean_artist, fold_script, normalise_string
 
 # Limits concurrent downloads spawned by bulk imports to avoid overwhelming
@@ -795,6 +795,13 @@ def process_bulk_import_worker(import_id: str):
 
     base_delay = BULK_IMPORT_SEARCH_DELAY
 
+    # Albums as individual tracks: each album track asks the library first, the
+    # way a single does, and one already there anywhere is skipped before it
+    # costs a search. Never for Atmos, whose stereo songs are not the Atmos copy.
+    album_tracks_from_library = bool(
+        override_dir and not atmos and get_setting_bool("album_tracks_from_library", False)
+    )
+
     # Album imports get one go at matching the whole release before we start
     # picking tracks off individually. Empty dict is a perfectly normal answer.
     album_picks: dict[int, dict] = {}
@@ -907,6 +914,25 @@ def process_bulk_import_worker(import_id: str):
             track_id = track["id"]
             artist = track["artist"]
             song = track["song"]
+
+            if album_tracks_from_library:
+                # Asked now rather than only at queue time: the whole-album
+                # sources above may have taken an hour, and beets may have
+                # filed this very song from another album in the meantime.
+                owned = check_duplicate(artist, song, user_id=user_id)
+                if owned:
+                    with db_conn() as conn:
+                        conn.execute(
+                            "UPDATE bulk_import_tracks SET status = 'skipped', error = ? WHERE id = ?",
+                            (f"Already in your library: found at {owned}", track_id),
+                        )
+                        conn.execute(
+                            "UPDATE bulk_imports SET searched = searched + 1, skipped = skipped + 1, progress_at = datetime('now') WHERE id = ?",
+                            (import_id,),
+                        )
+                        conn.commit()
+                    continue
+
             target_id = track.get("acquisition_target_id")
             if not target_id:
                 track_hash = hash_track(artist, song)

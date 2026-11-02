@@ -255,6 +255,9 @@ SETTINGS_SCHEMA = {
     "album_folder_year": {"type": "bool", "default": False, "env": "ALBUM_FOLDER_YEAR"},
     "playlist_album_as_name": {"type": "bool", "default": False, "env": "PLAYLIST_ALBUM_AS_NAME"},
     "singles_only_mode": {"type": "bool", "default": False, "env": "SINGLES_ONLY_MODE"},
+    # Albums as individual tracks (GitLab #105). Global and admin-only: it is a
+    # property of how the library is laid out, not of who is asking.
+    "album_tracks_from_library": {"type": "bool", "default": False, "env": "ALBUM_TRACKS_FROM_LIBRARY"},
     "file_permissions": {"type": "str", "default": "666", "env": "FILE_PERMISSIONS"},
     # Soulseek/slskd
     "slskd_url": {"type": "str", "default": "", "env": "SLSKD_URL"},

@@ -23,7 +23,9 @@ album to the queue is recorded and retried once on the next artist check rather 
 making the release permanently "known but abandoned". Tracks already on disk are
 recognised immediately, and followed-album labels are derived from the current
 import and actual audio count rather than preserving "Queued" until the sun burns
-out.
+out. With [Albums as individual tracks](albums.md#albums-as-individual-tracks) on,
+the count comes from the import instead, since the folder is not where the songs
+end up.
 
 Each artist has its own check interval, and the same scheduler as
 [watched playlists](watched-playlists.md#the-schedule) wakes for it.

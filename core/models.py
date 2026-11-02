@@ -239,6 +239,7 @@ class SettingsUpdate(BaseModel):
     album_folder_year: Optional[bool] = None
     playlist_album_as_name: Optional[bool] = None
     singles_only_mode: Optional[bool] = None
+    album_tracks_from_library: Optional[bool] = None
     file_permissions: Optional[str] = None
 
     @field_validator("file_permissions")

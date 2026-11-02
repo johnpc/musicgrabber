@@ -140,6 +140,7 @@
             'album_folder_year': 'settingAlbumFolderYear',
             'playlist_album_as_name': 'settingPlaylistAlbumAsName',
             'singles_only_mode': 'settingSinglesOnlyMode',
+            'album_tracks_from_library': 'settingAlbumTracksFromLibrary',
             'source_youtube_enabled': 'settingSourceYoutube',
             'source_soundcloud_enabled': 'settingSourceSoundcloud',
             'source_zvu4no_enabled': 'settingSourceZvu4no',

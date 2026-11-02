@@ -4,6 +4,9 @@
 
 Whatever comes after the big one.
 
+### Added
+- **Albums as individual tracks** (GitLab #105, michael.j.strong): for libraries where beets or another organiser moves each album out of MusicGrabber's folder into one of its own. The album download only ever looked in the album's folder, found nothing, and fetched the lot again: seven of Annie Lennox's *Diva* already sat in the real library and came down regardless. An admin-only switch under Settings, Library, Layout (`ALBUM_TRACKS_FROM_LIBRARY`) makes an album track ask the whole library, as a single does. The tracklist marks songs found elsewhere, Download Album skips them, and every track is asked once more just before it is searched for, because a Usenet album can take an hour and beets does not wait. Every source is still tried; new tracks keep the album's tags and numbers. A followed artist's album badge counts what the import found and fetched instead of the empty folder. One copy per song, which is the point: a compilation track counts, and Atmos never does. Off by default, so nobody's albums change behind their back.
+
 ### Fixed
 - **Titles not written in Latin letters stopped being invisible** (Zach A's merge request, with thanks; reported with Molchat Doma's *Этажи*): every normaliser the matcher owns squashed text down to `[a-z0-9]`, so "Фильмы" became the empty string and matched nothing, not even its own upload. A Spotify link to *Этажи* could not be matched to MusicBrainz, and every track of it from YouTube failed the recording match gate. Letters and digits now survive from every script.
   - Duplicate detection had it worse: any filename written entirely in another script reduced to "", so in a folder every Cyrillic, Japanese or Korean track was a duplicate of every other. They are now allowed to be different songs, which, on the whole, they were.

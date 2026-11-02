@@ -1260,6 +1260,14 @@
                         </div>
                         <span class="settings-hint settings-hint-full">Hides album browsing for everyone (the Artists tab still follows artists and grabs singles). Handy when you're feeding Navidrome with singles only and don't want family members poking at the album browser. Reload required.</span>
                     </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Albums as individual tracks</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingAlbumTracksFromLibrary">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">For everyone. An album download skips any song already anywhere in your library, the same check a single gets, instead of only looking in the album's own folder. For libraries where beets or another organiser moves tracks after download. New tracks still get the album's tags and track numbers. One copy per song: a track you have from a compilation counts, and an album listing the same title twice gets it once. Dolby Atmos albums are never affected.</span>
+                    </label>
                 </div>
             </div>
 

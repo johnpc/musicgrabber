@@ -246,7 +246,7 @@
                 .filter(t => t.job_id && jobsById.has(String(t.job_id)))
                 .map(t => jobsById.get(String(t.job_id)));
 
-            const pendingLabels = { pending: 'Waiting to search…', searching: 'Searching…', cancelled: 'Cancelled' };
+            const pendingLabels = { pending: 'Waiting to search…', searching: 'Searching…', cancelled: 'Cancelled', skipped: 'Already in your library' };
             // Before any track is searched, the album as a whole may be on its way
             // (a Usenet release downloading); say so once, above the waiting rows.
             const stageHtml = stage ? albumFetchNoticeHtml('The whole album', stage) : '';
@@ -255,11 +255,11 @@
                     ${stageHtml}
                     ${pending.map(track => `
                         <div class="job-item bulk-import-pending-row">
-                            <div class="job-status ${track.status === 'failed' ? 'failed' : 'queued'}"></div>
+                            <div class="job-status ${track.status === 'failed' ? 'failed' : track.status === 'skipped' ? 'completed' : 'queued'}"></div>
                             <div class="job-info">
                                 <div class="job-title">${escapeHtml(track.artist ? `${track.artist} - ${track.song}` : (track.song || ''))}</div>
                                 <div class="job-meta"><span class="job-status-label">${escapeHtml(pendingLabels[track.status] || track.status || 'Waiting…')}</span></div>
-                                ${track.error ? `<div class="job-error">${escapeHtml(track.error)}</div>` : ''}
+                                ${track.error ? `<div class="job-error">${escapeHtml(track.status === 'skipped' ? track.error.replace(/^Already in your library: /, '') : track.error)}</div>` : ''}
                             </div>
                         </div>
                     `).join('')}

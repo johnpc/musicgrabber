@@ -30,7 +30,7 @@ from downloads.naming import (
 )
 from metadata.releases import fetch_album_release, original_release_of_group
 from core.settings import get_albums_dir, get_setting_bool
-from core.utils import sanitize_filename, sanitize_playlist_name, set_file_permissions
+from core.utils import check_duplicate, sanitize_filename, sanitize_playlist_name, set_file_permissions
 import sources
 
 
@@ -320,6 +320,7 @@ def album_track_numbers(tracks: list[dict]) -> list[int]:
 def album_track_status(
     artist: str, album_title: str, tracks: list[dict], user_id: str | None = None, year: str | None = None,
     release_group_mbid: str | None = None, first_release_year: str | None = None,
+    from_library: bool | None = None,
 ) -> dict:
     """Return existing/missing status for tracklist against the target album directory.
 
@@ -328,7 +329,14 @@ def album_track_status(
     unless its .albuminfo says it holds a different album (release_group_mbid).
     When a different album already has the plain name, this one gets its year
     (first_release_year, else the pressing's) so the two never share a folder.
+
+    from_library (default: the album_tracks_from_library setting) also counts a
+    track as present when the singles duplicate check finds it anywhere in the
+    library, for libraries where an organiser such as beets moves album tracks
+    out of their folder. Such a track carries in_library=True.
     """
+    if from_library is None:
+        from_library = get_setting_bool("album_tracks_from_library", False)
     artist_root = get_albums_dir(user_id=user_id) / sanitize_filename(artist)
     target_dir = artist_root / album_folder_name(album_title, year, user_id=user_id)
     matched_dirs = _matching_album_dirs(
@@ -380,6 +388,10 @@ def album_track_status(
                 "disc_number": t.get("disc_number") or 1,
                 "title_unique": title_unique,
             }) for folder in matched_dirs)
+        in_library = False
+        if not exists and from_library:
+            in_library = check_duplicate(track_artist, title, user_id=user_id) is not None
+            exists = in_library
         track_status.append({
             "position": t.get("position"),
             "title": title,
@@ -390,6 +402,7 @@ def album_track_status(
             "track_total": t.get("track_total"),
             "seconds": t.get("seconds"),
             "exists": exists,
+            "in_library": in_library,
         })
 
     existing_tracks = [t for t in track_status if t["exists"]]
@@ -727,11 +740,13 @@ def queue_atmos_album(artist: str, album_title: str, release_mbid: str, user_id:
     release = fetch_album_release(release_mbid)
     if not release["tracks"]:
         raise AlbumTracklistUnavailable("Could not fetch tracklist from MusicBrainz")
-    # The folder sits beside the stereo album's, wherever that went.
+    # The folder sits beside the stereo album's, wherever that went. Only the
+    # folder is wanted: the stereo songs in the library are not the Atmos copy.
     status = album_track_status(
         artist, album_title, release["tracks"], user_id=user_id, year=release["year"],
         release_group_mbid=release.get("release_group_mbid"),
         first_release_year=release.get("first_release_year"),
+        from_library=False,
     )
     atmos_dir = status["album_dir"].with_name(status["album_dir"].name + ATMOS_SUFFIX)
     result = {"atmos_import_id": None, "atmos_dir": str(atmos_dir)}

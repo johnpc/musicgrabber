@@ -15,12 +15,66 @@ def _album_root(monkeypatch, tmp_path: Path) -> Path:
     root = tmp_path / "Albums"
     root.mkdir()
     monkeypatch.setattr(albums, "get_albums_dir", lambda user_id=None: root)
+    # Every album setting on, except albums as individual tracks, which would
+    # send each missing track off to the real library; it has its own tests.
     monkeypatch.setattr(
         albums,
         "get_setting_bool",
-        lambda name, default=False, user_id=None: True,
+        lambda name, default=False, user_id=None: name != "album_tracks_from_library",
     )
     return root
+
+
+# ---------------------------------------------------------------------------
+# Albums as individual tracks (GitLab #105)
+# ---------------------------------------------------------------------------
+
+_DIVA = [
+    {"position": "1", "title": "Why", "isrc": None},
+    {"position": "2", "title": "Walking on Broken Glass", "isrc": None},
+    {"position": "3", "title": "Precious", "isrc": None},
+]
+
+
+def test_a_song_anywhere_in_the_library_counts_when_albums_are_individual_tracks(monkeypatch, tmp_path):
+    """The report: beets had moved Diva's tracks out of the album folder, so
+    every one of them was queued again."""
+    root = _album_root(monkeypatch, tmp_path)
+    album_dir = root / "Annie Lennox" / "Diva"
+    album_dir.mkdir(parents=True)
+    (album_dir / "Why.flac").write_bytes(b"audio")
+    elsewhere = tmp_path / "Music" / "Annie Lennox" / "Diva" / "02 Walking on Broken Glass.flac"
+    monkeypatch.setattr(albums, "check_duplicate",
+                        lambda artist, title, user_id=None: elsewhere if title == "Walking on Broken Glass" else None)
+
+    status = albums.album_track_status("Annie Lennox", "Diva", _DIVA, from_library=True)
+
+    flags = [(t["title"], t["exists"], t["in_library"]) for t in status["tracks"]]
+    assert flags == [("Why", True, False),
+                     ("Walking on Broken Glass", True, True),
+                     ("Precious", False, False)]
+    assert [t["title"] for t in status["missing_tracks"]] == ["Precious"]
+
+
+def test_the_library_is_not_asked_when_the_setting_is_off(monkeypatch, tmp_path):
+    _album_root(monkeypatch, tmp_path)
+    monkeypatch.setattr(albums, "check_duplicate",
+                        lambda *a, **k: pytest.fail("asked the library with the setting off"))
+
+    status = albums.album_track_status("Annie Lennox", "Diva", _DIVA)
+
+    assert len(status["missing_tracks"]) == 3
+    assert not any(t["in_library"] for t in status["tracks"])
+
+
+def test_the_setting_switches_it_on_without_the_caller_asking(monkeypatch, tmp_path):
+    _album_root(monkeypatch, tmp_path)
+    monkeypatch.setattr(albums, "get_setting_bool", lambda name, default=False, user_id=None: True)
+    monkeypatch.setattr(albums, "check_duplicate", lambda *a, **k: tmp_path / "somewhere.flac")
+
+    status = albums.album_track_status("Annie Lennox", "Diva", _DIVA)
+
+    assert status["missing_tracks"] == []
 
 
 def test_equivalent_album_folder_and_numbered_track_are_reused(monkeypatch, tmp_path):
