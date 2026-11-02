@@ -11,6 +11,7 @@ services:
       # Mount your music library - adjust path as needed
       - /mnt/music:/music
       # Persist the job database and settings
+      # Optional SoundCloud device: ./data/soundcloud/device.wvd (private, never in the image).
       - ./data:/data
       # Optional: slskd downloads directory for Soulseek integration
       - /mnt/music/downloads:/downloads

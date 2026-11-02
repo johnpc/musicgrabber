@@ -74,6 +74,9 @@ class Source:
     retry_empty_after: float = 0.0
     # direct pipeline: (source_url, output_path, artist, title) -> None, raising on failure.
     download: Callable | None = None
+    # (command, user_id=None) -> command, for a source's isolated yt-dlp runtime.
+    # Used for both metadata and download; ordinary yt-dlp sources leave it unset.
+    ytdlp_command: Callable[..., list[str]] | None = None
     # direct pipeline: the extension the downloaded bytes arrive as.
     download_ext: str = ".mp3"
     # direct pipeline: (source_url) -> that extension, for a source whose results

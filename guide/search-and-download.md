@@ -20,7 +20,7 @@ workspaces focused on their own jobs.
 | Badge | Source | What it supplies | On by default |
 |-------|--------|------------------|---------------|
 | YT | YouTube | Lossy web audio through yt-dlp | Yes |
-| SC | SoundCloud | Lossy web audio through yt-dlp | Yes |
+| SC | SoundCloud | Lossy web audio; optional device file enables supported protected AAC streams | Yes |
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
 | FMC | FreeMp3Cloud | MP3, with a declared bitrate where available | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
@@ -36,6 +36,27 @@ import, a watched playlist or an album; see [Usenet and Torrents](usenet-and-tor
 
 Each source is self-contained: one that breaks outright, or fails to load at all,
 drops out of play and the rest carry on searching and downloading.
+
+### SoundCloud
+
+SoundCloud searches its public track API and checks the advertised streams before
+offering a result. Ordinary unprotected uploads work without extra setup.
+Preview-only results stay hidden. Protected results also stay hidden unless a
+compatible device is configured, which enables supported full CTR/AAC streams.
+A green health badge confirms the website and public client ID, rather
+than the availability of every recording.
+
+For protected downloads, put your own `device.wvd` into the `soundcloud` folder in
+your existing data mount, then use **Settings, Connections, SoundCloud, Test
+Downloads**. Another container path can be entered there. The image contains the
+optional plugin and Bento4, while your device file stays private runtime data.
+See [SoundCloud setup](integrations.md#soundcloud-protected-downloads) for the file
+location, permissions, and limits.
+
+The route works with supported public streams without cookies. It does not grant
+Go+ or private-account access. Protected tracks have no browser preview; download
+them to listen. An unavailable stream or a rejected device can use the normal
+cross-source fallback, subject to the job's source restrictions.
 
 ### Monochrome
 

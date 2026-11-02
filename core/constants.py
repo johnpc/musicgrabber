@@ -161,6 +161,7 @@ TIMEOUT_FREEMP3CLOUD_SEARCH = 20    # FreeMp3Cloud landing + form POST (two roun
 TIMEOUT_FREEMP3CLOUD_DOWNLOAD = int(os.getenv("TIMEOUT_FREEMP3CLOUD_DOWNLOAD", "120"))  # FreeMp3Cloud direct MP3 stream
 TIMEOUT_JIOSAAVN_SEARCH = 15     # JioSaavn api.php search
 TIMEOUT_JIOSAAVN_DOWNLOAD = int(os.getenv("TIMEOUT_JIOSAAVN_DOWNLOAD", "120"))  # JioSaavn direct AAC stream
+TIMEOUT_SOUNDCLOUD_SEARCH = 15   # SoundCloud api-v2 search, and each page fetched hunting its client_id
 TIMEOUT_MONOCHROME_SEARCH = 15   # Indiachrome relay matching and stream resolution
 TIMEOUT_MONOCHROME_DOWNLOAD = int(os.getenv("TIMEOUT_MONOCHROME_DOWNLOAD", "300"))  # Monochrome FLAC download (FLACs are big)
 # The health probe pulls this much FLAC and wants it inside the deadline. A
@@ -354,6 +355,9 @@ ALLOW_API_KEY_QUERY_PARAM = os.getenv("ALLOW_API_KEY_QUERY_PARAM", "false").lowe
 # Configuration from environment - structural paths
 MUSIC_DIR = Path(os.getenv("MUSIC_DIR", "/music"))
 DB_PATH = Path(os.getenv("DB_PATH", "/data/music_grabber.db"))
+SOUNDCLOUD_DEVICE_DEFAULT = DB_PATH.parent / "soundcloud" / "device.wvd"
+SOUNDCLOUD_DRM_PYTHON = Path("/opt/soundcloud-drm/bin/python")
+SOUNDCLOUD_DEVICE_CHECK_TIMEOUT = 10
 # A copy of the database is put aside beside it before a new version changes it,
 # named for the version that wrote it. This many of the newest are kept.
 DB_UPGRADE_BACKUPS_KEPT = 3

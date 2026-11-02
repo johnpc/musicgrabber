@@ -14,7 +14,7 @@ from pathlib import Path
 from core.constants import (
     BOT_BACKOFF_MIN_SECONDS, BOT_BACKOFF_MAX_SECONDS,
     TIMEOUT_SPOTIFY_BROWSER, SPOTIFY_BROWSER_STALL_SECONDS,
-    MUSIC_DIR, DB_PATH,
+    MUSIC_DIR, DB_PATH, SOUNDCLOUD_DEVICE_DEFAULT,
 )
 from core.db import db_conn
 
@@ -312,6 +312,7 @@ SETTINGS_SCHEMA = {
     # Search sources
     "source_youtube_enabled": {"type": "bool", "default": True, "env": "SOURCE_YOUTUBE_ENABLED"},
     "source_soundcloud_enabled": {"type": "bool", "default": True, "env": "SOURCE_SOUNDCLOUD_ENABLED"},
+    "soundcloud_device_file": {"type": "str", "default": str(SOUNDCLOUD_DEVICE_DEFAULT), "env": "SOUNDCLOUD_DEVICE_FILE"},
     "source_zvu4no_enabled": {"type": "bool", "default": True, "env": "SOURCE_ZVU4NO_ENABLED"},
     "source_freemp3cloud_enabled": {"type": "bool", "default": True, "env": "SOURCE_FREEMP3CLOUD_ENABLED"},
     "source_jiosaavn_enabled": {"type": "bool", "default": True, "env": "SOURCE_JIOSAAVN_ENABLED"},

@@ -3,6 +3,7 @@ MusicGrabber - Pydantic Request/Response Models
 """
 
 import re
+from pathlib import PurePosixPath
 from datetime import date as _date
 from typing import Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
@@ -252,6 +253,17 @@ class SettingsUpdate(BaseModel):
     # Search sources
     source_youtube_enabled: Optional[bool] = None
     source_soundcloud_enabled: Optional[bool] = None
+    soundcloud_device_file: Optional[str] = None
+
+    @field_validator("soundcloud_device_file")
+    @classmethod
+    def validate_soundcloud_device_file(cls, value):
+        if value is None or not value.strip():
+            return value
+        value = value.strip()
+        if not PurePosixPath(value).is_absolute() or not value.lower().endswith('.wvd') or ';' in value or '\x00' in value:
+            raise ValueError('Use an absolute .wvd path inside the container, or leave it blank to disable protected downloads')
+        return value
     source_zvu4no_enabled: Optional[bool] = None
     source_freemp3cloud_enabled: Optional[bool] = None
     source_jiosaavn_enabled: Optional[bool] = None

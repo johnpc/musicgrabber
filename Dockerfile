@@ -1,3 +1,14 @@
+# Compile Bento4 for the target architecture; device files never enter this build.
+FROM python:3.12-slim AS bento4-build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl cmake g++ make && rm -rf /var/lib/apt/lists/*
+RUN curl -fSL https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/dc264854d1f76c370b65b18d9f303a95f7f21ab1 -o /tmp/bento4.tar.gz && \
+    echo "756ebf50c60d674027ef815d3b961dc01688ac270a04636144568192f04528c9  /tmp/bento4.tar.gz" | sha256sum -c - && \
+    mkdir /tmp/bento4 && tar -xzf /tmp/bento4.tar.gz -C /tmp/bento4 --strip-components=1 && \
+    cmake -S /tmp/bento4 -B /tmp/bento4-build -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build /tmp/bento4-build --target mp4decrypt --parallel 2 && \
+    strip /tmp/bento4-build/mp4decrypt
+
 FROM python:3.12-slim
 
 # Install system dependencies
@@ -108,6 +119,18 @@ RUN python -c "from pathlib import Path; import seleniumbase; from seleniumbase.
 # fail loudly rather than fetch one. Its bundled zip crate carries fixable HIGH and
 # CRITICAL CVEs that no Selenium release has picked up yet, so it does not ship.
 RUN find /usr/local/lib/python3.12/site-packages/selenium/webdriver/common -name 'selenium-manager*' -delete
+
+# Keep the optional SoundCloud plugin in its own Python runtime. It never
+# loads into the ordinary yt-dlp process used by YouTube and other providers.
+COPY --from=bento4-build /tmp/bento4-build/mp4decrypt /usr/local/bin/mp4decrypt
+RUN python3 -m venv /opt/soundcloud-drm && \
+    /opt/soundcloud-drm/bin/pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    curl -fSL https://codeload.github.com/arabikCC/yt-dlp-soundcloud-drm/tar.gz/08610a429b60dd0bfcb514276f6f67470d982150 -o /tmp/soundcloud-plugin.tar.gz && \
+    echo "22ac2fbf0769d731888953be2a1873b62dcdae4f8d872cac75180c0e8d6f9e8f  /tmp/soundcloud-plugin.tar.gz" | sha256sum -c - && \
+    /opt/soundcloud-drm/bin/pip install --no-cache-dir \
+      'yt-dlp==2026.10.26' 'pywidevine==1.9.0' 'curl-cffi==0.17.0' /tmp/soundcloud-plugin.tar.gz && \
+    /opt/soundcloud-drm/bin/pip uninstall -y pip && \
+    rm /tmp/soundcloud-plugin.tar.gz
 
 # Nothing past this point installs anything, and the server runs unprivileged
 # with no write access to site-packages, so pip could not install at runtime

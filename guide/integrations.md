@@ -275,11 +275,86 @@ contents can also go in `YOUTUBE_COOKIES` (the file's text, not a path), which
 overrides account-specific cookies. Spotify has its own cookies; see
 [Bulk Import](bulk-import.md#spotify-private-playlists-and-personal-library).
 
+## SoundCloud protected downloads
+
+SoundCloud works for ordinary uploads without any extra setup. To enable supported
+protected tracks, supply your own provisioned Widevine `.wvd` device file. The
+Docker image includes the downloader plugin and Bento4; it contains no device
+credentials.
+
+### The simple setup
+
+With the standard `./data:/data` mount:
+
+1. Create a `soundcloud` folder inside your host's MusicGrabber data folder.
+2. Place your file there, named `device.wvd`. On the host this is
+   `./data/soundcloud/device.wvd`; inside the container it is
+   `/data/soundcloud/device.wvd`.
+3. Open **Settings, Connections, SoundCloud**, and press **Test Downloads**.
+   It checks the device, downloads and verifies a complete protected track, and
+   deletes the test audio. No restart is needed after adding or replacing the file.
+
+A valid file enables the route automatically. Without one, protected and
+preview-only results stay hidden; normal SoundCloud downloads keep working. If
+SoundCloud rejects the device, downloads can fall back to other enabled sources,
+subject to the job's source restrictions. The test reports the failure.
+
+The default follows the directory containing `DB_PATH`, which is `/data` in the
+standard image setup. If your host calls that directory "config", that is fine:
+use the folder mounted into MusicGrabber, rather than creating another volume.
+
+### Another file location
+
+Enter the **path inside the container** in the Device File field, then save.
+`SOUNDCLOUD_DEVICE_FILE` can set the same path and locks the field. A blank path
+disables protected downloads. The path must be an absolute `.wvd` filename outside
+the music and static folders.
+
+A separate read-only mount is also supported, for example:
+
+```yaml
+volumes:
+  - ./data:/data
+  - /private/musicgrabber/device.wvd:/run/secrets/soundcloud.wvd:ro
+environment:
+  - SOUNDCLOUD_DEVICE_FILE=/run/secrets/soundcloud.wvd
+```
+
+Give the application user read access. For the normal UID/GID 1000 setup, keep the
+host folder private and the file readable only by its owner (`0700` for the folder,
+`0600` for the file); see [container ownership](installation.md#container-user-and-file-ownership)
+if you use a different `PUID`/`PGID`. Do not put the file in your music library,
+web directory, Git repository, or Docker image. The configuration volume may be
+included in your own backups, so treat those backups as private too.
+
+### Supplying a device
+
+MusicGrabber does not supply or fetch `.wvd` files. Users choosing this route can
+start with the [Real Device CDMS discussion on VideoHelp](https://forum.videohelp.com/threads/415466-Real-Device-CDMS).
+
+### What this enables
+
+The optional helper supports full CTR-encrypted AAC streams advertised by
+SoundCloud. It does not turn a preview into a full song, unlock Go+ subscriptions,
+or grant private-account access. The tested public-track route does not require
+cookies; MusicGrabber does not send your YouTube cookies to SoundCloud.
+
+Protected tracks can be downloaded and played from your library. Browser previews
+of those protected streams are not provided. Normal unprotected previews continue
+to use the browser's existing HLS support.
+
+The plugin runs in a separate Python environment, isolated from normal yt-dlp and
+YouTube. Content-key logging is suppressed and the helper's on-disk key cache is
+disabled. The device stays in runtime configuration; its contents are never
+returned by the Settings API. Host/Docker administrators can still read the file,
+as can the running process that needs it; this is not encrypted storage.
+
 ## Testing connections
 
 Each integration has a Test button in Settings, so you find out now rather than at
-the first download. **Check my config**, beside Save Settings, runs them all at once
-and checks they make sense together; see
+the first download. **Check my config**, beside Save Settings, runs the connection
+checks and flags conflicting settings. The full SoundCloud and Monochrome download
+diagnostics run only from their own **Test Downloads** buttons; see
 [Check my config](configuration.md#check-my-config).
 
 | Test | What it checks |
@@ -293,3 +368,4 @@ and checks they make sense together; see
 | YouTube and Spotify cookies | The session is still valid |
 | Apprise and email | A test notification arrives |
 | Monochrome | **Test Downloads** proves the whole route: it searches, downloads and probes a real track, then deletes it |
+| SoundCloud | **Test Downloads** checks your optional device file, downloads and verifies a protected track, then deletes it |

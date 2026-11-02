@@ -120,7 +120,7 @@ def _build_ytdlp_download_cmd(
         audio_quality = "0"  # best for FLAC
     base_args = _ytdlp_base_args(user_id) if use_cookies else []
     url = source_url or f"https://www.youtube.com/watch?v={video_id}"
-    return [
+    command = [
         "yt-dlp",
         *base_args,
         # Prefer standard WebM/Opus or M4A/AAC audio-only streams. Avoids Premium-only
@@ -141,6 +141,10 @@ def _build_ytdlp_download_cmd(
         "--no-warnings",
         url,
     ]
+    owner = sources.owner_of(source_url) if source_url else None
+    if owner is not None and owner.ytdlp_command is not None:
+        return owner.ytdlp_command(command, user_id=user_id)
+    return command
 
 
 def _remux_album_webm_for_tagging(audio_file: Path, override_dir: str | None) -> Path:

@@ -143,6 +143,7 @@
             'album_tracks_from_library': 'settingAlbumTracksFromLibrary',
             'source_youtube_enabled': 'settingSourceYoutube',
             'source_soundcloud_enabled': 'settingSourceSoundcloud',
+            'soundcloud_device_file': 'settingSoundcloudDeviceFile',
             'source_zvu4no_enabled': 'settingSourceZvu4no',
             'source_freemp3cloud_enabled': 'settingSourceFreemp3cloud',
             'source_jiosaavn_enabled': 'settingSourceJiosaavn',
@@ -1218,10 +1219,10 @@
 
         // The Monochrome test reports a whole ladder of legs rather than a single
         // yes/no, so it gets its own renderer instead of squeezing into testConnection.
-        async function testMonochromeDownloads() {
-            const btn = document.getElementById('testMonochromeBtn');
-            const resultDiv = document.getElementById('monochromeTestResult');
-            const stepsDiv = document.getElementById('monochromeTestSteps');
+        async function testSourceDownloads(sourceId, buttonId, resultId, stepsId) {
+            const btn = document.getElementById(buttonId);
+            const resultDiv = document.getElementById(resultId);
+            const stepsDiv = document.getElementById(stepsId);
 
             btn.disabled = true;
             btn.textContent = 'Testing (this can take a minute)...';
@@ -1231,7 +1232,7 @@
             stepsDiv.innerHTML = '';
 
             try {
-                const response = await apiFetch('/api/sources/monochrome/diagnostic', {
+                const response = await apiFetch(`/api/sources/${sourceId}/diagnostic`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: '{}'
@@ -1281,7 +1282,7 @@
                     stepsDiv.hidden = false;
                 }
             } catch (error) {
-                resultDiv.textContent = 'Monochrome test failed to run  -  check the server logs';
+                resultDiv.textContent = 'Download test failed to run; check the server logs';
                 resultDiv.className = 'test-result error';
                 resultDiv.style.display = 'block';
             } finally {
@@ -1521,7 +1522,8 @@
         document.getElementById('testLidarrBtn').addEventListener('click', () => testConnection('lidarr'));
         document.getElementById('testYoutubeCookiesBtn').addEventListener('click', () => testConnection('youtube-cookies'));
         document.getElementById('testSpotifyCookiesBtn').addEventListener('click', () => testConnection('spotify-cookies'));
-        document.getElementById('testMonochromeBtn').addEventListener('click', testMonochromeDownloads);
+        document.getElementById('testMonochromeBtn').addEventListener('click', () => testSourceDownloads('monochrome', 'testMonochromeBtn', 'monochromeTestResult', 'monochromeTestSteps'));
+        document.getElementById('testSoundcloudBtn').addEventListener('click', () => testSourceDownloads('soundcloud', 'testSoundcloudBtn', 'soundcloudTestResult', 'soundcloudTestSteps'));
         document.getElementById('testAppriseBtn').addEventListener('click', () => testConnection('apprise'));
         document.getElementById('testEmailBtn').addEventListener('click', () => testConnection('email'));
         const uploadYoutubeCookiesBtn = document.getElementById('uploadYoutubeCookiesBtn');

@@ -78,6 +78,7 @@ lot.
 - **Apple Music**: add a user token for private library playlists
 - **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
 - **Prowlarr, SABnzbd and qBittorrent (albums)**: each one's address and key (or qBittorrent's login) with its own Test button, and SABnzbd's completed folder and qBittorrent's download folder as MusicGrabber sees them
+- **SoundCloud**: an optional Device File path and Test Downloads button for protected audio. Drop your own `device.wvd` into the `soundcloud` folder in the data mount, or enter another container path; see [SoundCloud setup](integrations.md#soundcloud-protected-downloads)
 - **Monochrome**: a Test Downloads button that proves Indiachrome’s fixed relay route end to end. There is no custom URL field; other frontends may use different protocols
 
 **Notifications**
@@ -196,6 +197,7 @@ enjoy finding out why they were set that way.
 |----------|---------|-------------|
 | `SOURCE_YOUTUBE_ENABLED` | `true` | Enable YouTube search results |
 | `SOURCE_SOUNDCLOUD_ENABLED` | `true` | Enable SoundCloud search results |
+| `SOUNDCLOUD_DEVICE_FILE` | `/data/soundcloud/device.wvd` | Optional private device file inside the container; the default follows the directory containing `DB_PATH`. A usable file enables supported protected SoundCloud streams automatically; blank disables that route |
 | `SOURCE_ZVU4NO_ENABLED` | `true` | Enable zvu4no search results |
 | `SOURCE_FREEMP3CLOUD_ENABLED` | `true` | Enable FreeMp3Cloud search results |
 | `SOURCE_JIOSAAVN_ENABLED` | `true` | Enable JioSaavn search results (320 kbps AAC, strongest on Indian music) |

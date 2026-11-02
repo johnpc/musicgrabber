@@ -18,6 +18,14 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "SoundCloud, with an optional spare key",
+                items: [
+                    "SoundCloud search hides protected tracks by default and leaves out short subscription previews. Ordinary uploads work as before.",
+                    "Have your own provisioned .wvd device file? Drop it into data/soundcloud/device.wvd, then open Settings, Connections, SoundCloud and press Test Downloads. Supported protected tracks can then be downloaded; their browser previews are unavailable. No device file is included with MusicGrabber.",
+                    "SoundCloud results now arrive faster, and with cover art.",
+                ]
+            },
+            {
                 heading: "The UK charts, one tap away",
                 items: [
                     "New to MusicGrabber and not sure where to start? In Watched, open \"+ UK Official Charts\" and tap the UK Top 40, the Top 100, the End of Year chart, or a Dance, Rock & Metal, or Hip Hop & R&B chart. It keeps the playlist in step with the chart every week.",

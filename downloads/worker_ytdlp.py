@@ -169,6 +169,8 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
             "--no-warnings",
             target_url,
         ]
+        if owner is not None and owner.ytdlp_command is not None:
+            info_cmd = owner.ytdlp_command(info_cmd, user_id=user_id)
         has_cookies = "--cookies" in info_cmd
 
         info_result, info_timed_out = run_ytdlp_with_retries(

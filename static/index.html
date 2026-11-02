@@ -1601,6 +1601,23 @@
                 </div>
             </div>
 
+            <!-- SoundCloud device configuration is private to the installation admin. -->
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">SoundCloud</h3>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingSoundcloudDeviceFile">Device File</label>
+                        <input type="text" id="settingSoundcloudDeviceFile" placeholder="/data/soundcloud/device.wvd">
+                        <span class="settings-hint">Drop your own <code>device.wvd</code> into a <code>soundcloud</code> folder in your existing data mount. Supported protected tracks become available automatically. For another location, enter its path inside the container. Clear the path to disable protected downloads.</span>
+                        <span class="settings-hint">The file stays on your server, outside the image. Save a changed path before testing. Protected tracks can be downloaded; browser previews remain unavailable for them.</span>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testSoundcloudBtn">Test Downloads</button>
+                    <span class="settings-hint-sm">Checks the device, downloads and verifies a protected track, then deletes the temporary audio.</span>
+                    <div id="soundcloudTestResult" class="test-result"></div>
+                    <div id="soundcloudTestSteps" class="diag-steps" hidden></div>
+                </div>
+            </div>
+
             <!-- Monochrome -->
             <div class="settings-section admin-only">
                 <h3 class="settings-section-title">Monochrome</h3>

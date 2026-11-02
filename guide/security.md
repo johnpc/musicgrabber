@@ -136,6 +136,20 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
 - Each build is scanned: static analysis of the code on every push, and the finished image checked for known vulnerabilities (fixable HIGH and CRITICAL ones fail it) before a release. What is left in a scan is mostly Debian packages Debian has not patched yet, which clear as it does and the image is rebuilt
 - The application runs unprivileged, as UID/GID `1000:1000` unless you choose otherwise; see [Container user and file ownership](installation.md#container-user-and-file-ownership)
 
+## SoundCloud device files
+
+The optional `.wvd` is a private runtime file, not part of the distributed image.
+Keep it under the private configuration/data mount, or mount it read-only and set
+its container path. It must be readable by the runtime user, and must stay outside
+served music and static folders. Settings exposes the path to admins only, never
+the device contents. There is no device upload or download API.
+
+Device files are excluded from Git and Docker build contexts. The SoundCloud
+helper suppresses content-key logging and disables its disk cache. Host and Docker
+administrators, and the process using the device, can still read it. Data-volume
+backups may include the file and need the same protection. See
+[SoundCloud setup](integrations.md#soundcloud-protected-downloads).
+
 ## Reporting a vulnerability
 
 Found something? Please open a confidential issue on GitLab rather than a public one; the steps, what to include, and what is in scope are in [SECURITY.md](../SECURITY.md).

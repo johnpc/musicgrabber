@@ -97,6 +97,20 @@ That is for a source build. An image-based install pulls and recreates instead; 
 - Some videos are region-locked or age-restricted
 - A source may be down or parked: the source strip on Tracks shows each one's health, and admins get a **Re-check** button there
 
+### SoundCloud protected downloads fail
+
+Without a usable device, search hides protected and preview-only streams. To
+configure the optional route, follow [SoundCloud setup](integrations.md#soundcloud-protected-downloads)
+and run **Settings, Connections, SoundCloud, Test Downloads** after saving any path
+change. The test distinguishes a missing/invalid device from a failed download or
+unusable audio. Check that the path is inside the container and readable by its
+runtime user. SoundCloud can reject a device that loaded locally; replacing it
+with a usable device does not need a restart.
+
+A device does not unlock Go+ subscriptions, private tracks, or a full recording
+where SoundCloud offers only a snippet. Protected browser previews remain
+unavailable; the downloaded file can be played from the library.
+
 ### Monochrome downloads always failing
 
 Run **Test Downloads** under Settings, Connections, Monochrome. It searches,
