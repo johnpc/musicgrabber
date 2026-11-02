@@ -7,17 +7,22 @@ the search log that feeds the Stats tab.
 
 import json
 import re
+import secrets
 import subprocess
+import threading
+import time
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from core.constants import TIMEOUT_SLSKD_SEARCH, SEARCH_SLOT_WAIT_INTERACTIVE
+from core.constants import TIMEOUT_SLSKD_SEARCH, SEARCH_SLOT_WAIT_INTERACTIVE, PREVIEW_STREAM_TTL_SECONDS
 from core.db import db_conn
 from core.models import SearchRequest, SearchResult
 from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
 from metadata.coverart import fetch_cover_art_url
+from routes.common import _app_path
 from routes.sources import _parked_enabled_sources
 from search.engine import (
     search_source, search_all, _search_all_events, project_search_result, SourceSearchBusy,
@@ -135,7 +140,79 @@ def get_preview_url(http_request: Request, video_id: str, source: str = "youtube
     except Exception as e:
         print(f"preview error: {e}")
         raise HTTPException(status_code=500, detail="Failed to get preview URL")
+    if urlparse(audio_url).path.endswith(".m3u8"):
+        key = _remember_hls_preview(audio_url, http_request.state.user_id)
+        audio_url = _app_path(f"/api/preview/{key}/stream", http_request)
     return {"url": audio_url, "video_id": video_id}
+
+
+# HLS previews (all SoundCloud has left) play natively in Chrome and Safari but
+# not in Firefox, so the browser gets one of our own addresses instead and ffmpeg
+# repackages the AAC as plain ADTS on the way through, untouched. The key stands
+# for a URL the server resolved itself, so the browser never chooses what the
+# server fetches.
+_hls_previews: dict[str, tuple[str, str | None, float]] = {}
+_hls_previews_lock = threading.Lock()
+
+
+class _ClosingStreamingResponse(StreamingResponse):
+    """A StreamingResponse that closes its generator however the response ends.
+
+    When the listener hangs up, Starlette cancels the response and leaves the
+    generator for the garbage collector, which on a quiet server can take all
+    day. With ffmpeg on the other end, that is a process per abandoned preview.
+    """
+
+    def __init__(self, chunks, **kwargs):
+        super().__init__(chunks, **kwargs)
+        self._chunks = chunks
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._chunks.close()
+
+
+def _remember_hls_preview(url: str, user_id: str | None) -> str:
+    now = time.monotonic()
+    key = secrets.token_urlsafe(16)
+    with _hls_previews_lock:
+        for stale in [k for k, (_, _, expires) in _hls_previews.items() if expires <= now]:
+            del _hls_previews[stale]
+        _hls_previews[key] = (url, user_id, now + PREVIEW_STREAM_TTL_SECONDS)
+    return key
+
+
+@router.get("/api/preview/{key}/stream")
+def stream_hls_preview(key: str, http_request: Request):
+    """Play an HLS preview as plain AAC, for browsers with no HLS of their own."""
+    with _hls_previews_lock:
+        entry = _hls_previews.get(key)
+    if entry is None or entry[2] <= time.monotonic() or entry[1] != http_request.state.user_id:
+        raise HTTPException(status_code=404, detail="Preview expired")
+    playlist_url = entry[0]
+
+    def _chunks():
+        # Started here rather than up front: a request that is dropped before the
+        # first byte never runs this, and would otherwise leave ffmpeg behind.
+        proc = subprocess.Popen(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+             "-protocol_whitelist", "https,tls,tcp", "-rw_timeout", "15000000",
+             "-i", playlist_url, "-map", "0:a:0", "-c", "copy", "-f", "adts", "pipe:1"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        try:
+            while chunk := proc.stdout.read1(65536):
+                yield chunk
+        finally:
+            # Stop, skip, or a closed tab: ffmpeg would otherwise carry on
+            # fetching a song nobody is listening to.
+            proc.kill()
+            proc.wait()
+
+    return _ClosingStreamingResponse(_chunks(), media_type="audio/aac",
+                                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.post("/api/search")

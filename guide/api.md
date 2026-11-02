@@ -88,7 +88,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `POST` | `/api/search/stream` | Stream per-source status and ranked results as NDJSON, using the same `relevance_score`/`quality_tier` result contract. A `rescore` event carries updated `relevance_score`s (keyed by `source` and `video_id`) for results sent before the MusicBrainz duration check landed |
 | `POST` | `/api/search/slskd` | Search Soulseek via slskd (if configured); results use the same ranking and quality fields |
 | `GET` | `/api/search/artwork` | Find display artwork for a search result (`?artist=...&title=...` or `?artist=...&album=...`); album lookups use Deezer `/search/album` as the fallback |
-| `GET` | `/api/preview/{video_id}` | Get a streamable audio URL. Monochrome accepts its complete `url` plus optional `artist` and `title` hints for lossless fallback resolution |
+| `GET` | `/api/preview/{video_id}` | Get a streamable audio URL. Monochrome accepts its complete `url` plus optional `artist` and `title` hints for lossless fallback resolution. An HLS stream (SoundCloud's only kind) comes back as an app-local `/api/preview/{key}/stream` address instead |
+| `GET` | `/api/preview/{key}/stream` | Play an HLS preview as plain AAC (`audio/aac`, remuxed by ffmpeg, not re-encoded), for browsers without HLS such as Firefox. The key is issued by the call above, belongs to the user who asked, and lasts ten minutes; the playback cookie is accepted |
 | `POST` | `/api/explore/similar` | Get similar artists via Deezer first, then ListenBrainz Labs (`{"artist": "...", "limit": 25}`); legacy `mode` is accepted but unused |
 
 ## Discovery

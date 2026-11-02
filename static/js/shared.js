@@ -176,6 +176,13 @@
 
                 if (requestId !== previewRequestSerial) return;
 
+                // An HLS preview comes back as one of our own addresses, which an
+                // <audio> element can only reach with the playback cookie.
+                if (audioUrl.startsWith('/')) {
+                    await _ensurePlaybackCookie();
+                    if (requestId !== previewRequestSerial) return;
+                }
+
                 element.classList.remove('loading-preview');
                 element.classList.add('previewing');
                 setPreviewBtnLabel(element, 'playing');

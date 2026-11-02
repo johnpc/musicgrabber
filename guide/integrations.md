@@ -340,8 +340,9 @@ or grant private-account access. The tested public-track route does not require
 cookies; MusicGrabber does not send your YouTube cookies to SoundCloud.
 
 Protected tracks can be downloaded and played from your library. Browser previews
-of those protected streams are not provided. Normal unprotected previews continue
-to use the browser's existing HLS support.
+of those protected streams are not provided. Normal unprotected previews play in
+every browser, Firefox included: MusicGrabber repackages SoundCloud's HLS stream
+as plain AAC on the way through.
 
 The plugin runs in a separate Python environment, isolated from normal yt-dlp and
 YouTube. Content-key logging is suppressed and the helper's on-disk key cache is

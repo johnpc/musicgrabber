@@ -23,6 +23,7 @@ const RELEASE_NOTES = {
                     "SoundCloud search hides protected tracks by default and leaves out short subscription previews. Ordinary uploads work as before.",
                     "Have your own provisioned .wvd device file? Drop it into data/soundcloud/device.wvd, then open Settings, Connections, SoundCloud and press Test Downloads. Supported protected tracks can then be downloaded; their browser previews are unavailable. No device file is included with MusicGrabber.",
                     "SoundCloud results now arrive faster, and with cover art.",
+                    "SoundCloud previews play in Firefox again. They had been going quietly silent there.",
                 ]
             },
             {

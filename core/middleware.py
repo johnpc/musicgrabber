@@ -138,7 +138,7 @@ def _is_audio_stream_path(path: str) -> bool:
     return (
         len(parts) == 4
         and parts[0] == "api"
-        and parts[1] in ("jobs", "mismatches")
+        and parts[1] in ("jobs", "mismatches", "preview")
         and parts[3] == "stream"
     )
 

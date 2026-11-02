@@ -342,6 +342,9 @@ DOWNLOAD_TOKEN_TTL_SECONDS = int(os.getenv("DOWNLOAD_TOKEN_TTL_SECONDS", "60"))
 # The UI renews it while playing so long tracks can still seek after five minutes.
 STREAM_COOKIE_NAME = "musicgrabber_playback"
 STREAM_TOKEN_TTL_SECONDS = max(5, min(300, int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "300"))))
+# How long an HLS preview's server-side address stays playable. The browser keeps
+# a resolved preview for two minutes; SoundCloud's signed links last about two hours.
+PREVIEW_STREAM_TTL_SECONDS = 600
 
 # Transport security
 HTTPS_ONLY = os.getenv("HTTPS_ONLY", "false").lower() == "true"
