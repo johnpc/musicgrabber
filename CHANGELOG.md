@@ -5,6 +5,7 @@
 Whatever comes after the big one.
 
 ### Added
+- **Pick which tracks of an album to download**: the album tracklist has a tick box beside every missing track, all ticked to start with, and Download takes only the ticked ones, still numbered by their place on the album. Untick all, then tick the two you came for, is the quick way to take a pair of songs off a 20-track deluxe edition without hearing the other eighteen. The button counts them ("Download 2 Tracks") and refuses when none are ticked; a track already on disk has no box to tick, because Download never fetches it anyway. Usenet and torrents still grab the whole release and keep only what was asked for, as they do for a top-up. New: `track_indexes` on `POST /api/albums/download`.
 - **Albums as individual tracks** (GitLab #105, michael.j.strong): for libraries where beets or another organiser moves each album out of MusicGrabber's folder into one of its own. The album download only ever looked in the album's folder, found nothing, and fetched the lot again: seven of Annie Lennox's *Diva* already sat in the real library and came down regardless. An admin-only switch under Settings, Library, Layout (`ALBUM_TRACKS_FROM_LIBRARY`) makes an album track ask the whole library, as a single does. The tracklist marks songs found elsewhere, Download Album skips them, and every track is asked once more just before it is searched for, because a Usenet album can take an hour and beets does not wait. Every source is still tried; new tracks keep the album's tags and numbers. A followed artist's album badge counts what the import found and fetched instead of the empty folder. One copy per song, which is the point: a compilation track counts, and Atmos never does. Off by default, so nobody's albums change behind their back.
 
 ### Fixed
@@ -19,6 +20,7 @@ Whatever comes after the big one.
   - "t.A.T.u." against MusicBrainz's "Тату", and "Beatles" against "The Beatles", now count as the same act.
   - An exact title by a different act ("Ryuichi Sakamoto & Jess Gillam" for Sakamoto's own album) is offered rather than downloaded: the artist has to match properly before any album is taken. Compilations asked for as "Various Artists" are exempt, or every soundtrack would have needed a click.
   - Still deliberately offered rather than taken: a romanised Japanese, Korean or Chinese name against a credit in its own script ("Utada Hikaru" and "宇多田ヒカル"). There is no transliteration for those, and guessing is how wrong albums happen.
+- **The last three ASCII-only normalisers caught up with the rest**: search ranking still squashed text to `[a-z0-9]`, so the Cyrillic half of a query never earned its coverage bonus, and the fuzzy file checks behind watched playlists and their M3Us gave up on any name in another script, leaving only the exact filename to find it by. All three now keep letters from every script.
 
 ## v4.5.0 (2026-10-29)
 

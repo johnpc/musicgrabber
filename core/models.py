@@ -454,6 +454,9 @@ class AlbumDownloadRequest(BaseModel):
     # id and its own id for the album, as a search result's "album_id" gave it.
     source_id: Optional[str] = None
     source_album_id: Optional[str] = None
+    # The tracks ticked in the album browser, as places in the release's
+    # tracklist (0-based). None means every missing track, as it always has.
+    track_indexes: Optional[list[int]] = Field(default=None, max_length=500)
     _validate_release_mbid = field_validator("release_mbid")(_validate_mbid)
     _validate_source_ref = field_validator("source_id", "source_album_id")(_validate_source_ref)
 

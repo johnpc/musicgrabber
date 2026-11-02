@@ -68,6 +68,7 @@
                     <h3 class="album-section-heading" id="${eid('tracklistHeading')}"></h3>
                     <div id="${eid('existingWarning')}" class="album-existing-warning" style="display:none;"></div>
                     <div id="${eid('trackLegend')}" class="album-track-legend" style="display:none;"></div>
+                    <button id="${eid('tickAllBtn')}" class="btn btn-ghost btn-sm album-tick-all-btn" type="button" style="display:none;">Untick all</button>
                     <ol id="${eid('tracklist')}" class="album-tracklist"></ol>
                     <div class="bulk-playlist-row">
                         <input type="checkbox" id="${eid('makeM3u')}">
@@ -101,6 +102,7 @@
                 existingWarning: document.getElementById(eid('existingWarning')),
                 trackLegend: document.getElementById(eid('trackLegend')),
                 tracklist: document.getElementById(eid('tracklist')),
+                tickAllBtn: document.getElementById(eid('tickAllBtn')),
                 makeM3u: document.getElementById(eid('makeM3u')),
                 m3uHint: document.getElementById(eid('m3uHint')),
                 atmosRow: document.getElementById(eid('atmosRow')),
@@ -115,6 +117,8 @@
                 selectedRelease: null,
                 selectedM3uName: null,
                 pollInterval: null,
+                // Set once Download is pressed, so a late tick cannot re-arm it.
+                picksLocked: false,
             };
 
             function setResetVisible(visible) {
@@ -266,18 +270,65 @@
                 await loadAlbums(a);
             }
 
+            // The tick boxes of tracks that would download, in tracklist order.
+            function trackPickBoxes() {
+                return Array.from(els.tracklist.querySelectorAll('.album-track-pick:not(:disabled)'));
+            }
+
+            // Download takes the ticked tracks; the button says how many when
+            // that is not the whole album, and refuses when it is none at all.
+            function updateTrackPicks() {
+                if (state.picksLocked) return;
+                const boxes = trackPickBoxes();
+                const ticked = boxes.filter(cb => cb.checked).length;
+                if (els.tickAllBtn) {
+                    els.tickAllBtn.style.display = boxes.length > 1 ? '' : 'none';
+                    els.tickAllBtn.textContent = ticked === boxes.length ? 'Untick all' : 'Tick all';
+                }
+                if (!els.downloadBtn) return;
+                els.downloadBtn.disabled = boxes.length > 0 && ticked === 0;
+                els.downloadBtn.textContent = ticked === boxes.length
+                    ? 'Download Album'
+                    : ticked === 0
+                        ? 'Tick a track to download'
+                        : `Download ${ticked} Track${ticked === 1 ? '' : 's'}`;
+            }
+
+            // null when every track that would download is ticked, which asks
+            // for the whole album just as it always has.
+            function pickedTrackIndexes() {
+                const boxes = trackPickBoxes();
+                if (boxes.every(cb => cb.checked)) return null;
+                return boxes.filter(cb => cb.checked).map(cb => Number(cb.dataset.trackIndex));
+            }
+
             function renderAlbumTracks(album, tracks, statusData = null) {
+                // Keep what was unticked while the on-disk check was running.
+                const unticked = new Set(trackPickBoxes().filter(cb => !cb.checked).map(cb => cb.dataset.trackIndex));
                 els.tracklist.innerHTML = '';
                 tracks.forEach((track, index) => {
                     const li = document.createElement('li');
                     li.className = 'album-track-item';
                     if (statusData) li.classList.add(track.exists ? 'album-track-existing' : 'album-track-missing');
                     if (track.in_library) li.title = 'Already in your library, outside this album\'s folder';
+                    const pick = document.createElement('label');
+                    pick.className = 'album-track-pick-label';
+                    const cb = document.createElement('input');
+                    cb.type = 'checkbox';
+                    cb.className = 'album-track-pick';
+                    cb.dataset.trackIndex = String(index);
+                    // On disk already: Download never fetches it, so there is nothing to tick.
+                    const onDisk = Boolean(statusData && track.exists);
+                    cb.disabled = onDisk;
+                    cb.checked = !onDisk && !unticked.has(String(index));
+                    cb.addEventListener('change', updateTrackPicks);
                     const title = document.createElement('span');
                     title.className = 'album-track-title';
                     const disc = (track.disc_total || 1) > 1 ? `Disc ${track.disc_number}, ${track.position}. ` : '';
                     title.textContent = disc + track.title;
-                    li.appendChild(title);
+                    pick.appendChild(cb);
+                    pick.appendChild(title);
+                    li.appendChild(pick);
                     // Replacing a track means finding it again on a MusicBrainz release.
                     if (album.source_album_id) { els.tracklist.appendChild(li); return; }
                     const repairBtn = document.createElement('button');
@@ -304,6 +355,7 @@
 
             async function selectAlbum(album, btn) {
                 state.selectedRelease = album;
+                state.picksLocked = false;
                 containerEl.querySelectorAll('.album-list-btn').forEach(b => b.classList.remove('selected'));
                 if (btn) btn.classList.add('selected');
 
@@ -320,6 +372,7 @@
                 if (els.tracklistSection) els.tracklistSection.style.display = 'block';
                 if (els.tracklistHeading) els.tracklistHeading.textContent = `${album.title}${album.year ? ' (' + album.year + ')' : ''}`;
                 if (els.tracklist) els.tracklist.innerHTML = '<li>Loading…</li>';
+                if (els.tickAllBtn) els.tickAllBtn.style.display = 'none';
                 if (els.downloadBtn) els.downloadBtn.disabled = true;
 
                 try {
@@ -405,7 +458,7 @@
                             _renderRetryError(els.existingWarning, `Could not verify the album folder for replacement: ${e.message}`, () => selectAlbum(album, btn));
                         }
                     }
-                    if (els.downloadBtn) { els.downloadBtn.disabled = false; els.downloadBtn.textContent = 'Download Album'; }
+                    updateTrackPicks();
                 } catch (e) {
                     _renderRetryError(els.tracklist, `Failed to load tracklist: ${e.message}`, () => selectAlbum(album, btn), true);
                 }
@@ -429,6 +482,11 @@
                 if (!state.selectedArtist || !state.selectedRelease) return;
                 const makeM3u = els.makeM3u?.checked || false;
                 const atmos = Boolean(els.atmos?.checked && els.atmosRow?.style.display !== 'none');
+                const trackIndexes = pickedTrackIndexes();
+                const pickBoxes = trackPickBoxes();
+                state.picksLocked = true;
+                pickBoxes.forEach(cb => { cb.disabled = true; });
+                if (els.tickAllBtn) els.tickAllBtn.style.display = 'none';
                 setResetVisible(false);
                 if (els.downloadBtn) { els.downloadBtn.disabled = true; els.downloadBtn.textContent = 'Queuing…'; }
 
@@ -446,6 +504,7 @@
                             m3u_name: makeM3u ? (state.selectedM3uName || null) : null,
                             convert_audio: convertAudioCheckbox.checked,
                             atmos,
+                            track_indexes: trackIndexes,
                         }),
                     });
                     if (!resp.ok) {
@@ -493,7 +552,10 @@
                     }, 2000);
 
                 } catch (e) {
-                    if (els.downloadBtn) { els.downloadBtn.disabled = false; els.downloadBtn.textContent = 'Download Album'; }
+                    // Nothing was queued, so the choice is the user's again.
+                    pickBoxes.forEach(cb => { cb.disabled = false; });
+                    state.picksLocked = false;
+                    updateTrackPicks();
                     if (els.progress) {
                         els.progress.style.display = 'block';
                         els.progress.innerHTML = `<p class="error-text">Error: ${escapeHtml(e.message)}</p>`;
@@ -539,6 +601,12 @@
             if (els.artistSearchBtn) els.artistSearchBtn.addEventListener('click', searchArtist);
             if (els.artistInput) els.artistInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchArtist(); });
             if (els.downloadBtn) els.downloadBtn.addEventListener('click', downloadAlbum);
+            if (els.tickAllBtn) els.tickAllBtn.addEventListener('click', () => {
+                const boxes = trackPickBoxes();
+                const tick = !boxes.every(cb => cb.checked);
+                boxes.forEach(cb => { cb.checked = tick; });
+                updateTrackPicks();
+            });
             // Only Usenet and torrents ever carry an Atmos release, so the offer
             // waits for one of them to be switched on.
             let atmosAvailable = false;

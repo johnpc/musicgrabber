@@ -23,6 +23,7 @@ from core.utils import sanitize_playlist_name, check_duplicate, set_file_permiss
 from downloads.checks import _watched_track_matches_expected
 from downloads.media_servers import check_lidarr_duplicate, check_navidrome_duplicate
 from downloads.naming import _playlist_stem
+from toolkit.matching import words_only
 
 
 # One lock per M3U, so an append cannot interleave with a rebuild (or another
@@ -398,15 +399,12 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
         so tiny naming drift does not cause silent M3U drops.
         """
         t = (text or "").lower()
-        # Unify apostrophes/quotes so ASCII and curly forms compare cleanly.
-        t = t.replace("’", "'").replace("‘", "'").replace("`", "'")
         # Remove bracketed descriptors.
         t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
         # Remove common suffix noise.
         t = re.sub(r"\b(remaster(?:ed)?|radio edit|album version|live)\b.*$", "", t).strip()
-        # Drop punctuation, keep alnum/space.
-        t = re.sub(r"[^a-z0-9\s]", " ", t)
-        return re.sub(r"\s+", " ", t).strip()
+        # Drop punctuation (straight and curly quotes alike), keep letters in any script.
+        return words_only(t)
 
     def _candidate_pairs(row: sqlite3.Row) -> list[tuple[str, str]]:
         """Return artist/title pairs to try, preferring resolved job metadata."""

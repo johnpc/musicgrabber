@@ -4132,6 +4132,34 @@ h1 {
 .album-track-missing {
     color: var(--accent);
     font-weight: 600;
+    transition: color 0.15s ease;
+}
+
+/* Missing but unticked: it will not queue, so it stops looking like it will. */
+.album-track-missing:has(.album-track-pick:not(:checked)) {
+    color: var(--text-secondary);
+    font-weight: normal;
+}
+
+.album-track-pick-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+}
+
+.album-track-pick {
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.album-track-pick:disabled,
+.album-track-pick-label:has(.album-track-pick:disabled) {
+    cursor: default;
+}
+
+.album-tick-all-btn {
+    margin-bottom: var(--space-1);
 }
 
 .album-track-legend {

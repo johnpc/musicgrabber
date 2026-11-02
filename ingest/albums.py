@@ -540,6 +540,7 @@ def queue_album_download(
     *,
     source_id: str | None = None,
     source_album_id: str | None = None,
+    track_indexes: list[int] | None = None,
 ) -> dict:
     """Queue a full album for download.
 
@@ -551,6 +552,9 @@ def queue_album_download(
     /api/albums/download route has always returned (import_id, track_count,
     queued_count, existing_count, missing_count, album_dir, plus optional
     warning/m3u/already_queued fields).
+
+    track_indexes, when given, are the places in the tracklist (0-based) that
+    were ticked in the album browser; only missing tracks among them queue.
 
     Raises AlbumTracklistUnavailable if MusicBrainz has no tracklist for the
     release.
@@ -571,6 +575,13 @@ def queue_album_download(
     )
     album_dir = status["album_dir"]
     missing_tracks = status["missing_tracks"]
+    if track_indexes is not None:
+        picked = set(track_indexes)
+        missing_tracks = [
+            t for i, t in enumerate(status["tracks"]) if not t["exists"] and i in picked
+        ]
+    # Missing, but left unticked: not on disk, and not wanted either.
+    unpicked = len(status["missing_tracks"]) - len(missing_tracks)
     album_dir.mkdir(parents=True, exist_ok=True)
     # The workers will ask whether each title repeats; they need not ask MusicBrainz.
     remember_release_tracks(release_mbid, tracks)
@@ -606,7 +617,7 @@ def queue_album_download(
             "track_count": len(tracks),
             "queued_count": len(missing_tracks),
             "existing_count": len(status["existing_tracks"]),
-            "missing_count": len(missing_tracks),
+            "missing_count": len(status["missing_tracks"]),
             "album_dir": str(album_dir),
             "warning": "Download already in progress for this album.",
             "already_queued": True,
@@ -639,16 +650,18 @@ def queue_album_download(
         updated_m3u = None
         if make_m3u:
             updated_m3u = rebuild_album_m3u(album_dir, m3u_name or f"{artist} - {album_title}")
+        nothing = ("None of the ticked tracks are missing. Nothing queued." if unpicked
+                   else "Album already exists on disk. Nothing queued.")
         return {
             "import_id": None,
             "track_count": len(tracks),
             "queued_count": 0,
             "existing_count": len(status["existing_tracks"]),
-            "missing_count": 0,
+            "missing_count": len(status["missing_tracks"]),
             "album_dir": str(album_dir),
             "m3u_updated": bool(updated_m3u),
             "m3u_path": str(updated_m3u) if updated_m3u else None,
-            "warning": "Album already exists on disk. Nothing queued." + (" Existing M3U updated." if updated_m3u else ""),
+            "warning": nothing + (" Existing M3U updated." if updated_m3u else ""),
         }
 
     from ingest.bulk_import import start_bulk_import_for_tracks
@@ -686,7 +699,7 @@ def queue_album_download(
             "track_count": len(tracks),
             "queued_count": len(missing_tracks),
             "existing_count": len(status["existing_tracks"]),
-            "missing_count": len(missing_tracks),
+            "missing_count": len(status["missing_tracks"]),
             "album_dir": str(album_dir),
             "warning": "Download already in progress for this album.",
             "already_queued": True,
@@ -706,14 +719,17 @@ def queue_album_download(
             )
             conn.commit()
 
+    warning = f"{len(status['existing_tracks'])} track(s) already existed; queued {len(track_pairs)} missing track(s)."
+    if unpicked:
+        warning += f" {unpicked} unticked track(s) left out."
     return {
         "import_id": import_id,
         "track_count": len(tracks),
         "queued_count": len(track_pairs),
         "existing_count": len(status["existing_tracks"]),
-        "missing_count": len(missing_tracks),
+        "missing_count": len(status["missing_tracks"]),
         "album_dir": str(album_dir),
-        "warning": f"{len(status['existing_tracks'])} track(s) already existed; queued {len(track_pairs)} missing track(s).",
+        "warning": warning,
     }
 
 

@@ -422,6 +422,45 @@ def test_missing_only_album_import_keeps_release_positions(repair_library, monke
     assert downloads._album_repair_output_stem(repeat, "job-b", None) == "02-01 - Same Song"
 
 
+def test_album_download_queues_only_the_ticked_tracks(repair_library, monkeypatch, make_audio):
+    """Unticked tracks stay behind, a ticked one already on disk is not fetched
+    twice, and each queued track keeps its place on the release."""
+    from ingest import bulk_import
+    folder, _selection = repair_library
+    monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args, **kwargs: None)
+    existing = make_audio(folder / "Guest One - Same Song.flac")
+    tags = MutagenFile(str(existing), easy=True)
+    tags["tracknumber"], tags["discnumber"] = "1", "1"
+    tags.save()
+
+    result = albums.queue_album_download(
+        "Various Artists", "Record", RELEASE, convert_audio=False, track_indexes=[0, 2],
+    )
+
+    assert (result["queued_count"], result["missing_count"]) == (1, 2)
+    assert "1 unticked track(s) left out" in result["warning"]
+    with db.db_conn() as conn:
+        rows = conn.execute(
+            """SELECT artist, song, album_track_number, album_disc_number
+               FROM bulk_import_tracks WHERE import_id = ?""",
+            (result["import_id"],),
+        ).fetchall()
+    assert [tuple(r) for r in rows] == [("Guest Two", "Same Song", 1, 2)]
+
+
+def test_album_download_with_only_present_tracks_ticked_queues_nothing(repair_library, make_audio):
+    folder, _selection = repair_library
+    existing = make_audio(folder / "Guest One - Same Song.flac")
+    tags = MutagenFile(str(existing), easy=True)
+    tags["tracknumber"], tags["discnumber"] = "1", "1"
+    tags.save()
+    result = albums.queue_album_download(
+        "Various Artists", "Record", RELEASE, convert_audio=False, track_indexes=[0],
+    )
+    assert result["import_id"] is None
+    assert result["warning"].startswith("None of the ticked tracks are missing")
+
+
 def test_old_album_import_rows_still_fall_back_to_their_line(repair_library):
     """Rows queued before positions were stored keep the old behaviour."""
     folder, _selection = repair_library

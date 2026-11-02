@@ -12,7 +12,7 @@ up being load-bearing for Monochrome.
 import re
 
 from core.constants import MIN_SONG_DURATION_SECS
-from toolkit.matching import compute_match_confidence
+from toolkit.matching import compute_match_confidence, words_only
 
 
 def parse_duration(seconds: float) -> str:
@@ -24,11 +24,9 @@ def parse_duration(seconds: float) -> str:
 
 
 def _normalise_search_text(text: str) -> str:
-    """Normalise text for loose search matching."""
-    text = text.lower()
-    text = re.sub(r'[\(\[][^\)\]]*[\)\]]', '', text)
-    text = re.sub(r'[^a-z0-9\s]', ' ', text)
-    return re.sub(r'\s+', ' ', text).strip()
+    """Normalise text for loose search matching, in any script."""
+    text = re.sub(r'[\(\[][^\)\]]*[\)\]]', '', text.lower())
+    return words_only(text)
 
 
 _ARTIST_MATCH_NOISE = frozenset({

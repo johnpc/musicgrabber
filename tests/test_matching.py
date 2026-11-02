@@ -222,6 +222,27 @@ def test_decomposed_filenames_normalise_like_composed_tags():
         assert words_only(nfd) == words_only(text), text
 
 
+def test_search_coverage_bonus_reaches_non_latin_queries():
+    # The search normaliser squashed to [a-z0-9], so "Фильмы" became "" and the
+    # query's Cyrillic half could never earn the coverage bonus.
+    scoring = pytest.importorskip("toolkit.scoring")
+    assert scoring._normalise_search_text("Molchat Doma - Фильмы (Official Audio)") == \
+        "molchat doma фильмы"
+    _, breakdown = scoring._score_search_result_with_breakdown(
+        "Molchat Doma - Фильмы", "Molchat Doma", query="Molchat Doma - Фильмы")
+    assert "query_full_coverage=+20" in breakdown, breakdown
+
+
+def test_watched_fuzzy_file_pass_finds_non_latin_names(tmp_path):
+    # The exact-stem check misses because the file's title carries a suffix;
+    # the fuzzy pass used to give up on any name that squashed to "".
+    wp = pytest.importorskip("ingest.watched_playlists")
+    f = tmp_path / "Molchat Doma - Фильмы (2018).flac"
+    f.write_bytes(b"")
+    assert wp._find_track_in_dir(tmp_path, "Molchat Doma", "Фильмы") == f
+    assert wp._find_track_in_dir(tmp_path, "Molchat Doma", "Этажи") is None
+
+
 # ---- duration -------------------------------------------------------------
 
 def test_duration_within_5s():

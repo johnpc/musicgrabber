@@ -10,8 +10,11 @@ hidden altogether with Singles Only Mode.
 
 1. In **Artists**, search an artist and pick the right MusicBrainz candidate. Or, in **Bulk Import**, search by album name, or paste an album link
 2. Pick a release and look over its tracklist; tracks already on disk are marked
+   and greyed out. Every missing track is ticked: untick any you don't want (Untick
+   all, then tick a couple, is the quick way to take two songs off a long album)
 3. Choose Keep source or Convert to, whether to write an album M3U, and, with Prowlarr or Torrents on, whether to fetch [the Dolby Atmos version](#the-dolby-atmos-version) too
-4. Download. Only the missing tracks are queued, each as its own Queue job
+4. Download. Only the ticked missing tracks are queued, each as its own Queue job,
+   still numbered by its place on the album
 
 The album lands in `Albums/Artist/Album/`. Equivalent folders and numbered or fuzzy
 track names inside the configured Albums tree are reused rather than downloaded

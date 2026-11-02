@@ -11,6 +11,12 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.1",
         sections: [
             {
+                heading: "Pick the tracks you want",
+                items: [
+                    "Album tracklists now have a tick box beside each missing song. Untick the ones you don't want and Download takes only the rest. Two songs off a 20-track deluxe edition, without the other eighteen.",
+                ]
+            },
+            {
                 heading: "Albums as individual tracks",
                 items: [
                     "Use beets or another tool to file your music after it downloads? An admin can now switch on \"Albums as individual tracks\" under Settings, Library. Album downloads then skip any song you already have anywhere in your library, instead of only checking the album's own folder.",

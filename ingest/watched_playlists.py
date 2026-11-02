@@ -36,15 +36,13 @@ from core.utils import (
 )
 from downloads.m3u import _tag_track_comment
 from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
+from toolkit.matching import words_only
 
 
 def _normalise_match_text(text: str) -> str:
-    """Normalise text for loose track/file matching."""
-    t = (text or "").lower()
-    t = t.replace("’", "'").replace("‘", "'").replace("`", "'")
-    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
-    t = re.sub(r"[^a-z0-9\s]", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    """Normalise text for loose track/file matching, in any script."""
+    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", (text or "").lower())
+    return words_only(t)
 
 
 def _find_track_in_dir(track_dir: pathlib.Path, artist: str, title: str) -> pathlib.Path | None:

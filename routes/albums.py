@@ -584,6 +584,8 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
             status_code=400,
             detail="artist, album_title, and release_mbid (or source_id and source_album_id) are required",
         )
+    if body.track_indexes is not None and not body.track_indexes:
+        raise HTTPException(status_code=400, detail="Tick at least one track to download")
 
     try:
         result = queue_album_download(
@@ -596,6 +598,7 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
             user_id=user_id,
             source_id=source_id or None,
             source_album_id=source_album_id or None,
+            track_indexes=body.track_indexes,
         )
     except AlbumTracklistUnavailable as e:
         raise HTTPException(status_code=404, detail=str(e))
