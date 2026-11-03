@@ -26,7 +26,7 @@ from toolkit.files import verify_copy
 from toolkit.matching import (
     score_track_against_filename, parse_query,
     normalise_string, is_junk_artist, similarity, split_path_segments,
-    query_requests_variant, album_track_title_score,
+    query_requests_variant, album_track_title_score, TRACK_NUMBER_AFTER_ARTIST_RE,
 )
 
 
@@ -584,6 +584,11 @@ def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
         track_number = int(track_match.group(1))
         title = title[track_match.end():]
     basename_artist, title = _split_artist_prefix(title.strip())
+    # "Artist - 04 - Title" keeps its number behind the artist.
+    track_match = TRACK_NUMBER_AFTER_ARTIST_RE.match(title) if basename_artist else None
+    if track_match:
+        track_number = track_number or int(track_match.group(1))
+        title = title[track_match.end():].strip()
     title = _strip_title_format_suffix(title)
 
     # The album folder is the nearest parent that isn't a "CD2"-style subfolder.

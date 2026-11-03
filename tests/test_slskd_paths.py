@@ -147,6 +147,25 @@ def test_a_disc_prefixed_track_number_does_not_end_up_in_the_title():
     assert parsed["track_number"] == 2
 
 
+def test_a_track_number_after_the_artist_does_not_end_up_in_the_title():
+    # Real, from a "Red Hot Chili Peppers - Otherside" search: the number comes
+    # after the artist, so stripping it from the front found nothing to strip.
+    parsed = parse_slskd_path(r"@@peer\Music\Red Hot Chili Peppers - 04 - Otherside.flac",
+                              query_artist="Red Hot Chili Peppers")
+
+    assert parsed["title"] == "Otherside"
+    assert parsed["track_number"] == 4
+    assert parsed["artist"] == "Red Hot Chili Peppers"
+
+
+@pytest.mark.parametrize("artist,title", [("Lukas Graham", "7 Years"), ("Taylor Swift", "22"), ("Logic", "1-800-273-8255")])
+def test_a_song_named_with_a_number_keeps_it(artist, title):
+    parsed = parse_slskd_path(rf"@@peer\Music\{artist} - {title}.flac", query_artist=artist)
+
+    assert parsed["title"] == title
+    assert parsed["track_number"] is None
+
+
 def test_a_bracketed_edition_keeps_its_closing_bracket():
     """Stripping the year used to take the last bracket with it on the way out."""
     parsed = parse_slskd_path(r"music\Paramore\(2009) Brand New Eyes (deluxe version)\02.14 Ignorance.flac")

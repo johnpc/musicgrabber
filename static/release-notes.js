@@ -77,6 +77,7 @@ const RELEASE_NOTES = {
                 heading: "Better at spotting the right album",
                 items: [
                     "Uploads named like \"Artist featuring Guest - Song\" are recognised as that song, instead of being turned away for having too many names in them.",
+                    "Soulseek files named \"Artist - Song\" are no longer turned away as poor matches. The shorter the song's name, the more often it happened.",
                     "Albums called \"?\" or \"÷\" can be found and downloaded. Yes, those are real albums.",
                     "If MusicBrainz's best match is the right title by a different artist, you're now asked to pick instead of getting the wrong album.",
                 ]

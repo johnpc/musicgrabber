@@ -404,6 +404,25 @@ def _strip_track_number(name: str) -> str:
     return re.sub(r'^\s*\d{1,3}[\s.\-_]+', '', name)
 
 
+# A track number behind an artist's name: "Artist - 04 - Title", "Artist - 04. Title".
+# Stricter than the leading kind, which has the filename's start to vouch for it:
+# here "7 Years" and "1-800-273-8255" are songs.
+TRACK_NUMBER_AFTER_ARTIST_RE = re.compile(r'^\s*(\d{1,3})(?:\s*[-–]\s+|\.\s+)')
+
+
+def _strip_artist_prefix(name: str, artist_norm: str) -> str:
+    """"Artist - Title" less its "Artist - ", when that is the artist expected.
+
+    Scored whole, the artist's name diluted the title, and the shorter the
+    title the worse: the exact "Kings of Leon - Use.flac" scored 0.386 and was
+    dropped. Anybody else's name stays, so it still counts against the file.
+    """
+    parts = _TITLE_SEPARATOR_RE.split(name, maxsplit=1)
+    if artist_norm and len(parts) == 2 and clean_artist(parts[0]) == artist_norm:
+        return TRACK_NUMBER_AFTER_ARTIST_RE.sub("", parts[1], count=1)
+    return name
+
+
 # Title weight kept at 0.55 so a strong title match plus a decent artist
 # clears 0.55 even if duration is unknown:
 #   0.85 * 0.55 + 0.7 * 0.30 + 0.5 * 0.10 + 0 * 0.05 = 0.7275
@@ -472,13 +491,13 @@ def score_track_against_filename(
             breakdown.append(f"junk_folder={raw!r}")
             return 0.0, breakdown
 
-    # Title comes from the basename; track-number prefix and extension stripped.
-    basename = _strip_track_number(_basename_no_ext(filename))
+    # Title comes from the basename; track-number prefix, extension, and a
+    # leading "Artist - " naming the expected artist stripped.
+    artist_norm = clean_artist(expected_artist or "")
+    basename = _strip_artist_prefix(_strip_track_number(_basename_no_ext(filename)), artist_norm)
     candidate_title_norm = normalise_string(basename)
     candidate_title_clean = clean_title(basename)
     expected_title_clean = clean_title(expected_title or "")
-
-    artist_norm = clean_artist(expected_artist or "")
 
     # ----- Artist score -----
     artist_score = 0.0

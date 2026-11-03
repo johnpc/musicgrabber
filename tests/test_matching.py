@@ -380,6 +380,49 @@ def test_core_title_fast_path():
     assert conf >= 0.90, f"expected fast-path, got {conf}: {breakdown}"
 
 
+def test_cyrillic_file_scores_like_its_latin_twin():
+    # GitLab #107's own repro: before every script survived normalisation this
+    # scored 0.0, artist and title both erased, and never reached the floor.
+    conf, breakdown = score_track_against_filename(
+        "Дельфин", "Топот", r"@@@cd\Дельфин\Дельфин - Топот.flac",
+        candidate_duration_s=222.0, query="Дельфин - Топот",
+    )
+    assert conf >= 0.90, breakdown
+
+
+@pytest.mark.parametrize("filename", [
+    r"@@@music\Kings of Leon\Kings of Leon - Use.flac",
+    r"@@@music\Kings of Leon\01 - Kings of Leon - Use.flac",
+    r"@@@music\Kings of Leon\Kings of Leon - 05 - Use.flac",
+])
+def test_artist_named_in_the_filename_is_not_part_of_the_title(filename):
+    # "Kings of Leon - Use" is the song "Use". Scored whole, the exact file came
+    # to 0.386 and was dropped as a low match: the shorter the title, the worse.
+    conf, breakdown = score_track_against_filename(
+        "Kings of Leon", "Use", filename, candidate_duration_s=200.0, query="Kings of Leon - Use",
+    )
+    assert conf >= 0.90, breakdown
+
+
+def test_only_the_expected_artist_is_taken_off_the_front():
+    # Somebody else's name, or a title with a dash in it, stays where it is.
+    other, _ = score_track_against_filename(
+        "Kings of Leon", "Use", r"@@@music\Covers\Imagine Dragons - Use.flac", query="Kings of Leon - Use",
+    )
+    assert other < 0.55
+    live, breakdown = score_track_against_filename(
+        "Kings of Leon", "Use", r"@@@music\Kings of Leon\Kings of Leon - Use - Live.flac", query="Kings of Leon - Use",
+    )
+    assert live < 0.90 and any("wrong_version" in b for b in breakdown), breakdown
+
+
+def test_a_song_named_with_a_number_is_not_taken_for_a_track_number():
+    conf, breakdown = score_track_against_filename(
+        "Lukas Graham", "7 Years", r"@@@music\Lukas Graham\Lukas Graham - 7 Years.flac", query="Lukas Graham - 7 Years",
+    )
+    assert any("core_title_match" in b for b in breakdown), breakdown
+
+
 # ---- query parsing --------------------------------------------------------
 
 def test_parse_query_dash():
