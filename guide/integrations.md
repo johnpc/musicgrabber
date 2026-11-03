@@ -84,7 +84,8 @@ as a music library; no separate section ID setting is needed.
 
 The same connection feeds **Find New Artists** on the Artists tab: the 500
 most-played tracks in each music library, by Plex's own play counts, are added up
-by artist (the track's own artist on a compilation, never "Various Artists"), and
+by album artist, so a guest spot on a band's album counts for the band. On a
+"Various Artists" compilation each track counts for its own artist instead, and
 the rows are built from whoever you play most. Navidrome comes first when both are
 connected. The plays are those of whichever Plex account the token belongs to. Plex
 is not used for duplicate detection.

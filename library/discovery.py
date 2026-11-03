@@ -426,9 +426,11 @@ def _plex_seeds(user_id: str | None, limit: int) -> list[dict]:
 
     Plex keeps a play count on every track (`viewCount`) and sorts by it, so each
     music section is asked for its most-played tracks, folded into artists as the
-    Navidrome seed folds albums. A track's `originalTitle` is its own artist where
-    that differs from the album artist (`grandparentTitle`), so a compilation's
-    songs count for whoever sang them rather than for "Various Artists".
+    Navidrome seed folds albums: into the album artist (`grandparentTitle`). A
+    track's `originalTitle` is its own artist tag, verbatim, wherever that differs,
+    so it is used only on a "Various Artists" album, where it is the one name
+    worth having. Anywhere else it is "Massive Attack feat. Horace Andy", which
+    would split the band's plays and seed a search for an artist nobody is.
     """
     url = get_setting("plex_url", user_id=user_id)
     token = get_setting("plex_token", user_id=user_id)
@@ -452,7 +454,9 @@ def _plex_seeds(user_id: str | None, limit: int) -> list[dict]:
                     continue
                 for track in resp.json().get("MediaContainer", {}).get("Metadata", []) or []:
                     plays = int(track.get("viewCount") or 0)
-                    artist = (track.get("originalTitle") or track.get("grandparentTitle") or "").strip()
+                    artist = (track.get("grandparentTitle") or "").strip()
+                    if not artist or _is_various_artists(artist):
+                        artist = (track.get("originalTitle") or "").strip()
                     if not plays or not artist or _is_various_artists(artist):
                         continue
                     counts[artist] = counts.get(artist, 0) + plays

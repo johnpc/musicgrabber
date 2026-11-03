@@ -125,8 +125,8 @@ RUN find /usr/local/lib/python3.12/site-packages/selenium/webdriver/common -name
 COPY --from=bento4-build /tmp/bento4-build/mp4decrypt /usr/local/bin/mp4decrypt
 RUN python3 -m venv /opt/soundcloud-drm && \
     /opt/soundcloud-drm/bin/pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    curl -fSL https://codeload.github.com/arabikCC/yt-dlp-soundcloud-drm/tar.gz/08610a429b60dd0bfcb514276f6f67470d982150 -o /tmp/soundcloud-plugin.tar.gz && \
-    echo "22ac2fbf0769d731888953be2a1873b62dcdae4f8d872cac75180c0e8d6f9e8f  /tmp/soundcloud-plugin.tar.gz" | sha256sum -c - && \
+    curl -fSL https://codeload.github.com/arabikCC/yt-dlp-soundcloud-drm/tar.gz/7441f905b3b39d3314b3fc7d49cb29fd34e74095 -o /tmp/soundcloud-plugin.tar.gz && \
+    echo "9ac2bdf4a586f2729eaee159f3273c21ab444c92a5632a1e4097e7f87155a2cf  /tmp/soundcloud-plugin.tar.gz" | sha256sum -c - && \
     /opt/soundcloud-drm/bin/pip install --no-cache-dir \
       'yt-dlp==2026.10.26' 'pywidevine==1.9.0' 'curl-cffi==0.17.0' /tmp/soundcloud-plugin.tar.gz && \
     /opt/soundcloud-drm/bin/pip uninstall -y pip && \

@@ -602,13 +602,16 @@ def _fake_plex(monkeypatch, sections, tracks_by_section, asked=None):
 
 
 def test_plex_play_counts_seed_discovery_when_navidrome_is_not_there(monkeypatch):
-    """Tracks fold into artists by play count. A compilation's songs count for
-    whoever sang them (originalTitle), never for "Various Artists"."""
+    """Tracks fold into album artists by play count, featured guests and all.
+    A compilation's songs count for whoever sang them (originalTitle), never
+    for "Various Artists"."""
     monkeypatch.setattr(discovery, "get_setting", _settings(PLEX))
     asked = []
     _fake_plex(monkeypatch, [{"key": "3", "type": "artist"}, {"key": "1", "type": "movie"}], {"3": [
         {"grandparentTitle": "Pendulum", "viewCount": 12},
         {"grandparentTitle": "Pendulum", "viewCount": 3},
+        # What a real Plex sends for a track tagged with a guest on the band's own album.
+        {"grandparentTitle": "Pendulum", "originalTitle": "Pendulum feat. Liam Howlett", "viewCount": 4},
         {"grandparentTitle": "Various Artists", "originalTitle": "Chase & Status", "viewCount": 5},
         {"grandparentTitle": "Various Artists", "viewCount": 99},
         {"grandparentTitle": "Never Played"},
@@ -617,7 +620,7 @@ def test_plex_play_counts_seed_discovery_when_navidrome_is_not_there(monkeypatch
     seeds, signal = discovery.taste_seeds()
 
     assert signal == "plex"
-    assert {"artist": "Pendulum", "reason": "Because you listen to Pendulum", "weight": 15} in seeds
+    assert {"artist": "Pendulum", "reason": "Because you listen to Pendulum", "weight": 19} in seeds
     assert {"artist": "Chase & Status", "reason": "Because you listen to Chase & Status", "weight": 5} in seeds
     assert {s["artist"] for s in seeds} == {"Pendulum", "Chase & Status"}
     # Only the music section, its tracks, most played first; the films are left alone.
