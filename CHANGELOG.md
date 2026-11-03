@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.5.2 (DEV)
+
+The small one after the small one.
+
 ## v4.5.1 (2026-11-03)
 
 Whatever comes after the big one.
