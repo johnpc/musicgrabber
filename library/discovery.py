@@ -38,13 +38,15 @@ Design notes, because the measurements behind them are not obvious from the code
    library index cannot say what is owned, nothing is filtered, because showing
    a few familiar names beats showing an empty page.
 
-6. **Taste seeds: Navidrome, then the library, then downloads, in that order,
-   never blended.** Measured (see docs/music-discovery-research.md sections 6
-   and 9): Navidrome's play counts are the cleanest weighted signal on offer
-   when it is configured, the library index is the dependable, unweighted
-   floor underneath it, and download history is a distant third, on one real
+6. **Taste seeds: Navidrome, then Plex, then the library, then downloads, in
+   that order, never blended.** Measured (see docs/music-discovery-research.md
+   sections 6 and 9): Navidrome's play counts are the cleanest weighted signal on
+   offer when it is configured; Plex's are the same kind of signal, added later
+   (2026-11-03) and so far unmeasured on a real library, and sit second only
+   because Navidrome was first. The library index is the dependable, unweighted
+   floor underneath them, and download history is a distant last, on one real
    box actively led by `jawed`, a YouTube test video, not a taste. Averaging
-   three signals on three different scales would be inventing a ranking none
+   signals on different scales would be inventing a ranking none
    of them gave us, the same objection as merging Deezer with ListenBrainz
    above, so the first source that answers wins outright. "Various Artists" is
    dropped from every one of them; it is not a taste, it is 128 compilation
@@ -419,6 +421,51 @@ def _navidrome_seeds(user_id: str | None, limit: int) -> list[dict]:
     ]
 
 
+def _plex_seeds(user_id: str | None, limit: int) -> list[dict]:
+    """Seed artists from Plex's most-played tracks.
+
+    Plex keeps a play count on every track (`viewCount`) and sorts by it, so each
+    music section is asked for its most-played tracks, folded into artists as the
+    Navidrome seed folds albums. A track's `originalTitle` is its own artist where
+    that differs from the album artist (`grandparentTitle`), so a compilation's
+    songs count for whoever sang them rather than for "Various Artists".
+    """
+    url = get_setting("plex_url", user_id=user_id)
+    token = get_setting("plex_token", user_id=user_id)
+    if not (url and token):
+        return []
+
+    counts: dict[str, int] = {}
+    try:
+        headers = {**_USER_AGENT, "X-Plex-Token": token, "Accept": "application/json"}
+        with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST, headers=headers) as client:
+            sections = client.get(f"{url.rstrip('/')}/library/sections").json()
+            for section in sections.get("MediaContainer", {}).get("Directory", []) or []:
+                if section.get("type") != "artist":
+                    continue          # films and TV, not a taste in music
+                resp = client.get(
+                    f"{url.rstrip('/')}/library/sections/{section['key']}/all",
+                    params={"type": 10, "sort": "viewCount:desc",
+                            "X-Plex-Container-Start": 0, "X-Plex-Container-Size": 500},
+                )
+                if resp.status_code != 200:
+                    continue
+                for track in resp.json().get("MediaContainer", {}).get("Metadata", []) or []:
+                    plays = int(track.get("viewCount") or 0)
+                    artist = (track.get("originalTitle") or track.get("grandparentTitle") or "").strip()
+                    if not plays or not artist or _is_various_artists(artist):
+                        continue
+                    counts[artist] = counts.get(artist, 0) + plays
+    except Exception:
+        return []
+
+    ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+    return [
+        {"artist": artist, "reason": f"Because you listen to {artist}", "weight": count}
+        for artist, count in ranked[:limit]
+    ]
+
+
 def _library_seeds(user_id: str | None, limit: int) -> list[dict]:
     """Seed artists by track count from the library index.
 
@@ -520,9 +567,9 @@ def pick_seeds(pool: list[dict], limit: int) -> list[dict]:
 def taste_seeds(user_id: str | None = None, limit: int = 12) -> tuple[list[dict], str]:
     """Artists to build "Find New Artists" rows from, and which source they came from.
 
-    Navidrome, then the library index, then download history, in that fixed
-    order; the first one that yields anything wins outright, never a blend.
-    The three signals live on different scales, so averaging them would be
+    Navidrome, then Plex, then the library index, then download history, in
+    that fixed order; the first one that yields anything wins outright, never a
+    blend. The signals live on different scales, so averaging them would be
     inventing a ranking none of them actually gave us. See the module
     docstring, point 6, for the measurements behind the ordering.
 
@@ -536,6 +583,7 @@ def taste_seeds(user_id: str | None = None, limit: int = 12) -> tuple[list[dict]
     """
     for signal, source in (
         ("navidrome", lambda: _navidrome_seeds(user_id, _SEED_POOL)),
+        ("plex", lambda: _plex_seeds(user_id, _SEED_POOL)),
         ("library", lambda: _library_seeds(user_id, _SEED_POOL)),
         ("downloads", lambda: _download_seeds(_SEED_POOL)),
     ):

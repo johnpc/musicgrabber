@@ -539,7 +539,7 @@ def albums_resolve_release_group(body: ReleaseGroupResolveRequest):
 def albums_resolve_album_url(body: PlaylistFetchRequest):
     """Work out whether a pasted URL is an ALBUM on a supported service, and what it is.
 
-    Spotify, Apple Music, YouTube Music, Beatport, Tidal and Monochrome.
+    Spotify, Apple Music, YouTube Music, Beatport, Tidal, Monochrome and Qobuz.
     Returns recognised=False for anything else, including playlist and track
     URLs from those same services, so the caller can fall through to the
     ordinary playlist path without a fuss.

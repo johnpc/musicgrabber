@@ -4,7 +4,7 @@
         // Find New Artists (Artists tab -> "Find New Artists" pill)
         //
         // Three ways in: the auto-generated rows from /api/discover/rows (seeded
-        // from Navidrome history, library contents, or past downloads, in that
+        // from Navidrome or Plex history, library contents, or past downloads, in that
         // order of preference), a manual "recommend based on" box that hits the
         // existing /api/explore/similar, and the rabbit hole - click an artist's
         // name and their own similar artists land in a new row underneath. Falling
@@ -73,7 +73,7 @@
                         <div class="empty-state">
                             <div class="empty-state-icon">🔇</div>
                             <p>Nothing to go on yet, you've been suspiciously well-behaved.</p>
-                            <small>Listen to something in Navidrome, or download a track or two, and we'll start digging up lookalikes for you.</small>
+                            <small>Listen to something in Navidrome or Plex, or download a track or two, and we'll start digging up lookalikes for you.</small>
                         </div>`;
                     return;
                 }

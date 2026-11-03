@@ -80,8 +80,8 @@ covered in [Albums](albums.md).
 ## Find New Artists
 
 The Artists tab's second half works out who you actually listen to (Navidrome play
-counts if you use it, otherwise what fills your library, otherwise what you have
-downloaded) and lays out rows of artists like them that you have not got, each row
+counts if you use it, otherwise Plex's, otherwise what fills your library, otherwise
+what you have downloaded) and lays out rows of artists like them that you have not got, each row
 saying why it is there. The rows are drawn at random from the forty artists you play
 most, weighted towards your favourites, so no two visits give quite the same page.
 Every suggestion comes with a thirty-second preview, deliberately not their biggest

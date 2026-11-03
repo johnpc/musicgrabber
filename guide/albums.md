@@ -43,7 +43,7 @@ be inside the music folder MusicGrabber indexes, which is where it looks.
 
 Album search in Bulk Import does not need an artist, so soundtracks and
 various-artists compilations work, and album links from MusicBrainz, Spotify, Apple
-Music, YouTube Music, Amazon Music, Beatport, Tidal and Monochrome go down the same
+Music, YouTube Music, Amazon Music, Beatport, Tidal, Monochrome and Qobuz go down the same
 pipeline; see [Bulk Import](bulk-import.md#album-links-and-album-names). Followed
 artists can also collect new albums as they come out; see
 [Watched Artists](watched-artists.md).

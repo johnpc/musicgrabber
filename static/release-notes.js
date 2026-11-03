@@ -40,6 +40,19 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "Qobuz links work now",
+                items: [
+                    "Paste a Qobuz playlist into Bulk Import or Watched, or a Qobuz album into Bulk Import. Store links and open.qobuz.com share links both work, and you don't need a Qobuz account.",
+                    "Your own public playlists work as well as Qobuz's featured ones. Reading the name of one of yours takes a few seconds longer, because Qobuz only shows it in a browser.",
+                ]
+            },
+            {
+                heading: "Recommendations from your Plex plays",
+                items: [
+                    "Connected Plex for library scans? Find New Artists on the Artists tab now goes by what you actually play in Plex, the way it already did for Navidrome.",
+                ]
+            },
+            {
                 heading: "Albums as individual tracks",
                 items: [
                     "Use beets or another tool to file your music after it downloads? An admin can now switch on \"Albums as individual tracks\" under Settings, Library. Album downloads then skip any song you already have anywhere in your library, instead of only checking the album's own folder.",

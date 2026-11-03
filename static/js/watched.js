@@ -209,7 +209,8 @@
                     tidal: '<img src="/static/images/tidal-round-black-icon.svg" title="Tidal" style="width:1em;height:1em;vertical-align:-0.125em;">',
                     monochrome: '<span title="Monochrome" style="font-size:0.75em;font-weight:700;">MONO</span>',
                     beatport: '<img src="/static/images/BeatPortLogo.svg" title="Beatport" style="width:1em;height:1em;vertical-align:-0.125em;">',
-                    officialcharts: '<i class="fa-solid fa-ranking-star" title="UK Official Charts"></i>'
+                    officialcharts: '<i class="fa-solid fa-ranking-star" title="UK Official Charts"></i>',
+                    qobuz: '<span title="Qobuz" style="font-size:0.75em;font-weight:700;">QOBUZ</span>'
                 };
                 const platformIcon = platformIcons[p.platform] || '<i class="fa-solid fa-list"></i>';
                 const lastChecked = p.last_checked ? formatTimeAgo(p.last_checked) : 'Never';

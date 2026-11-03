@@ -423,7 +423,7 @@ def test_a_failing_upstream_is_not_cached_as_an_answer(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Taste seeds: Navidrome, then the library, then downloads, never blended
+# Taste seeds: Navidrome, then Plex, then the library, then downloads, never blended
 # ---------------------------------------------------------------------------
 
 def _settings(values):
@@ -573,6 +573,95 @@ def test_a_navidrome_error_falls_through_to_the_library_rather_than_giving_up(mo
 
     assert signal == "library"
     assert [s["artist"] for s in seeds] == ["Metallica"]
+
+
+PLEX = {"plex_url": "http://plex.example:32400/", "plex_token": "tok"}
+
+
+def _fake_plex(monkeypatch, sections, tracks_by_section, asked=None):
+    """Stand in for Plex: its sections, then each section's most-played tracks."""
+    class Client:
+        def __init__(self, timeout=None, headers=None):
+            self.headers = headers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, url, params=None):
+            if asked is not None:
+                asked.append((url, params, self.headers.get("X-Plex-Token")))
+            if url.endswith("/library/sections"):
+                return _Resp({"MediaContainer": {"Directory": sections}})
+            key = url.split("/library/sections/")[1].split("/")[0]
+            return _Resp({"MediaContainer": {"Metadata": tracks_by_section.get(key, [])}})
+
+    monkeypatch.setattr(discovery.httpx, "Client", Client)
+
+
+def test_plex_play_counts_seed_discovery_when_navidrome_is_not_there(monkeypatch):
+    """Tracks fold into artists by play count. A compilation's songs count for
+    whoever sang them (originalTitle), never for "Various Artists"."""
+    monkeypatch.setattr(discovery, "get_setting", _settings(PLEX))
+    asked = []
+    _fake_plex(monkeypatch, [{"key": "3", "type": "artist"}, {"key": "1", "type": "movie"}], {"3": [
+        {"grandparentTitle": "Pendulum", "viewCount": 12},
+        {"grandparentTitle": "Pendulum", "viewCount": 3},
+        {"grandparentTitle": "Various Artists", "originalTitle": "Chase & Status", "viewCount": 5},
+        {"grandparentTitle": "Various Artists", "viewCount": 99},
+        {"grandparentTitle": "Never Played"},
+    ]}, asked)
+
+    seeds, signal = discovery.taste_seeds()
+
+    assert signal == "plex"
+    assert {"artist": "Pendulum", "reason": "Because you listen to Pendulum", "weight": 15} in seeds
+    assert {"artist": "Chase & Status", "reason": "Because you listen to Chase & Status", "weight": 5} in seeds
+    assert {s["artist"] for s in seeds} == {"Pendulum", "Chase & Status"}
+    # Only the music section, its tracks, most played first; the films are left alone.
+    urls = [url for url, _, _ in asked]
+    assert urls == ["http://plex.example:32400/library/sections",
+                    "http://plex.example:32400/library/sections/3/all"]
+    assert asked[1][1]["type"] == 10 and asked[1][1]["sort"] == "viewCount:desc"
+    assert all(token == "tok" for _, _, token in asked)
+
+
+def test_navidrome_still_comes_before_plex(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings({
+        **PLEX, "navidrome_url": "http://nav.example", "navidrome_user": "karl", "navidrome_pass": "hunter2",
+    }))
+    monkeypatch.setattr(discovery.httpx, "get", lambda *a, **k: _Resp({"subsonic-response": {
+        "status": "ok", "albumList2": {"album": [{"artist": "Metallica", "playCount": 4}]}}}))
+    _fake_plex(monkeypatch, [{"key": "3", "type": "artist"}],
+               {"3": [{"grandparentTitle": "Pendulum", "viewCount": 12}]})
+
+    seeds, signal = discovery.taste_seeds()
+
+    assert signal == "navidrome"
+    assert [s["artist"] for s in seeds] == ["Metallica"]
+
+
+def test_a_plex_with_nothing_played_falls_through_to_the_library(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings(PLEX))
+    _fake_plex(monkeypatch, [{"key": "3", "type": "artist"}], {"3": [{"grandparentTitle": "Pendulum"}]})
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+
+    assert discovery.taste_seeds()[1] == "library"
+
+
+def test_a_plex_error_falls_through_to_the_library_rather_than_giving_up(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings(PLEX))
+
+    class Exploding:
+        def __init__(self, *a, **k):
+            raise RuntimeError("Plex is having a day")
+
+    monkeypatch.setattr(discovery.httpx, "Client", Exploding)
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+
+    assert discovery.taste_seeds()[1] == "library"
 
 
 def test_a_totally_dead_set_of_sources_returns_the_none_signal(monkeypatch):

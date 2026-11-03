@@ -96,7 +96,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/discover/rows` | Get recommendation rows seeded by listening/library history (`?limit=5&per_row=10`); returns `rows` and the seed `signal` |
+| `GET` | `/api/discover/rows` | Get recommendation rows seeded by listening/library history (`?limit=5&per_row=10`); returns `rows` and the seed `signal` (`navidrome`, `plex`, `library`, `downloads`, or `none`) |
 | `GET` | `/api/discover/taster` | Get an artist preview track (`?artist=...&deezer_id=...`); 404 when no preview is available |
 
 ## Downloads
@@ -134,7 +134,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, ListenBrainz, UK Official Charts song charts) |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts) |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting
@@ -264,7 +264,7 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 | `POST` | `/api/albums/resolve-url` | Resolve a MusicBrainz release or release-group URL to artist/title/MBID for the album pipeline |
 | `GET` | `/api/albums/search-release` | Search MusicBrainz for an album by name (`?q=Album+Name`, optional `&artist=`). No artist required, so soundtracks and various-artists releases work. `release_mbid` comes back null; resolve the chosen one below |
 | `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
-| `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal or Monochrome album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
+| `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal, Monochrome or Qobuz album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
 | `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing, or (`"source_id"` and `"source_album_id"` in place of `release_mbid`) from a source's own album. `"atmos": true` also queues its Dolby Atmos release from Usenet or torrents into `Album (Dolby Atmos)/`, answering with `atmos_import_id` and `atmos_dir`, or `atmos_warning` when there is nothing to do. `"track_indexes": [0, 4]` (places in the tracklist, from 0) queues only those tracks among the missing ones; left out, every missing track |
 
 ## Trash Bin

@@ -68,7 +68,8 @@ Jellyfin is used for rescans only, not duplicate detection.
 
 ## Plex
 
-To automatically trigger a Plex library scan after downloads:
+To automatically trigger a Plex library scan after downloads, and to let your Plex
+play counts choose the Artists tab's recommendations:
 
 ```yaml
 environment:
@@ -79,8 +80,14 @@ environment:
 Get your token via Plex's own "Finding an authentication token" support article.
 Plex scopes rescans to a library section rather than the whole server, so
 MusicGrabber asks Plex which sections exist and refreshes every one it finds tagged
-as a music library; no separate section ID setting is needed. Plex is used for
-rescans only, not duplicate detection.
+as a music library; no separate section ID setting is needed.
+
+The same connection feeds **Find New Artists** on the Artists tab: the 500
+most-played tracks in each music library, by Plex's own play counts, are added up
+by artist (the track's own artist on a compilation, never "Various Artists"), and
+the rows are built from whoever you play most. Navidrome comes first when both are
+connected. The plays are those of whichever Plex account the token belongs to. Plex
+is not used for duplicate detection.
 
 ## Lidarr
 

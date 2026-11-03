@@ -1,8 +1,8 @@
 # Watched Playlists
 
 Point MusicGrabber at a playlist on Spotify, YouTube (Mixes included), Apple Music,
-Amazon Music, SoundCloud, Tidal, Beatport, Monochrome or ListenBrainz, or a UK
-Official Chart, and it checks
+Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz or ListenBrainz, or a
+UK Official Chart, and it checks
 for new tracks on a schedule and downloads them as they appear. Set it once, and new
 additions turn up in your library without any further help from you.
 

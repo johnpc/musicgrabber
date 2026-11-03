@@ -2,7 +2,7 @@
 
 Bulk Import takes almost anything: playlist URLs, pasted `Artist - Title` lists,
 MusicBrainz release links, album URLs from Spotify, Apple Music, YouTube Music,
-Amazon Music, Beatport, Tidal and Monochrome, or simply an album name typed in.
+Amazon Music, Beatport, Tidal, Monochrome and Qobuz, or simply an album name typed in.
 Anything recognised as an album is routed through the [album pipeline](albums.md)
 rather than flattened into loose singles. Album search does not need an artist
 first, so soundtracks and various-artists compilations work; uncertain matches ask
@@ -43,8 +43,8 @@ gets a last go at it; see [single tracks, as a last resort](usenet-and-torrents.
 ## Playlist links
 
 MusicGrabber can import tracks from Spotify, Apple Music, Amazon Music, YouTube,
-SoundCloud, Tidal, Beatport, Monochrome, and ListenBrainz playlists, and UK Official
-Charts song charts. Paste a
+SoundCloud, Tidal, Beatport, Monochrome, Qobuz, and ListenBrainz playlists, and UK
+Official Charts song charts. Paste a
 supported URL in the Bulk Import tab to fetch the track list, then import them via
 the enabled search sources. To keep a playlist topped up instead of importing it
 once, watch it; see [Watched Playlists](watched-playlists.md).
@@ -61,6 +61,7 @@ once, watch it; see [Watched Playlists](watched-playlists.md).
 - **Beatport playlists**: Top 100, genre charts, and editorial charts read straight from the page's server-rendered JSON. Folder names are derived from the URL (`/top-100` becomes "Beatport Top 100", `/genre/techno/6/top-100` becomes "Techno Top 100")
 - **UK Official Charts**: any song chart on officialcharts.com, read from the page after it loads in the bundled headless Chromium (the site turns away anything that is not a browser), which takes about five seconds. Album charts are turned away. See [UK Official Charts](watched-playlists.md#uk-official-charts)
 - **Monochrome playlists**: Public `indiachrome.pages.dev/playlist/...`, `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
+- **Qobuz playlists**: any public playlist, as a store link (`qobuz.com/gb-en/playlists/...`) or a share link (`open.qobuz.com/playlist/...`, `play.qobuz.com/playlist/...`), read from Qobuz's public store pages 50 tracks at a time, no account needed. A playlist Qobuz features is named by its store page; a listener's own playlist is named only on its share page, which opens in the bundled headless Chromium and adds about five seconds. If that fails, the tracks still come in, filed as "Qobuz playlist" and its number
 - **ListenBrainz**: A playlist URL, or a bare username to fetch every "Created for You" playlist; see [ListenBrainz](watched-playlists.md#listenbrainz-weekly-playlists)
 
 ### Spotify private playlists and personal library
@@ -164,7 +165,7 @@ M3U name comes from the playlist name field.
 ### Streaming service album URLs
 
 Album links from Spotify, Apple Music, YouTube Music (the auto-generated `OLAK5uy_`
-album playlists), Amazon Music, Beatport releases, Tidal and Monochrome are
+album playlists), Amazon Music, Beatport releases, Tidal, Monochrome and Qobuz are
 recognised too, and go down the same album pipeline. Monochrome album links work on
 `indiachrome.pages.dev`, `monochrome.st`, and the older `monochrome.tf`. Indiachrome
 Tidal album links are named by Tidal, and its `/album/d:ID` links by Deezer. Older

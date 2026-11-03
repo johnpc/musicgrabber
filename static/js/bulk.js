@@ -581,7 +581,7 @@
         }
 
         // ALBUM url -> resolve-album-url -> confidence gate. Handles Spotify,
-        // Apple Music, YouTube Music, Beatport, Tidal and Monochrome.
+        // Apple Music, YouTube Music, Beatport, Tidal, Monochrome and Qobuz.
         // recognised:false falls through to the ordinary playlist path silently
         // (it means "not actually an album url", not an error).
         async function fetchAlbumUrl(url) {
@@ -1262,7 +1262,7 @@
                 }
             }
 
-            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport, Official Charts
+            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport, Official Charts, Qobuz
             const isSpotifyAlbum = url.match(/^https?:\/\/open\.spotify\.com\/album\//);
             const isSpotify = isSpotifyAlbum || url.match(/^https?:\/\/open\.spotify\.com\/playlist\//);
             const isAmazon = url.match(/^https?:\/\/music\.amazon\.[a-z.]+\/(user-playlists|playlists)\//);
@@ -1287,6 +1287,9 @@
             const isBeatport = isBeatportRelease || url.match(/^https?:\/\/(?:www\.)?beatport\.com\/(top-100|genre\/[^/]+\/\d+\/top-100|chart\/[^/]+\/\d+)/i);
             // Song charts read as playlists; the server turns an album chart away with its reason.
             const isOfficialCharts = url.match(/^https?:\/\/(?:www\.)?officialcharts\.com\/charts\/[a-z0-9-]+\//i);
+            // Qobuz store pages carry a store (gb-en) and a slug; open. and play. share links only the id.
+            const isQobuzAlbum = url.match(/^https?:\/\/(?:(?:www\.)?qobuz\.com\/[a-z]{2}-[a-z]{2}\/album\/[^/?#]+|(?:open|play)\.qobuz\.com\/album)\/[a-z0-9]+/i);
+            const isQobuz = isQobuzAlbum || url.match(/^https?:\/\/(?:(?:www\.)?qobuz\.com\/[a-z]{2}-[a-z]{2}\/playlists\/(?:[^/?#]+\/)?|(?:open|play)\.qobuz\.com\/playlist\/)\d+/i);
             // YouTube's auto-generated album playlists are the OLAK5uy_ ones. An
             // ordinary PL... playlist or an RD... mix is not an album.
             const isYouTubeAlbum = url.match(/^https?:\/\/(?:www\.|music\.)?youtube\.com\/(?:playlist|watch)\?[^"]*list=OLAK5uy_/i);
@@ -1305,18 +1308,18 @@
             // album flattens into a track list and loses its
             // folder/artwork/.albuminfo/track numbers.
             if (isSpotifyAlbum || isAppleAlbum || isYouTubeAlbum || isBeatportRelease
-                || isTidalAlbum || isMonochromeAlbum) {
+                || isTidalAlbum || isMonochromeAlbum || isQobuzAlbum) {
                 await fetchAlbumUrl(url);
                 return;
             }
-            if (!isSpotify && !isAmazon && !isApple && !isYouTube && !isSoundCloud && !isListenBrainz && !isTidal && !isMonochrome && !isBeatport && !isOfficialCharts) {
+            if (!isSpotify && !isAmazon && !isApple && !isYouTube && !isSoundCloud && !isListenBrainz && !isTidal && !isMonochrome && !isBeatport && !isOfficialCharts && !isQobuz) {
                 if (!looksLikeUrl) {
                     // No scheme at all, and not a bare ListenBrainz-shaped word:
                     // this is somebody typing an album (or "Artist - Album") name.
                     await searchReleaseByName(url);
                     return;
                 }
-                spotifyError.textContent = 'Unsupported URL. Paste a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets/likes, ListenBrainz, Tidal, Monochrome, MusicBrainz release, Beatport, or UK Official Charts link, or type an artist/album name to search.';
+                spotifyError.textContent = 'Unsupported URL. Paste a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets/likes, ListenBrainz, Tidal, Monochrome, Qobuz, MusicBrainz release, Beatport, or UK Official Charts link, or type an artist/album name to search.';
                 spotifyError.style.display = 'block';
                 return;
             }
