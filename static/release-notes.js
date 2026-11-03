@@ -18,6 +18,12 @@ const RELEASE_NOTES = {
                 ]
             },
             {
+                heading: "qBittorrent 5.3 lets us in again",
+                items: [
+                    "Updated qBittorrent and been told your password was wrong? It wasn't. qBittorrent 5.3 changed how it says yes, and MusicGrabber now understands both ways.",
+                ]
+            },
+            {
                 heading: "SoundCloud, with an optional spare key",
                 items: [
                     "SoundCloud search hides protected tracks by default and leaves out short subscription previews. Ordinary uploads work as before.",

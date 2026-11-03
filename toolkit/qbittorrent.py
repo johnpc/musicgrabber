@@ -29,7 +29,9 @@ _FETCHING_METADATA = {"metaDL", "forcedMetaDL"}
 # Downloaded and seeding (or stopped after finishing): the files are all there.
 _FINISHED = {"uploading", "stalledUP", "queuedUP", "forcedUP", "stoppedUP", "pausedUP", "checkingUP"}
 
-_cookies: dict[str, str] = {}
+# Each server's session cookies, whatever they are called: "SID" up to 5.1,
+# "QBT_SID_<port>" from 5.2.
+_cookies: dict[str, dict[str, str]] = {}
 _cookies_lock = threading.Lock()
 
 
@@ -66,11 +68,16 @@ def qbittorrent_configured() -> bool:
 def _login(client: httpx.Client, base: str, username: str, password: str) -> None:
     resp = client.post(f"{base}/api/v2/auth/login", data={"username": username, "password": password},
                        headers={"Referer": base})
+    # 5.3 says yes with an empty 204 and no with a 401 (issue #106). Older ones
+    # answer 200 both ways, "Ok." or "Fails.", and a 200 saying anything else
+    # (a reverse proxy's own login page) is no login either.
+    if resp.status_code == 401:
+        raise RuntimeError("qBittorrent refused the username or password")
     resp.raise_for_status()
-    if resp.text.strip() != "Ok.":
+    if resp.status_code == 200 and resp.text.strip() != "Ok.":
         raise RuntimeError("qBittorrent refused the username or password")
     with _cookies_lock:
-        _cookies[base] = resp.cookies.get("SID") or ""
+        _cookies[base] = dict(resp.cookies)
 
 
 def _get(path: str, url: str | None = None, username: str | None = None,
@@ -83,13 +90,13 @@ def _get(path: str, url: str | None = None, username: str | None = None,
     password = password if password is not None else (get_setting("qbittorrent_password") or "")
     with httpx.Client(timeout=TIMEOUT_QBITTORRENT_API, headers={"Referer": base}) as client:
         with _cookies_lock:
-            sid = _cookies.get(base)
-        resp = client.get(f"{base}/api/v2{path}", params=params, cookies={"SID": sid} if sid else None)
+            session = _cookies.get(base)
+        resp = client.get(f"{base}/api/v2{path}", params=params, cookies=session or None)
         if resp.status_code == 403 and username:
             _login(client, base, username, password)
             with _cookies_lock:
-                sid = _cookies.get(base)
-            resp = client.get(f"{base}/api/v2{path}", params=params, cookies={"SID": sid} if sid else None)
+                session = _cookies.get(base)
+            resp = client.get(f"{base}/api/v2{path}", params=params, cookies=session or None)
         if resp.status_code == 403:
             raise RuntimeError("qBittorrent wants a login (set its username and password in Settings)")
         resp.raise_for_status()

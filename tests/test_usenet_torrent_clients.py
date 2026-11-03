@@ -205,16 +205,22 @@ def test_a_login_is_wanted_but_not_set_says_where_to_set_it(qb):
         qbittorrent._get("/app/version")
 
 
-def test_a_login_is_made_once_wanted_and_the_session_is_kept(qb):
+# Up to 5.1: a 200, "Ok." and an SID cookie. 5.2 renamed the cookie QBT_SID_<port>,
+# and 5.3 says yes with an empty 204 (issue #106). Measured against a real 5.3.0.
+@pytest.mark.parametrize("status,body,cookie", [
+    (200, "Ok.", "SID"), (200, "Ok.", "QBT_SID_8080"), (204, "", "QBT_SID_8080"),
+])
+def test_a_login_is_made_once_wanted_and_the_session_is_kept(qb, status, body, cookie):
     qb.saved.update(qbittorrent_username="karl", qbittorrent_password="pw")
     state = {"in": False}
 
     def version(request):
-        return httpx.Response(200, text="v5") if "SID=abc" in (request.headers.get("cookie") or "") else httpx.Response(403)
+        logged_in = f"{cookie}=abc" in (request.headers.get("cookie") or "")
+        return httpx.Response(200, text="v5") if logged_in else httpx.Response(403)
 
     def login(request):
         state["in"] = True
-        return httpx.Response(200, text="Ok.", headers={"set-cookie": "SID=abc; Path=/"})
+        return httpx.Response(status, text=body, headers={"set-cookie": f"{cookie}=abc; Path=/"})
     qb.routes["/api/v2/app/version"] = version
     qb.routes["/api/v2/auth/login"] = login
 
@@ -225,10 +231,13 @@ def test_a_login_is_made_once_wanted_and_the_session_is_kept(qb):
     assert sum(1 for entry in qb.log if entry[1].endswith("/auth/login")) == logins_before == 1
 
 
-def test_a_refused_login_is_reported_as_a_refused_login(qb):
+# 5.3 says no with a 401; before that, a 200 and "Fails.". A 200 with anything else
+# (a reverse proxy's login page, say) is no login either.
+@pytest.mark.parametrize("status,body", [(200, "Fails."), (401, ""), (200, "<html>Sign in</html>")])
+def test_a_refused_login_is_reported_as_a_refused_login(qb, status, body):
     qb.saved.update(qbittorrent_username="karl", qbittorrent_password="wrong")
     qb.routes["/api/v2/app/version"] = httpx.Response(403)
-    qb.routes["/api/v2/auth/login"] = httpx.Response(200, text="Fails.")
+    qb.routes["/api/v2/auth/login"] = httpx.Response(status, text=body)
 
     with pytest.raises(RuntimeError, match="refused the username or password"):
         qbittorrent._get("/app/version")
