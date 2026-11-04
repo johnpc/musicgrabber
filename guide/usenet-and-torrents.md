@@ -165,7 +165,8 @@ A Usenet download can take a minute or several before any track has a Queue card
 so the album says what it is doing until then: "Usenet: downloading
 George_Michael-Faith-CD-FLAC-1987, 45%", then unpacking, then matching. It shows at
 the top of the Queue, in the album panel you downloaded it from, and above the
-waiting tracks in Bulk Import. A restart halfway through picks the same SABnzbd job
+waiting tracks in Bulk Import. The Queue's summary line counts it as well ("1 album
+arriving whole"), so the Queue never claims to be caught up while one is. A restart halfway through picks the same SABnzbd job
 back up rather than grabbing the release again.
 
 ## Single tracks, as a last resort

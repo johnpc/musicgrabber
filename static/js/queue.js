@@ -216,7 +216,10 @@
             const totalJobs = queueTotals
                 ? Object.values(queueTotals).reduce((sum, n) => sum + n, 0)
                 : allQueueJobs.length;
-            if (!totalJobs) {
+            // A whole-album Usenet or torrent fetch has no jobs until it lands,
+            // but it is very much not "all caught up".
+            const fetching = queueAlbumFetches.length;
+            if (!totalJobs && !fetching) {
                 queueLiveSummary.style.display = 'none';
                 queueSummarySignature = '';
                 return;
@@ -227,12 +230,16 @@
             const queued = queueTotals
                 ? (queueTotals.queued || 0)
                 : allQueueJobs.filter(job => job.status === 'queued').length;
-            const active = downloading + queued;
-            const signature = `${downloading}:${queued}`;
+            const active = downloading + queued + fetching;
+            const signature = `${downloading}:${queued}:${fetching}`;
             if (signature !== queueSummarySignature) {
+                const albums = `${fetching} album${fetching === 1 ? '' : 's'} arriving whole`;
                 let headline;
                 let aside;
-                if (downloading && queued) {
+                if (!downloading && !queued && fetching) {
+                    headline = albums;
+                    aside = _queueQuip('downloading', 'Tiny hammers, serious business.');
+                } else if (downloading && queued) {
                     headline = `${downloading} on the workbench · ${queued} waiting`;
                     aside = _queueQuip('both', 'The conveyor belt is earning its keep.');
                 } else if (downloading) {
@@ -245,6 +252,7 @@
                     headline = 'All caught up';
                     aside = _queueQuip('idle', 'The queue has put its feet up.');
                 }
+                if (fetching && (downloading || queued)) headline += ` · ${albums}`;
                 queueLiveSummary.innerHTML = `
                     <span class="queue-live-dot ${active ? 'active' : ''}" aria-hidden="true"></span>
                     <span class="queue-live-copy">

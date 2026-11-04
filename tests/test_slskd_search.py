@@ -29,6 +29,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -619,3 +620,49 @@ def test_a_search_nobody_answers_comes_back_at_the_deadline(sparse_slskd):
     assert slskd._run_slskd_search("Nobody - Has This", 12) == []
     assert fake.calls == ["stop", "delete"]
     assert clock[0] < 14
+
+
+# slskd makes up a new signing key each time it starts, so a restart voids the
+# token we cached. The VM's VPN watchdog restarted it overnight, and every
+# search after that came back 401 for want of a fresh login.
+
+def _slskd_that_restarted(request):
+    if request.url.path == "/api/v0/session":
+        return httpx.Response(200, json={"token": "fresh", "expires": 9_999_999_999})
+    if request.headers.get("Authorization") != "Bearer fresh":
+        return httpx.Response(401)
+    if request.method == "POST":
+        return httpx.Response(200, json={"id": "search-1"})
+    if request.url.path.endswith("/responses"):
+        return httpx.Response(200, json=[_flac_hit()])
+    return httpx.Response(200, json={"fileCount": 1, "responseCount": 1, "isComplete": True})
+
+
+@pytest.fixture
+def restarted_slskd(monkeypatch):
+    """A real httpx client, talking to an slskd that has forgotten our token."""
+    monkeypatch.setattr(slskd, "get_setting", lambda *a, **k: "http://slskd.test")
+    monkeypatch.setattr(slskd.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(slskd, "_slskd_token_cache",
+                        {("http://slskd.test", "http://slskd.test"): ("stale", 9_999_999_999)})
+    real_client = httpx.Client
+    monkeypatch.setattr(slskd.httpx, "Client", lambda **kw: real_client(
+        transport=httpx.MockTransport(_slskd_that_restarted), **kw))
+
+
+def test_a_token_slskd_has_forgotten_is_swapped_for_a_fresh_one(restarted_slskd):
+    assert slskd._run_slskd_search("Coal Chamber - Coal Chamber", 5) == [_flac_hit()]
+    assert slskd.get_slskd_token() == "fresh"
+
+
+def test_a_failed_fresh_login_leaves_no_stale_token_behind(monkeypatch):
+    """Or the health check, which only asks for a token, stays green on a dead one."""
+    monkeypatch.setattr(slskd, "get_setting", lambda *a, **k: "http://slskd.test")
+    monkeypatch.setattr(slskd, "_slskd_token_cache",
+                        {("http://slskd.test", "http://slskd.test"): ("stale", 9_999_999_999)})
+    real_client = httpx.Client
+    monkeypatch.setattr(slskd.httpx, "Client", lambda **kw: real_client(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(401)), **kw))
+
+    assert slskd.get_slskd_token(fresh=True) is None
+    assert slskd.get_slskd_token() is None

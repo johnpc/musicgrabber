@@ -9,7 +9,15 @@
 const RELEASE_NOTES = {
     "4.5.2": {
         title: "What's New in v4.5.2",
-        sections: []
+        sections: [
+            {
+                heading: "Small fixes",
+                items: [
+                    "The Queue no longer says \"All caught up\" while a whole album is downloading through Usenet or a torrent. It says \"1 album arriving whole\" instead, which is more honest.",
+                    "Soulseek keeps working after slskd restarts. Before, searches quietly found nothing until an old login ran out, which could take a week.",
+                ]
+            }
+        ]
     },
     "4.5.1": {
         title: "What's New in v4.5.1",

@@ -56,8 +56,8 @@ def slskd_handle(username: str, filename: str) -> str:
     return f"soulseek://{username or ''}/{filename or ''}"
 
 
-def get_slskd_token(user_id: str | None = None) -> Optional[str]:
-    """Get a valid slskd auth token, refreshing if needed"""
+def get_slskd_token(user_id: str | None = None, fresh: bool = False) -> Optional[str]:
+    """Get a valid slskd auth token, refreshing if needed, or always when fresh"""
     url = get_setting("slskd_url", user_id=user_id)
     user = get_setting("slskd_user", user_id=user_id)
     password = get_setting("slskd_pass", user_id=user_id)
@@ -66,6 +66,8 @@ def get_slskd_token(user_id: str | None = None) -> Optional[str]:
         return None
 
     cache_key = (url, user)
+    if fresh:
+        _slskd_token_cache.pop(cache_key, None)
     cached = _slskd_token_cache.get(cache_key)
     if cached and time.time() < cached[1] - 60:
         return cached[0]
@@ -86,6 +88,29 @@ def get_slskd_token(user_id: str | None = None) -> Optional[str]:
         print(f"slskd auth failed: {e}")
 
     return None
+
+
+class _SlskdAuth(httpx.Auth):
+    """The bearer token, and one fresh login if slskd says it no longer knows it.
+
+    slskd signs its tokens with a key it makes up each time it starts, so a
+    restart (a VPN watchdog's, say) voids every token it has handed out, a
+    week's promised life notwithstanding. Searches came back 401 until ours
+    expired of its own accord.
+    """
+
+    def __init__(self, token: str):
+        self._token = token
+
+    def auth_flow(self, request):
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        response = yield request
+        if response.status_code == 401:
+            token = get_slskd_token(fresh=True)
+            if token:
+                self._token = token
+                request.headers["Authorization"] = f"Bearer {token}"
+                yield request
 
 
 def parse_slskd_quality(file_info: dict) -> tuple[str, int]:
@@ -714,13 +739,10 @@ def _run_slskd_search(query: str, timeout_secs: int) -> list[dict]:
     slskd_url = get_setting("slskd_url")
 
     try:
-        headers = {"Authorization": f"Bearer {token}"}
-
-        with httpx.Client(timeout=TIMEOUT_SLSKD_API) as client:
+        with httpx.Client(timeout=TIMEOUT_SLSKD_API, auth=_SlskdAuth(token)) as client:
             # Start search
             search_response = client.post(
                 f"{slskd_url}/api/v0/searches",
-                headers=headers,
                 json={"searchText": query}
             )
 
@@ -739,10 +761,7 @@ def _run_slskd_search(query: str, timeout_secs: int) -> list[dict]:
             while time.time() - start_time < timeout_secs:
                 time.sleep(1)
 
-                status_response = client.get(
-                    f"{slskd_url}/api/v0/searches/{search_id}",
-                    headers=headers
-                )
+                status_response = client.get(f"{slskd_url}/api/v0/searches/{search_id}")
 
                 if status_response.status_code == 200:
                     final_status = status_response.json()
@@ -760,14 +779,11 @@ def _run_slskd_search(query: str, timeout_secs: int) -> list[dict]:
             # heard (GitLab #104). Stopping it finishes it, responses and all, in
             # about a second.
             if not (final_status or {}).get("isComplete"):
-                client.put(f"{slskd_url}/api/v0/searches/{search_id}", headers=headers)
+                client.put(f"{slskd_url}/api/v0/searches/{search_id}")
                 stop_deadline = time.time() + SLSKD_STOP_GRACE
                 while time.time() < stop_deadline:
                     time.sleep(0.5)
-                    status_response = client.get(
-                        f"{slskd_url}/api/v0/searches/{search_id}",
-                        headers=headers
-                    )
+                    status_response = client.get(f"{slskd_url}/api/v0/searches/{search_id}")
                     if status_response.status_code == 200:
                         final_status = status_response.json()
                         if final_status.get("isComplete"):
@@ -783,10 +799,7 @@ def _run_slskd_search(query: str, timeout_secs: int) -> list[dict]:
             heard = (final_status or {}).get("responseCount", 1)
             responses_deadline = time.time() + (SLSKD_STOP_GRACE if heard else 0)
             while time.time() < responses_deadline:
-                responses_response = client.get(
-                    f"{slskd_url}/api/v0/searches/{search_id}/responses",
-                    headers=headers
-                )
+                responses_response = client.get(f"{slskd_url}/api/v0/searches/{search_id}/responses")
                 if responses_response.status_code == 200:
                     responses = responses_response.json()
                     if responses:
@@ -797,7 +810,7 @@ def _run_slskd_search(query: str, timeout_secs: int) -> list[dict]:
 
             # Clean up search
             try:
-                client.delete(f"{slskd_url}/api/v0/searches/{search_id}", headers=headers)
+                client.delete(f"{slskd_url}/api/v0/searches/{search_id}")
             except Exception:
                 pass
 
@@ -1184,8 +1197,6 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
     slskd_url = get_setting("slskd_url")
     slskd_downloads_path = get_setting("slskd_downloads_path")
 
-    headers = {"Authorization": f"Bearer {token}"}
-
     # Extract just the filename from the full path
     target_norm = normalize_slskd_path(filename)
     source_filename = Path(target_norm).name
@@ -1207,7 +1218,7 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
     ]
 
     try:
-        with httpx.Client(timeout=TIMEOUT_SLSKD_API) as client:
+        with httpx.Client(timeout=TIMEOUT_SLSKD_API, auth=_SlskdAuth(token)) as client:
             # Enqueue the download
             queue_item = {"filename": filename}
             if size is not None:
@@ -1215,7 +1226,6 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
 
             enqueue_response = client.post(
                 f"{slskd_url}/api/v0/transfers/downloads/{username}",
-                headers=headers,
                 json=[queue_item]
             )
 
@@ -1244,10 +1254,7 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                 time.sleep(5)
 
                 # Get download status for this user
-                status_response = client.get(
-                    f"{slskd_url}/api/v0/transfers/downloads/{username}",
-                    headers=headers
-                )
+                status_response = client.get(f"{slskd_url}/api/v0/transfers/downloads/{username}")
 
                 if status_response.status_code != 200:
                     continue
@@ -1300,7 +1307,6 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                             # Re-enqueue the download
                             requeue_response = client.post(
                                 f"{slskd_url}/api/v0/transfers/downloads/{username}",
-                                headers=headers,
                                 json=[queue_item]
                             )
                             if requeue_response.status_code not in [200, 201]:
@@ -1330,7 +1336,6 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                     print("slskd: File no longer in transfer queue, attempting re-queue...")
                     requeue_response = client.post(
                         f"{slskd_url}/api/v0/transfers/downloads/{username}",
-                        headers=headers,
                         json=[queue_item]
                     )
                     if requeue_response.status_code in [200, 201]:
