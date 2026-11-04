@@ -1155,3 +1155,20 @@ def test_restoring_a_rejected_track_completes_its_failed_row(real_bin, monkeypat
 
     assert trash_routes._complete_restored_failed_job(restored, None, True, "Oasis", "Wonderwall") == "j1"
     assert conn.execute("SELECT status FROM jobs").fetchone()[0] == "completed"
+
+
+# ---------------------------------------------------------------------------
+# yt-dlp leftovers, for titles that look like glob patterns (GitLab #108)
+# ---------------------------------------------------------------------------
+
+def test_temp_leftovers_are_found_for_a_bracketed_title(tmp_path):
+    """As a pattern, "Love [Live]" is "Love " plus one of L, i, v, e; escaped, it is itself."""
+    from downloads.staging import _cleanup_temp_files
+    leftover = tmp_path / "Love [Live].temp.webm"
+    leftover.write_bytes(b"half a song")
+    bystander = tmp_path / "Love L.temp.webm"
+    bystander.write_bytes(b"somebody else's half")
+
+    assert _cleanup_temp_files(tmp_path, "Love [Live]") == 1
+    assert not leftover.exists()
+    assert bystander.exists()

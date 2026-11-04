@@ -15,6 +15,7 @@ const RELEASE_NOTES = {
                 items: [
                     "The Queue no longer says \"All caught up\" while a whole album is downloading through Usenet or a torrent. It says \"1 album arriving whole\" instead, which is more honest.",
                     "Soulseek keeps working after slskd restarts. Before, searches quietly found nothing until an old login ran out, which could take a week.",
+                    "Soulseek files with square brackets in the name, like \"(12) [Artist] Title.flac\", now arrive in your library. Before, they downloaded fine and then MusicGrabber said it couldn't find them.",
                 ]
             }
         ]

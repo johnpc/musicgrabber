@@ -5,6 +5,7 @@ Authentication, search, download, and quality parsing.
 """
 
 import errno
+import glob
 import os
 import re
 import shutil
@@ -271,9 +272,13 @@ def _pick_sized_match(root: Path, filename: str, expected_size: int) -> Path | N
     unlucky stranger then got deleted from disk. So: the byte count has to agree
     with what the peer promised, and if two files still both fit we refuse rather
     than guess. A failed download is annoying; eating an unrelated one is worse.
+
+    The name is escaped because rglob reads it as a pattern, and Soulseek is
+    fond of brackets: "(12) [Artist] Title.flac" unescaped asks for one letter
+    from the set "Artist", which no file has ever been called (GitLab #108).
     """
     matches = [
-        path for path in root.rglob(filename)
+        path for path in root.rglob(glob.escape(filename))
         if path.is_file() and _size_or_none(path) == expected_size
     ]
     if not matches:

@@ -281,6 +281,17 @@ class TestSlskdFallbackMatching:
         target.write_bytes(b"x" * 1000)
         assert _pick_sized_match(tmp_path, "01 - Intro.flac", 1000) == target
 
+    def test_a_filename_full_of_glob_characters_is_taken_literally(self, tmp_path):
+        """GitLab #108: brackets are everywhere on Soulseek, and rglob read them as a pattern."""
+        from toolkit.slskd import _pick_sized_match
+        album = tmp_path / "1998 Солнцеклёш"
+        album.mkdir()
+        target = album / "(12) [Маша и Медведи] Рейкьявик?*.flac"
+        target.write_bytes(b"x" * 1000)
+        # What the unescaped pattern would have matched instead: one letter from the set.
+        (album / "(12) М Рейкьявик?*.flac").write_bytes(b"x" * 1000)
+        assert _pick_sized_match(tmp_path, target.name, 1000) == target
+
     def test_two_equally_plausible_matches_refuse_to_guess(self, tmp_path):
         """Move mode would delete whichever one we picked, so pick neither."""
         from toolkit.slskd import _pick_sized_match, AmbiguousSlskdMatch

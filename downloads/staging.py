@@ -9,6 +9,7 @@ into the library, last of all, so a track that fails anywhere earlier leaves
 nothing in the library at all.
 """
 
+import glob
 import os
 import shutil
 import tempfile
@@ -126,9 +127,13 @@ def place_in_library(staged: Path, final_path: Path, user_id: str | None = None)
 
 
 def _cleanup_temp_files(artist_dir: Path, sanitized_title: str) -> int:
-    """Remove yt-dlp .temp.* leftover files for a given track. Returns count removed."""
+    """Remove yt-dlp .temp.* leftover files for a given track. Returns count removed.
+
+    The title is escaped first: sanitize_filename keeps brackets, and "Love [Live]"
+    read as a pattern would never find its own leftovers.
+    """
     removed = 0
-    for temp_file in artist_dir.glob(f"{sanitized_title}.temp.*"):
+    for temp_file in artist_dir.glob(f"{glob.escape(sanitized_title)}.temp.*"):
         try:
             temp_file.unlink()
             removed += 1
