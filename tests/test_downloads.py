@@ -1927,6 +1927,25 @@ def test_bulk_playlist_does_not_wait_out_the_hour_for_a_failed_track(bulk_playli
     assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Good.flac\n"
 
 
+def test_bulk_playlist_includes_what_the_library_already_had_in_import_order(bulk_playlist_db, monkeypatch):
+    """GitLab #109: a track the library has is skipped before it gets a job,
+    and it still belongs in the playlist, in the place it was asked for."""
+    downloads, db, tmp_path = bulk_playlist_db
+    _add_bulk_job(db, "j2", "Third", "completed")
+    with db.db_conn() as conn:
+        conn.execute("INSERT INTO bulk_imports (id, status, total_tracks) VALUES ('imp-1', 'completed', 3)")
+        conn.executemany(
+            "INSERT INTO bulk_import_tracks (import_id, line_num, artist, song, status, job_id) VALUES ('imp-1', ?, 'Band', ?, ?, ?)",
+            [(1, "Good", "skipped", None), (2, "Dud", "failed", None), (3, "Third", "completed", "j2")],
+        )
+        conn.commit()
+    _on_disk(downloads, monkeypatch, tmp_path, "Good", "Third")
+
+    downloads.create_bulk_playlist("imp-1", "Mix")
+
+    assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Good.flac\nBand - Third.flac\n"
+
+
 def test_bulk_playlist_still_waits_for_tracks_in_flight(bulk_playlist_db, monkeypatch):
     """Not waiting at all would write the M3U before the last track lands."""
     downloads, db, tmp_path = bulk_playlist_db

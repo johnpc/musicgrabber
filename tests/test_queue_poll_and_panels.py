@@ -285,6 +285,29 @@ def test_slim_still_runs_the_stat_check_before_dropping_final_path(tmp_path, mon
     assert "final_path" not in out["jobs"][0]
 
 
+def test_an_unsure_card_keeps_the_library_copy_through_a_slim_poll(tmp_path, monkeypatch):
+    """GitLab #109: an Unsure job's final_path is the copy it might be, and the
+    card shows where that lives, so the poll hands it over under its own name."""
+    from routes import jobs as jobs_routes
+
+    conn = _realistic_jobs_db(rows=1)
+    conn.execute("UPDATE jobs SET status = 'unsure', final_path = '/music/R.E.M./Drive (Live).flac'")
+    conn.commit()
+    class NoCloseConn:
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+    @contextmanager
+    def fake_db_conn():
+        yield NoCloseConn()
+
+    monkeypatch.setattr(jobs_routes, "db_conn", fake_db_conn)
+    request = SimpleNamespace(state=SimpleNamespace(user_id="4f1a2b3c-0000-4000-8000-000000000001", is_admin=True))
+    job = jobs_routes.get_jobs(limit=10, slim=True, http_request=request)["jobs"][0]
+    assert job["library_copy"] == "/music/R.E.M./Drive (Live).flac"
+    assert "final_path" not in job
+
+
 def test_app_js_never_reads_a_column_the_slim_poll_drops():
     import re
     from routes import jobs as jobs_routes

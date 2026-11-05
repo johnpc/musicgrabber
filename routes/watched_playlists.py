@@ -556,7 +556,8 @@ def get_watched_playlist_tracks(playlist_id: str, http_request: Request):
     current = [t for t in tracks if not t["removed_at"]]
     downloaded = sum(1 for t in current if t["downloaded_at"])
     failed = sum(1 for t in current if not t["downloaded_at"] and t["job_status"] in ("failed", "completed_with_errors", None))
-    pending = sum(1 for t in current if not t["downloaded_at"] and t["job_status"] in ("queued", "downloading"))
+    # Unsure counts as waiting: it is, for somebody to say same or different.
+    pending = sum(1 for t in current if not t["downloaded_at"] and t["job_status"] in ("queued", "downloading", "unsure"))
 
     return {
         "playlist_name": playlist["name"],

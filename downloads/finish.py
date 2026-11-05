@@ -185,6 +185,33 @@ def _load_track_job(
     )
 
 
+def find_owned_copy(
+    artist: str,
+    title: str,
+    user_id: str | None = None,
+    *,
+    for_playlist: bool = False,
+    lidarr_cache: dict | None = None,
+) -> Path | None:
+    """Where the library already has this track: local files, Navidrome, then Lidarr.
+
+    The one rule for "do we already have it", shared by a download job and by an
+    import asking before it searches (GitLab #109), so the two cannot disagree.
+    for_playlist: Navidrome's sentinel paths prove existence but cannot go in an
+    M3U, so a track bound for a playlist folder downloads its own copy rather
+    than claiming one it cannot list.
+    """
+    existing = check_duplicate(artist, title, user_id=user_id)
+    if not existing:
+        existing = check_navidrome_duplicate(artist, title, user_id=user_id)
+    if not existing:
+        cached = {"cache": lidarr_cache} if lidarr_cache is not None else {}
+        existing = check_lidarr_duplicate(artist, title, user_id=user_id, **cached)
+    if for_playlist and existing and not (existing.is_absolute() or existing.exists()):
+        return None
+    return existing
+
+
 def _complete_if_already_have(job: TrackJob, artist: str, title: str) -> bool:
     """Finish the job without downloading when the library already has the track.
 
@@ -206,15 +233,7 @@ def _complete_if_already_have(job: TrackJob, artist: str, title: str) -> bool:
         if lock and lock["status"] != "completed":
             return False
 
-    existing = check_duplicate(artist, title, user_id=user_id)
-    if not existing:
-        existing = check_navidrome_duplicate(artist, title, user_id=user_id)
-    if not existing:
-        existing = check_lidarr_duplicate(artist, title, user_id=user_id)
-    # Navidrome's sentinel paths prove existence but cannot go in an M3U, so a
-    # playlist job downloads its own copy rather than claiming one it cannot list.
-    if job.playlist_name and existing and not (existing.is_absolute() or existing.exists()):
-        existing = None
+    existing = find_owned_copy(artist, title, user_id, for_playlist=bool(job.playlist_name))
     if not existing:
         return False
 

@@ -82,6 +82,14 @@ recording before admitting defeat.
 
 ### Already in your library
 
+Every track a refresh queues, all of them on a playlist's first import, is checked
+against the library before anything is searched for. One you already have is marked
+downloaded on the spot and goes into the M3U, without a Queue card. One the library
+only nearly has ("Song (Live)" for "Song") waits in the Queue as
+[Unsure](queue.md#unsure-might-already-be-in-your-library) until you say same or
+different, and counts as pending meanwhile; later refreshes leave it alone rather
+than queue it again.
+
 Artist guest lists are not required to agree word-for-word across Spotify,
 Navidrome, Lidarr, and the file on disk. MusicGrabber tries the complete credit
 first, then falls back to the primary artist when a service has written

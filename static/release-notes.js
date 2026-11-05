@@ -11,6 +11,13 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.2",
         sections: [
             {
+                heading: "Playlists skip what you already have, straight away",
+                items: [
+                    "Importing or watching a playlist now checks your library for every track before it searches for any. Songs you already have are ticked off at once, instead of each waiting its turn in the Queue only to be told it was already there.",
+                    "When your library has something close but not quite (\"Song (Live)\" for \"Song\", say), the track waits in the Queue as Unsure. Play your copy, then choose Same, keep mine or Different, download it. \"Sort them out\" at the top of the Queue shows them all, with buttons to answer the lot at once.",
+                ]
+            },
+            {
                 heading: "Small fixes",
                 items: [
                     "The Queue no longer says \"All caught up\" while a whole album is downloading through Usenet or a torrent. It says \"1 album arriving whole\" instead, which is more honest.",

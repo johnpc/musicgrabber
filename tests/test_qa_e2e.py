@@ -305,8 +305,10 @@ def test_qa_full_acquisition_flow(api, base_url):
 
         bulk_status = _wait_for_bulk(api, base_url, bulk_import_id, _BULK_TIMEOUT)
         failed = bulk_status.get("failed", 0) or 0
-        completed = bulk_status.get("completed", 0) or 0
-        assert completed >= 1, f"Phase A bulk import landed zero tracks: {bulk_status}"
+        # A track the local library already has is skipped before any search
+        # (GitLab #109); only Navidrome and Lidarr are off in this phase.
+        landed = (bulk_status.get("completed", 0) or 0) + (bulk_status.get("skipped", 0) or 0)
+        assert landed >= 1, f"Phase A bulk import landed zero tracks: {bulk_status}"
         assert failed < len(playlist_tracks), (
             f"Phase A bulk import: every track failed: {bulk_status}"
         )
@@ -417,9 +419,9 @@ def test_qa_full_acquisition_flow(api, base_url):
         )
 
         # 7. Re-import the playlist. With Navidrome dupe checks back on, the
-        #    download worker should short-circuit each track via the "Already
-        #    exists" code path. The bulk-import status endpoint exposes that as
-        #    `dupe_skipped`, so we can finally make a strong assertion: every
+        #    import should catch each track before searching for it (`skipped`
+        #    in the bulk-import status), or failing that the download worker via
+        #    its "Already exists" path (`dupe_skipped`). Between them we can make a strong assertion: every
         #    track Phase A successfully landed must come back as a dupe-skip,
         #    minus some slack for the long tail of Spotify name normalisation
         #    drift between fetches.
@@ -440,7 +442,9 @@ def test_qa_full_acquisition_flow(api, base_url):
                 bulk_b_id = r.json().get("import_id")
                 bulk_b = _wait_for_bulk(api, base_url, bulk_b_id, _BULK_TIMEOUT)
                 failed_b = bulk_b.get("failed", 0) or 0
-                dupe_skipped_b = bulk_b.get("dupe_skipped", 0) or 0
+                # Caught before searching shows as `skipped` (GitLab #109); a
+                # copy only the download job noticed still shows as `dupe_skipped`.
+                dupe_skipped_b = (bulk_b.get("dupe_skipped", 0) or 0) + (bulk_b.get("skipped", 0) or 0)
                 assert failed_b < len(playlist_tracks_b), (
                     f"Phase B bulk import: every track failed even with dupe checks on: {bulk_b}"
                 )

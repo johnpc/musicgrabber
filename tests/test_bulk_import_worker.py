@@ -154,6 +154,9 @@ def nothing_else_has_it(fresh_db, tmp_path, monkeypatch):
     monkeypatch.setattr(bulk_import, "search_all_cached", lambda *a, **k: ([], {}))
     monkeypatch.setattr(bulk_import, "BULK_IMPORT_SEARCH_ATTEMPTS", 1)
     monkeypatch.setattr(bulk_import, "BULK_IMPORT_SEARCH_DELAY", 0)
+    # The library has nothing, unless a test says otherwise (_library_has).
+    monkeypatch.setattr(bulk_import, "find_owned_copy", lambda *a, **k: None)
+    monkeypatch.setattr(bulk_import, "check_near_miss", lambda *a, **k: None)
     return pool
 
 
@@ -244,12 +247,130 @@ def test_an_atmos_album_never_takes_a_stereo_song_for_its_own(fresh_db, tmp_path
     assert _state()[1][0][:2] == ("Drive", "failed")
 
 
-def test_a_plain_bulk_import_is_not_an_album_and_is_left_alone(nothing_else_has_it, tmp_path, monkeypatch):
-    """Ordinary imports already get the singles check inside the download job."""
+# ---------------------------------------------------------------------------
+# Every other import asks the library before it searches (GitLab #109)
+# ---------------------------------------------------------------------------
+
+def _library_has(monkeypatch, owned=None, near=None):
+    owned, near = owned or {}, near or {}
+    monkeypatch.setattr(bulk_import, "find_owned_copy",
+                        lambda artist, title, user_id=None, **kw: owned.get(title))
+    monkeypatch.setattr(bulk_import, "check_near_miss",
+                        lambda artist, title, user_id=None: near.get(title))
+
+
+def _with_targets():
+    """Give each track the acquisition target an import would have given it."""
+    from ingest.acquisition import ensure_acquisition_target
+    with db.db_conn() as conn:
+        rows = conn.execute("SELECT id, line_num, artist, song FROM bulk_import_tracks WHERE import_id = 'imp'").fetchall()
+        for track_id, line, artist, song in rows:
+            target = ensure_acquisition_target(
+                owner_type="bulk_import", owner_key=f"imp:{line}", mode="automatic",
+                artist=artist, title=song, user_id=None, conn=conn,
+            )
+            conn.execute("UPDATE bulk_import_tracks SET acquisition_target_id = ? WHERE id = ?", (target, track_id))
+        conn.commit()
+
+
+def test_a_track_the_library_has_is_skipped_before_any_search_and_never_queued(nothing_else_has_it, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive", "Nightswimming"])
+    owned = tmp_path / "Music" / "R.E.M." / "Drive.flac"
+    _library_has(monkeypatch, owned={"Drive": owned})
+    searched = []
+    monkeypatch.setattr(bulk_import, "search_all_cached",
+                        lambda query, *a, **k: (searched.append(query), ([], {}))[1])
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    imp, tracks = _state()
+    assert tracks[0] == ("Drive", "skipped", f"Already in your library: found at {owned}")
+    assert tracks[1][:2] == ("Nightswimming", "failed")
+    assert searched and all("Drive" not in q for q in searched)
+    assert _job_rows() == [], "no Queue row for a track nobody needed to fetch"
+    assert imp["searched"] == 2
+
+
+def test_a_near_miss_becomes_an_unsure_job_holding_the_library_copy(nothing_else_has_it, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive"], create_playlist=1)
+    _with_targets()
+    live = tmp_path / "Music" / "R.E.M." / "Drive (Live).flac"
+    _library_has(monkeypatch, near={"Drive": {"path": live, "artist": "R.E.M.", "title": "Drive (Live)", "album": "Unplugged"}})
+    monkeypatch.setattr(bulk_import, "search_all_cached", lambda *a, **k: pytest.fail("searched for an Unsure track"))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    with db.db_conn() as conn:
+        job = conn.execute("SELECT id, status, title, artist, final_path, error, playlist_name FROM jobs").fetchone()
+        track = conn.execute("SELECT status, job_id, acquisition_target_id FROM bulk_import_tracks").fetchone()
+    assert job[1:5] == ("unsure", "Drive", "R.E.M.", str(live)), "Play plays the library's copy"
+    assert job[5] == "Might already be in your library as R.E.M. - Drive (Live) (Unplugged)"
+    assert job[6] == "imp", "an answer given later still lands in the import's playlist"
+    assert track[:2] == ("unsure", job[0]) and track[2]
+    assert nothing_else_has_it.submitted == []
+
+
+def test_a_legacy_track_without_a_target_is_searched_rather_than_asked_about(nothing_else_has_it, tmp_path, monkeypatch):
+    """Download it goes through the rescue machinery, which needs the target."""
     _import(tmp_path, ["Drive"])
-    _albums_as_tracks(monkeypatch)
-    monkeypatch.setattr(bulk_import, "check_duplicate", lambda *a, **k: pytest.fail("asked the library"))
+    monkeypatch.setattr(bulk_import, "check_near_miss", lambda *a, **k: pytest.fail("asked about a track it could not rescue"))
 
     bulk_import.process_bulk_import_worker("imp")
 
     assert _state()[1][0][:2] == ("Drive", "failed")
+
+
+def test_with_skip_dupes_off_nothing_asks_the_library(nothing_else_has_it, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive"])
+    monkeypatch.setattr(bulk_import, "get_setting_bool",
+                        lambda name, default=False, user_id=None: False if name == "skip_dupes" else default)
+    monkeypatch.setattr(bulk_import, "find_owned_copy", lambda *a, **k: pytest.fail("asked the library"))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert _state()[1][0][:2] == ("Drive", "failed")
+
+
+def test_a_playlist_folder_import_wants_a_copy_its_m3u_can_list(nothing_else_has_it, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive"], use_playlists_dir=1, playlist_name="Mix")
+    asked = []
+    monkeypatch.setattr(bulk_import, "find_owned_copy",
+                        lambda artist, title, user_id=None, **kw: asked.append(kw["for_playlist"]))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert asked == [True]
+
+
+def test_a_library_check_that_falls_over_leaves_every_track_to_be_searched(nothing_else_has_it, tmp_path, monkeypatch):
+    _import(tmp_path, ["Drive"])
+    def boom(*a, **k):
+        raise RuntimeError("the NAS has gone for a lie down")
+    monkeypatch.setattr(bulk_import, "find_owned_copy", boom)
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert _state()[1][0][:2] == ("Drive", "failed"), "searched and failed, not stuck pending"
+
+
+def test_a_watched_playlists_owned_track_is_marked_downloaded_where_it_lives(nothing_else_has_it, tmp_path, monkeypatch):
+    with db.db_conn() as conn:
+        conn.execute("INSERT INTO watched_playlists (id, url, name, platform, make_m3u) VALUES ('wp', 'https://example.test/wp', 'Mix', 'spotify', 1)")
+        conn.execute("INSERT INTO watched_playlist_tracks (playlist_id, track_hash, artist, title) VALUES ('wp', ?, 'R.E.M.', 'Drive')",
+                     (bulk_import.hash_track("R.E.M.", "Drive"),))
+        conn.commit()
+    _import(tmp_path, ["Drive"], watch_playlist_id="wp")
+    owned = tmp_path / "Drive.flac"
+    owned.write_bytes(b"audio")
+    _library_has(monkeypatch, owned={"Drive": owned})
+    rebuilt, tagged = [], []
+    monkeypatch.setattr(bulk_import, "rebuild_watched_playlist_m3u", lambda *a, **k: rebuilt.append(a))
+    monkeypatch.setattr(bulk_import, "_tag_track_comment", lambda *a, **k: tagged.append(a))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    with db.db_conn() as conn:
+        downloaded_at, resolved = conn.execute("SELECT downloaded_at, resolved_path FROM watched_playlist_tracks").fetchone()
+    assert downloaded_at and resolved == str(owned)
+    assert tagged == [(owned, "R.E.M.", "Drive")]
+    assert rebuilt == [("wp", "Mix")], "nothing may ever download, so the M3U is written now"

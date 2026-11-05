@@ -5,7 +5,7 @@ MusicGrabber - Pydantic Request/Response Models
 import re
 from pathlib import PurePosixPath
 from datetime import date as _date
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 from core.constants import DEFAULT_CONVERT_AUDIO, MAX_SEARCH_QUERY_LENGTH
 
@@ -506,6 +506,15 @@ class QueueMissingTrackCandidateRequest(BaseModel):
 
 class QueueRescueCandidateRequest(BaseModel):
     candidate_key: str = Field(..., min_length=8, max_length=64)
+
+
+class ResolveUnsureRequest(BaseModel):
+    """Same: the library's copy is the track. Different: go and get it.
+
+    No job_ids means every Unsure job the caller can see.
+    """
+    verdict: Literal["same", "different"]
+    job_ids: Optional[list[str]] = Field(None, max_length=2000)
 
 class PatchTagsRequest(BaseModel):
     artist: str = Field(..., min_length=1, max_length=200)

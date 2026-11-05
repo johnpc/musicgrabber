@@ -21,13 +21,14 @@ Backstreet Boys – I Want It That Way
 Various dash formats are accepted: `-`, `–`, `--`.
 
 The app will:
+- Ask the library about every song before searching for any: one you already have is marked **Already in your library**, with where, and never takes a download slot; one it only nearly has ("Song (Live)" for "Song") waits in the Queue as [Unsure](queue.md#unsure-might-already-be-in-your-library) for you to say same or different
 - Search enabled sources for each song automatically
 - Reject uncertain recording matches, then queue candidates from the best known quality downwards
 - Keep the selected preferred source as a same-tier tie-breaker rather than treating it as a hidden one-source allowlist; an allowed lossless result still comes first
 - Download up to two tracks from one import concurrently, subject to the global `MAX_CONCURRENT_DOWNLOADS` worker limit
 - Show a success/failure summary
 - Offer **Cancel**, which lets up to two active files finish and cancels everything untouched without deleting Queue rows
-- Optionally create a playlist and route files into Playlists or a custom watched-playlist folder. The name box suggests the M3U files already in the Playlists folder: pick one and the import is added to the end of it, its existing tracks kept where they were, or type a new name for a new playlist. A line under the box says which it will be, warns when the name belongs to a watched playlist (whose M3U is rebuilt from its source on every refresh, so additions would not last), and points out when "Save files to Playlists folder" is off, since the playlist then goes to Singles instead
+- Optionally create a playlist and route files into Playlists or a custom watched-playlist folder, including the songs the library already had. The name box suggests the M3U files already in the Playlists folder: pick one and the import is added to the end of it, its existing tracks kept where they were, or type a new name for a new playlist. A line under the box says which it will be, warns when the name belongs to a watched playlist (whose M3U is rebuilt from its source on every refresh, so additions would not last), and points out when "Save files to Playlists folder" is off, since the playlist then goes to Singles instead
 
 Each track gets its own row as the import works through the list. Once a track has
 an actual download behind it, its row becomes the exact same job card the Queue tab

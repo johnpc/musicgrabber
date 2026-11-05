@@ -205,6 +205,43 @@ def test_filename_match_does_not_query_index(index, duplicate_library, monkeypat
     assert utils.check_duplicate("Fatboy Slim", "Praise You", "alice") == track
 
 
+# --- near-misses, which an import asks a human about (GitLab #109) -----------
+
+def test_a_version_of_the_track_is_a_near_miss_not_a_duplicate(index, duplicate_library):
+    live = _track(duplicate_library, "Praise You (Live).flac")
+    _track(duplicate_library, "Right Here, Right Now.flac")
+    index.reconcile(duplicate_library, probe=Probe())
+
+    assert utils.check_duplicate("Fatboy Slim", "Praise You", "alice") is None
+    assert utils.check_near_miss("Fatboy Slim", "Praise You", "alice") == {
+        "path": live, "artist": "Fatboy Slim", "title": "Praise You (Live)", "album": "Better Living",
+    }
+
+
+def test_a_near_miss_needs_the_same_artist_and_the_same_bare_title(index, duplicate_library):
+    _track(duplicate_library, "Praise You (Live).flac")
+    index.reconcile(duplicate_library, probe=Probe())
+
+    assert index.find_near_misses(duplicate_library, ["Fatboy Slim"], "Praise Me") == []
+    assert index.find_near_misses(duplicate_library, ["Norman Cook"], "Praise You") == []
+    assert len(index.find_near_misses(duplicate_library, ["Fatboy Slim"], "Praise You - 2011 Remaster")) == 1
+
+
+def test_a_title_that_is_all_brackets_asks_nobody_anything(index, duplicate_library):
+    """Coal Chamber's "[silence]" is a track; it is not a near-miss of every bracket."""
+    _track(duplicate_library, "[silence].flac")
+    index.reconcile(duplicate_library, probe=Probe())
+
+    assert index.find_near_misses(duplicate_library, ["Fatboy Slim"], "[silence]") == []
+
+
+def test_an_index_that_is_not_ready_finds_no_near_miss(index, duplicate_library):
+    _track(duplicate_library, "Praise You (Live).flac")
+
+    assert index.find_near_misses(duplicate_library, ["Fatboy Slim"], "Praise You") is None
+    assert utils.check_near_miss("Fatboy Slim", "Praise You", "alice") is None
+
+
 def _track(root, name, payload=b"audio", artist="Fatboy Slim"):
     path = root / "Fatboy Slim" / name
     path.write_bytes(payload)

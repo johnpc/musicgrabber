@@ -263,7 +263,7 @@ def _reconcile_append_history(
             # removed_at is deliberately NOT a reason to skip: every historical
             # row here carries one now that departures are recorded in both
             # modes, and skipping them would quietly retire this whole function.
-            or row["job_status"] in ("queued", "downloading")
+            or row["job_status"] in ("queued", "downloading", "unsure")
             or (
                 library_checked_at
                 and str(library_checked_at) >= history_cutoff
@@ -815,7 +815,10 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                     )
                     continue
 
-                if job_status in ("queued", "downloading"):
+                # Unsure is waiting on a human to say whether the library's
+                # copy is this track (GitLab #109); queueing it again would
+                # answer for them.
+                if job_status in ("queued", "downloading", "unsure"):
                     continue
 
                 # Job failed (or never ran), but check if the file landed on disk anyway

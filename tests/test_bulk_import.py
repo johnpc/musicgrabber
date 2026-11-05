@@ -218,11 +218,14 @@ def test_bulk_import_tracks_get_searched(api, base_url):
     assert status.get("failed", 0) < 3, (
         f"all 3 tracks failed to search - something is wrong: {status}"
     )
-    # Some tracks should have been queued for download
+    # Some tracks should have been queued for download, or found in the library:
+    # since GitLab #109 a track the library has is `skipped` before it is ever
+    # searched, rather than a job completing as a dupe.
     useful_outcome = (
         (status.get("queued", 0) or 0)
         + (status.get("completed", 0) or 0)
         + dupe_skipped
+        + (status.get("skipped", 0) or 0)
     )
     assert useful_outcome >= 1, (
         f"no tracks were queued, completed, or already present: {status}"

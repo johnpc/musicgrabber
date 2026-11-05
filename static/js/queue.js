@@ -341,11 +341,21 @@
             const statusEl = document.getElementById('queueSearchStatus');
             if (!statusEl) return;
             if (queueStatusFilter) {
-                statusEl.innerHTML = queueFailedFilterStatus();
+                statusEl.innerHTML = queueStatusFilter === 'unsure'
+                    ? queueUnsureFilterStatus()
+                    : queueFailedFilterStatus();
                 statusEl.style.display = 'block';
                 return;
             }
             if (!queueSearchTerm) {
+                // Unsure jobs wait on a human, so the plain view says they are there.
+                const unsure = queueTotals ? (queueTotals.unsure || 0) : 0;
+                if (unsure) {
+                    statusEl.innerHTML = `<strong>${unsure}</strong> track${unsure === 1 ? '' : 's'} might already be in your library.`
+                        + ' <button type="button" class="queue-search-status-action" data-queue-show-unsure>Sort them out</button>';
+                    statusEl.style.display = 'block';
+                    return;
+                }
                 statusEl.style.display = 'none';
                 statusEl.innerHTML = '';
                 return;
@@ -374,6 +384,27 @@
                 text += " Stats counts every account's failures; this list only holds yours.";
             }
             return `${text} <button type="button" class="queue-search-status-action" data-queue-clear-status>Show everything</button>`;
+        }
+
+        function queueUnsureFilterStatus() {
+            const count = queueTotalMatches;
+            const forTerm = queueSearchTerm ? ` matching &ldquo;${escapeHtml(queueSearchTerm)}&rdquo;` : '';
+            const back = '<button type="button" class="queue-search-status-action" data-queue-clear-status>Show everything</button>';
+            if (!count) return `Nothing left to decide${forTerm}. ${back}`;
+            // The all-at-once answers are for every Unsure job, not this page or
+            // this search, so they only appear when the list is everything.
+            const all = queueSearchTerm ? '' : `
+                <button type="button" class="queue-search-status-action" data-queue-resolve-all="same">Keep all mine</button>
+                <button type="button" class="queue-search-status-action" data-queue-resolve-all="different">Download them all</button>`;
+            return `<strong>${count}</strong> track${count === 1 ? '' : 's'}${forTerm} might already be in your library.`
+                + ` Play your copy to check, then say.${all} ${back}`;
+        }
+
+        function showQueueUnsure() {
+            queueStatusFilter = 'unsure';
+            queueStatsFailedCount = null;
+            queuePage = 1;
+            loadJobs(false);
         }
 
         function showQueueFailures(statsCount) {
@@ -453,6 +484,16 @@
                 if (container === queueTab) expandedJobIds.clear();
                 // A search that found nothing is not an empty queue, and saying so
                 // has sent more than one person hunting for a bug that isn't there.
+                if (container === queueTab && queueStatusFilter === 'unsure') {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon"><i class="fa-solid fa-circle-check"></i></div>
+                            <p>Nothing left to decide${queueSearchTerm ? ` matching &ldquo;${escapeHtml(queueSearchTerm)}&rdquo;` : ''}</p>
+                            <small>Every question answered. Decisive, aren't we?</small>
+                        </div>
+                    `;
+                    return;
+                }
                 if (container === queueTab && queueStatusFilter) {
                     container.innerHTML = `
                         <div class="empty-state">
@@ -500,6 +541,7 @@
             }
 
             const renderCard = job => {
+                if (job.status === 'unsure') return unsureCardHtml(job);
                 const hasDetails = job.status === 'completed' || job.status === 'completed_with_errors' || job.status === 'failed';
                 const sourceLabel = getSourceLabel(job.source || 'youtube');
                 const sourceUrl = job.source_url || '';
@@ -647,6 +689,62 @@
                 return 'completed (with errors)';
             }
             return status;
+        }
+
+        // An import found something in the library that might be this track
+        // (GitLab #109). Play is the library's copy, so it can be judged by ear.
+        function unsureCardHtml(job) {
+            const id = job.id || '';
+            const name = job.artist ? `${job.artist} - ${job.title}` : (job.title || '');
+            const has = (job.error || '').replace(/^Might already be in your library as /, '');
+            return `
+                <div class="job-item has-details job-unsure" data-job-id="${escapeHtml(id)}" data-ui-click="toggleJobDetails">
+                    <div class="job-status unsure"></div>
+                    <div class="job-info">
+                        <div class="job-head">
+                            <div class="job-title">${escapeHtml(name)}</div>
+                            <div class="job-meta">
+                                <span class="job-status-label">unsure</span>
+                                <span class="job-date">· ${formatTime(job.created_at)}</span>
+                            </div>
+                        </div>
+                        <div class="job-error job-note">Your library has ${escapeHtml(has || 'something close')}. Same track?</div>
+                        <div class="job-unsure-actions">
+                            <button type="button" class="btn btn-sm library-play-btn" aria-label="Play your copy" title="Play your copy" ${uiAction('playJobAudioStopped', [id])}><i class="fa-solid fa-play"></i></button>
+                            <button type="button" class="btn btn-sm" ${uiAction('resolveUnsureStopped', [id, 'same'])}>Same, keep mine</button>
+                            <button type="button" class="btn btn-sm" ${uiAction('resolveUnsureStopped', [id, 'different'])}>Different, download it</button>
+                        </div>
+                        <div class="job-details" style="display:none;">
+                            ${job.library_copy ? `<div class="job-details-row"><span class="job-details-label">Your copy:</span> <span class="job-details-url">${escapeHtml(job.library_copy)}</span></div>` : ''}
+                            <div class="job-details-row"><span class="job-details-label">Asked:</span> ${formatTimeFull(job.created_at)}</div>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        // job_ids null means every Unsure job you can see, not just this page.
+        async function resolveUnsure(jobIds, verdict) {
+            try {
+                const response = await apiFetch('/api/jobs/unsure/resolve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(jobIds ? { verdict, job_ids: jobIds } : { verdict }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.detail || 'That answer did not go in');
+                const n = data.resolved || 0;
+                if (!n) {
+                    showToast('Already answered, by the look of it');
+                } else if (verdict === 'same') {
+                    showToast(n === 1 ? 'Kept the copy you have' : `Kept the ${n} copies you have`);
+                } else {
+                    showToast(n === 1 ? 'Off to find it' : `Off to find all ${n}`);
+                }
+            } catch (error) {
+                showToast(error.message || 'That answer did not go in', true);
+            }
+            if (currentTab === 'queue') loadJobs(false);
+            if (typeof refreshShownBulkImport === 'function') refreshShownBulkImport();
         }
 
         function formatMetadataSource(metadataSource) {
@@ -1214,8 +1312,11 @@
             }
         }
 
-        // The status line's "Show everything" drops the failed filter but leaves
-        // any search alone, since that was typed on purpose.
+        // The status line's "Show everything" drops the failed or unsure filter
+        // but leaves any search alone, since that was typed on purpose.
         document.getElementById('queueSearchStatus')?.addEventListener('click', (event) => {
             if (event.target.closest('[data-queue-clear-status]')) clearQueueStatusFilter();
+            if (event.target.closest('[data-queue-show-unsure]')) showQueueUnsure();
+            const all = event.target.closest('[data-queue-resolve-all]');
+            if (all) resolveUnsure(null, all.dataset.queueResolveAll);
         });

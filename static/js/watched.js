@@ -989,7 +989,7 @@
                 const sections = {
                     downloaded: tracks.filter(t => t.downloaded_at && !t.removed_at),
                     failed: tracks.filter(t => !t.downloaded_at && ['failed', 'completed_with_errors', null].includes(t.job_status) && !t.removed_at),
-                    pending: tracks.filter(t => !t.downloaded_at && ['queued', 'downloading'].includes(t.job_status) && !t.removed_at),
+                    pending: tracks.filter(t => !t.downloaded_at && ['queued', 'downloading', 'unsure'].includes(t.job_status) && !t.removed_at),
                     removed: tracks.filter(t => t.removed_at),
                 };
 

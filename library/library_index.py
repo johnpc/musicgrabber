@@ -439,6 +439,52 @@ def find_by_tags(root: Path | str, artist: str | list[str], title: str) -> list[
         return None
 
 
+def find_near_misses(root: Path | str, artist: str | list[str], title: str) -> list[dict] | None:
+    """The artist's files whose title matches only once versions are ignored.
+
+    For an Unsure job (GitLab #109): "Song (Live)" when "Song" was asked for,
+    which the duplicate check rightly refuses to call the same recording. Each
+    hit carries the file's own Artist, Title and Album tags, so a human can
+    tell. None when the index cannot answer; callers must vet paths before use.
+    """
+    from core.utils import bare_title_key
+
+    wanted = bare_title_key(title)
+    if not wanted:
+        return []
+    try:
+        variants = [artist] if isinstance(artist, str) else artist
+        keys = list(dict.fromkeys(
+            key for key in (_tag_keys(variant, title)[0] for variant in variants) if key
+        ))
+        with index_conn(read_only=True) as conn:
+            if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                return None
+            state = conn.execute(
+                "SELECT last_complete_scan_at FROM library_roots WHERE root_path = ?",
+                (str(root),),
+            ).fetchone()
+            if not state or not state[0]:
+                return None
+            if not keys:
+                return []
+            placeholders = ','.join('?' for _ in keys)
+            rows = conn.execute(
+                f"""SELECT artist_key, relative_path, artist, title, album FROM library_files
+                    WHERE root_path = ? AND artist_key IN ({placeholders})""",
+                (str(root), *keys),
+            ).fetchall()
+        priority = {key: rank for rank, key in enumerate(keys)}
+        hits = [row for row in rows if bare_title_key(row[3]) == wanted]
+        hits.sort(key=lambda row: (priority[row[0]], row[1]))
+        return [
+            {"path": Path(root) / row[1], "artist": row[2] or "", "title": row[3] or "", "album": row[4] or ""}
+            for row in hits
+        ]
+    except Exception:
+        return None
+
+
 _HINT_SQL = """
 SELECT size_bytes, mtime_ns, artist, title, album, codec, bitrate_kbps,
        duration, source, source_quality, source_codec, source_bitrate_kbps,

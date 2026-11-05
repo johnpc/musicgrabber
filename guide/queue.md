@@ -19,6 +19,24 @@ Whole albums from Usenet or torrents can take minutes before any track has a car
 so the album's own progress line shows at the top of the Queue until they do; see
 [Usenet and Torrents](usenet-and-torrents.md#what-you-see-while-it-works).
 
+## Unsure: might already be in your library
+
+Imports and watched playlists ask the library about every track before they search
+for any. A track you already have is skipped there and then, and never appears in
+the Queue (Bulk Import lists it as **Already in your library**, with where). A track
+the library only *nearly* has gets an **Unsure** card instead, with a hollow amber
+dot, and waits for you:
+
+- **Nearly** means the same artist, and the same title once every bracket and " - " suffix is set aside: "Drive (Live)" when "Drive" was asked for, or "Drive - 2011 Remaster". The ordinary duplicate check rightly refuses to call those the same recording, so the import asks rather than guess either way. Only the [library index](library-index.md) is asked, so only files with Artist and Title tags take part
+- **Play** plays the copy you have, so you can judge by ear. Click the card for where it lives
+- **Same, keep mine** files the track as already in the library, exactly as a duplicate is filed: it joins its playlist's M3U, and a watched playlist marks it downloaded
+- **Different, download it** searches for the track and downloads it the way its import would have (lossless first, same destination and sources), without the duplicate check that found your copy
+- **Sort them out**, at the top of the Queue whenever any are waiting, shows only the Unsure cards, with **Keep all mine** and **Download them all** to answer every one at once. Downloads still take turns, so all of them at once respects `MAX_CONCURRENT_DOWNLOADS`
+
+An Unsure track never times out. A watched playlist's refresh leaves it alone and
+counts it as pending, cancelling its import withdraws the question, and
+`SKIP_DUPES=false` turns the whole check off.
+
 ## When a download goes wrong
 
 - **Retry next option:** failed automatic jobs open a new numbered acquisition cycle, keep the failed Queue row, and try saved untried candidates before performing a fresh quality-led search across the original allowed sources

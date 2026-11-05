@@ -108,7 +108,7 @@
             // Show search progress while searching, download progress once searches are done
             const percent = data.total_tracks > 0
                 ? (searchDone
-                    ? Math.round(((data.completed + data.failed + (data.skipped || 0)) / data.total_tracks) * 100)
+                    ? Math.round(((data.completed + data.failed + (data.skipped || 0) + (data.unsure || 0)) / data.total_tracks) * 100)
                     : Math.round((data.searched / data.total_tracks) * 100))
                 : 0;
             const isComplete = data.complete;
@@ -225,6 +225,7 @@
         // a job_id shows up on the next poll.
         async function renderBulkImportJobList(importId, tracks, stage = null) {
             if (!bulkImportJobsContainer) return;
+            bulkImportShownId = importId;
             if (!tracks || !tracks.length) {
                 bulkImportJobsContainer.innerHTML = '';
                 return;
@@ -306,6 +307,23 @@
                     // Keep polling, might be a transient error
                 }
             }, 2000);
+        }
+
+        // The import whose tracks are on screen. Polling stops once an import is
+        // complete, but an Unsure question answered after that should still show.
+        let bulkImportShownId = null;
+
+        async function refreshShownBulkImport() {
+            if (!bulkImportShownId || currentTab !== 'bulk') return;
+            try {
+                const response = await apiFetch(`/api/bulk-import/${bulkImportShownId}/status`);
+                if (!response.ok) return;
+                const data = await response.json();
+                showBulkImportProgress(data);
+                renderBulkImportJobList(bulkImportShownId, data.tracks, data.stage);
+            } catch {
+                // Transient; the cards are only a little out of date.
+            }
         }
 
         // A reload used to lose track of an import that was still running in

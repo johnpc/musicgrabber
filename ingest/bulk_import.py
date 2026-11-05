@@ -19,11 +19,13 @@ from core.constants import (
     BULK_IMPORT_SEARCH_DELAY,
     BULK_IMPORT_SEARCH_RETRY_DELAY,
     BULK_IMPORT_SEARCH_RETRY_MAX_DELAY,
+    BULK_IMPORT_LIBRARY_CHECK_WORKERS,
     TIER_LOSSLESS,
 )
 from core.db import db_conn, upsert_album_track_lock
 from downloads.acquisition_cycle import process_acquisition_cycle
-from downloads.m3u import create_bulk_playlist
+from downloads.finish import find_owned_copy
+from downloads.m3u import _tag_track_comment, create_bulk_playlist, rebuild_watched_playlist_m3u
 from downloads.naming import album_lock_title
 from ingest.acquisition import (
     acquisition_candidate_summary,
@@ -36,7 +38,7 @@ from core.notifications import send_notification
 import sources
 from search.engine import search_all_cached, log_ranked_results, quality_tier_of_result
 from core.settings import get_setting_bool, get_setting_int
-from core.utils import check_duplicate, hash_track, spawn_daemon_thread
+from core.utils import check_duplicate, check_near_miss, hash_track, spawn_daemon_thread
 from toolkit.matching import clean_artist, fold_script, normalise_string
 
 # Limits concurrent downloads spawned by bulk imports to avoid overwhelming
@@ -90,15 +92,16 @@ def _cancel_imports_with_conn(
         import_ids,
     )
 
-    # Work that has not started is cancelled immediately. Queue rows remain as
-    # history; only their lifecycle state changes.
+    # Work that has not started is cancelled immediately, an Unsure question
+    # included: nobody need answer for an import that has been called off.
+    # Queue rows remain as history; only their lifecycle state changes.
     job_cursor = conn.execute(
         f"""UPDATE jobs
             SET status = 'cancelled',
                 error = 'Cancelled before download started',
                 progress_stage = NULL,
                 completed_at = datetime('now')
-            WHERE status = 'queued'
+            WHERE status IN ('queued', 'unsure')
               AND id IN (
                   SELECT job_id FROM bulk_import_tracks
                   WHERE import_id IN ({placeholders}) AND job_id IS NOT NULL
@@ -111,7 +114,7 @@ def _cancel_imports_with_conn(
             WHERE import_id IN ({placeholders})
               AND (
                   status IN ('pending', 'searching')
-                  OR (status = 'queued' AND job_id IN (
+                  OR (status IN ('queued', 'unsure') AND job_id IN (
                       SELECT id FROM jobs WHERE status = 'cancelled'
                   ))
               )""",
@@ -727,6 +730,137 @@ def _resolve_album_up_front(
     return {rows[idx][0]: result for idx, result in resolved.items()}
 
 
+def _unsure_note(near: dict) -> str:
+    """What an Unsure job says the library has, so a human can say same or not."""
+    who = " - ".join(part for part in (near.get("artist"), near.get("title")) if part)
+    album = f" ({near['album']})" if near.get("album") else ""
+    return f"Might already be in your library as {who or Path(near['path']).name}{album}"
+
+
+def _ask_the_library_first(
+    import_id: str,
+    *,
+    user_id: str | None,
+    for_playlist: bool,
+    create_playlist: bool,
+    convert_audio: bool,
+    watch_playlist_id: str | None,
+) -> None:
+    """Sort an import's tracks out before any of them is searched for (GitLab #109).
+
+    A track the library already has is skipped on the spot, not after a search,
+    a wait for a download slot and a metadata lookup to say so, and never gets a
+    Queue row at all. One the library only nearly has ("Song (Live)" for "Song")
+    becomes an Unsure job instead, holding the file it might be, and waits there
+    for somebody to say same or different. Everything else is searched as ever.
+    """
+    with db_conn() as conn:
+        rows = conn.execute(
+            """SELECT id, artist, song, acquisition_target_id FROM bulk_import_tracks
+               WHERE import_id = ? AND status = 'pending' ORDER BY line_num""",
+            (import_id,),
+        ).fetchall()
+    if not rows:
+        return
+
+    lidarr_cache: dict = {}
+
+    def ask(row):
+        _track_id, artist, song, target_id = row
+        owned = find_owned_copy(
+            artist, song, user_id, for_playlist=for_playlist, lidarr_cache=lidarr_cache
+        )
+        # "Download it" goes through the rescue machinery, which needs the
+        # track's acquisition target; a legacy row without one is just searched.
+        near = None if owned or not target_id else check_near_miss(artist, song, user_id=user_id)
+        return row, owned, near
+
+    with ThreadPoolExecutor(max_workers=min(BULK_IMPORT_LIBRARY_CHECK_WORKERS, len(rows))) as pool:
+        answers = list(pool.map(ask, rows))
+
+    owned_count = unsure_count = 0
+    to_tag = []
+    with db_conn() as conn:
+        for (track_id, artist, song, target_id), owned, near in answers:
+            if owned:
+                # Still pending, or a cancellation got there first and wins.
+                if not conn.execute(
+                    "UPDATE bulk_import_tracks SET status = 'skipped', error = ? WHERE id = ? AND status = 'pending'",
+                    (f"Already in your library: found at {owned}", track_id),
+                ).rowcount:
+                    continue
+                conn.execute(
+                    "UPDATE bulk_imports SET searched = searched + 1, skipped = skipped + 1, progress_at = datetime('now') WHERE id = ?",
+                    (import_id,),
+                )
+                owned_count += 1
+                if watch_playlist_id:
+                    real = owned if owned.is_absolute() and owned.exists() else None
+                    conn.execute(
+                        """UPDATE watched_playlist_tracks
+                           SET downloaded_at = datetime('now'), resolved_path = COALESCE(?, resolved_path)
+                           WHERE playlist_id = ? AND track_hash = ?""",
+                        (str(real) if real else None, watch_playlist_id, hash_track(artist, song)),
+                    )
+                    if real:
+                        to_tag.append((real, artist, song))
+            elif near:
+                job_id = str(uuid.uuid4())[:8]
+                if not conn.execute(
+                    "UPDATE bulk_import_tracks SET status = 'unsure', job_id = ? WHERE id = ? AND status = 'pending'",
+                    (job_id, track_id),
+                ).rowcount:
+                    continue
+                # final_path is the library's file, not this job's: it is what
+                # Play plays, so "is it the same?" can be answered by ear.
+                conn.execute(
+                    """INSERT INTO jobs
+                       (id, video_id, title, artist, status, download_type, playlist_name, source,
+                        convert_audio, user_id, acquisition_target_id, final_path, error)
+                       VALUES (?, '', ?, ?, 'unsure', 'single', ?, NULL, ?, ?, ?, ?, ?)""",
+                    (
+                        job_id, song, artist, import_id if create_playlist else None,
+                        int(convert_audio), user_id, target_id, str(near["path"]), _unsure_note(near),
+                    ),
+                )
+                conn.execute(
+                    "UPDATE bulk_imports SET searched = searched + 1, progress_at = datetime('now') WHERE id = ?",
+                    (import_id,),
+                )
+                if watch_playlist_id:
+                    conn.execute(
+                        "UPDATE watched_playlist_tracks SET job_id = ? WHERE playlist_id = ? AND track_hash = ?",
+                        (job_id, watch_playlist_id, hash_track(artist, song)),
+                    )
+                unsure_count += 1
+        conn.commit()
+
+    if owned_count or unsure_count:
+        print(
+            f"Bulk import {import_id}: {owned_count} already in the library, "
+            f"{unsure_count} unsure, {len(rows) - owned_count - unsure_count} to search"
+        )
+    for path, artist, song in to_tag:
+        _tag_track_comment(path, artist, song)
+    if watch_playlist_id and owned_count:
+        # Nothing may ever download for this playlist, so nothing else would
+        # write these tracks into its M3U.
+        with db_conn() as conn:
+            row = conn.execute(
+                """SELECT name, use_playlists_dir, sync_mode, user_id, custom_subdir
+                   FROM watched_playlists WHERE id = ? AND make_m3u = 1""",
+                (watch_playlist_id,),
+            ).fetchone()
+        if row:
+            rebuild_watched_playlist_m3u(
+                watch_playlist_id, row[0],
+                use_playlists_dir=bool(row[1]),
+                sync_mode=row[2] or "append",
+                user_id=row[3],
+                custom_subdir=row[4] or None,
+            )
+
+
 def process_bulk_import_worker(import_id: str):
     """Background worker processing up to two import tracks concurrently.
 
@@ -794,6 +928,27 @@ def process_bulk_import_worker(import_id: str):
         conn.commit()
 
     base_delay = BULK_IMPORT_SEARCH_DELAY
+
+    # Everything that is not an album asks the library about every track before
+    # it searches for any (GitLab #109). Albums compare themselves against the
+    # disk before they are queued, and a watched artist only brings new singles.
+    if (
+        not override_dir
+        and not watch_artist_id
+        and get_setting_bool("skip_dupes", True, user_id=user_id)
+    ):
+        try:
+            _ask_the_library_first(
+                import_id,
+                user_id=user_id,
+                for_playlist=bool((use_playlists_dir or custom_subdir) and playlist_name),
+                create_playlist=create_playlist,
+                convert_audio=convert_audio,
+                watch_playlist_id=watch_playlist_id,
+            )
+        except Exception as exc:
+            # Each download job still asks for itself, so this costs time, not copies.
+            print(f"Bulk import {import_id}: library check failed, searching every track: {exc}")
 
     # Albums as individual tracks: each album track asks the library first, the
     # way a single does, and one already there anywhere is skipped before it
@@ -1411,7 +1566,9 @@ def process_bulk_import_worker(import_id: str):
             )
 
         # Create playlist if requested
-        if not was_cancelled and create_playlist and final_queued > 0:
+        # Tracks the library already had belong in the playlist as much as
+        # the ones that downloaded, even when they were all it had.
+        if not was_cancelled and create_playlist and (final_queued > 0 or final_skipped > 0):
             spawn_daemon_thread(
                 create_bulk_playlist,
                 import_id,

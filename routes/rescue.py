@@ -2,20 +2,27 @@
 MusicGrabber - Rescue routes
 
 A failed job's way back: listing other candidates for the same track, trying
-the next one, queueing a chosen one, or accepting what arrived anyway.
+the next one, queueing a chosen one, or accepting what arrived anyway. Also an
+Unsure job's way forward (GitLab #109): the library's copy is the track, or it
+is not and the track is fetched the way its import would have fetched it.
 """
 
 import json
 import sqlite3
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
 from core.constants import SEARCH_SLOT_WAIT_INTERACTIVE, SEARCH_SLOT_WAIT_AUTOMATED
 from core.db import db_conn, save_search_decision
-from core.models import QueueRescueCandidateRequest
+from core.models import QueueRescueCandidateRequest, ResolveUnsureRequest
 from core.utils import hash_track, spawn_daemon_thread
 from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.m3u import create_bulk_playlist
+from downloads.naming import _display_path
+from downloads.watched import _mark_watched_track_downloaded
+from ingest.bulk_import import _get_download_pool
 from ingest.acquisition import (
     acquisition_candidate_summary, begin_acquisition_cycle, finish_acquisition_cycle,
     parse_allowed_sources, rank_automatic_candidates, stored_rescue_candidates,
@@ -28,8 +35,10 @@ import sources
 router = APIRouter()
 
 
-def _rescue_context(job_id: str, user_id: str | None, is_admin: bool) -> tuple[dict, dict]:
-    """Load an owned failed job and its durable automatic-acquisition target."""
+def _rescue_context(
+    job_id: str, user_id: str | None, is_admin: bool, status: str = "failed"
+) -> tuple[dict, dict]:
+    """Load an owned job in `status` (failed, unless Unsure) and its automatic target."""
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         _scope_frag, _scope_params = _user_scope(user_id, is_admin)
@@ -54,8 +63,12 @@ def _rescue_context(job_id: str, user_id: str | None, is_admin: bool) -> tuple[d
             status_code=400,
             detail="This was a manually pinned source; use Re-download to honour that source",
         )
-    if data.get("status") != "failed":
-        raise HTTPException(status_code=400, detail="Only failed automatic jobs can be rescued")
+    if data.get("status") != status:
+        raise HTTPException(
+            status_code=400,
+            detail="Only failed automatic jobs can be rescued"
+            if status == "failed" else f"That job is no longer {status}",
+        )
     try:
         destination = json.loads(data.get("destination_json") or "{}")
     except (TypeError, ValueError):
@@ -259,7 +272,10 @@ def _run_rescue_cycle(
     cycle: int,
     candidates: list[dict],
     automatic: bool,
+    force_download: bool = False,
 ) -> None:
+    """force_download: somebody has already said the library's copy is not this
+    track, so the download job must not find that copy and stop (GitLab #109)."""
     target_id = job["acquisition_target_id"]
     artist = job.get("target_artist") or job.get("artist") or ""
     title = job.get("target_title") or job.get("title") or ""
@@ -340,7 +356,7 @@ def _run_rescue_cycle(
         use_playlists_dir=use_playlists_dir,
         user_id=job.get("target_user_id") or job.get("user_id"),
         override_dir=destination.get("override_dir") or job.get("override_dir"),
-        skip_dupe_check=bool(destination.get("override_dir") or job.get("override_dir")),
+        skip_dupe_check=force_download or bool(destination.get("override_dir") or job.get("override_dir")),
         custom_subdir=custom_subdir,
     )
     with db_conn() as conn:
@@ -438,3 +454,159 @@ def queue_job_rescue_candidate(
         _run_rescue_cycle, job, destination, new_job_id, cycle, [candidate], False
     )
     return {"job_id": new_job_id, "status": "queued"}
+
+
+# ---------------------------------------------------------------------------
+# Unsure jobs (GitLab #109): the library has something that might be the
+# track, and an import asked a human rather than guess either way.
+# ---------------------------------------------------------------------------
+
+def _rebuild_import_playlists(job_ids: list[str]) -> None:
+    """Re-run the M3U of each finished import these jobs came from.
+
+    An import writes its playlist once, when it finishes; a question answered
+    after that would otherwise never make it in. It merges, so this is safe.
+    """
+    done = set()
+    for job_id in job_ids:
+        with db_conn() as conn:
+            row = conn.execute(
+                """SELECT bi.id, bi.playlist_name, bi.use_playlists_dir, bi.user_id
+                   FROM bulk_import_tracks t JOIN bulk_imports bi ON bi.id = t.import_id
+                   WHERE t.job_id = ? AND bi.create_playlist = 1 AND bi.status = 'completed'""",
+                (job_id,),
+            ).fetchone()
+        if row and row[0] not in done:
+            done.add(row[0])
+            create_bulk_playlist(row[0], row[1] or f"Playlist {row[0]}", bool(row[2]), row[3])
+
+
+def _keep_the_library_copy(job_id: str) -> bool:
+    """File an Unsure job the way a duplicate is filed: it was already here."""
+    with db_conn() as conn:
+        row = conn.execute(
+            "SELECT final_path FROM jobs WHERE id = ? AND status = 'unsure'", (job_id,)
+        ).fetchone()
+        if not row:
+            return False
+        path = Path(row[0]) if row[0] else None
+        error = f"Already exists: {_display_path(path) if path else 'in your library'}"
+        if not conn.execute(
+            """UPDATE jobs SET status = 'completed', error = ?, progress_stage = NULL,
+                      completed_at = datetime('now')
+               WHERE id = ? AND status = 'unsure'""",
+            (error, job_id),
+        ).rowcount:
+            return False
+        conn.execute(
+            "UPDATE bulk_import_tracks SET status = 'completed', error = ? WHERE job_id = ?",
+            (error, job_id),
+        )
+        conn.commit()
+    _mark_watched_track_downloaded(
+        job_id, resolved_path=path if path and path.exists() else None, skip_mismatch=True
+    )
+    return True
+
+
+def _claim_unsure_job(job_id: str, target_id: str) -> int | None:
+    """Turn an Unsure job into a queued one, once, and open its acquisition cycle."""
+    with db_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        # Fresh created_at: the elapsed clock should count the download, not
+        # however long the question sat there waiting for an answer.
+        if not conn.execute(
+            """UPDATE jobs SET status = 'queued', error = NULL, final_path = NULL,
+                      progress_stage = 'Finding the best copy', created_at = datetime('now'),
+                      progress_at = datetime('now')
+               WHERE id = ? AND status = 'unsure'""",
+            (job_id,),
+        ).rowcount:
+            conn.execute("ROLLBACK")
+            return None
+        cycle = begin_acquisition_cycle(target_id, conn=conn)
+        conn.execute("UPDATE jobs SET acquisition_cycle = ? WHERE id = ?", (cycle, job_id))
+        conn.execute(
+            """UPDATE bulk_import_tracks SET status = 'queued', error = NULL, acquisition_cycle = ?
+               WHERE job_id = ?""",
+            (cycle, job_id),
+        )
+        conn.commit()
+    return cycle
+
+
+def _download_it_after_all(job: dict, destination: dict, cycle: int) -> None:
+    """Search and download an Unsure track, as its import would have, minus the dupe check."""
+    job_id = job["id"]
+    try:
+        _run_rescue_cycle(job, destination, job_id, cycle, [], True, force_download=True)
+    except Exception as exc:
+        # The pool would swallow this and leave the job queued for ever.
+        print(f"Unsure job {job_id}: download failed: {exc}")
+        with db_conn() as conn:
+            conn.execute(
+                """UPDATE jobs SET status = 'failed', error = ?, progress_stage = NULL,
+                          completed_at = datetime('now')
+                   WHERE id = ? AND status IN ('queued', 'downloading')""",
+                (str(exc)[:500], job_id),
+            )
+            conn.execute(
+                "UPDATE bulk_import_tracks SET status = 'failed', error = ? WHERE job_id = ?",
+                (str(exc)[:200], job_id),
+            )
+            conn.commit()
+        finish_acquisition_cycle(job["acquisition_target_id"], "failed", str(exc))
+        return
+    with db_conn() as conn:
+        state = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if state and state[0] == "completed":
+        _rebuild_import_playlists([job_id])
+
+
+@router.post("/api/jobs/unsure/resolve")
+def resolve_unsure_jobs(body: ResolveUnsureRequest, http_request: Request):
+    """Answer Unsure jobs: is the library's copy the track or not?
+
+    same: each is filed as already in the library, and its watched or import
+    playlist picks the existing file up. different: each is searched for and
+    downloaded the way its import would have, through the shared download pool,
+    so "all of them" still takes turns. No job_ids means every Unsure job you can see.
+    """
+    user_id = http_request.state.user_id
+    is_admin = http_request.state.is_admin
+    if body.job_ids is not None and not body.job_ids:
+        return {"verdict": body.verdict, "resolved": 0}
+    scope_frag, scope_params = _user_scope(user_id, is_admin)
+    with db_conn() as conn:
+        if body.job_ids is None:
+            rows = conn.execute(
+                f"SELECT id FROM jobs WHERE status = 'unsure' AND {scope_frag} ORDER BY created_at, rowid",
+                scope_params,
+            )
+        else:
+            placeholders = ",".join("?" * len(body.job_ids))
+            rows = conn.execute(
+                f"""SELECT id FROM jobs WHERE status = 'unsure' AND id IN ({placeholders})
+                    AND {scope_frag} ORDER BY created_at, rowid""",
+                (*body.job_ids, *scope_params),
+            )
+        job_ids = [row[0] for row in rows]
+
+    if body.verdict == "same":
+        kept = [job_id for job_id in job_ids if _keep_the_library_copy(job_id)]
+        if kept:
+            spawn_daemon_thread(_rebuild_import_playlists, kept)
+        return {"verdict": "same", "resolved": len(kept)}
+
+    queued = 0
+    for job_id in job_ids:
+        try:
+            job, destination = _rescue_context(job_id, user_id, is_admin, status="unsure")
+        except HTTPException:
+            continue  # Answered by somebody else meanwhile, or a pinned source.
+        cycle = _claim_unsure_job(job_id, job["acquisition_target_id"])
+        if cycle is None:
+            continue
+        _get_download_pool().submit(_download_it_after_all, job, destination, cycle)
+        queued += 1
+    return {"verdict": "different", "resolved": queued}

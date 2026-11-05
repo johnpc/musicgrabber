@@ -98,6 +98,7 @@ Before downloading, MusicGrabber checks whether the track already exists:
 - The persistent library index, by Artist and Title tags, including featured-artist credit variants; see [Library Index and Scans](library-index.md)
 - Optional Navidrome/Subsonic lookup, if configured, and Lidarr lookups; see [Integrations](integrations.md)
 - Skips download and reports as duplicate, while still using the existing path for playlist M3U routing when possible
+- Imports and watched playlists ask all of this for every track before they search for any, so a track you have never takes a download slot. A near-miss by the same artist (the same title once brackets and " - " suffixes are ignored) is not skipped but asked about, as [Unsure](queue.md#unsure-might-already-be-in-your-library)
 - Album acquisitions, including albums discovered through Watched Artists, bypass the ordinary Singles/Navidrome/Lidarr duplicate gate and finish in their selected `Albums/Artist/Album/` folder. Album planning still leaves tracks already present in that exact album folder alone
 
 Searches also warn when a track is already known to Navidrome or Lidarr, including

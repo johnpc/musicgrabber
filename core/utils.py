@@ -207,6 +207,24 @@ def _normalise_duplicate_stem(stem: str) -> str:
     return words_only(s.lower())
 
 
+_ANY_BRACKET_RE = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+_SPACED_DASH_SUFFIX_RE = re.compile(r"\s+[-\u2013\u2014]\s+.*$")
+
+
+def bare_title_key(title: str) -> str:
+    """A title with every bracket and spaced-dash suffix gone, for near-misses.
+
+    Looser than ``_normalise_duplicate_stem`` on purpose: ``Song (Live)``,
+    ``Song - 2011 Remaster`` and ``Song (Radio Edit)`` all come out as ``song``.
+    That is far too loose to call two files the same recording, so it only ever
+    decides what to ask a human about (an Unsure job, GitLab #109), never what
+    to skip. Empty when nothing is left, which callers take as "no idea".
+    """
+    s = (title or "").replace("’", "'").replace("‘", "'").replace("`", "'")
+    s = _SPACED_DASH_SUFFIX_RE.sub("", _ANY_BRACKET_RE.sub("", s)).strip()
+    return words_only(s.lower()) if s else ""
+
+
 _FEATURED_ARTIST_SUFFIX_RE = re.compile(
     r"\s*(?:[\(\[]\s*)?\b(?:feat(?:uring)?|ft)\.?\s+.*$",
     re.IGNORECASE,
@@ -798,6 +816,32 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
         return _tagged_duplicate(artist, title, user_id=user_id)
     except Exception:
         return None
+
+
+def check_near_miss(artist: str, title: str, user_id: str | None = None) -> Optional[dict]:
+    """A library file that might be this track, when check_duplicate found none.
+
+    Same artist (any form of the credit), same title once every bracket and
+    " - " suffix is ignored: "Song (Live)" for "Song", say. Only the persistent
+    tag index is asked, and only files with Artist and Title tags can answer.
+    Returns {"path", "artist", "title", "album"} for the first safe hit, or None,
+    including whenever the index is not ready: a question nobody needed asking
+    is worse than a download that would have happened anyway.
+    """
+    from library.library_index import find_near_misses
+
+    try:
+        root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+        variants = artist_credit_lookup_variants(artist) or [artist]
+        for hit in find_near_misses(str(root), variants, title) or []:
+            if path_has_excluded_scan_dir(hit["path"], root=root):
+                continue
+            safe_hit = authoritative_audio_file(str(hit["path"]), user_id=user_id)
+            if safe_hit:
+                return {**hit, "path": safe_hit}
+    except Exception:
+        pass
+    return None
 
 
 # A placement's `.mg-*.part` scratch file lives for the length of one rename (or

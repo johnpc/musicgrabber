@@ -388,6 +388,12 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
 
         # Dropped only now: the stat check and the enrichment above need
         # final_path, acquisition_target_id and acquisition_cycle.
+        # An Unsure job's final_path is the library's copy it might be, not a
+        # file of its own; the card shows it under a name the slim poll keeps.
+        for job in jobs:
+            if job.get("status") == "unsure":
+                job["library_copy"] = job.get("final_path")
+
         if slim:
             for job in jobs:
                 for field in _SLIM_DROP_FIELDS:

@@ -63,6 +63,8 @@ REVIEWED = {
     ('routes/library.py', '_scope_frag'),
     ('routes/longform.py', 'scope_frag'),
     ('routes/rescue.py', '_scope_frag'),
+    ('routes/rescue.py', 'placeholders'),
+    ('routes/rescue.py', 'scope_frag'),
     ('routes/settings.py', 'placeholders'),
     ('routes/stats.py', 'mine'),
     ('routes/stats.py', 'mine_s'),

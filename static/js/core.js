@@ -88,6 +88,7 @@
             copyScoreRationaleStopped: function(event, args) { event.stopPropagation(); copyScoreRationale(args[0]); },
             playJobAudioStopped: function(event, args) { event.stopPropagation(); playJobAudio(args[0], this); },
             retryNextJobStopped: function(event, args) { event.stopPropagation(); retryNextJob(args[0]); },
+            resolveUnsureStopped: function(event, args) { event.stopPropagation(); resolveUnsure([args[0]], args[1]); },
             openJobRescueVersionsStopped: function(event, args) { event.stopPropagation(); openJobRescueVersions(args[0]); },
             redownloadJobStopped: function(event, args) { event.stopPropagation(); redownloadJob(args[0]); },
             saveJobToDeviceStopped: function(event, args) { event.stopPropagation(); saveJobToDevice(args[0]); },

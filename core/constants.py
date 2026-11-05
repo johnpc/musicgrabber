@@ -201,6 +201,10 @@ LIBRARY_RECONCILE_INTERVAL = int(os.getenv("LIBRARY_RECONCILE_INTERVAL", "1800")
 
 # Bulk import settings
 BULK_IMPORT_SEARCH_DELAY = 1.0           # Seconds between searches (be courteous to all sources)
+# Before an import searches anything it asks the library about every track
+# (GitLab #109). The local check is disk work and Navidrome an HTTP call each,
+# so a few at a time, as a watched playlist's refresh does.
+BULK_IMPORT_LIBRARY_CHECK_WORKERS = 6
 # An empty search is very often a wobble rather than a verdict: a second import
 # holding the per-source admission slot, a proxy having a moment, a provider
 # rate-limiting us. Give the track a few goes before writing it off, because a

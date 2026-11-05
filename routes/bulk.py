@@ -179,7 +179,8 @@ def get_bulk_import_status(import_id: str, http_request: Request):
                    SUM(CASE WHEN j.status IN ('queued', 'downloading') THEN 1 ELSE 0 END) as still_queued,
                    SUM(CASE WHEN j.status IN ('completed', 'completed_with_errors')
                              AND (j.error LIKE 'Already exists%' OR j.error LIKE 'Already exists in %')
-                            THEN 1 ELSE 0 END) as dupe_skipped
+                            THEN 1 ELSE 0 END) as dupe_skipped,
+                   SUM(CASE WHEN j.status = 'unsure' THEN 1 ELSE 0 END) as unsure
                FROM bulk_import_tracks t
                JOIN jobs j ON t.job_id = j.id
                WHERE t.import_id = ?""",
@@ -190,6 +191,7 @@ def get_bulk_import_status(import_id: str, http_request: Request):
         download_failed_count = row[1] or 0
         still_queued_count = row[2] or 0
         dupe_skipped_count = row[3] or 0
+        unsure_count = row[4] or 0
 
     total_failed = import_row["failed"] + download_failed_count
     search_done = import_row["status"] in ("completed", "cancelled", "error")
@@ -205,6 +207,9 @@ def get_bulk_import_status(import_id: str, http_request: Request):
         "failed": total_failed,
         "skipped": import_row["skipped"],
         "dupe_skipped": dupe_skipped_count,
+        # Waiting in the Queue for a human to say whether the library's copy is
+        # the track (GitLab #109). Settled as far as the import is concerned.
+        "unsure": unsure_count,
         "rate_limited": import_row["rate_limited_until"] is not None,
         "error": import_row["error"],
         # What it is busy with before any track has a job (a Usenet download of

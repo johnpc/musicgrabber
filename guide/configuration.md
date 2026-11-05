@@ -185,7 +185,7 @@ enjoy finding out why they were set that way.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SKIP_DUPES` | `true` | Skip downloads when a matching local file is already found |
+| `SKIP_DUPES` | `true` | Skip downloads when a matching local file is already found. Imports also check every track before searching, and ask about near-misses as Unsure |
 | `REDOWNLOAD_MISSING_FILES` | `true` | Re-download previously acquired watched-playlist and watched-artist tracks whose files have vanished. Watched playlists can override this individually; `false` leaves previously downloaded tracks alone and keeps manual Retry available |
 | `NAVIDROME_DUPE_CHECK` | `true` | Use Navidrome/Subsonic as part of duplicate detection when Navidrome is configured |
 | `ENABLE_TRACK_UPGRADES` | `false` | Enable scanning for library files below the configured output quality tier |

@@ -312,12 +312,23 @@ def create_bulk_playlist(
         time.sleep(check_interval)
         waited += check_interval
 
-    # Gather all successfully downloaded files
+    # Everything that downloaded, plus what the library already had: those are
+    # skipped before they ever get a job (GitLab #109). Import order, so a
+    # track rescued later still lands where it was asked for.
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.execute(
-            "SELECT artist, title FROM jobs WHERE playlist_name = ? AND status = 'completed' ORDER BY created_at",
-            (bulk_import_id,)
+            """SELECT artist, title FROM (
+                   SELECT COALESCE(t.line_num, 1000000000) AS pos, j.created_at AS at,
+                          j.artist AS artist, j.title AS title
+                   FROM jobs j LEFT JOIN bulk_import_tracks t ON t.job_id = j.id
+                   WHERE j.playlist_name = ? AND j.status = 'completed'
+                   UNION ALL
+                   SELECT t.line_num, t.created_at, t.artist, t.song
+                   FROM bulk_import_tracks t
+                   WHERE t.import_id = ? AND t.status = 'skipped'
+               ) ORDER BY pos, at""",
+            (bulk_import_id, bulk_import_id)
         )
         jobs = [dict(row) for row in cursor.fetchall()]
 
