@@ -32,12 +32,13 @@ def _quiet_flac(path: Path, seconds: float = 5.0) -> None:
     )
 
 
-def test_noop_when_setting_off(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["youtube", "monochrome"])
+def test_noop_when_setting_off(tmp_path, monkeypatch, source):
     f = tmp_path / "track.flac"
     f.write_bytes(b"not audio, must not be touched")
     monkeypatch.setattr(downloads, "get_setting_bool", lambda *a, **k: False)
     monkeypatch.setattr(downloads, "_measure_loudness", lambda *a: pytest.fail("measured despite setting off"))
-    downloads._normalise_loudness(f, "youtube")
+    downloads._normalise_loudness(f, source)
     assert f.read_bytes() == b"not audio, must not be touched"
 
 
@@ -46,7 +47,6 @@ def test_noop_for_lossless_sources(tmp_path, monkeypatch):
     f.write_bytes(b"a proper master, hands off")
     monkeypatch.setattr(downloads, "get_setting_bool", lambda *a, **k: True)
     monkeypatch.setattr(downloads, "_measure_loudness", lambda *a: pytest.fail("measured a lossless source"))
-    downloads._normalise_loudness(f, "monochrome")
     downloads._normalise_loudness(f, "soulseek")
     assert f.read_bytes() == b"a proper master, hands off"
 
@@ -60,7 +60,8 @@ def test_noop_for_unsupported_container(tmp_path, monkeypatch):
     assert f.read_bytes() == b"webm stays webm"
 
 
-def test_skips_reencode_when_already_at_target(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["youtube", "monochrome"])
+def test_skips_reencode_when_already_at_target(tmp_path, monkeypatch, source):
     f = tmp_path / "track.flac"
     f.write_bytes(b"already sitting pretty at -14")
     monkeypatch.setattr(downloads, "get_setting_bool", lambda *a, **k: True)
@@ -69,7 +70,11 @@ def test_skips_reencode_when_already_at_target(tmp_path, monkeypatch):
         lambda *a: {"input_i": str(LOUDNORM_TARGET_I), "input_tp": "-2.0",
                     "input_lra": "5.0", "input_thresh": "-25.0", "target_offset": "0.0"},
     )
-    downloads._normalise_loudness(f, "youtube")
+    measured = []
+    measure = downloads._measure_loudness
+    monkeypatch.setattr(downloads, "_measure_loudness", lambda path: (measured.append(path), measure(path))[1])
+    downloads._normalise_loudness(f, source)
+    assert measured == [f]
     assert f.read_bytes() == b"already sitting pretty at -14"
 
 

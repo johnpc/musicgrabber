@@ -213,10 +213,13 @@ enjoy finding out why they were set that way.
 | `SEARCH_ALL_DEADLINE` | `30` | Maximum collection time for one multi-source search before slow sources are left behind. Per-provider admission is bounded by `SEARCH_CONCURRENCY`, so abandoned calls cannot stack without limit |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Internal bulk/watched download-worker limit. Kept out of the normal Settings UI to discourage accidental provider hammering |
 
-Monochrome now uses Indiachrome's fixed audio-relay protocol. The former
-`MONOCHROME_WEB_URL` and `MONOCHROME_TRACKS_API_URL` environment variables are
-retired and ignored; remove them from old Compose files. A different frontend URL
-is not necessarily compatible. See [Monochrome](search-and-download.md#monochrome).
+Monochrome uses Indiachrome's fixed guest audio-relay protocol and requests
+320 kbps MP3 without an account. FLAC now requires Indiachrome sign-in, which
+MusicGrabber does not support. No account setting or environment variable is
+needed for the MP3 route. The former `MONOCHROME_WEB_URL` and
+`MONOCHROME_TRACKS_API_URL` environment variables are retired and ignored; remove
+them from old Compose files. A different frontend URL is not necessarily
+compatible. See [Monochrome](search-and-download.md#monochrome).
 
 ### YouTube and yt-dlp
 
@@ -334,4 +337,4 @@ is not necessarily compatible. See [Monochrome](search-and-download.md#monochrom
 | `TIMEOUT_ZVU4NO_DOWNLOAD` | `120` | Timeout in seconds for zvu4no direct MP3 downloads |
 | `TIMEOUT_FREEMP3CLOUD_DOWNLOAD` | `120` | Timeout in seconds for FreeMp3Cloud direct MP3 downloads |
 | `TIMEOUT_JIOSAAVN_DOWNLOAD` | `120` | Timeout in seconds for JioSaavn direct AAC downloads |
-| `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Timeout in seconds for Monochrome FLAC downloads |
+| `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Timeout in seconds for Monochrome audio downloads |

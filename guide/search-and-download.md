@@ -24,7 +24,7 @@ workspaces focused on their own jobs.
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
 | FMC | FreeMp3Cloud | MP3, with a declared bitrate where available | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
-| MONO | Monochrome (Indiachrome relay) | FLAC | Yes |
+| MONO | Monochrome (Indiachrome relay) | MP3 320 kbps | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
 | TOR | Torrents | Whole albums through qBittorrent; never in the track search | No |
@@ -60,40 +60,47 @@ cross-source fallback, subject to the job's source restrictions.
 
 ### Monochrome
 
-Monochrome uses the working [Indiachrome](https://indiachrome.pages.dev/) audio
-relay. No account, API key, token setup, or browser is required. The source still
-appears as **Monochrome** in searches and the Queue.
+Monochrome uses [Indiachrome](https://indiachrome.pages.dev/)'s fixed guest audio
+relay. No account, API key, token setup, or browser is required. Its results are
+labelled **MP3 320kbps** and downloads keep the `.mp3` extension when conversion
+is off. Indiachrome now requires sign-in for FLAC; MusicGrabber requests its
+anonymous 320 kbps MP3 rendition instead and does not support Indiachrome accounts.
 
 MusicGrabber searches Deezer for recording metadata and identifies the requested
 ISRC there. It sends that recording's title, artist, album, duration, and explicit
-flag to Indiachrome's relay, then requests a temporary FLAC stream. A small audio
-probe checks the real FLAC header and duration before the result is offered.
-Lossy responses are refused, even if the request asked for FLAC; another enabled
-source can take over through the usual cross-source fallback.
+flag to Indiachrome's relay, then requests a temporary MP3 stream. A small audio
+probe checks the real MPEG encoding, bitrate, and complete stream size before
+offering the result. Lower-bitrate audio and short previews are refused. The
+complete download is checked again for duration and a conflicting embedded ISRC,
+including when an old full-length header is attached to a short clip.
 
-The relay does **not** expose the ISRC of its matched audio. Matching therefore
-relies on those recording details and the audio length, rather than an exact
-upstream ISRC confirmation. Downloads are checked again before tagging; a conflicting
-embedded ISRC is rejected when the file contains one. These checks cannot prove
-that two same-length masters are identical. Deezer metadata is needed for both
-search legs; the plain search can rescue a weak structured query, but cannot
-rescue a complete Deezer outage. A relay outage can still leave results marked
-unverified until download time.
+The relay does **not** expose the ISRC of its matched audio. Matching relies on
+recording details and audio length rather than exact upstream ISRC confirmation.
+These checks cannot prove that two same-length masters are identical. Deezer
+metadata is needed for both search legs; plain search can rescue a weak structured
+query, but cannot rescue a complete Deezer outage. A relay outage can still leave
+results marked unverified until download time.
 
-The source offers FLAC without promising a particular bit depth or sample rate;
-the downloaded file's actual quality is measured by the normal audio checks.
+JioSaavn ranks above an equivalent Monochrome result. Automatic downloads still
+prefer genuine lossless audio first; both Monochrome's MP3 and JioSaavn's 320 kbps
+AAC belong to the lossy 320 tier. Pinned Monochrome album and ISRC matches compete
+with normal search results instead of bypassing JioSaavn. An explicit preferred
+source still breaks ties within a quality tier. A Monochrome pin remains available
+if other searches find nothing.
+
 Resolved stream URLs are remembered for five minutes, held only in memory, and
 resolved again as needed. The health check pulls the first megabyte of actual
-FLAC audio, so a working resolver with broken audio is parked too.
+MP3 audio and checks the full stream's advertised size against the expected
+duration, so a working resolver with broken or shortened audio is parked too.
+**Test Downloads** under Settings, Connections, Monochrome searches, resolves,
+downloads, and verifies a complete track, then deletes its temporary file.
 
-This is a fixed integration with Indiachrome's current relay protocol. Different
-Monochrome frontends can use entirely different playback methods, so there is no
-custom URL field. The former `MONOCHROME_WEB_URL` and
-`MONOCHROME_TRACKS_API_URL` overrides are retired and ignored. If the service
+This integration uses Indiachrome's current public frontend relay routes.
+Different Monochrome frontends can use entirely different playback methods, so
+there is no custom URL field. The former `MONOCHROME_WEB_URL` and
+`MONOCHROME_TRACKS_API_URL` overrides are retired and ignored. If the protocol
 changes again, MusicGrabber needs an integration update, not another change of
-address and a hopeful cup of tea. **Test Downloads** under Settings, Connections,
-Monochrome searches, resolves, downloads, and verifies a complete track, then
-deletes its temporary file.
+address and a hopeful cup of tea.
 
 You can turn it off in Settings, Search Sources, or use:
 

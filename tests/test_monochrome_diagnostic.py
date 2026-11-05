@@ -1,7 +1,7 @@
 """Tests for the Settings "Test Downloads" Monochrome diagnostic.
 
 The diagnostic is the thing users will lean on when Monochrome sulks, so it had
-better be honest about which leg broke, and it had better not leave temp FLACs
+better be honest about which leg broke, and it had better not leave temp MP3s
 scattered around the container when it does.
 """
 
@@ -20,8 +20,8 @@ TEST_RESULT = {
     "title": "Creep",
     "channel": "Radiohead",
     "source": "monochrome",
-    "source_url": "monochrome://12345?isrc=GBAYE9200070&quality=LOSSLESS&src=tidal",
-    "quality": "LOSSLESS",
+    "source_url": "monochrome://12345?isrc=GBAYE9200070&quality=MP3+320kbps&src=tidal",
+    "quality": "MP3 320kbps",
 }
 
 
@@ -55,9 +55,9 @@ def happy_monochrome(monkeypatch, tmp_path):
         monochrome,
         "_resolve_monochrome_stream_url",
         lambda url, artist_hint="", title_hint="", trace=None, **kw: (
-            trace.append({"leg": "Indiachrome relay", "ok": True, "detail": "FLAC"})
+            trace.append({"leg": "Indiachrome relay", "ok": True, "detail": "MP3 320kbps"})
             if trace is not None else None
-        ) or "https://cdn.example/track.flac",
+        ) or "https://cdn.example/track.mp3",
     )
 
     def fake_download(source_url, output_path, artist_hint="", title_hint=""):
@@ -65,7 +65,7 @@ def happy_monochrome(monkeypatch, tmp_path):
 
     monkeypatch.setattr(monochrome, "download_monochrome_track", fake_download)
     monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda p: (True, "", 238.0))
-    monkeypatch.setattr(downloads, "probe_audio_quality", lambda p, source_info=None: ("FLAC 44.1kHz 16bit", 0))
+    monkeypatch.setattr(downloads, "probe_audio_quality", lambda p, source_info=None: ("MP3 320kbps", 320))
     return monochrome
 
 
@@ -140,6 +140,20 @@ def test_diagnostic_explains_the_fixed_protocol_when_relay_is_down(happy_monochr
     assert "MONOCHROME_TRACKS_API_URL" not in report["hint"]
 
 
+def test_diagnostic_explains_a_broken_guest_stream(happy_monochrome, monkeypatch):
+    monkeypatch.setattr(
+        "toolkit.monochrome_tracks.health",
+        lambda: (False, "Indiachrome relay audio failed: RecordingMismatch"),
+    )
+    def broken_audio(*args, **kwargs):
+        raise RuntimeError("No complete MP3 available")
+    monkeypatch.setattr(happy_monochrome, "_resolve_monochrome_stream_url", broken_audio)
+
+    report = happy_monochrome.run_download_diagnostic(_verify)
+    assert report["success"] is False
+    assert "full-length MP3 320kbps" in report["hint"]
+
+
 def test_a_network_timeout_is_blamed_on_the_network(happy_monochrome, monkeypatch):
     """DNS failure and a slow upstream both mention timeouts; order matters."""
     def resolve_no_network(url, artist_hint="", title_hint="", trace=None, **kw):
@@ -188,7 +202,7 @@ def test_diagnostic_fails_cleanly_when_search_finds_nothing(happy_monochrome, mo
 
 
 def test_diagnostic_refuses_to_run_twice_at_once(happy_monochrome, monkeypatch):
-    """Second caller gets told to wait rather than pulling a second FLAC."""
+    """Second caller gets told to wait rather than pulling a second MP3."""
     happy_monochrome._diagnostic_lock.acquire()
     try:
         report = happy_monochrome.run_download_diagnostic(_verify)

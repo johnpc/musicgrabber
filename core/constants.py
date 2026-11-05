@@ -164,8 +164,8 @@ TIMEOUT_JIOSAAVN_SEARCH = 15     # JioSaavn api.php search
 TIMEOUT_JIOSAAVN_DOWNLOAD = int(os.getenv("TIMEOUT_JIOSAAVN_DOWNLOAD", "120"))  # JioSaavn direct AAC stream
 TIMEOUT_SOUNDCLOUD_SEARCH = 15   # SoundCloud api-v2 search, and each page fetched hunting its client_id
 TIMEOUT_MONOCHROME_SEARCH = 15   # Indiachrome relay matching and stream resolution
-TIMEOUT_MONOCHROME_DOWNLOAD = int(os.getenv("TIMEOUT_MONOCHROME_DOWNLOAD", "300"))  # Monochrome FLAC download (FLACs are big)
-# The health probe pulls this much FLAC and wants it inside the deadline. A
+TIMEOUT_MONOCHROME_DOWNLOAD = int(os.getenv("TIMEOUT_MONOCHROME_DOWNLOAD", "300"))  # Monochrome audio download
+# The health probe pulls this much audio and wants it inside the deadline. A
 # search answering proves nothing about audio: on 2026-10-04 searches were fine
 # while every download crawled at 12 KB/s and was cut off at 38 seconds.
 MONOCHROME_STREAM_PROBE_BYTES = 1024 * 1024
@@ -504,7 +504,7 @@ DEFAULT_CONVERT_AUDIO = os.getenv(
 
 # Indiachrome's relay has its own protocol. Other frontends need not use it,
 # so this integration is deliberately fixed rather than a configurable URL.
-MONOCHROME_RELAY_API_URL = "https://audio-relay.geekedapi.workers.dev"
+MONOCHROME_RELAY_API_URL = "https://indiachrome.pages.dev"
 MONOCHROME_STREAM_CACHE_TTL = 5 * 60
 MONOCHROME_STREAM_CACHE_SIZE = 256
 # The Settings "Test Monochrome" diagnostic downloads this for real, then throws

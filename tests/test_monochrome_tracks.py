@@ -1,5 +1,6 @@
-"""Indiachrome's fixed relay: identity metadata, real FLAC, bounded probes."""
+"""Indiachrome's guest relay: identity metadata, full MP3s, bounded probes."""
 
+from io import BytesIO
 from types import SimpleNamespace
 
 import httpx
@@ -15,13 +16,16 @@ TRACK = {
 }
 
 
-def flac(duration=238.64, size=65536):
-    """A real STREAMINFO header; no decoder is asked to play the filler."""
-    rate = 44100
-    packed = (rate << 44) | (1 << 41) | (15 << 36) | int(duration * rate)
-    block = b"\x10\x00\x10\x00" + b"\x00" * 6 + packed.to_bytes(8, "big") + b"\x00" * 16
-    header = b"fLaC\x80\x00\x00\x22" + block
-    return header + b"\x00" * max(0, size - len(header))
+def mp3(duration=238.64, size=65536, bitrate=320):
+    """Real MPEG frame and Info headers; no decoder is asked to play the filler."""
+    index = {320: 14, 128: 9}[bitrate]
+    frame_size = 144000 * bitrate // 44100
+    frame = b"\xff\xfb" + bytes([index << 4, 0]) + b"\x00" * (frame_size - 4)
+    first = bytearray(frame)
+    first[36:52] = (b"Info" + (3).to_bytes(4, "big")
+                    + int(duration * 44100 / 1152).to_bytes(4, "big")
+                    + int(duration * bitrate * 125).to_bytes(4, "big"))
+    return (bytes(first) + frame * (size // frame_size + 1))[:size]
 
 
 @pytest.fixture(autouse=True)
@@ -36,10 +40,18 @@ def isolate(monkeypatch, request):
 
 
 class Stream:
-    def __init__(self, data=None, *, broken=None, status=206, chunks=None):
-        self.chunks = chunks if chunks is not None else [flac() if data is None else data]
+    def __init__(self, data=None, *, broken=None, status=206, chunks=None, total=None):
+        self.chunks = chunks if chunks is not None else [mp3() if data is None else data]
         self.broken = broken
         self.status = status
+        self.status_code = status
+        if total is None:
+            try:
+                info = tracks.MP3(BytesIO(b"".join(self.chunks))).info
+                total = round(info.length * info.bitrate / 8)
+            except Exception:
+                total = 9545600
+        self.headers = {"content-range": f"bytes 0-65535/{total}"}
 
     def __enter__(self):
         return self
@@ -58,7 +70,7 @@ class Stream:
 
 def relay(monkeypatch, *, match=None, resolutions=None, stream=None):
     calls = []
-    resolutions = resolutions or {"primary": {"url": "/s/audio", "format": "flac"}}
+    resolutions = resolutions or {"primary": {"url": "/s/audio", "format": "mp3"}}
 
     def request(method, url, **kwargs):
         calls.append((method, url, kwargs))
@@ -85,7 +97,7 @@ def test_isrc_metadata_drives_full_recording_match(monkeypatch):
         "title": "Creep", "artist": "Radiohead", "album": "Pablo Honey",
         "duration": 238, "explicit": True,
     }
-    assert calls[1][2]["params"] == {"id": "primary", "q": "flac"}
+    assert calls[1][2]["params"] == {"id": "primary", "q": "320"}
     assert calls[0][2]["headers"]["X-Relay-Client"] == "relay/2"
 
 
@@ -115,8 +127,8 @@ def test_empty_match_is_a_clean_miss(monkeypatch):
     assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
 
 
-@pytest.mark.parametrize("format", ["mp3", "aac", "ogg", "", None])
-def test_lossy_fallback_is_refused(monkeypatch, format):
+@pytest.mark.parametrize("format", ["flac", "aac", "ogg", "", None])
+def test_unexpected_formats_are_refused(monkeypatch, format):
     relay(monkeypatch, resolutions={"primary": {"url": "/s/audio", "format": format}})
     assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
 
@@ -126,28 +138,29 @@ def test_lossy_fallback_is_refused(monkeypatch, format):
     "/s/audio?token=secret", "/s/audio#fragment", "/anything", None,
 ])
 def test_unexpected_stream_url_is_refused(monkeypatch, url):
-    relay(monkeypatch, resolutions={"primary": {"url": url, "format": "flac"}})
+    relay(monkeypatch, resolutions={"primary": {"url": url, "format": "mp3"}})
     assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
 
 
-@pytest.mark.parametrize("data", [b"not FLAC" * 10000, flac(30), flac(200)])
+@pytest.mark.parametrize("data", [b"not MP3" * 10000, mp3(30), mp3(200), mp3(bitrate=128)],
+                         ids=["invalid", "preview", "wrong-length", "lower-bitrate"])
 def test_format_lies_and_wrong_recording_lengths_are_refused(monkeypatch, data):
     relay(monkeypatch, stream=Stream(data))
     assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
 
 
-def test_fallback_match_is_tried_when_primary_is_lossy(monkeypatch):
+def test_fallback_match_is_tried_when_primary_has_an_unexpected_format(monkeypatch):
     calls = relay(monkeypatch, match={"id": "primary", "fallbackId": "secondary"}, resolutions={
-        "primary": {"url": "/s/low", "format": "mp3"},
-        "secondary": {"url": "/s/lossless", "format": "flac"},
+        "primary": {"url": "/s/low", "format": "aac"},
+        "secondary": {"url": "/s/good", "format": "mp3"},
     })
-    assert tracks.resolve_stream_url(ISRC, "Radiohead", "Creep") == "https://relay.test/s/lossless"
+    assert tracks.resolve_stream_url(ISRC, "Radiohead", "Creep") == "https://relay.test/s/good"
     assert len(calls) == 3
 
 
 def test_inaccessible_primary_does_not_hide_a_working_fallback(monkeypatch):
     relay(monkeypatch, match={"id": "primary", "fallbackId": "secondary"}, resolutions={
-        "primary": 403, "secondary": {"url": "/s/good", "format": "flac"},
+        "primary": 403, "secondary": {"url": "/s/good", "format": "mp3"},
     })
     assert tracks.resolve_stream_url(ISRC, "Radiohead", "Creep") == "https://relay.test/s/good"
 
@@ -168,6 +181,23 @@ def test_outage_is_not_mistaken_for_an_absent_recording(monkeypatch):
     relay(monkeypatch, resolutions={"primary": 503})
     with pytest.raises(httpx.HTTPStatusError):
         tracks.find_track(ISRC, "Radiohead", "Creep")
+
+
+def test_refused_guest_request_is_not_treated_as_a_missing_track(monkeypatch):
+    calls = relay(monkeypatch, match={"id": "primary", "fallbackId": "secondary"},
+                  resolutions={"primary": 401, "secondary": 401})
+    with pytest.raises(httpx.HTTPStatusError):
+        tracks.find_track(ISRC, "Radiohead", "Creep")
+    assert len(calls) == 3
+    assert not tracks._streams
+
+
+def test_health_rejects_an_unauthorised_guest_request(monkeypatch):
+    relay(monkeypatch, resolutions={"primary": 401})
+    ok, detail = tracks.health()
+    assert not ok
+    assert "HTTPStatusError" in detail
+    assert "secret" not in detail
 
 
 def test_short_lived_cache_avoids_repeated_resolution(monkeypatch):
@@ -194,19 +224,29 @@ def test_cache_is_bounded(monkeypatch):
 
 
 def test_audio_probe_checks_header_split_across_chunks(monkeypatch):
-    relay(monkeypatch, stream=Stream(chunks=[flac()[:5], flac()[5:]]))
+    relay(monkeypatch, stream=Stream(chunks=[mp3()[:5], mp3()[5:]]))
     assert tracks.find_track(ISRC, "Radiohead", "Creep")
 
 
 def test_health_checks_a_megabyte_of_audio(monkeypatch):
-    relay(monkeypatch, stream=Stream(flac(size=1024 * 1024)))
+    relay(monkeypatch, stream=Stream(mp3(size=1024 * 1024)))
     ok, detail = tracks.health()
     assert ok
     assert "1024 KB" in detail
 
 
+def test_health_rejects_a_cached_stream_replaced_by_a_thirty_second_clip(monkeypatch):
+    relay(monkeypatch)
+    assert tracks.find_track(ISRC, "Radiohead", "Creep")
+    monkeypatch.setattr(tracks.httpx, "stream", lambda *a, **kw: Stream(mp3(30, 1024 * 1024)))
+
+    ok, detail = tracks.health()
+    assert not ok
+    assert "RecordingMismatch" in detail
+
+
 def test_health_fails_when_audio_breaks_off(monkeypatch):
-    relay(monkeypatch, stream=Stream(flac(size=65536)))
+    relay(monkeypatch, stream=Stream(mp3(size=65536)))
     ok, _detail = tracks.health()
     assert not ok
 
@@ -232,18 +272,24 @@ def test_health_hides_opaque_tokens_on_failure(monkeypatch):
 def test_complete_download_rejects_a_conflicting_embedded_isrc(monkeypatch, tmp_path):
     relay(monkeypatch)
     url = tracks.resolve_stream_url(ISRC, "Radiohead", "Creep")
-    monkeypatch.setattr(tracks, "FLAC", lambda _: SimpleNamespace(
-        info=SimpleNamespace(length=238.64), tags={"isrc": ["GBZZZ9900001"]}))
+    monkeypatch.setattr(tracks, "MP3", lambda _: SimpleNamespace(
+        info=SimpleNamespace(length=238.64), tags={"TSRC": ["GBZZZ9900001"]}))
+    monkeypatch.setattr(tracks, "_check_mp3", lambda *a: None)
+    target = tmp_path / "audio.mp3"
+    target.write_bytes(b"audio")
     with pytest.raises(tracks.RecordingMismatch, match="different ISRC"):
-        tracks.validate_download(tmp_path / "audio.flac", tracks.stream_recording(url))
+        tracks.validate_download(target, tracks.stream_recording(url))
 
 
 def test_complete_download_accepts_matching_isrc(monkeypatch, tmp_path):
     relay(monkeypatch)
     url = tracks.resolve_stream_url(ISRC, "Radiohead", "Creep")
-    monkeypatch.setattr(tracks, "FLAC", lambda _: SimpleNamespace(
-        info=SimpleNamespace(length=238.64), tags={"isrc": [ISRC.lower()]}))
-    tracks.validate_download(tmp_path / "audio.flac", tracks.stream_recording(url))
+    monkeypatch.setattr(tracks, "MP3", lambda _: SimpleNamespace(
+        info=SimpleNamespace(length=238.64), tags={"TSRC": [ISRC.lower()]}))
+    monkeypatch.setattr(tracks, "_check_mp3", lambda *a: None)
+    target = tmp_path / "audio.mp3"
+    target.write_bytes(b"audio")
+    tracks.validate_download(target, tracks.stream_recording(url))
 
 
 def test_search_without_inline_isrc_fetches_detail(monkeypatch):
@@ -256,17 +302,18 @@ def test_search_without_inline_isrc_fetches_detail(monkeypatch):
 
 
 @pytest.mark.slow
-def test_indiachrome_downloads_a_complete_real_flac(tmp_path):
+def test_indiachrome_downloads_a_complete_real_mp3(tmp_path):
     """Use the real adapter, outside the library, and decode the whole file."""
     import subprocess
     from sources import monochrome
-    target = tmp_path / "indiachrome.flac"
+    target = tmp_path / "indiachrome.mp3"
     monochrome.download_monochrome_track(
         f"monochrome://138547415?isrc={ISRC}&quality=LOSSLESS", target,
         artist_hint="Radiohead", title_hint="Creep",
     )
-    audio = tracks.FLAC(target)
+    audio = tracks.MP3(target)
     assert 236 <= audio.info.length <= 241
+    assert audio.info.bitrate >= 300000
     assert target.stat().st_size > 1024 * 1024
     decoded = subprocess.run(["ffmpeg", "-v", "error", "-i", str(target), "-f", "null", "-"],
                              capture_output=True, timeout=60)
@@ -287,6 +334,23 @@ def test_download_validation_survives_cache_eviction(monkeypatch, tmp_path):
     expected = tracks.stream_recording(url)
     with tracks._cache_lock:
         tracks._streams.clear()
-    monkeypatch.setattr(tracks, "FLAC", lambda _: SimpleNamespace(
-        info=SimpleNamespace(length=238.64), tags={"isrc": [ISRC]}))
-    tracks.validate_download(tmp_path / "audio.flac", expected)
+    monkeypatch.setattr(tracks, "MP3", lambda _: SimpleNamespace(
+        info=SimpleNamespace(length=238.64), tags={"TSRC": [ISRC]}))
+    monkeypatch.setattr(tracks, "_check_mp3", lambda *a: None)
+    target = tmp_path / "audio.mp3"
+    target.write_bytes(b"audio")
+    tracks.validate_download(target, expected)
+
+
+def test_complete_download_rejects_a_preview_with_a_full_length_info_header(tmp_path):
+    target = tmp_path / "preview.mp3"
+    target.write_bytes(mp3(size=30 * 40000))
+    with pytest.raises(tracks.RecordingMismatch, match="duration"):
+        tracks.validate_download(target, {"isrc": ISRC, "duration": 238000})
+
+
+def test_partial_audio_without_a_total_size_is_refused(monkeypatch):
+    stream = Stream()
+    stream.headers = {"content-length": "65536"}
+    relay(monkeypatch, stream=stream)
+    assert tracks.find_track(ISRC, "Radiohead", "Creep") is None

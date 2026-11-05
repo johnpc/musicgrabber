@@ -3,8 +3,8 @@
 Deezer identifies the requested ISRC. The relay matches its title, artist,
 album, duration, and explicit flag, then issues a temporary stream URL. Unlike
 the retired tracks API, it does not expose the matched recording's ISRC, so
-we also check the real FLAC header and duration before offering the result.
-Lossy fallbacks are refused, even when the request asked for FLAC.
+we also check the real MP3 header, bitrate, and duration before offering the
+result. Anonymous playback uses the relay's 320 kbps MP3 rendition.
 """
 
 from collections import OrderedDict
@@ -16,7 +16,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from mutagen.flac import FLAC, StreamInfo
+from mutagen.mp3 import MP3, BitrateMode
 
 from core.constants import (
     MONOCHROME_RELAY_API_URL,
@@ -81,11 +81,22 @@ def _check_duration(actual: float, expected: float) -> None:
     # Deezer rounds to whole seconds. More slack than this invites radio edits
     # and thirty-second tasters to impersonate the album recording.
     if expected <= 0 or actual <= 0 or abs(actual - expected) > max(2, expected * 0.01):
-        raise RecordingMismatch(f"FLAC duration {actual:.1f}s does not match {expected:.1f}s")
+        raise RecordingMismatch(f"Audio duration {actual:.1f}s does not match {expected:.1f}s")
+
+
+def _check_mp3(audio: MP3, size: int, duration: float) -> None:
+    """Check the actual encoding and size, including misleading full-length headers."""
+    info = audio.info
+    if (info.sketchy or info.layer != 3 or info.bitrate < 300000
+            or info.bitrate_mode not in (BitrateMode.CBR, BitrateMode.UNKNOWN)):
+        raise RecordingMismatch("Relay stream is not a constant-bitrate 320 kbps MP3")
+    # A stale Xing/Info header can still claim the original duration after a
+    # server has shortened the body to a preview. Check the bytes as well.
+    _check_duration((size - info.frame_offset) * 8 / info.bitrate, duration)
 
 
 def _probe(url: str, duration: float, required: int = 65536) -> tuple[int, float]:
-    """Read bounded audio, validating STREAMINFO before trusting a format label."""
+    """Read bounded MP3 audio and check its encoding and complete stream size."""
     started = time.monotonic()
     received = 0
     prefix = b""
@@ -94,20 +105,25 @@ def _probe(url: str, duration: float, required: int = 65536) -> tuple[int, float
         timeout=TIMEOUT_MONOCHROME_STREAM_PROBE, follow_redirects=True,
     ) as response:
         response.raise_for_status()
+        content_range = re.fullmatch(r"bytes 0-\d+/(\d+)", response.headers.get("content-range", ""))
+        size = (int(content_range[1]) if content_range else
+                int(response.headers.get("content-length", "0")) if response.status_code == 200 else 0)
         for chunk in response.iter_bytes(chunk_size=65536):
             received += len(chunk)
-            if len(prefix) < 42:
-                prefix = (prefix + chunk)[:42]
-                if len(prefix) == 42:
-                    if prefix[:4] != b"fLaC" or prefix[4] & 127 or prefix[5:8] != b"\x00\x00\x22":
-                        raise RecordingMismatch("Relay stream is not a FLAC")
-                    _check_duration(StreamInfo(BytesIO(prefix[8:42])).length, duration)
+            if len(prefix) < 65536:
+                prefix = (prefix + chunk)[:65536]
             if time.monotonic() - started > TIMEOUT_MONOCHROME_STREAM_PROBE:
                 raise TimeoutError(f"Monochrome audio too slow: {received // 1024} KB received")
             if received >= required:
                 break
     if received < required:
         raise RecordingMismatch(f"Monochrome audio broke off after {received // 1024} KB")
+    try:
+        _check_mp3(MP3(BytesIO(prefix)), size, duration)
+    except RecordingMismatch:
+        raise
+    except Exception as exc:
+        raise RecordingMismatch("Relay stream is not a usable MP3") from exc
     return received, time.monotonic() - started
 
 
@@ -122,7 +138,7 @@ def _normalise(track: dict, url: str) -> dict:
 
 
 def _resolve_track(track: dict) -> dict | None:
-    """Ask for FLAC only, trying the relay's secondary match when necessary."""
+    """Request anonymous 320 kbps MP3, trying the secondary match when necessary."""
     artist = (track.get("artist") or {}).get("name") or ""
     duration = track.get("duration") or 0
     if not (track.get("title") and artist and duration > 0):
@@ -140,8 +156,8 @@ def _resolve_track(track: dict) -> dict | None:
         if not _TOKEN_RE.fullmatch(token):
             continue
         try:
-            resolved = _request("GET", "/resolve", params={"id": token, "q": "flac"})
-            if str(resolved.get("format") or "").lower() != "flac":
+            resolved = _request("GET", "/resolve", params={"id": token, "q": "320"})
+            if str(resolved.get("format") or "").lower() != "mp3":
                 continue
             url = _stream_url(resolved.get("url"))
             if not url:
@@ -162,7 +178,7 @@ def _resolve_track(track: dict) -> dict | None:
 
 
 def find_track(isrc: str, artist: str, title: str) -> dict | None:
-    """Identify an ISRC, then prove that the relay serves a matching FLAC."""
+    """Identify an ISRC, then prove that the relay serves a matching 320 kbps MP3."""
     isrc = (isrc or "").strip().upper()
     if not (_ISRC_RE.fullmatch(isrc) and title):
         return None
@@ -227,11 +243,12 @@ def stream_recording(stream_url: str) -> dict:
 
 def validate_download(path: Path, expected: dict) -> None:
     """Recheck the complete file before the pipeline can retag it as requested."""
-    audio = FLAC(path)
+    audio = MP3(path)
+    _check_mp3(audio, path.stat().st_size, expected["duration"] / 1000)
     _check_duration(audio.info.length, expected["duration"] / 1000)
-    embedded = (audio.tags or {}).get("isrc") or []
+    embedded = (audio.tags or {}).get("TSRC") or []
     if embedded and expected["isrc"] not in [value.strip().upper() for value in embedded]:
-        raise RecordingMismatch("Downloaded FLAC carries a different ISRC")
+        raise RecordingMismatch("Downloaded MP3 carries a different ISRC")
 
 
 def fetch_release_info(release_id: str) -> dict:
@@ -248,14 +265,14 @@ def fetch_release_info(release_id: str) -> dict:
 
 
 def health() -> tuple[bool, str]:
-    """Prove the current resolver and the first megabyte of actual FLAC audio."""
+    """Prove the current resolver and the first megabyte of actual MP3 audio."""
     try:
         track = find_track("GBAYE9200070", "Radiohead", "Creep")
         if not track:
-            return False, "Indiachrome relay has no matching FLAC for the probe track"
+            return False, "Indiachrome relay has no matching 320 kbps MP3 for the probe track"
         received, elapsed = _probe(track["_stream_url"], track["duration"] / 1000,
                                    MONOCHROME_STREAM_PROBE_BYTES)
     except Exception as exc:
         # Never include a temporary stream token in logs or the source-health API.
         return False, f"Indiachrome relay audio failed: {type(exc).__name__}"
-    return True, f"Indiachrome relay answering, first {received // 1024} KB of FLAC in {elapsed:.1f}s"
+    return True, f"Indiachrome relay answering, first {received // 1024} KB of MP3 320kbps in {elapsed:.1f}s"

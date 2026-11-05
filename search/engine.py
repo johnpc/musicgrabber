@@ -177,7 +177,7 @@ def _mb_album_lookup(query: str) -> dict | None:
 #   Soulseek     "FLAC", "FLAC 24bit/96kHz", "MP3 320", "AAC 256", "WAV", ...
 #   FreeMp3Cloud "320kbps" or "128kbps"
 #   JioSaavn     "AAC 320kbps" or "AAC 160kbps"
-#   Monochrome   "LOSSLESS"                             (a tier, not kbps)
+#   Monochrome   "MP3 320kbps"
 #   zvu4no       "MP3"                                  (format only, no bitrate)
 #   YouTube      nothing at all
 #   SoundCloud   nothing at all
@@ -203,7 +203,7 @@ def quality_tier_of_result(result: dict) -> int:
     if any(word in lowered for word in _LOSSLESS_QUALITY_WORDS):
         return TIER_LOSSLESS
 
-    # Monochrome's "HIGH" is Tidal's lossy tier: 320 kbps AAC in practice.
+    # Older results can carry the streaming service's "HIGH" tier (320 kbps).
     if lowered == "high":
         return TIER_LOSSY_320
 

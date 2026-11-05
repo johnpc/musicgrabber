@@ -18,7 +18,7 @@ If you find it useful, consider buying me a coffee: https://ko-fi.com/geekphreek
 
 It started as the "I want one song, not a commitment" tool: Lidarr's great for albums, but grabbing a single track you heard on the radio shouldn't require navigating menus or pulling an artist's entire discography. Search, tap, done; that's still the heart of it.
 
-It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking ten playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches proper lossless Monochrome and Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
+It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking ten playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches Monochrome and lossless Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
 
 ## How it works
 
@@ -52,7 +52,7 @@ attempt, source and decision written down, in case you ever want to know why.
 ## What it does
 
 **Find it**
-- **Seven sources at once:** YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, lossless Monochrome, and optional Soulseek, with results streaming in as each one answers
+- **Seven sources at once:** YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome (320 kbps MP3), and optional Soulseek, with results streaming in as each one answers
 - **The right song first:** covers, tributes, namesakes and stray remixes rank below the real recording, however lossless they are
 - **Optional protected SoundCloud downloads:** supply your own private `.wvd` file in the data mount; [setup and limits](guide/integrations.md#soundcloud-protected-downloads)
 - **Previews** on hover or tap, before anything downloads

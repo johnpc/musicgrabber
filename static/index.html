@@ -960,7 +960,7 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
-                            <label class="source-toggle-item" title="Search Monochrome for lossless FLAC via its tracks API.">
+                            <label class="source-toggle-item" title="Search Monochrome for full-length 320 kbps MP3 through Indiachrome.">
                                 <span class="source-toggle-text">Monochrome <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Monochrome help"></i></span>
                                 <div class="toggle-switch">
                                     <input type="checkbox" id="settingSourceMonochrome">
@@ -1174,7 +1174,7 @@
                             <input type="checkbox" id="settingNormaliseLossyAudio">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">Evens out the wild volume differences between YouTube (and other lossy web source) downloads by normalising them to a streaming-standard -14 LUFS as they arrive. Pure gain adjustment, no compression or pumping. Lossless sources (Monochrome, Soulseek) are never touched.</span>
+                        <span class="settings-hint settings-hint-full">Evens out the wild volume differences between YouTube (and other lossy web source) downloads by normalising them to a streaming-standard -14 LUFS as they arrive. Pure gain adjustment, no compression or pumping. Lossless sources, including Soulseek FLAC, are never touched.</span>
                     </label>
                     <label class="settings-label settings-label-wrap">
                         <span>Write ReplayGain Tags</span>
@@ -1622,7 +1622,7 @@
             <div class="settings-section admin-only">
                 <h3 class="settings-section-title">Monochrome</h3>
                 <div class="settings-warning">
-                    Enable Monochrome under Downloads, Search Sources, to get lossless audio. No account or API key is required. MusicGrabber uses Indiachrome's audio relay and accepts FLAC only; lossy fallbacks are refused.
+                    Enable Monochrome under Downloads, Search Sources, for 320 kbps MP3. No account or API key is required. MusicGrabber checks the audio's bitrate and full duration. Equivalent JioSaavn results rank higher.
                 </div>
                 <div class="settings-form">
                     <button type="button" class="btn test-btn" id="testMonochromeBtn">Test Downloads</button>

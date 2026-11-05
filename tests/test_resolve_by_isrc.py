@@ -50,10 +50,10 @@ def _tracks_item(title="Creep", artists=("Radiohead",), track_id="15404968174210
 
 
 # ---------------------------------------------------------------------------
-# 1. Valid ISRC, stocked -> an identity-pinned LOSSLESS result
+# 1. Valid ISRC, stocked -> an identity-pinned MP3 result
 # ---------------------------------------------------------------------------
 
-def test_stocked_isrc_returns_pinned_lossless_result():
+def test_stocked_isrc_returns_pinned_mp3_result():
     monochrome = _import_monochrome_or_skip()
 
     with patch.object(monochrome, "_tracks_isrc_lookup",
@@ -61,8 +61,8 @@ def test_stocked_isrc_returns_pinned_lossless_result():
         result = monochrome.resolve_by_isrc(_VALID_ISRC, "Radiohead", "Creep")
 
     assert result is not None
-    # The relay must serve real FLAC before this result is labelled lossless.
-    assert result["quality"] == "LOSSLESS"
+    # The guest rendition is labelled at its real, lossy quality.
+    assert result["quality"] == "MP3 320kbps"
     assert result["source"] == "monochrome"
     assert result["source_url"].startswith("monochrome://154049681742106624?")
     assert _VALID_ISRC in result["source_url"]
@@ -70,8 +70,8 @@ def test_stocked_isrc_returns_pinned_lossless_result():
     assert "via=isrc-direct" in result["score_breakdown"]
     assert result["duration"] == "3:59"
     assert result["thumbnail"] == "https://tracks.test/proxy/mi/cover.jpg"
-    # Direct identity-pinned pick: flat 1000 plus the lossless bonus.
-    assert result["relevance_score"] == 1000 + monochrome._QUALITY_BONUS["LOSSLESS"]
+    # Its identity does not give a lossy candidate an unbeatable score.
+    assert 0 < result["relevance_score"] < 1000
     mock_lookup.assert_called_once_with(_VALID_ISRC, "Radiohead", "Creep")
 
 

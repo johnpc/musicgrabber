@@ -165,6 +165,33 @@ def _job_rows():
         return conn.execute("SELECT source, title, artist FROM jobs").fetchall()
 
 
+@pytest.mark.parametrize("has_jiosaavn", [True, False])
+@pytest.mark.parametrize("pinned_by", ["album", "isrc"])
+def test_monochrome_mp3_pins_compete_with_jiosaavn(nothing_else_has_it, tmp_path, monkeypatch,
+                                                  has_jiosaavn, pinned_by):
+    _import(tmp_path, ["Drive"], override_dir=str(tmp_path), album_release_mbid="mbid-1")
+    with db.db_conn() as conn:
+        track_id = conn.execute("SELECT id FROM bulk_import_tracks").fetchone()[0]
+        conn.execute("UPDATE bulk_import_tracks SET isrc='GBAYE9200070'")
+        conn.commit()
+    mono = {"source": "monochrome", "video_id": "mono_drive", "title": "Drive", "channel": "R.E.M.",
+            "source_url": "monochrome://1?isrc=GBAYE9200070", "quality": "MP3 320kbps", "relevance_score": 100}
+    js = {**mono, "source": "jiosaavn", "video_id": "js_drive", "quality": "AAC 320kbps", "relevance_score": 170,
+          "source_url": "https://aac.saavncdn.com/drive.mp4"}
+    monkeypatch.setattr(bulk_import, "_resolve_album_up_front",
+                        lambda *a, **kw: {track_id: mono} if pinned_by == "album" else {})
+    monkeypatch.setattr(bulk_import.sources, "resolve_isrc", lambda *a, **kw: mono)
+    monkeypatch.setattr(bulk_import, "search_all_cached", lambda *a, **kw: ([js] if has_jiosaavn else [], {}))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert [tuple(row) for row in _job_rows()] == [
+        ("jiosaavn" if has_jiosaavn else "monochrome", "Drive", "R.E.M.")]
+    (name, args, _kwargs), = nothing_else_has_it.submitted
+    assert name == "process_acquisition_cycle"
+    assert args[1]["source"] == ("jiosaavn" if has_jiosaavn else "monochrome")
+
+
 def test_a_track_no_search_finds_is_fetched_from_a_usenet_single(nothing_else_has_it, tmp_path, monkeypatch):
     _import(tmp_path, ["Radio Free Europe"])
     release = {"title": "R.E.M.-Radio_Free_Europe-CDS-FLAC-1981-X"}

@@ -630,9 +630,9 @@ def _resolve_album_up_front(
     Soulseek folder that answers in seconds is not kept waiting behind a swarm.
     The first complete, lossless answer wins outright: one Usenet release, or
     one Soulseek peer's FLAC folder, the whole album as one rip. Otherwise
-    lossless beats lossy and more tracks beat fewer, so Monochrome's pins
-    (lossless, perhaps partial) come before a complete MP3 320 folder, which is
-    only taken when nothing lossless matched at all. A Soulseek folder is whole
+    lossless beats lossy and more tracks beat fewer. Monochrome's MP3 pins
+    compete with other lossy answers, and its tracks then compete with normal
+    search results. A Soulseek folder is whole
     or one track short, never a sampler, so an album never ends up half one
     peer's rip and half another's.
 
@@ -1164,13 +1164,19 @@ def process_bulk_import_worker(import_id: str):
 
                 # Layer 1: ISRC-first. If the Albums tab handed us an ISRC for this
                 # track, ask the sources that can pin a recording by ISRC
-                # (Monochrome) for that exact studio recording. A hit pins one
-                # recording, so a live take cannot sneak through; we then bypass
-                # the free-text search and its filters entirely. A miss (or no ISRC)
+                # for that recording. A source can opt to rank its lossy pins
+                # alongside normal search results, so an exact metadata match
+                # does not let an MP3 bypass a better source. A miss (or no ISRC)
                 # leaves best_match None and the normal free-text leg runs below.
                 isrc = (track.get("isrc") or "").strip()
                 if not best_match and isrc:
                     best_match = sources.resolve_isrc(isrc, artist, song, preferred_sources_list)
+
+                pinned_candidate = None
+                picked_source = sources.get((best_match or {}).get("source"))
+                if (best_match and picked_source and picked_source.rank_picks_with_search
+                        and quality_tier_of_result(best_match) != TIER_LOSSLESS):
+                    pinned_candidate, best_match = best_match, None
 
                 if best_match:
                     # Precise pick: the decision log only needs the query for context.
@@ -1193,7 +1199,7 @@ def process_bulk_import_worker(import_id: str):
                             status_out=search_status,
                             return_all_source_results=True,
                         )
-                        if search_results or attempt >= BULK_IMPORT_SEARCH_ATTEMPTS:
+                        if search_results or pinned_candidate or attempt >= BULK_IMPORT_SEARCH_ATTEMPTS:
                             break
                         pause = min(
                             BULK_IMPORT_SEARCH_RETRY_DELAY * (2 ** (attempt - 1)),
@@ -1205,6 +1211,13 @@ def process_bulk_import_worker(import_id: str):
                             f"retrying in {pause:.0f}s"
                         )
                         time.sleep(pause)
+
+                    if pinned_candidate and not any(
+                        row.get("video_id") == pinned_candidate.get("video_id")
+                        and row.get("source") == pinned_candidate.get("source")
+                        for row in search_results
+                    ):
+                        search_results.append(pinned_candidate)
 
                     # Automatic acquisition is quality-led. Identity is gated
                     # first; only then do lossless candidates lead progressively

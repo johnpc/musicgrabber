@@ -110,6 +110,9 @@ class Source:
     # the tracks it can pin. artist is the album's own; various and other_titles
     # as for fetch_album below.
     resolve_album: Callable | None = None
+    # Its pinned picks should compete with normal search results rather than
+    # bypass them (a pinned MP3 need not be the best available source).
+    rank_picks_with_search: bool = False
     # (artist, album_title, titles, *, lengths, alone, various, other_titles, progress, atmos)
     # -> {index: result}, like resolve_album, but it downloads a whole release
     # before it can answer (Prowlarr), so it is asked first and may take minutes. artist is the

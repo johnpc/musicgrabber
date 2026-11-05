@@ -248,17 +248,17 @@ def test_tracks_api_transport_failure_does_not_lose_the_track():
                     _blues_and_hope(), lookup=(None, True))
 
     assert len(resolved) == 1
-    assert resolved[0]["quality"] == "LOSSLESS"
+    assert resolved[0]["quality"] == "MP3 320kbps"
     assert any("unverified" in note for note in resolved[0]["score_breakdown"])
 
 
-def test_a_confirmed_track_is_lossless_and_not_marked_unverified():
+def test_a_confirmed_track_is_mp3_and_not_marked_unverified():
     monochrome = _import_monochrome_or_skip()
 
     resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."],
                     _blues_and_hope(), lookup=({"trackId": "1", "isrc": "QMDA62229989"}, False))
 
-    assert resolved[0]["quality"] == "LOSSLESS"
+    assert resolved[0]["quality"] == "MP3 320kbps"
     assert not any("unverified" in note for note in resolved[0]["score_breakdown"])
 
 
@@ -272,13 +272,13 @@ def test_lookup_asks_by_the_albums_own_spelling():
     lookup.assert_called_once_with("QMDA62229989", "RAYE", "Fin.")
 
 
-def test_album_picks_outrank_anything_a_free_text_search_can_score():
-    """Identity-pinned, exactly like resolve_by_isrc, so it must sit on top."""
+def test_album_picks_use_competitive_scores_for_their_lossy_quality():
+    """A pinned MP3 still competes with other sources."""
     monochrome = _import_monochrome_or_skip()
 
     resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."], _blues_and_hope())
 
-    assert resolved[0]["relevance_score"] > 1000
+    assert 0 < resolved[0]["relevance_score"] < 1000
     assert resolved[0]["source"] == "monochrome"
 
 

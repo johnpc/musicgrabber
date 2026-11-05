@@ -9,9 +9,9 @@ The resolution ladder, in order of preference:
   Download: Indiachrome relay -> Deezer ISRC rescue -> fail honestly
 
 Deezer:      a lookup, not a source; see deezer.py (ISRCs arrive inline, free of charge)
-Relay:       see monochrome_tracks.py (ISRC metadata, matching, and FLAC validation)
+Relay:       see monochrome_tracks.py (ISRC metadata, matching, and MP3 validation)
 
-source_url format: monochrome://track_id?isrc=ISRC&quality=LOSSLESS&src=deezer
+source_url format: monochrome://track_id?isrc=ISRC&quality=MP3+320kbps&src=deezer
 The download keys off the ISRC alone; the netloc and `src` (deezer/tracks, or
 tidal/qbdlx on jobs from older releases) only record where a result came from.
 """
@@ -31,7 +31,7 @@ import httpx
 
 from toolkit import deezer
 from core.constants import (
-    SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSLESS, TIER_LOSSY_320,
+    SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD,
 )
 from toolkit.matching import compute_match_confidence, fold_script, words_only
@@ -48,15 +48,9 @@ _ISRC_RE = re.compile(r"^[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}$")
 def _isrc_valid(isrc: str) -> bool:
     return bool(_ISRC_RE.fullmatch((isrc or "").strip()))
 
-# Score bonuses per quality tier. Kept near Soulseek's stack so Monochrome can
-# compete on overall ranking, but the HIRES-over-LOSSLESS delta is deliberately
-# small (15). Anything more lets piano covers and tribute bands ride the HIRES
-# bonus straight over the legitimate studio master.
-_QUALITY_BONUS = {
-    "HI_RES_LOSSLESS": 175,
-    "LOSSLESS":        160,
-    "HIGH":             30,
-}
+# Guest audio is MP3 320, below JioSaavn's label-release and quality bonus (+100).
+_QUALITY = "MP3 320kbps"
+_QUALITY_BONUS = {_QUALITY: 30}
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -67,10 +61,10 @@ def monochrome_enabled() -> bool:
 
 
 def download_leg_healthy() -> tuple[bool, str]:
-    """Health check for the source layer: can Monochrome actually stream a FLAC?
+    """Health check for the source layer: can Monochrome stream a full MP3?
 
     Resolve a known recording through the relay, then fetch the first megabyte
-    of the FLAC it serves. A resolver answering alone is not enough.
+    of the MP3 it serves. A resolver answering alone is not enough.
     """
     from toolkit.monochrome_tracks import health as tracks_health
     return tracks_health()
@@ -149,7 +143,7 @@ def _album_edition_penalty(album_title: str, query: str) -> tuple[int, str | Non
 
 
 def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None, bool]:
-    """Ask Indiachrome for a FLAC matching this recording’s metadata.
+    """Ask Indiachrome for a 320 kbps MP3 matching this recording's metadata.
 
     Returns (track, transport_failure). A clean "not stocked" is (None, False);
     (None, True) means the API could not be asked, so absence proves nothing.
@@ -248,16 +242,18 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
         # Clean miss or relay unavailable; let the caller fall back.
         return None
 
-    # The relay must provide real FLAC; lossy fallbacks are refused.
-    quality = "LOSSLESS"
+    quality = _QUALITY
     # Prefer the catalogue's own metadata; fall back to the caller's hints when a
     # field is missing (the download keys off the ISRC, so this is cosmetic).
     fields = _tracks_result_fields(track)
 
     bonus = _QUALITY_BONUS[quality]
-    # Flat high score: this is a direct, identity-pinned pick, not a contender in
-    # a ranked free-text list, so it sits above anything the search legs produce.
-    relevance_score = 1000 + bonus
+    # A pinned MP3 still competes with other sources at its actual quality.
+    relevance_score, _ = score_search_result_with_breakdown(
+        f"{fields['artist'] or artist} - {fields['title'] or title}", fields["artist"] or artist,
+        f"{artist} - {title}", duration_seconds=fields["duration"] or None, view_count=None,
+    )
+    relevance_score += bonus
     score_breakdown = ["via=isrc-direct", f"source_quality=+{bonus}"]
 
     from toolkit.monochrome_tracks import track_id
@@ -436,7 +432,7 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
         if not track and not transport_failure:
             continue  # The relay answered and does not stock it; let the per-track search try.
         breakdown = [f"via=deezer-album:{album.get('id')}"]
-        quality = "LOSSLESS"
+        quality = _QUALITY
         if not track:
             # Same bargain the search leg strikes: unverifiable is not the same
             # as absent, and the relay may be back by download time.
@@ -444,6 +440,12 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
 
         bonus = _QUALITY_BONUS[quality]
         breakdown.append(f"source_quality=+{bonus}")
+        track_artist = ((detail_body or {}).get("artist") or {}).get("name") or artist
+        track_title = (dz.get("title") or titles[idx]).strip()
+        score, _ = score_search_result_with_breakdown(
+            f"{track_artist} - {track_title}", track_artist, f"{track_artist} - {track_title}",
+            duration_seconds=dz.get("duration") or None, view_count=None,
+        )
         resolved[idx] = _build_monochrome_result(
             track_id=dz.get("id", ""),
             isrc=isrc,
@@ -451,13 +453,11 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
             src="deezer",
             # Prefer the album's own spelling of the title and artist; it is the
             # pressing we are actually downloading from.
-            title=(dz.get("title") or titles[idx]).strip(),
-            artist=((detail_body or {}).get("artist") or {}).get("name") or artist,
+            title=track_title,
+            artist=track_artist,
             duration=dz.get("duration") or 0,
             cover=cover,
-            # Identity-pinned, exactly like resolve_by_isrc, so it sits above
-            # anything a ranked free-text search could produce.
-            relevance_score=1000 + bonus,
+            relevance_score=score + bonus,
             score_breakdown=breakdown,
         )
 
@@ -549,8 +549,7 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
         if not track and not transport_failure:
             # The relay answered and does not stock this ISRC: not downloadable.
             continue
-        # Only FLAC answers pass the relay check, so that is the label.
-        quality_str = "LOSSLESS"
+        quality_str = _QUALITY
         if not track:
             # Could not ask, which is not the same as absent. Label it honestly
             # rather than dropping it; the download will find out.
@@ -651,7 +650,7 @@ def _tracks_search_leg(query: str, limit: int) -> list[dict]:
             duration_seconds=fields["duration"] or None,
             view_count=None,
         )
-        bonus = _QUALITY_BONUS["LOSSLESS"]
+        bonus = _QUALITY_BONUS[_QUALITY]
         relevance_score += bonus
         score_breakdown.append(f"source_quality=+{bonus}")
         score_breakdown.append("via=relay-checked-deezer")
@@ -659,7 +658,7 @@ def _tracks_search_leg(query: str, limit: int) -> list[dict]:
         results.append(_build_monochrome_result(
             track_id=tid,
             isrc=isrc,
-            quality="LOSSLESS",
+            quality=_QUALITY,
             src="tracks",
             title=fields["title"],
             artist=fields["artist"],
@@ -735,7 +734,7 @@ def search_monochrome(query: str, limit: int) -> list[dict]:
 def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
                                    title_hint: str = "", *,
                                    trace: list | None = None) -> str:
-    """Resolve a Monochrome result to a direct FLAC URL.
+    """Resolve a Monochrome result to a direct MP3 URL.
 
     Indiachrome's audio relay does the work; if it has nothing under the ISRC
     we were handed, a Deezer ISRC rescue gives it a second go with the right one.
@@ -783,9 +782,9 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
             return ""
         if url:
             print(f"Monochrome: served ISRC {isrc} via the relay")
-            _note(leg, True, f"FLAC matched using metadata for ISRC {isrc}")
+            _note(leg, True, f"MP3 320kbps matched using metadata for ISRC {isrc}")
         else:
-            _note(leg, False, f"no matching FLAC for ISRC {isrc}")
+            _note(leg, False, f"no matching MP3 320kbps for ISRC {isrc}")
         return url
 
     cdn_url = _resolve_via_tracks_api()
@@ -856,11 +855,11 @@ def download_monochrome_track(source_url: str, output_path: Path,
 
 def get_monochrome_preview_url(source_url: str, artist_hint: str = "",
                                title_hint: str = "") -> str:
-    """Return a playable FLAC URL through the same ladder used by downloads."""
+    """Return a playable MP3 URL through the same ladder used by downloads."""
     # Keep the old direct-ISRC call shape working for internal callers and
     # upgrades created before previews started passing complete result URLs.
     if "://" not in (source_url or ""):
-        source_url = f"monochrome://preview?{urlencode({'isrc': source_url, 'quality': 'LOSSLESS'})}"
+        source_url = f"monochrome://preview?{urlencode({'isrc': source_url, 'quality': _QUALITY})}"
     return _resolve_monochrome_stream_url(
         source_url,
         artist_hint=(artist_hint or "").strip()[:300],
@@ -872,7 +871,7 @@ def get_monochrome_preview_url(source_url: str, artist_hint: str = "",
 # Settings diagnostic: does Monochrome actually download, right here, right now?
 # =============================================================================
 
-# One diagnostic at a time. It pulls a whole FLAC; a settings page with an
+# One diagnostic at a time. It pulls a whole track; a settings page with an
 # itchy trigger finger should not get to do that four times over.
 _diagnostic_lock = threading.Lock()
 
@@ -886,7 +885,7 @@ _DIAGNOSTIC_HINTS = [
      "The container cannot reach the outside world properly. Check DNS, egress and, if the "
      "container is behind a VPN, that the VPN is actually up."),
     (("relay audio reachable",),
-     "Indiachrome's audio relay is not serving a usable FLAC. This integration uses a fixed "
+     "Indiachrome's audio relay is not serving a usable full-length MP3 320kbps. This integration uses a fixed "
      "protocol; changing a frontend URL cannot repair it. Try again later or update MusicGrabber "
      "if a newer version supports the changed service."),
     (("timed out", "timeout"),
@@ -904,7 +903,7 @@ def _diagnostic_hint(failure_text: str) -> str:
 
 
 def run_download_diagnostic(verify_audio, query: str = "") -> dict:
-    """Prove (or disprove) that Monochrome can put a real FLAC on disk.
+    """Prove (or disprove) that Monochrome can put a complete MP3 on disk.
 
     Walks the whole path an ordinary download takes: relay reachability,
     search, the full stream-resolution ladder, a genuine download to a temp
@@ -1007,7 +1006,7 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
 
         # ---- 5. Actually download it --------------------------------------
         temp_dir = Path(tempfile.mkdtemp(prefix="mg-monochrome-test-"))
-        target = temp_dir / "monochrome-test.flac"
+        target = temp_dir / "monochrome-test.mp3"
         download_started = time.monotonic()
         try:
             download_monochrome_track(
@@ -1062,10 +1061,9 @@ def _download(source_url: str, output_path: Path, artist: str = "", title: str =
 
 
 def _estimate_tier(result: dict) -> tuple[int, bool]:
-    """The relay check validates the FLAC header before claiming lossless."""
-    if "LOSSLESS" in (result.get("quality") or "").upper():  # HI_RES_LOSSLESS or LOSSLESS
-        return TIER_LOSSLESS, True
-    return TIER_LOSSY_320, True  # HIGH
+    """Guest streams are MP3 320, including handles saved under old quality labels."""
+    verified = "unverified (relay unavailable)" not in (result.get("score_breakdown") or [])
+    return TIER_LOSSY_320, verified
 
 
 SOURCE = Source(
@@ -1085,7 +1083,9 @@ SOURCE = Source(
     isrc_of=_isrc_of,
     resolve_isrc=resolve_by_isrc,
     resolve_album=resolve_album_tracks,
+    rank_picks_with_search=True,
     diagnostic=run_download_diagnostic,
-    download_ext=".flac",
+    download_ext=".mp3",
+    normalise_loudness=True,
     unknown_quality_rank=40,
 )

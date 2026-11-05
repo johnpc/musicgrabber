@@ -114,13 +114,19 @@ unavailable; the downloaded file can be played from the library.
 ### Monochrome downloads always failing
 
 Run **Test Downloads** under Settings, Connections, Monochrome. It searches,
-downloads and probes a real track, so it proves the whole route rather than just
-the search. MusicGrabber now uses Indiachrome’s fixed relay protocol. If the relay
-changes or goes down, try again later or update MusicGrabber; changing a frontend
-URL cannot repair a different playback protocol. The old URL overrides are ignored; see
+downloads, and probes a complete track. MusicGrabber requests Indiachrome's
+anonymous 320 kbps MP3 stream; its FLAC route now requires sign-in. If an older
+build reports **Indiachrome requires sign-in for lossless audio**, update to a
+build with the guest MP3 integration. Signing in on the website does not sign
+the container in, and no login is needed for the MP3 route.
+
+A 30-second preview is refused even if it has a full-length MP3 header. Both
+health checks and complete downloads compare the stream's size with the expected
+duration, and downloads also check the parsed duration. If the relay changes or
+goes down, try again later or update MusicGrabber; changing a frontend URL cannot
+repair a different playback protocol. The old URL overrides are ignored; see
 [Monochrome](search-and-download.md#monochrome). With cross-source fallback on
-(`SOURCE_OFFLINE_FALLBACK`, the default), other enabled sources pick up the slack in
-the meantime.
+(`SOURCE_OFFLINE_FALLBACK`, the default), other enabled sources pick up the slack.
 
 ### The wrong version arrived (a remix, a live take, and so on)
 

@@ -94,8 +94,8 @@ complete folder beats one a track short of the same quality. MusicGrabber then p
 in this order:
 
 1. A complete lossless Soulseek folder, for the whole album.
-2. Otherwise, whichever lossless answer holds the most tracks: Monochrome's matches to the release, or a lossless folder one track short.
-3. If nothing lossless matched (Monochrome switched off, or not stocking it), an MP3 320 Soulseek folder.
+2. Otherwise, whichever lossless answer holds the most tracks, such as a lossless folder one track short.
+3. If nothing lossless matched, whichever lossy answer holds the most tracks: an MP3 320 Soulseek folder or Monochrome's release matches. Monochrome supplies MP3 320 rather than FLAC. Its pinned tracks compete with ordinary per-track search, so equivalent JioSaavn results take priority; the pins remain available as fallbacks.
 4. Anything still unmatched, the missing track from a short folder included, is searched track by track, as before.
 
 Each track remains its own Queue job, so retry, Choose version and repair work as

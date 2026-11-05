@@ -17,7 +17,7 @@ or MP3. Opus, MP3, and the bitrate-limited AAC-in-M4A choices are lossy; when on
 selected the Settings screen warns that converting a lossless source will
 permanently discard quality. FLAC and true ALAC preserve genuinely lossless input,
 but converting YouTube, SoundCloud, MP3, AAC, or Opus audio to a lossless container
-cannot restore information that has already gone missing. Monochrome and Soulseek
+cannot restore information that has already gone missing. Soulseek, Usenet, and torrents
 may provide native lossless files; MusicGrabber records the known source and stored
 formats separately so the distinction survives the trip into your library.
 
@@ -48,7 +48,7 @@ What each source supplies:
 
 | Source | Quality |
 |--------|---------|
-| Monochrome | FLAC through Indiachrome’s relay; lossy fallbacks refused, actual bit depth and sample rate measured after download |
+| Monochrome | 320 kbps MP3 through Indiachrome’s guest relay; encoding, bitrate, and full duration checked |
 | YouTube, SoundCloud | Lossy web audio; converting it to FLAC cannot restore anything |
 | JioSaavn | Usually 320 kbps AAC, sometimes 160, saved as `.m4a` |
 | zvu4no, FreeMp3Cloud | MP3; quality depends on the file |

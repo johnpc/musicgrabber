@@ -152,7 +152,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert len(results) == 1
     r = results[0]
     assert r["source"] == "monochrome"
-    assert r["quality"] == "LOSSLESS"          # only verified FLAC is offered
+    assert r["quality"] == "MP3 320kbps"          # verified guest MP3 is offered
     assert r["channel"] == "Daft Punk"         # the lead artist; features are in the title
     assert r["title"].startswith("Get Lucky")
     assert r["duration"] == "6:09"
@@ -240,6 +240,39 @@ def test_isrc_valid():
     assert not monochrome._isrc_valid("GB28K110003X") # designation must be digits
 
 
+def test_jiosaavn_ranks_above_equivalent_monochrome_mp3_picks(monkeypatch):
+    from sources import monochrome, jiosaavn
+    from ingest.acquisition import rank_automatic_candidates
+    from search.engine import quality_tier_of_result
+    from core.constants import TIER_LOSSY_320
+
+    item = _make_deezer_item(isrc="GBAYE9200070", artist="Radiohead", title="Creep", duration=238,
+                             rank=1000000)
+    track = _make_tracks_item(isrc="GBAYE9200070", title="Creep", artists=("Radiohead",))
+    track["duration"] = 238000
+    monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
+    monkeypatch.setattr(monochrome.deezer, "search_tracks", lambda *a: [item])
+    monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda *a: (track, False))
+    monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda *a: [track])
+    monkeypatch.setattr(jiosaavn, "_api", lambda *a, **kw: {"results": [{
+        "id": "creep", "title": "Creep", "more_info": {
+            "duration": "238", "artistMap": {"primary_artists": [{"name": "Radiohead"}]},
+        },
+    }]})
+    monkeypatch.setattr(jiosaavn, "_stream_url", lambda *a: ("https://aac.saavncdn.com/creep.mp4", 320))
+    js, = jiosaavn.search_jiosaavn("Radiohead - Creep", 1)
+    mono_picks = [monochrome._deezer_search_leg("Radiohead - Creep", 1)[0],
+                  monochrome._tracks_search_leg("Radiohead - Creep", 1)[0],
+                  monochrome.resolve_by_isrc("GBAYE9200070", "Radiohead", "Creep")]
+
+    for mono in mono_picks:
+        assert mono["relevance_score"] < js["relevance_score"]
+        assert quality_tier_of_result(mono) == TIER_LOSSY_320
+        ranked, rejected = rank_automatic_candidates([mono, js], "Radiohead", "Creep")
+        assert not rejected
+        assert ranked[0]["source"] == "jiosaavn"
+
+
 def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
     from sources import monochrome
     monkeypatch.setattr(monochrome.deezer, "search_tracks",
@@ -260,7 +293,7 @@ def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
     results = monochrome._deezer_search_leg("david guetta titanium", 5)
 
     assert len(results) == 2  # the clean miss was dropped
-    assert {r["quality"] for r in results} == {"LOSSLESS"}
+    assert {r["quality"] for r in results} == {"MP3 320kbps"}
     assert all("src=deezer" in r["source_url"] for r in results)
     assert all(r["source"] == "monochrome" for r in results)
     assert all(any("via=deezer-isrc" in b for b in r["score_breakdown"]) for r in results)
@@ -278,7 +311,7 @@ def test_deezer_search_leg_keeps_unverified_when_the_tracks_api_is_down(monkeypa
     results = monochrome._deezer_search_leg("david guetta titanium", 5)
 
     assert len(results) == 1
-    assert results[0]["quality"] == "LOSSLESS"
+    assert results[0]["quality"] == "MP3 320kbps"
     assert any("unverified" in b for b in results[0]["score_breakdown"])
 
 
