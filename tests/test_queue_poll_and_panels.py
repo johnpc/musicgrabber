@@ -5,9 +5,11 @@ with a deliberately tiny fake DOM, so no browser, container, or library is
 needed. They prove the logic; they cannot prove it looks right.
 """
 
+import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +17,8 @@ from types import SimpleNamespace
 import pytest
 
 from app_source import app_js
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_JS = app_js()
