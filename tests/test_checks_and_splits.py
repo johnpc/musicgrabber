@@ -214,7 +214,7 @@ def split_env(monkeypatch, tmp_path):
     monkeypatch.setattr(staging, "set_file_permissions", lambda *_a, **_k: None)
     monkeypatch.setattr(ls.library_index, "index_file", lambda path: indexed.append(str(path)) or True)
     monkeypatch.setattr(staging, "_make_staging_dir", fake_staging)
-    monkeypatch.setattr("downloads.checks._validate_audio_integrity", lambda p: (True, "", 60.0))
+    monkeypatch.setattr("downloads.checks._validate_audio_integrity", lambda p, **_: (True, "", 60.0))
     monkeypatch.setattr("downloads.audio.probe_audio_quality", lambda *a, **k: ("FLAC", None))
     monkeypatch.setattr("downloads.ytdlp_command._extract_source_format_from_info", lambda info: ("opus", 128))
     for name in ("trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan"):

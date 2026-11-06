@@ -105,7 +105,9 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 _maybe_mark_source_unhealthy(source_label, dl_exc)
                 print(download_failed_reason)
                 break
-            valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(source_path)
+            valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(
+                source_path, mb_title=job.mb_title,
+            )
             if valid_audio:
                 break
             source_path.unlink(missing_ok=True)

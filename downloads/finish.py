@@ -42,8 +42,8 @@ from downloads.checks import (
     _reject_if_unwanted_version,
 )
 from downloads.jobs import (
-    _default_metadata_source, _get_album_track_tag_context, _get_job_album_context,
-    _local_final_path, _update_job,
+    _bulk_album_context, _default_metadata_source, _get_album_track_tag_context,
+    _get_job_album_context, _local_final_path, _update_job,
 )
 from downloads.m3u import _append_to_physical_m3u, _refresh_album_m3u_if_present
 from downloads.media_servers import (
@@ -91,6 +91,8 @@ class TrackJob:
 
     `album` is the album-routing context stored on the job (forced album, artist,
     title, year, disc and track positions); empty for an ordinary single.
+    `mb_title` is the track's title on its MusicBrainz release, known before any
+    bytes arrive only for an album track (see _mb_track_title); None otherwise.
     `reports_progress` is False for the YouTube playlist worker, whose one job row
     stands for a whole playlist and must not wear each track's artist and title.
     """
@@ -108,6 +110,7 @@ class TrackJob:
     track_total: int | None = None
     art_bytes: bytes | None = None
     art_mime: str | None = None
+    mb_title: str | None = None
     # Where the track will live and what it will be called, settled by
     # _destination (or by the playlist worker) before the download starts.
     dest_dir: Path | None = None
@@ -153,6 +156,24 @@ def _album_art_from_sidecar(override_dir: str | None) -> tuple[bytes | None, str
     return None, None
 
 
+def _mb_track_title(job_id: str, album: dict) -> str | None:
+    """The track's title on its MusicBrainz release, or None if the job has none.
+
+    Only an album track knows it this early: the context names the release, and
+    the title is the one on its tracklist. A rescued album track's own row names
+    the release but not the title, which only the import row it now serves
+    still carries. A single meets MusicBrainz in _finish_track, too late here.
+    """
+    if not album.get("release_mbid"):
+        return None
+    if album.get("track_title"):
+        return album["track_title"]
+    try:
+        return _bulk_album_context(job_id).get("track_title")
+    except Exception:
+        return None
+
+
 def _load_track_job(
     job_id: str, *,
     user_id: str | None = None,
@@ -182,6 +203,7 @@ def _load_track_job(
         skip_dupe_check=skip_dupe_check, album=album,
         track_number=track_number, track_total=track_total,
         art_bytes=art_bytes, art_mime=art_mime,
+        mb_title=_mb_track_title(job_id, album),
     )
 
 
@@ -421,7 +443,7 @@ def _finish_track(
     job.stage("Converting audio")
     served = audio_file
     # Validated before it replaces the original, so a bad encode keeps the source.
-    audio_file = _enforce_target_format(audio_file, job.convert_audio, user_id=user_id)
+    audio_file = _enforce_target_format(audio_file, job.convert_audio, user_id=user_id, mb_title=job.mb_title)
     if audio_file != served:
         duration_secs = _probe_duration_secs(audio_file) or duration_secs
 

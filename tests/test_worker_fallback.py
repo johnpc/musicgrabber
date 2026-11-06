@@ -42,6 +42,7 @@ class Env:
         self.finish_error = None
         self.download_returncode = 0
         self.offline_fallback = True
+        self.validated_with = []  # the keyword arguments of each integrity check
 
 
 @pytest.fixture
@@ -64,7 +65,8 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(downloads, "get_setting_bool",
                         lambda key, default=False, user_id=None: e.offline_fallback if key == "source_offline_fallback" else default)
 
-    def validate(path):
+    def validate(path, **kwargs):
+        e.validated_with.append(kwargs)
         return (True, "", 200.0) if e.integrity_ok else (False, "truncated stream", 0.0)
     monkeypatch.setattr(downloads, "_validate_audio_integrity", validate)
 
@@ -284,6 +286,37 @@ def test_the_direct_worker_uses_the_shared_helper_and_repoints_the_card(env):
     assert args == ("job-1", "js_1", False)
     assert kwargs["user_id"] == "u1"
     assert kwargs["fallback_exclude_sources"] == {"zvu4no", "monochrome"}
+
+
+# ---------------------------------------------------------------------------
+# The integrity check hears the album track's MusicBrainz title (#11)
+# ---------------------------------------------------------------------------
+
+SILENT_ON_PURPOSE = "Pig / [silence] / [unknown]"
+
+
+def test_the_ytdlp_worker_hands_the_integrity_check_the_musicbrainz_title(env, monkeypatch):
+    monkeypatch.setattr(worker_ytdlp, "_load_track_job",
+                        lambda job_id, **kw: TrackJob(job_id=job_id, mb_title=SILENT_ON_PURPOSE, **kw))
+    _run(env)
+    assert env.validated_with == [{"mb_title": SILENT_ON_PURPOSE}]
+
+
+def test_the_direct_worker_hands_the_integrity_check_the_musicbrainz_title(env):
+    def download(url, path):
+        path.write_bytes(b"audio")
+
+    job = TrackJob(job_id="job-1", convert_audio=False, mb_title=SILENT_ON_PURPOSE)
+    worker_direct._process_direct_mp3_download(
+        "job-1", "test://audio", "Coal Chamber", "Pig", convert_audio=False,
+        source_label="monochrome", video_id="mono_1", download_fn=download, job=job,
+    )
+    assert env.validated_with == [{"mb_title": SILENT_ON_PURPOSE}]
+
+
+def test_a_single_has_no_musicbrainz_title_to_hand_over(env):
+    _run(env)
+    assert env.validated_with == [{"mb_title": None}]
 
 
 # ---------------------------------------------------------------------------

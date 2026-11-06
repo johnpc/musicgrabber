@@ -50,11 +50,14 @@ def _find_downloaded_audio_or_raise(artist_dir: Path, sanitized_title: str) -> P
     )
 
 
-def _validate_audio_integrity(file_path: Path) -> tuple[bool, str, float]:
+def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> tuple[bool, str, float]:
     """Validate that a downloaded audio file is decodable and non-empty.
 
     Uses ffprobe to ensure at least one audio stream exists, duration is > 0,
     and the start offset is not suspiciously large (preview segment indicator).
+    *mb_title* is the track's title on its MusicBrainz release, when the job
+    knows it; a title that lists a deliberate silence excuses the mid-track
+    silence check, and nothing else.
 
     Returns (ok, reason, actual_duration_secs). Duration is 0.0 on failure.
     """
@@ -122,9 +125,12 @@ def _validate_audio_integrity(file_path: Path) -> tuple[bool, str, float]:
     # Someone uploads a track the right length, pads a chunk of it with silence in the
     # middle, and monetises the confused views. We only scan the first 60% of the track
     # so legitimate hidden/secret tracks on album closers don't get caught.
-    silence_reason = _check_mid_track_silence(file_path, duration)
-    if silence_reason:
-        return False, silence_reason, duration
+    if _silence_on_the_tracklist(mb_title):
+        print(f"Silence check stood down for {file_path.name}: MusicBrainz lists '{mb_title}'")
+    else:
+        silence_reason = _check_mid_track_silence(file_path, duration)
+        if silence_reason:
+            return False, silence_reason, duration
 
     return True, "", duration
 
@@ -141,6 +147,17 @@ def verify_downloaded_audio(file_path: Path) -> tuple[bool, str]:
         return False, reason
     quality_label, _bitrate = probe_audio_quality(file_path)
     return True, f"{quality_label or 'audio'}, {int(duration // 60)}m {int(duration % 60):02d}s"
+
+
+def _silence_on_the_tracklist(mb_title: str | None) -> bool:
+    """Does MusicBrainz say this track goes quiet on purpose?
+
+    MusicBrainz writes a stretch of deliberate nothing as "[silence]", alone or
+    between a song and the hidden track after it (Coal Chamber's "Pig /
+    [silence] / [unknown]"). Only a MusicBrainz title gets a say: a title from
+    an upload or a filename is exactly where a fraud upload would put it.
+    """
+    return "[silence]" in (mb_title or "").casefold()
 
 
 def _check_mid_track_silence(file_path: Path, duration: float) -> str | None:

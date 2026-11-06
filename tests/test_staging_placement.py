@@ -487,7 +487,7 @@ def test_a_failed_ffmpeg_exit_deletes_the_partial_output_and_keeps_the_original(
 def test_an_encode_that_fails_its_integrity_check_keeps_the_original(tmp_path, monkeypatch):
     _convert_settings(monkeypatch, audio_format="mp3", mp3_bitrate="v2")
     monkeypatch.setattr(downloads, "probe_audio_quality", lambda path, **kw: ("FLAC", 0))
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda path: (False, "No audio stream found", 0.0))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda path, **_: (False, "No audio stream found", 0.0))
 
     def an_encode(cmd, **kw):
         Path(cmd[-1]).write_bytes(b"rubbish mp3")
@@ -880,7 +880,7 @@ def workers(lib, monkeypatch):
     monkeypatch.setattr(downloads, "_job_was_cancelled", lambda job_id: False)
     monkeypatch.setattr(downloads, "_update_job", lambda job_id, **f: seen["updates"].append(f))
     monkeypatch.setattr(downloads, "send_notification", lambda **k: None)
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda p: (True, "", 200.0))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda p, **_: (True, "", 200.0))
     monkeypatch.setattr(downloads, "probe_audio_quality", lambda *a, **k: ("FLAC", 0))
     monkeypatch.setattr(downloads, "_complete_single_job", lambda job, done, source: seen["ended"].append(done.path) or True)
 

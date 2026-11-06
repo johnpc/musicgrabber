@@ -226,7 +226,8 @@ def _already_in_target_format(audio_file: Path, codec: str, target_ext: str) -> 
     return have is None or have == codec
 
 
-def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str | None = None) -> Path:
+def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str | None = None,
+                           mb_title: str | None = None) -> Path:
     """If the downloaded file isn't in the target format, convert it.
 
     yt-dlp usually handles conversion via --audio-format, but if post-processing
@@ -243,10 +244,12 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     result has to pass the integrity check, and only then does it replace the
     original. Every way that can go wrong (ffmpeg failing, timing out, producing
     something undecodable) deletes the scratch file and keeps the original.
+    *mb_title* goes to that check, so a track MusicBrainz lists as partly
+    silent is not refused its conversion for the silence it was let in with.
     """
     target_fmt = get_setting("audio_format", "opus", user_id=user_id) if convert_audio else None
     if audio_file.suffix.lower() in LOSSLESS_TO_FLAC_EXTENSIONS and target_fmt != "aiff":
-        flac = _convert(audio_file, "flac", [], ".flac")
+        flac = _convert(audio_file, "flac", [], ".flac", mb_title)
         if flac is None:
             raise Exception(f"{audio_file.name} would not convert to FLAC for the selected mode")
         audio_file = flac
@@ -264,13 +267,13 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     if _skip_lossy_to_lossy(_probe_codec_label(audio_file), target_fmt, user_id=user_id):
         return audio_file  # Lossy source, lossy target: declined per "Convert lossless sources only"
 
-    converted = _convert(audio_file, codec, extra_args, target_ext)
+    converted = _convert(audio_file, codec, extra_args, target_ext, mb_title)
     if converted:
         return converted
     # An AIFF target skipped the usual FLAC intermediate. If that conversion
     # failed, an incoming WAV/APE/WavPack still needs a supported library format.
     if audio_file.suffix.lower() in LOSSLESS_TO_FLAC_EXTENSIONS and audio_file.suffix.lower() not in (".aif", ".aiff"):
-        flac = _convert(audio_file, "flac", [], ".flac")
+        flac = _convert(audio_file, "flac", [], ".flac", mb_title)
         if flac is None:
             raise Exception(f"{audio_file.name} would not convert to AIFF or FLAC")
         return flac
@@ -291,7 +294,8 @@ def _aiff_pcm_codec(audio_file: Path) -> str:
     return f"pcm_s{depth}be"
 
 
-def _convert(audio_file: Path, codec: str, extra_args: list, target_ext: str) -> Path | None:
+def _convert(audio_file: Path, codec: str, extra_args: list, target_ext: str,
+             mb_title: str | None = None) -> Path | None:
     """ffmpeg audio_file into target_ext, replacing it once the result passes the
     integrity check. The new path, or None (original untouched) if it failed."""
     # An .m4a becoming an .m4a (AAC to ALAC or back) cannot write over itself.
@@ -311,7 +315,7 @@ def _convert(audio_file: Path, codec: str, extra_args: list, target_ext: str) ->
         else:
             # Imported here because checks imports this module for probe_audio_quality.
             from downloads.checks import _validate_audio_integrity
-            valid, reason, _secs = _validate_audio_integrity(scratch_path)
+            valid, reason, _secs = _validate_audio_integrity(scratch_path, mb_title=mb_title)
             if valid:
                 scratch_path.replace(converted_path)
                 if converted_path != audio_file:

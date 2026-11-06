@@ -289,7 +289,8 @@ def _retry_ytdlp_without_thumbnail(
     )
 
 
-def _recover_from_ytdlp_postprocess_failure(artist_dir: Path, sanitized_title: str, stderr: str) -> Path | None:
+def _recover_from_ytdlp_postprocess_failure(artist_dir: Path, sanitized_title: str, stderr: str,
+                                             mb_title: str | None = None) -> Path | None:
     """Recover when yt-dlp reports conversion failure but a usable output exists.
 
     In some environments yt-dlp/ffmpeg can report a postprocess failure while a
@@ -304,7 +305,7 @@ def _recover_from_ytdlp_postprocess_failure(artist_dir: Path, sanitized_title: s
     except Exception:
         return None
 
-    valid_audio, integrity_reason, _duration = _validate_audio_integrity(audio_file)
+    valid_audio, integrity_reason, _duration = _validate_audio_integrity(audio_file, mb_title=mb_title)
     if not valid_audio:
         print(
             "yt-dlp reported conversion failure and output exists, "

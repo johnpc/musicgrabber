@@ -149,7 +149,9 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
                     raise Exception("Download completed but file not found")
 
                 # Validate raw Soulseek payload before spending time tagging/conversion.
-                valid_raw, raw_reason, raw_duration_secs = _validate_audio_integrity(downloaded_file)
+                valid_raw, raw_reason, raw_duration_secs = _validate_audio_integrity(
+                    downloaded_file, mb_title=job.mb_title,
+                )
                 if not valid_raw:
                     downloaded_file.unlink(missing_ok=True)
                     _note_blacklist_entry(

@@ -1772,7 +1772,7 @@ def test_enforce_target_format_still_converts_a_lossless_source(tmp_path, monkey
     })
     monkeypatch.setattr(downloads, "probe_audio_quality", lambda path, **kw: ("FLAC", 0))
     # The encode is checked before it replaces the original; this one is fine.
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda path: (True, "", 1.0))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda path, **_: (True, "", 1.0))
 
     def _fake_run(cmd, **kw):
         pathlib.Path(cmd[-1]).write_bytes(b"converted")

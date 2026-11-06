@@ -362,7 +362,7 @@ def test_slskd_stages_file_then_routes_with_embedded_artist(monkeypatch, tmp_pat
     monkeypatch.setattr(downloads, "_playlist_album_tags", lambda *a, **k: (None, None, False))
     monkeypatch.setattr(downloads, "_make_staging_dir", lambda *a, **k: staging)
     monkeypatch.setattr(downloads, "_clear_staging_dir", lambda path: seen.update(cleaned=path))
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p: (True, "", 219))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p, **_: (True, "", 219))
     monkeypatch.setattr(downloads, "read_artist_title", lambda _p: ("Paramore", "Ignorance"))
     monkeypatch.setattr(downloads, "send_notification", lambda **_k: None)
 
@@ -493,7 +493,7 @@ def test_album_mode_bypasses_soulseek_duplicate_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(downloads, "_make_staging_dir", lambda *_a, **_k: staging)
     monkeypatch.setattr(downloads, "_clear_staging_dir", lambda *_a, **_k: None)
     monkeypatch.setattr(downloads, "download_from_slskd", lambda *_a, **_k: raw_file)
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p: (True, "", 180))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p, **_: (True, "", 180))
     monkeypatch.setattr(downloads, "_prefer_slskd_embedded_artist", lambda _p, artist: artist)
     monkeypatch.setattr(downloads, "_update_job", lambda *_a, **_k: None)
     monkeypatch.setattr(downloads, "send_notification", lambda **_k: None)

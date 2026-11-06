@@ -259,7 +259,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
 
             if stderr:
                 audio_file = _recover_from_ytdlp_postprocess_failure(
-                    staging, safe_title, stderr
+                    staging, safe_title, stderr, mb_title=job.mb_title,
                 )
 
             # Nothing to salvage. If cover art was the culprit, the audio never
@@ -286,7 +286,9 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
 
         # Integrity gate: if the file is corrupted/truncated, retry once then pivot.
         _update_job(job_id, progress_stage="Checking integrity")
-        valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(audio_file)
+        valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(
+            audio_file, mb_title=job.mb_title,
+        )
         if not valid_audio:
             audio_file.unlink(missing_ok=True)
             print(
