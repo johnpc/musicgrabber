@@ -37,9 +37,9 @@ When the chosen target format is itself lossy, the **Convert lossless sources on
 toggle (`CONVERT_LOSSLESS_ONLY`) skips the re-encode for a source that was already
 lossy: an MP3 or AAC file, or a track already delivered as Opus, is kept exactly as
 downloaded rather than being hopped into a different lossy codec for no quality
-gain. Only genuinely lossless sources (FLAC, ALAC, WAV) are converted. Off by
-default, and irrelevant when the target format is FLAC, AIFF, or true ALAC, since those
-never had anything to skip.
+gain. Only genuinely lossless sources (FLAC, ALAC, WAV, AIFF, APE, and WavPack)
+are converted. Off by default, and irrelevant when the target format is FLAC, AIFF,
+or true ALAC, since those never had anything to skip.
 
 WAV, AIFF, APE and WavPack (from Soulseek, Usenet or torrents) end up in your
 conversion format like everything else, or as FLAC if you keep source formats.
