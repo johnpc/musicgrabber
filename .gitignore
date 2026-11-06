@@ -56,3 +56,7 @@ tests/fixtures/mb_corpus_cache.json
 # Widevine device credentials stay outside Git and Docker images
 CDMs/
 *.wvd
+
+# AgentsRoom's runtime plumbing: sessions, memory mirror, and the MCP config it writes
+.mcp.json
+.agentsroom/
