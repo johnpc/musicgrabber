@@ -34,8 +34,7 @@ fi
 if [ ! -d "$VENV" ]; then
     echo "Creating venv..."
     python3 -m venv "$VENV"
-    # pytest 9.2 cannot undo a monkeypatch on package_view.py's views; pinned until it can.
-    "$VENV/bin/pip" install -q "pytest~=9.0.3" requests
+    "$VENV/bin/pip" install -q pytest requests
     # Project deps needed for unit tests that import the downloads / db / settings
     # modules directly (otherwise those tests silently skip).
     # Pinned to the Dockerfile's versions so the tests see what ships.

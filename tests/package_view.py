@@ -16,6 +16,7 @@ A test that wants one submodule only can still import that submodule directly.
 
 import importlib
 import pkgutil
+from collections.abc import Mapping
 
 # Package -> modules in it that were never part of the old single module, and so
 # have no business being patched as if they were.
@@ -34,6 +35,31 @@ def _package_modules(package_name: str, leave_out: tuple = ()) -> list:
     ]
 
 
+class _ViewNames(Mapping):
+    """What a PackageView's `__dict__` reports: every name its modules hold.
+
+    pytest 9.2's monkeypatch reads the value to restore from `target.__dict__`
+    rather than `getattr`, so a view whose `__dict__` held only its own
+    bookkeeping looked like it had never owned the name, and undo() deleted
+    the patch instead of putting the original back.
+    """
+
+    def __init__(self, view: "PackageView"):
+        self._view = view
+
+    def __getitem__(self, name: str):
+        holders = self._view._holders(name)
+        if not holders:
+            raise KeyError(name)
+        return vars(holders[0])[name]
+
+    def __iter__(self):
+        return iter({name for m in self._view._modules for name in vars(m)})
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
 class PackageView:
     def __init__(self, name: str):
         if name == "app":
@@ -42,6 +68,10 @@ class PackageView:
             modules = _package_modules(name, _SPLIT_PACKAGES[name])
         object.__setattr__(self, "_name", name)
         object.__setattr__(self, "_modules", modules)
+
+    @property
+    def __dict__(self) -> Mapping:
+        return _ViewNames(self)
 
     def _holders(self, name: str) -> list:
         return [m for m in self._modules if name in vars(m)]
