@@ -88,7 +88,10 @@ if it is one person's copy of that artist's album, holds every track still missi
 (or, for three tracks or more, all but one), and is one encoding throughout: all
 lossless (FLAC, WAV, AIFF, APE or WavPack), or all MP3 320. A disc's folder inside
 the album's ("Album/CD2") or beside its siblings ("Album (CD1)", "Album (CD2)")
-counts as part of one album. Bonus tracks and artwork in the folder are ignored; a
+counts as part of one album. A vinyl rip numbered by side ("A1. Airbag", then
+"B1. Karma Police") and a multi-disc folder numbered run together ("0104 Otherside",
+disc 1 track 4) count like any other folder, with nothing added or taken off for
+being vinyl. Bonus tracks and artwork in the folder are ignored; a
 folder whose name says live or remix does not count for the studio album. A
 complete folder beats one a track short of the same quality. MusicGrabber then picks
 in this order:

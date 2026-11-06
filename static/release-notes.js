@@ -31,6 +31,7 @@ const RELEASE_NOTES = {
                     "Soulseek keeps working after slskd restarts. Before, searches quietly found nothing until an old login ran out, which could take a week.",
                     "Soulseek files with square brackets in the name, like \"(12) [Artist] Title.flac\", now arrive in your library. Before, they downloaded fine and then MusicGrabber said it couldn't find them.",
                     "Album tracks with a deliberate stretch of silence before a hidden track (MusicBrainz writes it as \"[silence]\" in the title) now download. Before, every copy was turned away as a fake.",
+                    "Soulseek results lose the vinyl side and disc numbers at the front of their names, so \"A4. Otherside\" is just \"Otherside\". As a bonus, a whole album shared as a vinyl rip can now be picked for an album download, on equal terms with everything else.",
                 ]
             }
         ]

@@ -314,3 +314,74 @@ def test_an_artist_does_not_keep_a_trailing_underscore():
 def test_nonsense_in_gives_nothing_out_rather_than_an_exception():
     assert parse_slskd_path("")["artist"] == ""
     assert parse_slskd_path("\\\\\\")["artist"] == ""
+
+
+# ---------------------------------------------------------------------------
+# Vinyl sides and run-together disc numbers (#10)
+# ---------------------------------------------------------------------------
+
+RHCP = "Red Hot Chili Peppers"
+
+
+@pytest.mark.parametrize("basename,track_number", [
+    ("A4. Otherside", None),        # side A, track 4, as a vinyl rip numbers it
+    ("a4.Otherside", None),
+    ("B12. Otherside", None),
+    ("A4. - Otherside", None),
+    ("0104 Otherside", 4),          # disc 1, track 4, run together
+    ("0104 - Otherside", 4),
+    ("0104. Otherside", 4),
+    ("0212_Otherside", 12),
+])
+def test_a_vinyl_side_or_run_together_disc_number_comes_off_the_title(basename, track_number):
+    """Both seen 2026-11-03 on a "Red Hot Chili Peppers - Otherside" search, as results titled
+    "A4. Otherside" and "0104 Otherside". A side gives no track number: B1 is not track 1."""
+    parsed = parse_slskd_path(rf"@@peer\Music\{RHCP}\Californication\{basename}.flac", query_artist=RHCP)
+
+    assert parsed["title"] == "Otherside"
+    assert parsed["track_number"] == track_number
+    assert (parsed["artist"], parsed["album"]) == (RHCP, "Californication")
+
+
+@pytest.mark.parametrize("basename,track_number", [
+    (f"{RHCP} - A4. Otherside", None),
+    (f"{RHCP} - 0104 Otherside", 4),
+    (f"A4. {RHCP} - Otherside", None),
+    (f"Californication - A4. Otherside", None),  # the album stamped on the front
+])
+def test_a_position_behind_an_artist_or_album_comes_off_too(basename, track_number):
+    parsed = parse_slskd_path(rf"@@peer\Music\{RHCP}\Californication\{basename}.flac", query_artist=RHCP)
+
+    assert parsed["title"] == "Otherside"
+    assert parsed["track_number"] == track_number
+
+
+@pytest.mark.parametrize("artist,title", [
+    ("Mrs Mills", "A1 Sauce"),           # a letter and a number with no full stop is a name
+    ("Some Band", "B4 Midnight"),
+    ("Prince", "1999 (Remastered)"),     # four digits, no leading zero: a title
+    ("Smashing Pumpkins", "1979"),
+    ("Rush", "2112 Overture"),
+    ("Some Band", "0800 Number"),        # track 00 is nobody's track
+    ("Some Band", "0104"),               # nothing left behind it, so it is the title
+    ("Some Band", "A4."),
+])
+def test_a_title_that_merely_looks_like_a_position_keeps_it(artist, title):
+    parsed = parse_slskd_path(rf"@@peer\Music\{artist}\Greatest Hits\{title}.flac", query_artist=artist)
+
+    assert parsed["title"] == title
+    assert parsed["track_number"] is None
+
+
+@pytest.mark.parametrize("artist,title", [
+    ("A1", "Caught in the Middle"),
+    ("U2", "One"),
+    ("M83", "Midnight City"),
+    ("D12", "Purple Pills"),
+    ("E17", "Stay Another Day"),
+    ("UB40", "Red Red Wine"),
+])
+def test_a_band_named_like_a_vinyl_side_is_still_the_band(artist, title):
+    parsed = parse_slskd_path(rf"@@peer\Music\{artist} - {title}.flac", query_artist=artist)
+
+    assert (parsed["artist"], parsed["title"]) == (artist, title)

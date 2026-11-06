@@ -434,6 +434,12 @@ _AUDIO_EXT_RE = re.compile(r'\.(flac|mp3|m4a|aac|ogg|opus|wav|aiff?|wv|wma|ape|a
 # Optional leading disc number, so "1-02 Ignorance" and "02.14 Ignorance" give up
 # the track rather than handing back a title that still starts with a number.
 _TRACK_PREFIX_RE = re.compile(r'^(?:\d{1,2}[\s.\-_]+)?(\d{1,3})[\s.\-_]+')
+# Disc and track run together: "0104 Otherside" is disc 1, track 4. The leading
+# zero keeps "1999" and "2112" as titles, and track 00 is nobody's track.
+_DISC_TRACK_PREFIX_RE = re.compile(r'^0[1-9](0[1-9]|[1-9]\d)[\s.\-_]+(?=\S)')
+# A vinyl rip numbers by side: "A4. Otherside" is side A, track 4. The full stop
+# is the whole tell; without it "A1 Sauce", "U2 - One" and "E17 - Stay" are names.
+_VINYL_SIDE_PREFIX_RE = re.compile(r'^[a-z]\d{1,2}\.[\s.\-_]*(?=\S)', re.IGNORECASE)
 _ARTIST_PREFIX_RE = re.compile(r'^(.{2,}?)\s*[-–—]\s+(.+)$')
 _CLOSERS = {")": "(", "]": "[", "}": "{"}
 
@@ -591,6 +597,26 @@ def _split_artist_prefix(text: str) -> tuple[Optional[str], str]:
     return left, right
 
 
+def _strip_track_position(title: str, plain_numbers: bool = True) -> tuple[Optional[int], str]:
+    """Take a leading track position off a title: (track number, what is left).
+
+    "04 - ", "1-02 ", "0104 " and a vinyl side's "A4. " all come off. A side
+    gives no track number, since "B1" is not track 1 of anything useful. With
+    plain_numbers off only the two unmistakable shapes count, for a title that
+    has already had an artist taken off it and might be "7 Years".
+    """
+    match = _DISC_TRACK_PREFIX_RE.match(title)
+    if match:
+        return int(match.group(1)), title[match.end():]
+    match = _TRACK_PREFIX_RE.match(title) if plain_numbers else None
+    if match:
+        return int(match.group(1)), title[match.end():]
+    match = _VINYL_SIDE_PREFIX_RE.match(title)
+    if match:
+        return None, title[match.end():]
+    return None, title
+
+
 def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
     """Pull artist, album, year, track number and title out of a Soulseek path.
 
@@ -608,17 +634,17 @@ def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
     folders, basename = segments[:-1], segments[-1]
 
     title = _underscores_to_spaces(_AUDIO_EXT_RE.sub("", basename) or basename)
-    track_number = None
-    track_match = _TRACK_PREFIX_RE.match(title)
-    if track_match:
-        track_number = int(track_match.group(1))
-        title = title[track_match.end():]
+    track_number, title = _strip_track_position(title)
     basename_artist, title = _split_artist_prefix(title.strip())
-    # "Artist - 04 - Title" keeps its number behind the artist.
-    track_match = TRACK_NUMBER_AFTER_ARTIST_RE.match(title) if basename_artist else None
-    if track_match:
-        track_number = track_number or int(track_match.group(1))
-        title = title[track_match.end():].strip()
+    # "Artist - 04 - Title" keeps its number behind the artist, and so can a side.
+    if basename_artist:
+        track_match = TRACK_NUMBER_AFTER_ARTIST_RE.match(title)
+        if track_match:
+            track_number = track_number or int(track_match.group(1))
+            title = title[track_match.end():].strip()
+        else:
+            number, title = _strip_track_position(title, plain_numbers=False)
+            track_number = track_number or number
     title = _strip_title_format_suffix(title)
 
     # The album folder is the nearest parent that isn't a "CD2"-style subfolder.
@@ -656,11 +682,9 @@ def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
             r'^' + re.escape(album) + r'\s*[-–—_.]*\s*', "", title, count=1, flags=re.IGNORECASE
         )
         if without_album and without_album != title:
-            title = without_album
-            track_match = _TRACK_PREFIX_RE.match(title)
-            if track_match:
-                track_number = track_number or int(track_match.group(1))
-                title = title[track_match.end():].strip()
+            number, title = _strip_track_position(without_album)
+            track_number = track_number or number
+            title = title.strip()
 
     # Everything that could plausibly be a name, best structural guess first.
     candidates: list[str] = []

@@ -288,3 +288,46 @@ def test_other_lossless_formats_make_a_lossless_folder(slskd_album, ext, label):
 
     assert lossless is True and len(picks) == 3
     assert picks[0]["quality"] == label
+
+
+def _vinyl(folder, titles=TITLES):
+    """Side-numbered, as vinyl rips are: A1., A2., then over to B1."""
+    return [
+        _file(f"{folder}\\{side}{n}. {title}.flac", bitrate=2304)
+        for (side, n), title in zip([("A", 1), ("A", 2), ("B", 1), ("B", 2)], titles)
+    ]
+
+
+def test_a_side_numbered_vinyl_folder_supplies_every_track(slskd_album):
+    """Before #10 "A1. Airbag" scored nothing against "Airbag" and no vinyl folder was ever picked."""
+    folder = "Vinyl\\Radiohead\\OK Computer (1997) [24-96 LP]"
+    slskd_album([_peer("crate_digger", _vinyl(folder))])
+
+    picks, lossless = slskd.resolve_album_folder("Radiohead", "OK Computer", TITLES)
+
+    assert lossless is True
+    assert sorted(picks) == [0, 1, 2]
+    assert picks[2]["slskd_filename"].endswith("B1. Karma Police.flac")
+    assert picks[2]["title"] == "Karma Police"
+
+
+def test_a_vinyl_folder_competes_on_equal_terms(slskd_album):
+    """No points for being vinyl, none taken off: the usual rules pick between a rip from
+    the record and one from the CD. Here the vinyl peer has the free slot."""
+    slskd_album([
+        _peer("cd_ripper", _album("Radiohead\\OK Computer"), free_slot=False),
+        _peer("crate_digger", _vinyl("Radiohead\\OK Computer [LP]")),
+    ])
+
+    picks, _lossless = slskd.resolve_album_folder("Radiohead", "OK Computer", TITLES)
+
+    assert {p["slskd_username"] for p in picks.values()} == {"crate_digger"}
+
+
+def test_a_run_together_disc_and_track_folder_supplies_every_track(slskd_album):
+    files = [_file(f"Radiohead\\OK Computer\\01{n:02d} {title}.flac") for n, title in enumerate(TITLES, 1)]
+    slskd_album([_peer("box_set_owner", files)])
+
+    picks, _lossless = slskd.resolve_album_folder("Radiohead", "OK Computer", TITLES)
+
+    assert sorted(picks) == [0, 1, 2]
