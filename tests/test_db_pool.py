@@ -29,7 +29,9 @@ def test_first_connection_on_a_cold_pool_is_immediate(monkeypatch, tmp_path):
     start = time.perf_counter()
     with db.db_conn() as conn:
         conn.execute("SELECT 1")
-    assert time.perf_counter() - start < 1.0
+    # 5s: a shared CI runner has been seen taking 1.27s to do nothing at all,
+    # and the bug being guarded against waits out the full 15s.
+    assert time.perf_counter() - start < 5.0
 
 
 def test_failed_connection_creation_does_not_consume_pool_capacity(monkeypatch, tmp_path):
