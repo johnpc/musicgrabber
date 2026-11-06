@@ -257,14 +257,14 @@ MAX_FILENAME_LENGTH = 200        # Maximum characters in sanitised filenames
 MAX_FILENAME_BYTES = 255         # Per-component byte limit (NAME_MAX)
 FILENAME_STEM_RESERVE_BYTES = 40 # Headroom kept free below NAME_MAX for the stem
 COOKIES_FILE = Path("/data/cookies.txt")  # yt-dlp cookies file path
-AUDIO_EXTENSIONS = ['.flac', '.opus', '.m4a', '.webm', '.mp3', '.ogg']
-# Lossless formats a download may arrive in but that are never kept as they
-# are: each becomes the user's conversion format if they chose one, and FLAC if
-# they chose to keep the source's, because tags, players and the library scans
-# all know FLAC and not these. ".wvp" is WavPack
+AUDIO_EXTENSIONS = ['.flac', '.opus', '.m4a', '.webm', '.mp3', '.ogg', '.aif', '.aiff']
+# Incoming lossless formats normally pass through FLAC before conversion, or
+# stop at FLAC with conversion off. An explicit AIFF target bypasses that
+# intermediate, preserving an existing AIFF and converting the others directly.
+# ".wvp" is WavPack
 # in the ".wv.wvp" disguise vinyl rips on Usenet like to wear.
 LOSSLESS_TO_FLAC_EXTENSIONS = ['.wav', '.aif', '.aiff', '.ape', '.wv', '.wvp']
-INCOMING_AUDIO_EXTENSIONS = AUDIO_EXTENSIONS + LOSSLESS_TO_FLAC_EXTENSIONS
+INCOMING_AUDIO_EXTENSIONS = list(dict.fromkeys(AUDIO_EXTENSIONS + LOSSLESS_TO_FLAC_EXTENSIONS))
 
 # Directory names that library scans must never walk into. NAS and desktop
 # operating systems love to drop a hidden bin inside the very share you asked

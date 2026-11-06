@@ -33,6 +33,10 @@ def _read_comment(path: Path):
         from mutagen.id3 import ID3
         frames = ID3(str(path)).getall("COMM")
         return [t for f in frames for t in f.text] if frames else None
+    if suffix in (".aif", ".aiff"):
+        from mutagen.aiff import AIFF
+        frames = AIFF(str(path)).tags.getall("COMM")
+        return [t for f in frames for t in f.text] if frames else None
     if suffix in (".m4a", ".mp4"):
         from mutagen.mp4 import MP4
         return MP4(str(path)).get("\xa9cmt")
@@ -44,7 +48,7 @@ def _read_comment(path: Path):
     return None
 
 
-@pytest.mark.parametrize("ext", [".flac", ".mp3", ".m4a", ".ogg", ".opus"])
+@pytest.mark.parametrize("ext", [".flac", ".aiff", ".mp3", ".m4a", ".ogg", ".opus"])
 def test_set_playlist_comment_writes_and_is_idempotent(tmp_path, ext):
     f = tmp_path / f"track{ext}"
     try:

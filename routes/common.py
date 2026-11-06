@@ -134,4 +134,5 @@ def _expose_conversion_intent(row: dict) -> dict:
 _AUDIO_MIME_TYPES = {
     ".flac": "audio/flac", ".opus": "audio/ogg", ".ogg": "audio/ogg",
     ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".webm": "audio/webm",
+    ".aif": "audio/aiff", ".aiff": "audio/aiff",
 }

@@ -68,7 +68,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Watched artists** bring in new singles, and new albums if you like, without ever hoovering up the back catalogue
 
 **Look after the library**
-- **Keep the source format, or convert** to FLAC, ALAC, AAC, Opus or MP3
+- **Keep the source format, or convert** to FLAC, AIFF, ALAC, AAC, Opus or MP3
 - **Nothing half-made** ever reaches the library, and nothing is deleted outright: it goes to the Trash, one click from restored
 - **Duplicate checks** against your files, Navidrome and Lidarr before anything downloads
 - **Track upgrades** find better copies of what you have, and a read-only **provenance audit** tells you which "lossless" files really are

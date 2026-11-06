@@ -12,10 +12,10 @@ MusicGrabber keeps the provider's source format by default. This avoids unnecess
 re-encoding and prevents a lossy web download from turning up in a FLAC overcoat
 pretending it has always summered in the south of France.
 
-If you prefer a uniform library, choose **Convert to** and select FLAC, ALAC, Opus,
+If you prefer a uniform library, choose **Convert to** and select FLAC, AIFF, ALAC, Opus,
 or MP3. Opus, MP3, and the bitrate-limited AAC-in-M4A choices are lossy; when one is
 selected the Settings screen warns that converting a lossless source will
-permanently discard quality. FLAC and true ALAC preserve genuinely lossless input,
+permanently discard quality. FLAC, AIFF, and true ALAC preserve genuinely lossless input,
 but converting YouTube, SoundCloud, MP3, AAC, or Opus audio to a lossless container
 cannot restore information that has already gone missing. Soulseek, Usenet, and torrents
 may provide native lossless files; MusicGrabber records the known source and stored
@@ -24,6 +24,7 @@ formats separately so the distinction survives the trip into your library.
 | Output | Quality setting |
 |--------|-----------------|
 | FLAC | Lossless |
+| AIFF | Uncompressed PCM in `.aiff`; preserves sample rate and known integer precision at 16, 24, or 32 bits. Sources without a declared bit depth use 24 bits |
 | ALAC in M4A | `ALAC_BITRATE=lossless` (the default) |
 | AAC in M4A | `ALAC_BITRATE` of `320k`, `256k`, `192k` or `128k` |
 | Opus | `OPUS_BITRATE`, default `256k` |
@@ -37,12 +38,17 @@ toggle (`CONVERT_LOSSLESS_ONLY`) skips the re-encode for a source that was alrea
 lossy: an MP3 or AAC file, or a track already delivered as Opus, is kept exactly as
 downloaded rather than being hopped into a different lossy codec for no quality
 gain. Only genuinely lossless sources (FLAC, ALAC, WAV) are converted. Off by
-default, and irrelevant when the target format is FLAC or true ALAC, since those
+default, and irrelevant when the target format is FLAC, AIFF, or true ALAC, since those
 never had anything to skip.
 
 WAV, AIFF, APE and WavPack (from Soulseek, Usenet or torrents) end up in your
-conversion format like everything else, or as FLAC if you keep source formats, since
-MusicGrabber does not keep them as they are.
+conversion format like everything else, or as FLAC if you keep source formats.
+With AIFF selected, these files convert directly to AIFF; an existing `.aiff`
+file is kept without rewriting its audio. AIFF files are larger than compressed
+lossless formats such as FLAC and ALAC, and browser playback depends on the
+browser's AIFF support. Metadata, embedded artwork, playlist comments, ReplayGain,
+library indexing, and provenance tags are supported. A lossy source in an AIFF
+file is still recorded and assessed as lossy.
 
 What each source supplies:
 
@@ -121,7 +127,7 @@ finished download is measured and tagged with ReplayGain 2.0 values:
 - **Nothing is re-encoded.** Only tags are written, so this is safe on lossless files and undone by deleting four tags. It is the non-destructive alternative to `NORMALISE_LOSSY_AUDIO`, which does rewrite the audio
 - **Album gain and peak** are added once every track of an album has landed, calculated across the whole record so quiet tracks stay quiet relative to loud ones rather than being levelled individually
 - **Existing tags are preserved** unless `REPLAYGAIN_REPLACE_EXISTING=true`
-- **Supported containers:** FLAC, MP3, M4A/MP4, Ogg, Opus. WebM has nowhere to put the tags and is skipped
+- **Supported containers:** FLAC, AIFF, MP3, M4A/MP4, Ogg, Opus. WebM has nowhere to put the tags and is skipped
 
 If both `NORMALISE_LOSSY_AUDIO` and `ENABLE_REPLAYGAIN` are on, normalisation runs
 first and ReplayGain measures the result, so the tags describe the file as it

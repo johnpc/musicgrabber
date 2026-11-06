@@ -11,6 +11,12 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.2",
         sections: [
             {
+                heading: "AIFF, if you like your audio uncompressed",
+                items: [
+                    "AIFF is now under Settings, Audio, Convert to. It keeps the source sample rate and known bit depth, with tags and artwork included. Files are larger than FLAC; turning an MP3 into AIFF still cannot put the missing quality back.",
+                ]
+            },
+            {
                 heading: "Playlists skip what you already have, straight away",
                 items: [
                     "Importing or watching a playlist now checks your library for every track before it searches for any. Songs you already have are ticked off at once, instead of each waiting its turn in the Queue only to be told it was already there.",

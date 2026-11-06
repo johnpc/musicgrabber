@@ -16,6 +16,18 @@ from mutagen.flac import FLAC
 from core.utils import set_file_permissions
 
 
+def _read_easy_audio(file_path: Path):
+    """Read normalised tag keys, including AIFF's ID3 frames inside its IFF chunk."""
+    import mutagen
+    audio = mutagen.File(str(file_path), easy=True)
+    if file_path.suffix.lower() not in (".aif", ".aiff") or audio is None:
+        return audio
+    tags = audio.tags or {}
+    keys = {"artist": "TPE1", "title": "TIT2", "album": "TALB",
+            "albumartist": "TPE2", "date": "TDRC", "tracknumber": "TRCK"}
+    return {key: tags[frame].text for key, frame in keys.items() if frame in tags}
+
+
 def _is_source_branding(text: str) -> bool:
     """Return True if the string looks like YouTube/distributor auto-generated boilerplate.
 
@@ -42,8 +54,7 @@ def read_artist_title(file_path: Path) -> tuple[str | None, str | None]:
     but need to know what it is (e.g. re-tagging a restored track).
     """
     try:
-        import mutagen
-        audio = mutagen.File(str(file_path), easy=True)
+        audio = _read_easy_audio(file_path)
         if not audio:
             return None, None
         artist = (audio.get("artist", [None]) or [None])[0]
@@ -63,8 +74,7 @@ def read_editable_tags(file_path: Path) -> dict:
     """
     tags = {"album": "", "album_artist": "", "year": "", "track_number": None, "track_total": None}
     try:
-        import mutagen
-        audio = mutagen.File(str(file_path), easy=True)
+        audio = _read_easy_audio(file_path)
         if audio:
             def first(key):
                 return str((audio.get(key) or [""])[0] or "").strip()
@@ -119,6 +129,10 @@ def read_existing_track_number(file_path: Path) -> tuple[int | None, int | None]
         elif suffix == ".mp3":
             from mutagen.easyid3 import EasyID3
             audio = EasyID3(str(file_path))
+            tn = (audio.get("tracknumber", [None]) or [None])[0]
+            tt = None
+        elif suffix in (".aif", ".aiff"):
+            audio = _read_easy_audio(file_path)
             tn = (audio.get("tracknumber", [None]) or [None])[0]
             tt = None
         elif suffix in (".m4a", ".mp4"):
@@ -204,12 +218,18 @@ def read_replaygain_tags(file_path: Path) -> dict:
                 if lowered in _REPLAYGAIN_KEYS and values:
                     found[lowered] = str(values[0])
 
-        elif suffix == ".mp3":
+        elif suffix in (".mp3", ".aif", ".aiff"):
             from mutagen.id3 import ID3, ID3NoHeaderError
-            try:
-                audio = ID3(str(file_path))
-            except ID3NoHeaderError:
-                return {}
+            if suffix in (".aif", ".aiff"):
+                from mutagen.aiff import AIFF
+                audio = AIFF(str(file_path)).tags
+                if audio is None:
+                    return {}
+            else:
+                try:
+                    audio = ID3(str(file_path))
+                except ID3NoHeaderError:
+                    return {}
             for frame in audio.getall("TXXX"):
                 lowered = (frame.desc or "").lower()
                 if lowered in _REPLAYGAIN_KEYS and frame.text:
@@ -298,16 +318,27 @@ def apply_replaygain_tags(
                 audio[key.upper()] = value
             audio.save()
 
-        elif suffix == ".mp3":
+        elif suffix in (".mp3", ".aif", ".aiff"):
             from mutagen.id3 import ID3, TXXX, ID3NoHeaderError
-            try:
-                audio = ID3(str(file_path))
-            except ID3NoHeaderError:
-                audio = ID3()
+            container = None
+            if suffix in (".aif", ".aiff"):
+                from mutagen.aiff import AIFF
+                container = AIFF(str(file_path))
+                if container.tags is None:
+                    container.add_tags()
+                audio = container.tags
+            else:
+                try:
+                    audio = ID3(str(file_path))
+                except ID3NoHeaderError:
+                    audio = ID3()
             for key, value in values.items():
                 audio.delall(f"TXXX:{key}")
                 audio.add(TXXX(encoding=3, desc=key, text=[value]))
-            audio.save(str(file_path))
+            if container is not None:
+                container.save()
+            else:
+                audio.save(str(file_path))
 
         elif suffix in (".m4a", ".mp4"):
             from mutagen.mp4 import MP4, MP4FreeForm
@@ -424,6 +455,35 @@ def apply_metadata_to_file(
                 audio.clear_pictures()
                 audio.add_picture(pic)
             audio.save()
+
+        elif suffix in ('.aif', '.aiff'):
+            from mutagen.aiff import AIFF
+            from mutagen.id3 import APIC, Frames, TXXX
+            audio = AIFF(str(file_path))
+            if audio.tags is None:
+                audio.add_tags()
+            text_frames = {
+                "TPE1": artist, "TIT2": title, "TALB": album,
+                "TPE2": album_artist, "TDRC": year, "TCMP": "1" if compilation else None,
+                "TRCK": (f"{track_number}/{track_total}" if track_total else str(track_number)) if track_number else None,
+                "TPOS": (f"{disc_number}/{disc_total}" if disc_total else str(disc_number)) if disc_number else None,
+            }
+            for frame, value in text_frames.items():
+                if value:
+                    audio.tags.add(Frames[frame](encoding=3, text=[str(value)]))
+            if any(_is_source_branding(text) for frame in audio.tags.getall("COMM") for text in frame.text):
+                audio.tags.delall("COMM")
+            provenance = {"SOURCE": source, "SOURCE_QUALITY": source_quality,
+                          "SOURCE_CODEC": source_codec, "SOURCE_BITRATE": source_bitrate_kbps}
+            if file_id and not audio.tags.getall("TXXX:MUSICGRABBER_FILE_ID"):
+                provenance["MUSICGRABBER_FILE_ID"] = file_id
+            for key, value in provenance.items():
+                if value is not None:
+                    audio.tags.add(TXXX(encoding=3, desc=key, text=[str(value)]))
+            if has_art:
+                audio.tags.delall("APIC")
+                audio.tags.add(APIC(encoding=3, mime=art_mime, type=3, desc="Cover", data=album_art_bytes))
+            audio.save(v2_version=3)
 
         elif suffix == '.mp3':
             from mutagen.easyid3 import EasyID3
@@ -607,22 +667,33 @@ def set_playlist_comment(file_path: Path, playlist_names: list[str]) -> bool:
                 return False
             audio["COMMENT"] = [comment]
             audio.save()
-        elif suffix == '.mp3':
+        elif suffix in ('.mp3', '.aif', '.aiff'):
             # A proper ID3v2.3 COMM frame is what modern macOS Music reads as "Comments";
             # we also refresh the legacy ID3v1 trailer (v1=2) as belt-and-braces for older
             # setups. Drop any existing COMM (incl. yt-dlp's source-URL one) first.
             from mutagen.id3 import ID3, COMM, ID3NoHeaderError
-            try:
-                tags = ID3(str(file_path))
-            except ID3NoHeaderError:
-                tags = ID3()
+            container = None
+            if suffix in ('.aif', '.aiff'):
+                from mutagen.aiff import AIFF
+                container = AIFF(str(file_path))
+                if container.tags is None:
+                    container.add_tags()
+                tags = container.tags
+            else:
+                try:
+                    tags = ID3(str(file_path))
+                except ID3NoHeaderError:
+                    tags = ID3()
             existing = tags.getall("COMM")
             if len(existing) == 1 and existing[0].desc == "" and existing[0].text == [comment]:
                 return False
             tags.delall("COMM")
             tags.add(COMM(encoding=3, lang="eng", desc="", text=[comment]))
             # v1=2 writes/refreshes the ID3v1 tag (replacing any stale one) alongside v2.3.
-            tags.save(str(file_path), v2_version=3, v1=2)
+            if container is not None:
+                container.save(v2_version=3)
+            else:
+                tags.save(str(file_path), v2_version=3, v1=2)
         elif suffix in ('.m4a', '.mp4'):
             from mutagen.mp4 import MP4
             audio = MP4(str(file_path))

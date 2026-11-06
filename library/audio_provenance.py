@@ -97,6 +97,8 @@ def _normalise_codec(value: str | None) -> str | None:
     if not value:
         return None
     codec = re.sub(r"[^a-z0-9]+", "", value.strip().lower())
+    if codec.startswith("pcm"):
+        return "pcm"
     return _CODEC_ALIASES.get(codec, codec) or None
 
 

@@ -58,7 +58,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/settings` | Get all settings (admin sees global, users see per-user slice) |
-| `PUT` | `/api/settings` | Update settings (per-user or global based on role) |
+| `PUT` | `/api/settings` | Update settings (per-user or global based on role). `audio_format` accepts `flac`, `aiff`, `alac`, `opus`, or `mp3`; enable conversion with `default_convert_audio: true` |
 | `POST` | `/api/settings/test/slskd` | Test slskd connection |
 | `POST` | `/api/settings/test/prowlarr` | Test Prowlarr: reachable, key accepted, a Usenet indexer and download client present |
 | `POST` | `/api/settings/test/sabnzbd` | Test SABnzbd: reachable, key accepted, completed folder visible and writable |

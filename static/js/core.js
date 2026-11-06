@@ -37,6 +37,7 @@
             setDefaultConversionModeOff: function(event, args) { setDefaultConversionMode(false); saveSettings(); },
             setDefaultConversionModeOn: function(event, args) { setDefaultConversionMode(true); saveSettings(); },
             setAudioFormatFlac: function(event, args) { setAudioFormat('flac'); saveSettings(); },
+            setAudioFormatAiff: function(event, args) { setAudioFormat('aiff'); saveSettings(); },
             setAudioFormatAlac: function(event, args) { setAudioFormat('alac'); saveSettings(); },
             setAudioFormatOpus: function(event, args) { setAudioFormat('opus'); saveSettings(); },
             setAudioFormatMp3: function(event, args) { setAudioFormat('mp3');  saveSettings(); },
@@ -648,12 +649,12 @@
         const convertAudioCheckbox = document.getElementById('convertAudio');
         let watchedConversionTouched = false;
 
-        // audioFormat tracks which format to use when conversion is on ("flac", "alac", "opus", or "mp3")
+        // audioFormat tracks which format to use when conversion is on.
         let audioFormat = 'opus';
 
         function conversionChoiceLabel(enabled) {
             if (!enabled) return 'Keep source';
-            const labels = { flac: 'FLAC', alac: 'ALAC', opus: 'Opus', mp3: 'MP3' };
+            const labels = { flac: 'FLAC', aiff: 'AIFF', alac: 'ALAC', opus: 'Opus', mp3: 'MP3' };
             return `Convert to ${labels[audioFormat] || 'Opus'}`;
         }
 
@@ -686,7 +687,7 @@
         }
 
         function conversionTargetName() {
-            const labels = { flac: 'FLAC', alac: 'ALAC', opus: 'Opus', mp3: 'MP3' };
+            const labels = { flac: 'FLAC', aiff: 'AIFF', alac: 'ALAC', opus: 'Opus', mp3: 'MP3' };
             if (audioFormat === 'alac' && conversionTargetIsLossy()) return 'AAC in an M4A container';
             return labels[audioFormat] || 'Opus';
         }
@@ -747,13 +748,15 @@
         }
 
         function setAudioFormat(format) {
-            audioFormat = ['flac', 'alac', 'opus', 'mp3'].includes(format) ? format : 'opus';
+            audioFormat = ['flac', 'aiff', 'alac', 'opus', 'mp3'].includes(format) ? format : 'opus';
 
             const btnFlac = document.getElementById('formatBtnFlac');
+            const btnAiff = document.getElementById('formatBtnAiff');
             const btnAlac = document.getElementById('formatBtnAlac');
             const btnOpus = document.getElementById('formatBtnOpus');
             const btnMp3  = document.getElementById('formatBtnMp3');
             if (btnFlac) btnFlac.classList.toggle('active', audioFormat === 'flac');
+            if (btnAiff) btnAiff.classList.toggle('active', audioFormat === 'aiff');
             if (btnAlac) btnAlac.classList.toggle('active', audioFormat === 'alac');
             if (btnOpus) btnOpus.classList.toggle('active', audioFormat === 'opus');
             if (btnMp3)  btnMp3.classList.toggle('active',  audioFormat === 'mp3');
@@ -762,6 +765,8 @@
 
             const conversionEnabled = document.getElementById('settingDefaultConvertAudio')?.checked ?? false;
             const alacNote = document.getElementById('alacFormatNote');
+            const aiffNote = document.getElementById('aiffFormatNote');
+            if (aiffNote) aiffNote.style.display = conversionEnabled && audioFormat === 'aiff' ? 'block' : 'none';
             if (alacNote) alacNote.style.display = conversionEnabled && audioFormat === 'alac' ? 'block' : 'none';
             const mp3Note = document.getElementById('mp3FormatNote');
             if (mp3Note) mp3Note.style.display = conversionEnabled && audioFormat === 'mp3' ? 'block' : 'none';

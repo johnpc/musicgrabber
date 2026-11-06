@@ -1110,10 +1110,12 @@
                             <span class="settings-label-sub">Convert to</span>
                             <div class="format-btn-group">
                                 <button type="button" id="formatBtnFlac" class="format-option" data-ui-click="setAudioFormatFlac">FLAC</button>
+                                <button type="button" id="formatBtnAiff" class="format-option" data-ui-click="setAudioFormatAiff">AIFF</button>
                                 <button type="button" id="formatBtnAlac" class="format-option" data-ui-click="setAudioFormatAlac">ALAC</button>
                                 <button type="button" id="formatBtnOpus" class="format-option active" data-ui-click="setAudioFormatOpus">Opus</button>
                                 <button type="button" id="formatBtnMp3"  class="format-option" data-ui-click="setAudioFormatMp3">MP3</button>
                             </div>
+                            <span id="aiffFormatNote" style="display:none;" class="mp3-format-note">AIFF (.aiff) stores uncompressed PCM audio. It preserves the source sample rate and known bit depth, but takes more space than FLAC. Converting a lossy source cannot restore lost quality.</span>
                             <span id="alacFormatNote" style="display:none;" class="mp3-format-note">ALAC (.m4a) is lossless. Lower bitrates here actually fall back to AAC inside the same .m4a container, so anything below "Lossless" is lossy.</span>
                             <span id="mp3FormatNote" style="display:none;" class="mp3-format-note">MP3 may cause quality loss if the source is already lossy (e.g. from YouTube).</span>
                             <span id="lossyConversionWarning" style="display:none;" class="lossy-conversion-warning"></span>
@@ -1156,12 +1158,12 @@
                                         <input type="checkbox" id="settingConvertLosslessOnly" data-ui-change="saveSettings">
                                         <span class="toggle-slider"></span>
                                     </div>
-                                    <span class="settings-hint settings-hint-full">Only re-encodes FLAC, ALAC and WAV sources. A source that's already lossy (MP3, AAC, an existing Opus...) is kept exactly as delivered instead of being hopped into another lossy format for no quality gain.</span>
+                                    <span class="settings-hint settings-hint-full">Only re-encodes lossless sources such as FLAC, AIFF, ALAC, and WAV. A source that's already lossy (MP3, AAC, an existing Opus...) is kept exactly as delivered instead of being hopped into another lossy format for no quality gain.</span>
                                 </label>
                             </div>
                         </div>
                         <span class="settings-hint settings-hint-full"><strong>Keep source</strong> stores the audio in the format supplied by the provider and avoids an unnecessary re-encode. <strong>Convert to</strong> re-encodes each download to your selected format.</span>
-                        <span class="settings-hint settings-hint-full"><strong>Quality note:</strong> FLAC and ALAC can preserve a lossless source, but converting lossy MP3, AAC, Opus, YouTube, or SoundCloud audio to them cannot restore lost quality.</span>
+                        <span class="settings-hint settings-hint-full"><strong>Quality note:</strong> FLAC, AIFF, and ALAC can preserve a lossless source, but converting lossy MP3, AAC, Opus, YouTube, or SoundCloud audio to them cannot restore lost quality.</span>
                         <input type="checkbox" id="settingDefaultConvertAudio" style="display:none;">
                         <input type="text" id="settingAudioFormat" value="opus" style="display:none;">
                         <input type="hidden" id="settingMp3Bitrate" value="v2">

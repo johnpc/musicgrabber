@@ -65,11 +65,12 @@ from core.utils import (
     library_tag_index_in_progress,
 )
 
-_LOSSLESS_CODECS = {"flac", "alac", "wav", "wave", "pcm", "ape", "wavpack", "tak"}
+_LOSSLESS_CODECS = {"flac", "aiff", "alac", "wav", "wave", "pcm", "ape", "wavpack", "tak"}
+_LOSSLESS_CODECS.update(f"pcm_s{depth}{endian}" for depth in (16, 24, 32) for endian in ("le", "be"))
 
 # Extensions we bother scanning. webm is skipped: yt-dlp owns its tags and we
 # can't reliably stamp/read a SOURCE on it anyway.
-_AUDIO_EXTS = {".flac", ".mp3", ".m4a", ".mp4", ".opus", ".ogg", ".oga", ".wav", ".aac"}
+_AUDIO_EXTS = {".flac", ".aif", ".aiff", ".mp3", ".m4a", ".mp4", ".opus", ".ogg", ".oga", ".wav", ".aac"}
 
 # Rough VBR-quality-preset -> effective average kbps. Only the common LAME
 # presets matter; anything exotic falls back to a conservative middle value.
@@ -166,7 +167,7 @@ def target_tier(user_id: str | None = None) -> int:
     decides the lossy tier.
     """
     fmt = (get_setting("audio_format", "opus", user_id=user_id) or "opus").strip().lower()
-    if fmt in ("flac", "wav", "alac"):
+    if fmt in ("flac", "aiff", "wav", "alac"):
         # alac is lossless; alac_bitrate is effectively always "lossless"
         if fmt != "alac":
             return TIER_LOSSLESS
@@ -207,6 +208,8 @@ def upgrade_output_profile(user_id: str | None = None) -> dict:
     fmt = (get_setting("audio_format", "opus", user_id=user_id) or "opus").strip().lower()
     if fmt == "flac":
         label = "FLAC lossless"
+    elif fmt == "aiff":
+        label = "AIFF uncompressed PCM"
     elif fmt == "alac":
         bitrate = get_setting("alac_bitrate", "lossless", user_id=user_id)
         label = "ALAC lossless" if _setting_to_kbps(bitrate) is None else f"AAC {bitrate.rstrip('kK')} kbps (.m4a)"

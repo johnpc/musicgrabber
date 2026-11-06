@@ -351,7 +351,7 @@ def create_bulk_playlist(
             track_dir = playlists_dir / safe_playlist
             stem = _playlist_stem(artist, title, title)
             found = False
-            for ext in ['.flac', '.opus', '.m4a', '.mp3', '.ogg', '.webm']:
+            for ext in AUDIO_EXTENSIONS:
                 candidate = track_dir / f"{stem}{ext}"
                 if candidate.exists():
                     # Path in M3U is relative to the M3U file (which sits one level up)

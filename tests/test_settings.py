@@ -53,7 +53,7 @@ def test_settings_all_expected_keys_present(api, base_url):
 
 def test_settings_audio_format_is_valid(api, base_url):
     settings = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
-    assert settings["audio_format"] in ("flac", "alac", "opus", "mp3")
+    assert settings["audio_format"] in ("flac", "aiff", "alac", "opus", "mp3")
 
 
 def test_fresh_install_keeps_source_format_by_default():

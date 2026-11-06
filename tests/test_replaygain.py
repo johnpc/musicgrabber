@@ -23,6 +23,7 @@ def _tone(path: Path, freq: int = 440, gain_db: float = -12.0, seconds: float = 
     """A sine wave at a chosen level, standing in for a track."""
     codec = {
         ".flac": ["-c:a", "flac"],
+        ".aiff": ["-c:a", "pcm_s24be"],
         ".mp3": ["-c:a", "libmp3lame"],
         ".m4a": ["-c:a", "alac"],
         ".opus": ["-c:a", "libopus"],
@@ -62,7 +63,7 @@ def test_peak_is_written_as_a_linear_value():
 # Tag round-trips, one per container family
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("ext", [".flac", ".mp3", ".m4a", ".opus", ".ogg"])
+@pytest.mark.parametrize("ext", [".flac", ".aiff", ".mp3", ".m4a", ".opus", ".ogg"])
 def test_replaygain_round_trip(tmp_path, ext):
     f = tmp_path / f"track{ext}"
     _tone(f)
@@ -229,8 +230,9 @@ def test_existing_track_gain_skips_measurement_entirely(tmp_path, monkeypatch):
     assert metadata.read_replaygain_tags(f)["replaygain_track_gain"] == "-4.00 dB"
 
 
-def test_measures_and_tags_when_enabled(tmp_path, monkeypatch):
-    f = tmp_path / "track.flac"
+@pytest.mark.parametrize("ext", [".flac", ".aiff"])
+def test_measures_and_tags_when_enabled(tmp_path, monkeypatch, ext):
+    f = tmp_path / f"track{ext}"
     _tone(f, gain_db=-20.0)
     monkeypatch.setattr(
         downloads, "get_setting_bool",

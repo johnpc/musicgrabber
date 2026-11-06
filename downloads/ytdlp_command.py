@@ -84,7 +84,7 @@ def _build_ytdlp_download_cmd(
     """
     if convert_audio:
         fmt = get_setting("audio_format", "opus", user_id=user_id)
-        fmt = fmt if fmt in ("flac", "opus", "mp3", "alac") else "opus"
+        fmt = fmt if fmt in ("flac", "aiff", "opus", "mp3", "alac") else "opus"
         if _skip_lossy_to_lossy(source_codec, fmt, user_id=user_id):
             # Already lossy, and the user asked not to hop it into another
             # lossy codec. -x below still extracts the audio track; simply
@@ -96,6 +96,10 @@ def _build_ytdlp_download_cmd(
         # let the AAC encoder do its thing at the chosen kbps.
         elif fmt == "alac" and get_setting("alac_bitrate", "lossless", user_id=user_id) != "lossless":
             format_args = ["--audio-format", "m4a"]
+        elif fmt == "aiff":
+            # yt-dlp has no AIFF target. Extract the source audio, then let the
+            # shared conversion stage choose PCM precision and write the AIFF.
+            format_args = []
         else:
             format_args = ["--audio-format", fmt]
     else:

@@ -50,7 +50,7 @@ def probe_audio_quality(
     try:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
-             "-show_entries", "stream=codec_name,bit_rate,sample_rate,bits_per_raw_sample",
+             "-show_entries", "stream=codec_name,bit_rate,sample_rate,bits_per_raw_sample,bits_per_sample",
              "-of", "json", str(file_path)],
             capture_output=True, text=True, timeout=10
         )
@@ -61,22 +61,23 @@ def probe_audio_quality(
         codec = (stream.get("codec_name") or "").upper()
         sample_rate = int(stream.get("sample_rate") or 0)
         bit_rate = int(stream.get("bit_rate") or 0)
-        bit_depth = int(stream.get("bits_per_raw_sample") or 0)
+        bit_depth = int(stream.get("bits_per_raw_sample") or stream.get("bits_per_sample") or 0)
         bitrate_kbps = bit_rate // 1000
 
         sample_khz = f"{sample_rate / 1000:.1f}kHz".replace(".0kHz", "kHz") if sample_rate else ""
 
-        if codec == "FLAC":
+        if codec == "FLAC" or (file_path.suffix.lower() in (".aif", ".aiff") and codec.startswith("PCM_")):
+            label_codec = "AIFF" if file_path.suffix.lower() in (".aif", ".aiff") else "FLAC"
             # Check if this FLAC was converted from a lossy source
             if source_info:
                 src_codec, src_bitrate = source_info
                 if src_codec and src_codec.upper() not in _LOSSLESS_CODECS:
                     src_kbps = f" {src_bitrate}kbps" if src_bitrate else ""
-                    label = f"FLAC (from {src_codec}{src_kbps})"
+                    label = f"{label_codec} (from {src_codec}{src_kbps})"
                     return label, src_bitrate  # Source bitrate for quality gate
 
             # Genuinely lossless
-            parts = ["FLAC", sample_khz]
+            parts = [label_codec, sample_khz]
             if bit_depth:
                 parts.append(f"{bit_depth}bit")
             return " ".join(p for p in parts if p), 0  # Lossless  -  always passes
@@ -100,6 +101,7 @@ def probe_audio_quality(
 # so their quality is read from settings at runtime rather than baked in here.
 _FORMAT_CODEC_MAP = {
     "flac": ("flac", [], ".flac"),
+    "aiff": ("pcm_s24be", [], ".aiff"),
     "mp3": ("libmp3lame", ["-q:a", "2"], ".mp3"),   # default; overridden by _get_lossy_codec_args
     "opus": ("libopus", ["-b:a", "256k"], ".opus"),  # default; overridden by _get_lossy_codec_args
     "alac": ("alac", [], ".m4a"),
@@ -154,7 +156,8 @@ def _cbr_target_kbps(fmt: str, user_id: str | None = None) -> int | None:
 # Codecs ffprobe reports for genuinely lossless audio. Shared with
 # probe_audio_quality's own "was this really a lossless source" check below,
 # so the two never quietly disagree about what "lossless" means.
-_LOSSLESS_CODECS = {"FLAC", "ALAC", "WAV", "PCM_S16LE", "PCM_S24LE"}
+_LOSSLESS_CODECS = {"FLAC", "ALAC", "WAV", "AIFF", "PCM_S16LE", "PCM_S24LE", "PCM_S32LE",
+                    "PCM_S16BE", "PCM_S24BE", "PCM_S32BE"}
 
 
 def _target_format_is_lossy(fmt: str, user_id: str | None = None) -> bool:
@@ -163,7 +166,7 @@ def _target_format_is_lossy(fmt: str, user_id: str | None = None) -> bool:
         return True
     if fmt == "alac":
         return get_setting("alac_bitrate", "lossless", user_id=user_id) != "lossless"
-    return False  # flac
+    return False  # FLAC, AIFF, or true ALAC
 
 
 def _skip_lossy_to_lossy(source_codec: str | None, target_fmt: str, user_id: str | None = None) -> bool:
@@ -230,9 +233,9 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     fails and we recover the raw file (e.g. Opus when user wants MP3), this catches it.
     Returns the path to the final file (may be different from audio_file).
 
-    WAV, AIFF, APE and WavPack become FLAC first, since MusicGrabber keeps
-    none of them as they are: that is where they stop with conversion off, and
-    the conversion below takes them on to the user's format with it on. A file
+    WAV, AIFF, APE and WavPack become FLAC first unless AIFF is the selected
+    conversion target. With conversion off they stop at FLAC; otherwise the
+    conversion below takes them on to the user's format. A file
     that will not convert sinks the track rather than landing in the library as
     something nothing else reads.
 
@@ -241,16 +244,16 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     original. Every way that can go wrong (ffmpeg failing, timing out, producing
     something undecodable) deletes the scratch file and keeps the original.
     """
-    if audio_file.suffix.lower() in LOSSLESS_TO_FLAC_EXTENSIONS:
+    target_fmt = get_setting("audio_format", "opus", user_id=user_id) if convert_audio else None
+    if audio_file.suffix.lower() in LOSSLESS_TO_FLAC_EXTENSIONS and target_fmt != "aiff":
         flac = _convert(audio_file, "flac", [], ".flac")
         if flac is None:
-            raise Exception(f"{audio_file.name} would not convert to FLAC, and MusicGrabber does not keep {audio_file.suffix} files")
+            raise Exception(f"{audio_file.name} would not convert to FLAC for the selected mode")
         audio_file = flac
 
     if not convert_audio:
         return audio_file
 
-    target_fmt = get_setting("audio_format", "opus", user_id=user_id)
     if target_fmt not in _FORMAT_CODEC_MAP:
         target_fmt = "opus"
 
@@ -261,8 +264,31 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
     if _skip_lossy_to_lossy(_probe_codec_label(audio_file), target_fmt, user_id=user_id):
         return audio_file  # Lossy source, lossy target: declined per "Convert lossless sources only"
 
-    # Conversion failed; keep the original file rather than losing the download entirely
-    return _convert(audio_file, codec, extra_args, target_ext) or audio_file
+    converted = _convert(audio_file, codec, extra_args, target_ext)
+    if converted:
+        return converted
+    # An AIFF target skipped the usual FLAC intermediate. If that conversion
+    # failed, an incoming WAV/APE/WavPack still needs a supported library format.
+    if audio_file.suffix.lower() in LOSSLESS_TO_FLAC_EXTENSIONS and audio_file.suffix.lower() not in (".aif", ".aiff"):
+        flac = _convert(audio_file, "flac", [], ".flac")
+        if flac is None:
+            raise Exception(f"{audio_file.name} would not convert to AIFF or FLAC")
+        return flac
+    return audio_file  # A failed encode must not lose a usable source file.
+
+
+def _aiff_pcm_codec(audio_file: Path) -> str:
+    """Preserve known integer precision; decoded lossy audio defaults to 24-bit PCM."""
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+         "stream=bits_per_raw_sample,bits_per_sample", "-of", "json", str(audio_file)],
+        capture_output=True, text=True, timeout=10,
+    )
+    result.check_returncode()
+    stream = (json.loads(result.stdout).get("streams") or [{}])[0]
+    depth = int(stream.get("bits_per_raw_sample") or stream.get("bits_per_sample") or 24)
+    depth = 16 if depth <= 16 else 24 if depth <= 24 else 32
+    return f"pcm_s{depth}be"
 
 
 def _convert(audio_file: Path, codec: str, extra_args: list, target_ext: str) -> Path | None:
@@ -271,14 +297,14 @@ def _convert(audio_file: Path, codec: str, extra_args: list, target_ext: str) ->
     # An .m4a becoming an .m4a (AAC to ALAC or back) cannot write over itself.
     converted_path = audio_file.with_suffix(target_ext)
     scratch_path = audio_file.with_name(f"{audio_file.stem}.converting{target_ext}")
-    convert_cmd = [
-        "ffmpeg", "-y", "-v", "error",
-        "-i", str(audio_file),
-        "-c:a", codec,
-        *extra_args,
-        str(scratch_path),
-    ]
     try:
+        if target_ext == ".aiff":
+            codec = _aiff_pcm_codec(audio_file)
+        convert_cmd = [
+            "ffmpeg", "-y", "-v", "error", "-i", str(audio_file),
+            *(["-map", "0:a:0", "-vn"] if target_ext == ".aiff" else []),
+            "-c:a", codec, *extra_args, str(scratch_path),
+        ]
         result = subprocess.run(convert_cmd, capture_output=True, text=True, timeout=TIMEOUT_FFMPEG_CONVERT)
         if result.returncode != 0 or not scratch_path.exists():
             print(f"Post-download format conversion failed: {(result.stderr or '').strip()}")
@@ -333,6 +359,18 @@ def _carry_over_artwork(src: Path, dest: Path) -> None:
                 for frame in apics:
                     mp3.tags.add(frame)
                 mp3.save()
+        elif suffix in (".aif", ".aiff"):
+            from mutagen.aiff import AIFF
+            tags = AIFF(str(src)).tags
+            apics = tags.getall("APIC") if tags is not None else []
+            if apics:
+                out = AIFF(str(dest))
+                if out.tags is None:
+                    out.add_tags()
+                out.tags.delall("APIC")
+                for frame in apics:
+                    out.tags.add(frame)
+                out.save()
         elif suffix == ".m4a":
             from mutagen.mp4 import MP4
             covr = (MP4(str(src)).tags or {}).get("covr")
@@ -427,6 +465,8 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
     suffix = audio_file.suffix.lower()
     if suffix == ".flac":
         codec, extra_args = "flac", []
+    elif suffix in (".aif", ".aiff"):
+        codec, extra_args = "pcm_s24be", []
     elif suffix in (".mp3", ".opus"):
         codec, extra_args, _ext = _get_lossy_codec_args(suffix.lstrip("."), user_id=user_id)
     elif suffix == ".m4a":
@@ -443,6 +483,8 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
 
     tmp_path = audio_file.parent / f"{audio_file.stem}.loudnorm{suffix}"
     try:
+        if suffix in (".aif", ".aiff"):
+            codec = _aiff_pcm_codec(audio_file)
         stats = _measure_loudness(audio_file)
         if not stats:
             print(f"Loudness measurement failed for {audio_file.name}; leaving as-is")
@@ -499,7 +541,7 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
 
 # ReplayGain writes tags into the container, so anything without a tag format
 # worth the name is simply skipped rather than failed.
-_REPLAYGAIN_EXTS = {".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".oga", ".opus"}
+_REPLAYGAIN_EXTS = {".flac", ".aif", ".aiff", ".mp3", ".m4a", ".mp4", ".ogg", ".oga", ".opus"}
 
 # One album folder at a time. Album tracks download in parallel, so without this
 # the last two to finish would both decide they were the one to turn the lights
