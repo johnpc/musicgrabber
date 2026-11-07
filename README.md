@@ -1,5 +1,5 @@
 # Music Grabber
-**v4.5.2 (2026-11-07)**
+**v4.5.3 (DEV)**
 
 Search for a song, tap it, and the best copy going lands in your music library:
 identified, tagged, with cover art and lyrics, and filed where it belongs. Watched
