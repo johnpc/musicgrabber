@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.5.2 (DEV)
+## v4.5.2 (2026-11-07)
 
 The small one after the small one.
 
