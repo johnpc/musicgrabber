@@ -130,20 +130,27 @@ def list_playlists(http_request: Request):
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            f"SELECT id, name, platform, sync_mode FROM watched_playlists WHERE {_scope_frag} ORDER BY name COLLATE NOCASE",
+            f"SELECT id, name, custom_name, platform, sync_mode FROM watched_playlists WHERE {_scope_frag} ORDER BY name COLLATE NOCASE",
             _scope_params
         ).fetchall()
 
     for row in rows:
+        # A renamed playlist is still routed by its source name, which names its
+        # folder, but shows the name it was given. Its M3U carries that name too,
+        # so the scan above found it as a file; one entry is plenty.
+        label = row["custom_name"] or row["name"]
+        if label != row["name"] and not results.get(label, {}).get("is_watched"):
+            results.pop(label, None)
         results[row["name"]] = {
             "name": row["name"],
+            "label": label,
             "is_watched": True,
             "watched_id": row["id"],
             "platform": row["platform"],
             "sync_mode": row["sync_mode"] or "append",
         }
 
-    return {"playlists": sorted(results.values(), key=lambda p: p["name"].casefold()),
+    return {"playlists": sorted(results.values(), key=lambda p: (p.get("label") or p["name"]).casefold()),
             "scan_state": scan_state, "scan_ready": physical is not None}
 
 

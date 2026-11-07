@@ -52,7 +52,7 @@ attempt, source and decision written down, in case you ever want to know why.
 ## What it does
 
 **Find it**
-- **Seven sources at once:** YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome (320 kbps MP3), and optional Soulseek, with results streaming in as each one answers
+- **Eight sources at once:** YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome (320 kbps MP3), Zarz, and optional Soulseek, with results streaming in as each one answers
 - **The right song first:** covers, tributes, namesakes and stray remixes rank below the real recording, however lossless they are
 - **Optional protected SoundCloud downloads:** supply your own private `.wvd` file in the data mount; [setup and limits](guide/integrations.md#soundcloud-protected-downloads)
 - **Previews** on hover or tap, before anything downloads

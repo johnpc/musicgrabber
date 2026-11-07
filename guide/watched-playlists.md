@@ -221,6 +221,21 @@ and `.m3u8` files are not listed.
 - **Orphaned audio:** find audio left behind by Mirror-mode removals and move it safely into Singles
 - **Comment tags:** optionally stamp watched-playlist names into each track's Comment tag (`PLAYLIST_COMMENT_TAGGING`), for macOS Music smart playlists. To tag files you already have, call `POST /api/watched-playlists/tag-all-playlists-comment`
 
+## Renaming a watched playlist
+
+**Rename** on a playlist's card gives it a name of your own, which is handy when you
+follow several DJs' playlists and want to know whose is whose. The card, the Tracks
+tab's playlist picker, and its M3U take the new name, and so do its Comment tags from
+the next refresh if comment tagging is on. Its folder keeps the original name, so
+nothing already downloaded moves, and a refresh never puts the old name back. Hover
+over the name on the card to see the original; rename it to nothing to go back to it.
+
+With **Generate M3U** on, the existing `.m3u` is renamed to match, its entries
+untouched, since the folder they point into has not moved. If a file of the new name
+is already there, a playlist you made yourself perhaps, the rename is refused rather
+than writing over it. A renamed ListenBrainz weekly playlist keeps a single M3U under
+its new name instead of starting a dated one each week.
+
 ## Removing a watched playlist
 
 Removing one cancels its refresh and any untouched import work; up to two active

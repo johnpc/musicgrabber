@@ -203,6 +203,7 @@ enjoy finding out why they were set that way.
 | `SOURCE_JIOSAAVN_ENABLED` | `true` | Enable JioSaavn search results (320 kbps AAC, strongest on Indian music) |
 | `SOURCE_SOULSEEK_ENABLED` | `false` | Enable Soulseek/slskd search results. Credentials alone do not enable Soulseek |
 | `SOURCE_MONOCHROME_ENABLED` | `true` | Enable Monochrome search results |
+| `SOURCE_ZARZ_ENABLED` | `true` | Enable Tidal catalogue search and CD-quality FLAC through Zarz; automatic browser verification and saved sessions. See [Zarz](search-and-download.md#zarz) |
 | `SOURCE_PROWLARR_ENABLED` | `false` | Ask Prowlarr for a Usenet release first whenever an album is downloaded. Albums only; never part of the track search |
 | `SOURCE_TORRENTS_ENABLED` | `false` | Ask Prowlarr for a torrent of an album, after Usenet and the Soulseek folder search, and download it through qBittorrent. Albums only; never part of the track search |
 | `SOURCE_OFFLINE_FALLBACK` | `true` | Try another enabled source after a download source fails; watched-playlist and bulk-import source allow-lists are still enforced |

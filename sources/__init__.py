@@ -25,6 +25,7 @@ _MODULES = (
     "jiosaavn",
     "soulseek",
     "monochrome",
+    "zarz",
     "prowlarr",
     "torrents",
 )

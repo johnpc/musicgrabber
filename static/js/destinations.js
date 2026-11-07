@@ -55,7 +55,7 @@
             for (const pl of _playlists) {
                 const opt = document.createElement('option');
                 opt.value = pl.name;
-                opt.textContent = pl.is_watched ? `${pl.name} (watched)` : pl.name;
+                opt.textContent = pl.is_watched ? `${pl.label || pl.name} (watched)` : pl.name;
                 opt.dataset.isWatched = pl.is_watched ? '1' : '0';
                 opt.dataset.syncMode = pl.sync_mode || 'append';
                 sel.appendChild(opt);

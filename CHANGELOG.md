@@ -2,7 +2,11 @@
 
 ## v4.5.3 (DEV)
 
-The one nobody has broken yet.
+Lossless has found another way in.
+
+### Added
+- **Zarz for FLAC**: the new **Zarz** source searches Tidal's catalogue and downloads full CD-quality FLAC through `api.zarz.moe`. SeleniumBase completes Cloudflare verification automatically when needed; the installation's private session survives restarts and refreshes before expiry. No Mornye installation, streaming login, or API key is required. Short previews, lossy replies, and wrong-length audio are refused; DASH audio is assembled without re-encoding, then follows the normal integrity, metadata, conversion, and filing pipeline. Hovering a result plays Tidal's own 30-second clip straight from the public catalogue, so a mouse that merely pauses on its way past never spends a gateway ticket or wakes the verification browser. Enabled by default, with a Search Sources toggle and `SOURCE_ZARZ_ENABLED`. Verification failures and rate limits back off instead of opening a small browser farm. The gateway's other providers are not part of this integration.
+- **Watched playlists can be renamed** (GitLab #110, dcherry88): follow three DJs who all call their playlist "Summer Mix" and the Watched tab had no way to say whose was whose. **Rename** on a card now gives a playlist a name of your own, which the card, the Tracks tab's playlist picker, its M3U and (with comment tagging on) its Comment tags all use. The folder keeps the source's name, so nothing on disk moves and new downloads still land beside the old ones; the existing M3U is renamed to match, entries untouched. A file already sitting under the new name, such as a playlist you made yourself, refuses the rename rather than being flattened by the next rebuild. Two watched playlists sharing one M3U leave it with the other and the renamed one writes its own. A refresh never changes the name back, including ListenBrainz's weekly re-dating, so a renamed weekly keeps one M3U instead of a fresh dated one every Monday. Rename it to nothing and it goes back to the original. New: `custom_name` on `PUT /api/watched-playlists/{id}`, `label` on `GET /api/playlists`, and database migration v29.
 
 ## v4.5.2 (2026-11-07)
 

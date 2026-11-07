@@ -120,7 +120,7 @@ def _all_playlist_names_for_track(conn, artist: str, title: str) -> list[str]:
         return []
     try:
         rows = conn.execute(
-            """SELECT DISTINCT wp.name, wpt.artist, wpt.title
+            """SELECT DISTINCT COALESCE(wp.custom_name, wp.name), wpt.artist, wpt.title
                FROM watched_playlist_tracks wpt
                JOIN watched_playlists wp ON wp.id = wpt.playlist_id
                WHERE wpt.downloaded_at IS NOT NULL
@@ -381,6 +381,24 @@ def create_bulk_playlist(
             snapshots.forget(("playlists", user_id, str(playlists_dir)))
 
 
+def watched_playlist_m3u_path(playlist_id: str, name: str | None, custom_name: str | None,
+                              use_playlists_dir: bool, custom_subdir: str | None,
+                              user_id: str | None = None) -> Path:
+    """Where a watched playlist's M3U lives: beside its tracks, named for what it goes by.
+
+    The folder keeps the source's name (a ListenBrainz weekly gets a new one each
+    week); only the M3U takes a name somebody chose (GitLab #110).
+    """
+    if custom_subdir:
+        m3u_dir = resolve_custom_subdir(custom_subdir, user_id=user_id)
+    elif use_playlists_dir:
+        m3u_dir = get_playlists_dir(user_id=user_id)
+    else:
+        m3u_dir = None
+    m3u_dir = m3u_dir or get_singles_dir(user_id=user_id)
+    return m3u_dir / f"{sanitize_playlist_name(custom_name or name, playlist_id)}.m3u"
+
+
 def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playlists_dir: bool = False, sync_mode: str = "append", user_id: str | None = None, custom_subdir: str | None = None) -> Path | None:
     """Rebuild the M3U file for a watched playlist from all tracks marked as downloaded.
 
@@ -393,15 +411,15 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
 
     Returns the M3U path on success, None if no files could be resolved.
     """
-    # If no user_id was passed, look it up from the playlist row so we use
-    # the right music directory and settings for the owning user.
-    if user_id is None:
-        with db_conn() as conn:
-            row = conn.execute(
-                "SELECT user_id FROM watched_playlists WHERE id = ?", (playlist_id,)
-            ).fetchone()
-            if row:
-                user_id = row[0]
+    # The owning user, if none was passed, so we use the right music directory
+    # and settings; and the name the playlist goes by, which names its M3U.
+    with db_conn() as conn:
+        row = conn.execute(
+            "SELECT user_id, custom_name FROM watched_playlists WHERE id = ?", (playlist_id,)
+        ).fetchone()
+    if row and user_id is None:
+        user_id = row[0]
+    custom_name = row[1] if row else None
 
     def _normalise_m3u_match_text(text: str) -> str:
         """Loose normaliser for matching playlist rows to on-disk files.
@@ -644,7 +662,9 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
     if not playlist_files:
         return None
 
-    m3u_path = m3u_dir / f"{safe_playlist}.m3u"
+    # The tracks live under the source's name; the M3U answers to whatever the
+    # playlist has been renamed to.
+    m3u_path = m3u_dir / f"{sanitize_playlist_name(custom_name or playlist_name, playlist_id)}.m3u"
     if playlists_dir:
         playlists_dir.mkdir(parents=True, exist_ok=True)
 
@@ -718,6 +738,25 @@ def _watched_playlist_m3u_disabled(playlist_name: str, user_id: str | None) -> b
     return not any(row[0] for row in rows)
 
 
+def _watched_playlist_m3u_name(playlist_name: str, user_id: str | None) -> str:
+    """The name a watched playlist's M3U goes by, once somebody has renamed it.
+
+    Jobs carry the source's name, because that is what names the folder they
+    land in. Anything that is not a renamed watched playlist keeps its own.
+    """
+    try:
+        with db_conn() as conn:
+            row = conn.execute(
+                """SELECT custom_name FROM watched_playlists
+                   WHERE user_id IS ? AND name = ? AND custom_name IS NOT NULL
+                   ORDER BY id LIMIT 1""",
+                (user_id, playlist_name),
+            ).fetchone()
+    except Exception:
+        return playlist_name
+    return row[0] if row else playlist_name
+
+
 def _append_to_physical_m3u(audio_file: Path, playlist_name: str, use_playlists_dir: bool, user_id: str | None = None, custom_subdir: str | None = None) -> None:
     """Append a downloaded track's path to a physical .m3u file.
 
@@ -743,7 +782,7 @@ def _append_to_physical_m3u(audio_file: Path, playlist_name: str, use_playlists_
     else:
         playlists_dir = None
 
-    safe_playlist = sanitize_playlist_name(playlist_name, playlist_name)
+    safe_playlist = sanitize_playlist_name(_watched_playlist_m3u_name(playlist_name, user_id), playlist_name)
     if playlists_dir:
         m3u_path = playlists_dir / f"{safe_playlist}.m3u"
         try:

@@ -128,6 +128,21 @@ repair a different playback protocol. The old URL overrides are ignored; see
 [Monochrome](search-and-download.md#monochrome). With cross-source fallback on
 (`SOURCE_OFFLINE_FALLBACK`, the default), other enabled sources pick up the slack.
 
+### Zarz results appear, but the download fails
+
+Catalogue search and audio delivery are separate: Tidal can answer a search
+whilst Zarz is unavailable or its Cloudflare verification is being refused.
+The first download after a session expires runs browser verification
+automatically. If that fails, wait at least five minutes before retrying;
+rate-limit responses can ask for a longer wait. The usual cross-source fallback
+can use another enabled source meanwhile.
+
+Keep the data mount writable by the configured runtime user so sessions can be
+saved beside the database under `zarz/`. A green source badge checks catalogue
+access and the gateway's reported Tidal status, rather than a complete download.
+Lossy responses and short clips are refused. See
+[Zarz](search-and-download.md#zarz) for the supported route.
+
 ### The wrong version arrived (a remix, a live take, and so on)
 
 - Report it from its Queue card. A blacklisted video or uploader stays out of future searches

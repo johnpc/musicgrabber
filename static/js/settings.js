@@ -149,6 +149,7 @@
             'source_jiosaavn_enabled': 'settingSourceJiosaavn',
             'source_soulseek_enabled': 'settingSourceSoulseek',
             'source_monochrome_enabled': 'settingSourceMonochrome',
+            'source_zarz_enabled': 'settingSourceZarz',
             'source_prowlarr_enabled': 'settingSourceProwlarr',
             'source_torrents_enabled': 'settingSourceTorrents',
             'source_offline_fallback': 'settingSourceOfflineFallback',

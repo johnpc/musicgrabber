@@ -9,7 +9,13 @@
 const RELEASE_NOTES = {
     "4.5.3": {
         title: "What's New in v4.5.3",
-        sections: []
+        sections: [{
+            heading: "Another way to FLAC",
+            items: ["Zarz joins Search Sources, bringing Tidal's catalogue and CD-quality FLAC. Verification happens automatically in the background, with no account or API key to enter. Hover over a result for a 30-second taster before you commit. The first download can take a little longer; saved sessions keep the next ones moving."]
+        }, {
+            heading: "Watched playlists, renamed",
+            items: ["Press Rename on a watched playlist to give it a name of your own, so three DJs' \"Summer Mix\" playlists stop looking identical. If it makes an M3U, that takes the new name too, so your music player shows it as well. Nothing you've already downloaded moves."]
+        }]
     },
     "4.5.2": {
         title: "What's New in v4.5.2",

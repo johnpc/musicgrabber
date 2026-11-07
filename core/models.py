@@ -198,6 +198,7 @@ class WatchedPlaylistUpdate(BaseModel):
     priority_source: Optional[str] = None  # Same-tier tie-breaker; empty string clears it
     custom_subdir: Optional[str] = None  # Override destination folder (relative to music_dir)
     redownload_missing_files: Optional[bool] = None  # Explicit null restores global inheritance
+    custom_name: Optional[str] = Field(None, max_length=200)  # Its own name for it; "" goes back to the source's
 
     _validate_custom_subdir = field_validator("custom_subdir")(_validate_subdir)
 
@@ -269,6 +270,7 @@ class SettingsUpdate(BaseModel):
     source_jiosaavn_enabled: Optional[bool] = None
     source_soulseek_enabled: Optional[bool] = None
     source_monochrome_enabled: Optional[bool] = None
+    source_zarz_enabled: Optional[bool] = None
     source_prowlarr_enabled: Optional[bool] = None
     source_torrents_enabled: Optional[bool] = None
     source_offline_fallback: Optional[bool] = None

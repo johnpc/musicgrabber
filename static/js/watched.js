@@ -91,6 +91,15 @@
                 return;
             }
 
+            if (action === 'rename-watched-playlist') {
+                renameWatchedPlaylist(
+                    btn.dataset.playlistId || '',
+                    btn.dataset.playlistName || '',
+                    btn.dataset.customName || ''
+                );
+                return;
+            }
+
             if (action === 'copy-watched-playlist-url') {
                 copyWatchedPlaylistUrl(btn.dataset.url || '');
                 return;
@@ -240,7 +249,7 @@
                     <div class="watched-card">
                         <div class="watched-card-header">
                             <span>${platformIcon}</span>
-                            <span class="watched-card-name">${escapeHtml(p.name)}</span>
+                            <span class="watched-card-name"${p.custom_name ? ` title="Originally ${escapeAttr(p.name)}"` : ''}>${escapeHtml(p.custom_name || p.name)}</span>
                             ${isRefreshing ? `<span class="watched-card-refreshing"><span class="watched-refresh-spinner"></span>${escapeHtml(refreshLabel)}</span>` : ''}
                             ${!p.enabled ? '<span class="watched-card-paused">Paused</span>' : ''}
                         </div>
@@ -325,8 +334,14 @@
                             <button type="button"
                                 data-action="toggle-playlist-track-list"
                                 data-playlist-id="${escapeAttr(p.id)}"
-                                data-playlist-name="${escapeAttr(p.name)}"
+                                data-playlist-name="${escapeAttr(p.custom_name || p.name)}"
                                 class="watched-action-btn" title="Show all tracks and their download status">Tracks</button>
+                            <button type="button"
+                                data-action="rename-watched-playlist"
+                                data-playlist-id="${escapeAttr(p.id)}"
+                                data-playlist-name="${escapeAttr(p.name)}"
+                                data-custom-name="${escapeAttr(p.custom_name || '')}"
+                                class="watched-action-btn" title="Give this playlist a name of your own. Its M3U takes the new name; its folder keeps the original">Rename</button>
                             <button type="button"
                                 data-action="copy-watched-playlist-url"
                                 data-url="${escapeAttr(p.url)}"
@@ -339,7 +354,7 @@
                             <button type="button"
                                 data-action="delete-watched-playlist"
                                 data-playlist-id="${escapeAttr(p.id)}"
-                                data-playlist-name="${escapeAttr(p.name)}"
+                                data-playlist-name="${escapeAttr(p.custom_name || p.name)}"
                                 class="watched-action-btn watched-action-delete">Delete</button>
                         </div>
                         <div id="missing-${p.id}" class="watched-card-expanded" style="display: none;">Loading...</div>
@@ -1341,6 +1356,32 @@
             } catch (error) {
                 showToast('Failed to update preferred source', true);
                 loadWatchedPlaylists();
+            }
+        }
+
+        // A name of your own (GitLab #110): the card and the M3U take it, the folder
+        // keeps the source's. Empty goes back to the original.
+        async function renameWatchedPlaylist(playlistId, sourceName, customName) {
+            const current = customName || sourceName;
+            const answer = prompt(`Name this playlist (leave it empty to go back to "${sourceName}"):`, current);
+            if (answer === null || answer.trim() === current) return;
+            try {
+                const response = await apiFetch(`/api/watched-playlists/${playlistId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ custom_name: answer.trim() })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(typeof data.detail === 'string' ? data.detail
+                        : response.status === 422 ? 'That name is too long; 200 characters at most' : 'Rename failed');
+                }
+                const p = data.playlist || {};
+                showToast(p.custom_name ? `Renamed to "${p.custom_name}"` : `Back to "${p.name || sourceName}"`);
+                loadWatchedPlaylists(false);
+                if (typeof loadPlaylists === 'function') loadPlaylists();
+            } catch (error) {
+                showToast(error.message || 'Failed to rename playlist', true);
             }
         }
 

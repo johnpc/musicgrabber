@@ -7,8 +7,8 @@ still the heart of MusicGrabber; the rest of this page is what happens in betwee
 ## Using the Tracks tab
 
 1. **Search:** type a song and press Enter. Every enabled source is searched in parallel, and results arrive as each one answers
-2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings → Downloads if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews
-3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, FreeMp3Cloud, and JioSaavn declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
+2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings → Downloads if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews; Zarz plays Tidal's own 30-second clip rather than the whole track
+3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, FreeMp3Cloud, JioSaavn, and Zarz declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
 4. **Download:** tap or click a result. It shows "Processing..." immediately, then "Added to queue", and the job appears in the [Queue](queue.md)
 5. **Send it to a playlist:** pick any watched playlist or existing `.m3u` file from the selector below the search bar, and downloads land there instead of Singles; see [File Organisation](file-organisation.md#playlists-and-m3us)
 
@@ -25,6 +25,7 @@ workspaces focused on their own jobs.
 | FMC | FreeMp3Cloud | MP3, with a declared bitrate where available | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
 | MONO | Monochrome (Indiachrome relay) | MP3 320 kbps | Yes |
+| ZARZ | Zarz | CD-quality FLAC | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
 | TOR | Torrents | Whole albums through qBittorrent; never in the track search | No |
@@ -111,6 +112,40 @@ environment:
 
 Monochrome results without an ISRC are ignored, because the playback services
 cannot resolve them and pretending otherwise just wastes everyone's afternoon.
+
+### Zarz
+
+Zarz searches Tidal's public catalogue and requests full CD-quality FLAC through
+`api.zarz.moe`, the gateway used by Mornye. It is enabled by default under
+**Settings, Downloads, Search Sources**. No streaming account, API key, Mornye
+installation, or separate service is needed. This integration currently uses
+the gateway's Tidal provider; its other providers are not offered here.
+
+When a download needs a new session, the bundled SeleniumBase browser completes
+the gateway's Cloudflare verification automatically. That first download can
+take longer. The installation's session is saved privately in
+`/data/zarz/tidal-session.json` beside the database, and refreshed before expiry.
+A session that expires whilst idle is verified again on the next download.
+Verification failures wait at least five minutes before another attempt;
+gateway rate limits honour the returned waiting period.
+
+Results declare FLAC from the catalogue; availability and actual quality are
+confirmed during download. Short previews, lossy replies, encrypted streams,
+and audio whose length differs from the catalogue recording are refused. DASH
+segments are assembled without re-encoding, then pass through MusicGrabber's
+normal integrity, metadata, and filing steps. Converting the result uses your
+usual Audio settings. Hovering a Zarz result plays Tidal's 30-second preview
+clip, fetched from the public catalogue rather than the gateway, so a preview
+never spends a download ticket, starts verification, or counts towards a
+rate limit.
+
+The health badge checks the gateway's reported Tidal status and access to the
+catalogue; it does not complete verification or prove a particular download.
+An unavailable recording, rejected verification, or gateway outage uses the
+usual fallback to another enabled source, subject to the job's restrictions.
+The gateway's verification and session protocol can change independently of
+MusicGrabber. To switch the source off, use its toggle or
+`SOURCE_ZARZ_ENABLED=false`.
 
 ### JioSaavn
 

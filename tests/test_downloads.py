@@ -1806,7 +1806,7 @@ def _weekly_playlist_db(monkeypatch, downloads, playlists_dir, sync_mode="mirror
     conn.executescript("""
         CREATE TABLE jobs (id TEXT PRIMARY KEY, artist TEXT, title TEXT);
         CREATE TABLE watched_playlists (
-            id TEXT PRIMARY KEY, name TEXT, user_id TEXT,
+            id TEXT PRIMARY KEY, name TEXT, custom_name TEXT, user_id TEXT,
             stale_navidrome_paths INTEGER DEFAULT 0);
         CREATE TABLE watched_playlist_tracks (
             playlist_id TEXT, track_hash TEXT, artist TEXT, title TEXT,

@@ -28,7 +28,7 @@ from urllib.parse import unquote, urlparse
 from library import library_index
 from core.constants import MUSIC_DIR
 from core.db import db_conn
-from core.settings import get_playlists_dir, get_setting, get_singles_dir, resolve_custom_subdir
+from core.settings import get_playlists_dir, get_setting, get_singles_dir
 from core.utils import authoritative_audio_file, move_to_trash, sanitize_playlist_name, set_file_permissions
 
 
@@ -135,7 +135,7 @@ def watched_m3u_paths(user_id: str | None) -> set[str]:
         with db_conn() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                """SELECT id, name, use_playlists_dir, custom_subdir, user_id
+                """SELECT id, name, custom_name, use_playlists_dir, custom_subdir, user_id
                    FROM watched_playlists
                    WHERE make_m3u = 1 AND (user_id IS ? OR user_id IS NULL)""",
                 (user_id,),
@@ -143,19 +143,16 @@ def watched_m3u_paths(user_id: str | None) -> set[str]:
     except Exception as e:
         print(f"[m3u] Could not read watched playlists: {e}")
         return paths
+    from downloads.m3u import watched_playlist_m3u_path
     for row in rows:
-        owner = row["user_id"]
         try:
-            if row["custom_subdir"]:
-                m3u_dir = resolve_custom_subdir(row["custom_subdir"], user_id=owner)
-            elif row["use_playlists_dir"]:
-                m3u_dir = get_playlists_dir(user_id=owner)
-            else:
-                m3u_dir = None
-            m3u_dir = m3u_dir or get_singles_dir(user_id=owner)
+            path = watched_playlist_m3u_path(
+                row["id"], row["name"], row["custom_name"], bool(row["use_playlists_dir"]),
+                row["custom_subdir"], user_id=row["user_id"],
+            )
         except Exception:
             continue
-        paths.add(_norm(m3u_dir / f"{sanitize_playlist_name(row['name'], row['id'])}.m3u"))
+        paths.add(_norm(path))
     return paths
 
 

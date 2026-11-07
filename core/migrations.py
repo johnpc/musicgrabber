@@ -503,6 +503,18 @@ def _v28_bulk_import_atmos(conn):
     return "album imports can be the Dolby Atmos version"
 
 
+# A watched playlist can go by a name of its own choosing (GitLab #110), which
+# names its M3U too. NULL means the source's own name. A migration rather than
+# an ALTER in init_db, because v1 rebuilds this table on a fresh database and
+# would drop the column again on its way past.
+def _v29_watched_playlist_custom_name(conn):
+    try:
+        conn.execute("ALTER TABLE watched_playlists ADD COLUMN custom_name TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already present
+    return "watched playlists can be renamed"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -529,4 +541,5 @@ MIGRATIONS = (
     (26, _v26_bulk_import_album_artist),
     (27, _v27_bulk_import_album_release_title),
     (28, _v28_bulk_import_atmos),
+    (29, _v29_watched_playlist_custom_name),
 )

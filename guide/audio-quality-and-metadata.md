@@ -17,7 +17,7 @@ or MP3. Opus, MP3, and the bitrate-limited AAC-in-M4A choices are lossy; when on
 selected the Settings screen warns that converting a lossless source will
 permanently discard quality. FLAC, AIFF, and true ALAC preserve genuinely lossless input,
 but converting YouTube, SoundCloud, MP3, AAC, or Opus audio to a lossless container
-cannot restore information that has already gone missing. Soulseek, Usenet, and torrents
+cannot restore information that has already gone missing. Zarz, Soulseek, Usenet, and torrents
 may provide native lossless files; MusicGrabber records the known source and stored
 formats separately so the distinction survives the trip into your library.
 
@@ -55,6 +55,7 @@ What each source supplies:
 | Source | Quality |
 |--------|---------|
 | Monochrome | 320 kbps MP3 through Indiachrome’s guest relay; encoding, bitrate, and full duration checked |
+| Zarz | Full CD-quality FLAC through `api.zarz.moe`; actual codec, precision, sample rate, and catalogue duration checked. DASH audio is assembled without re-encoding; [verification and limits](search-and-download.md#zarz) |
 | YouTube, SoundCloud | Lossy web audio; converting it to FLAC cannot restore anything |
 | JioSaavn | Usually 320 kbps AAC, sometimes 160, saved as `.m4a` |
 | zvu4no, FreeMp3Cloud | MP3; quality depends on the file |

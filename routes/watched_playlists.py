@@ -19,10 +19,10 @@ from core.models import (
 )
 from core.settings import get_setting_bool
 from core.utils import (
-    authoritative_audio_file, hash_track, sanitize_playlist_name, spawn_daemon_thread,
+    authoritative_audio_file, hash_track, sanitize_filename, sanitize_playlist_name, spawn_daemon_thread,
 )
 from downloads.acquisition_cycle import process_acquisition_cycle
-from downloads.m3u import rebuild_watched_playlist_m3u
+from downloads.m3u import rebuild_watched_playlist_m3u, watched_playlist_m3u_path
 from ingest.acquisition import (
     attach_job_to_acquisition, begin_acquisition_cycle, ensure_acquisition_target,
 )
@@ -413,6 +413,17 @@ def update_watched_playlist(playlist_id: str, request: WatchedPlaylistUpdate, ht
                 else int(request.redownload_missing_files)
             )
 
+        moved_m3u = None
+        if request.custom_name is not None:
+            custom_name = request.custom_name.strip() or None
+            if custom_name == playlist["name"]:
+                custom_name = None  # Its own name back again is no rename at all
+            if custom_name and not sanitize_filename(custom_name):
+                raise HTTPException(status_code=400, detail="That name is nothing but characters a file name cannot hold")
+            moved_m3u = _renamed_m3u(playlist, custom_name)
+            updates.append("custom_name = ?")
+            params.append(custom_name)
+
         if updates:
             params.append(playlist_id)
             conn.execute(
@@ -427,8 +438,76 @@ def update_watched_playlist(playlist_id: str, request: WatchedPlaylistUpdate, ht
             (playlist_id, *_scope_params)
         ).fetchone()
 
+    if moved_m3u:
+        _move_renamed_m3u(playlist, *moved_m3u)
     wake_scheduler()
     return {"playlist": dict(updated)}
+
+
+def _renamed_m3u(playlist, custom_name: str | None) -> tuple | None:
+    """(old, new) M3U paths when a rename moves the playlist's file, else None.
+
+    A file already at the new name is somebody else's, perhaps a playlist made
+    by hand, and the next rebuild would flatten it, so the rename is refused.
+    With "Create M3U" off nothing is written, so nothing needs to move.
+    """
+    if not playlist["make_m3u"]:
+        return None
+    paths = [
+        watched_playlist_m3u_path(
+            playlist["id"], playlist["name"], name, bool(playlist["use_playlists_dir"]),
+            playlist["custom_subdir"], user_id=playlist["user_id"],
+        )
+        for name in (playlist["custom_name"], custom_name)
+    ]
+    old, new = paths
+    if old == new:
+        return None
+    # A change of case only, on a filesystem that ignores case, is the same file.
+    if new.exists() and not (old.exists() and os.path.samefile(old, new)):
+        raise HTTPException(
+            status_code=409,
+            detail=f"There is already a playlist file called {new.name}; pick another name",
+        )
+    return old, new
+
+
+def _move_renamed_m3u(playlist, old, new) -> None:
+    """Carry a renamed playlist's M3U over to its new name.
+
+    Its entries are relative to the folder it sits in, which does not change,
+    so the file moves exactly as it is. Another watched playlist of the same
+    name may share the old file (see _watched_playlist_m3u_disabled); that one
+    keeps it, and ours is written afresh instead.
+    """
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        others = conn.execute(
+            """SELECT id, name, custom_name, use_playlists_dir, custom_subdir, user_id
+               FROM watched_playlists
+               WHERE id != ? AND user_id IS ? AND make_m3u = 1""",
+            (playlist["id"], playlist["user_id"]),
+        ).fetchall()
+    shared = any(
+        watched_playlist_m3u_path(
+            row["id"], row["name"], row["custom_name"], bool(row["use_playlists_dir"]),
+            row["custom_subdir"], user_id=row["user_id"],
+        ) == old
+        for row in others
+    )
+    try:
+        if not shared and old.exists():
+            os.replace(old, new)
+            return
+    except OSError as e:
+        print(f"Watched playlist M3U rename failed ({old.name} -> {new.name}): {e}")
+    rebuild_watched_playlist_m3u(
+        playlist["id"], playlist["name"],
+        use_playlists_dir=bool(playlist["use_playlists_dir"]),
+        sync_mode=playlist["sync_mode"] or "append",
+        user_id=playlist["user_id"],
+        custom_subdir=playlist["custom_subdir"] or None,
+    )
 
 
 @router.delete("/api/watched-playlists/{playlist_id}")

@@ -303,9 +303,9 @@ def test_playlists_returns_scoped_watches_before_disk_scan(tmp_path):
 
     conn = sqlite3.connect(':memory:')
     conn.executescript('''
-        CREATE TABLE watched_playlists (id TEXT, name TEXT, platform TEXT, sync_mode TEXT, user_id TEXT);
-        INSERT INTO watched_playlists VALUES ('a', 'Alice list', 'spotify', 'append', 'alice');
-        INSERT INTO watched_playlists VALUES ('b', 'Bob list', 'spotify', 'append', 'bob');
+        CREATE TABLE watched_playlists (id TEXT, name TEXT, custom_name TEXT, platform TEXT, sync_mode TEXT, user_id TEXT);
+        INSERT INTO watched_playlists (id, name, platform, sync_mode, user_id) VALUES ('a', 'Alice list', 'spotify', 'append', 'alice');
+        INSERT INTO watched_playlists (id, name, platform, sync_mode, user_id) VALUES ('b', 'Bob list', 'spotify', 'append', 'bob');
     ''')
     release = threading.Event()
     cache = library_scans.LibrarySnapshots()
@@ -334,6 +334,42 @@ def test_playlists_returns_scoped_watches_before_disk_scan(tmp_path):
     wait_until(lambda: all(not entry['running'] for entry in cache.entries.values()))
     assert len(cache.entries) == 2
     conn.close()
+
+
+def test_a_renamed_watch_is_listed_once_by_its_new_name(tmp_path):
+    """Its M3U carries the new name, so the disk scan finds it as a file too."""
+    import sqlite3
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    conn = sqlite3.connect(':memory:')
+    conn.executescript('''
+        CREATE TABLE watched_playlists (id TEXT, name TEXT, custom_name TEXT, platform TEXT, sync_mode TEXT, user_id TEXT);
+        INSERT INTO watched_playlists (id, name, custom_name, platform, sync_mode, user_id)
+        VALUES ('a', 'Weekly Mix', 'DJ Shadow picks', 'spotify', 'append', 'alice');
+    ''')
+
+    @contextmanager
+    def connection():
+        yield conn
+
+    cache = library_scans.LibrarySnapshots()
+    route = load_route('list_playlists', {
+        'db_conn': connection, 'sqlite3': sqlite3, 'snapshots': cache,
+        'get_playlists_dir': lambda **kw: tmp_path,
+        'scan_playlists': lambda directory: ['DJ Shadow picks', 'Road Trip'],
+        '_user_scope': lambda user, admin: ('user_id = ?', [user]),
+    })
+    request = SimpleNamespace(state=SimpleNamespace(user_id='alice', is_admin=False))
+    route(request)
+    wait_until(lambda: all(not entry['running'] for entry in cache.entries.values()))
+    rows = route(request)['playlists']
+    conn.close()
+
+    assert [(row['name'], row.get('label'), row['is_watched']) for row in rows] == [
+        ('Weekly Mix', 'DJ Shadow picks', True),   # routed by the name its folder has
+        ('Road Trip', None, False),
+    ]
 
 
 def test_strict_tag_scan_rejects_unavailable_root(tag_cache):

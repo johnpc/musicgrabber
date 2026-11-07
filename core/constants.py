@@ -231,6 +231,19 @@ SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD = 4
 SEARCH_MAX_PER_SOURCE_JIOSAAVN = 4
 SEARCH_MAX_PER_SOURCE_SOULSEEK = 6
 SEARCH_MAX_PER_SOURCE_MONOCHROME = 6
+SEARCH_MAX_PER_SOURCE_ZARZ = 6
+
+# Zarz's public Tidal extension protocol. The scope is the provider contract's
+# version, not MusicGrabber's version; the gateway binds sessions to it.
+ZARZ_API_URL = "https://api.zarz.moe/v2"
+ZARZ_SESSION_SCOPE = "tidal-web@1.2.5"
+TIMEOUT_ZARZ_HTTP = 30
+TIMEOUT_ZARZ_AUTH = 75
+TIMEOUT_ZARZ_DOWNLOAD = 180
+ZARZ_AUTH_BACKOFF = 300
+ZARZ_REFRESH_SKEW = 3600
+ZARZ_MAX_SEGMENTS = 2000
+ZARZ_SEGMENT_CONCURRENCY = 4
 AUTOMATED_SEARCH_CACHE_TTL_SECONDS = 900  # Reuse identical bulk/watch searches briefly without keeping direct links stale for long
 AUTOMATED_SEARCH_CACHE_MAX_ENTRIES = 500 # Bound the in-memory cache on large libraries
 SLSKD_MIN_QUALITY_SCORE = 50     # Minimum quality score to include result
