@@ -6,7 +6,7 @@ through slskd. Everything here can be set in **Settings, Connections**, each wit
 own Test button, or by environment variable. Prowlarr, SABnzbd and qBittorrent have
 their own page: [Usenet and Torrents](usenet-and-torrents.md).
 
-<img src="../assets/IntegrationsAndCookies.png" alt="Settings, Connections: media servers, Lidarr, cookies, Soulseek and download clients, each with a Test button" width="560">
+<img src="../assets/IntegrationsAndCookies.png" alt="Settings, Connections: Navidrome, Jellyfin and Plex, each with a Test Connection button" width="560">
 
 ## Navidrome
 

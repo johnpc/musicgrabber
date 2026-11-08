@@ -8,7 +8,7 @@ Docker, and quick enough to use from your phone while the song is still playing.
 
 | Search & Results | Albums | Queue |
 |:---:|:---:|:---:|
-| ![Search and Results](assets/SearchAndResults.png) | ![Album Mode](assets/AlbumMode.png) | ![Queue](assets/Queue.png) |
+| ![Search and Results](assets/SearchAndResults.png) | ![Albums](assets/AlbumMode.png) | ![Queue](assets/Queue.png) |
 
 **[Quick start](#quick-start)** · **[What it does](#what-it-does)** · **[The guide](guide/README.md)** · **[Changelog](CHANGELOG.md)**
 
@@ -141,9 +141,9 @@ Unraid, Windows, Nix, Proxmox, ZimaOS, file ownership and updating are all in
 |:---:|:---:|:---:|
 | ![Watched Playlists](assets/WatchedPlaylists.png) | ![Bulk Import](assets/BulkImport.png) | ![Settings](assets/SettingsTab.png) |
 
-| Integrations & Cookies | Notifications | Dark & Light Theme |
+| Connections | Notifications | Dark & Light Theme |
 |:---:|:---:|:---:|
-| ![Integrations and Cookies](assets/IntegrationsAndCookies.png) | ![Notifications](assets/Notifications.png) | ![Dark and Light Theme](assets/NightAndDay.png) |
+| ![Connections](assets/IntegrationsAndCookies.png) | ![Notifications](assets/Notifications.png) | ![Dark and Light Theme](assets/NightAndDay.png) |
 
 ## Documentation
 
