@@ -12,7 +12,7 @@ before exposing it.
 | None or one | **Single-user mode:** no login, unless you set `API_KEY` |
 | Two or more | **Multi-user mode:** everyone signs in. Requests use bearer session tokens from `/api/auth/login`; `X-API-Key` still works as an admin fallback for scripts |
 
-Create accounts in **Settings, Users**. Single-user installs need no account unless
+Create accounts in **Settings, System, User Management**. Single-user installs need no account unless
 you want multi-user mode, and work exactly as before when you don't. Without an API
 key, single-user mode is open to anyone who can reach it.
 
@@ -92,7 +92,7 @@ When enabled:
 
 **Setting up:**
 
-1. Go to Settings, Security
+1. Go to Settings, System, Security
 2. Enter an API key (any string you choose)
 3. Save settings
 4. The browser will prompt you for the key

@@ -18,6 +18,11 @@ const RELEASE_NOTES = {
         }, {
             heading: "Watched playlists, renamed",
             items: ["Press Rename on a watched playlist to give it a name of your own, so three DJs' \"Summer Mix\" playlists stop looking identical. If it makes an M3U, that takes the new name too, so your music player shows it as well. Nothing you've already downloaded moves."]
+        }, {
+            heading: "Small fixes",
+            items: ["The three number boxes under Settings, Downloads, Search Sources (check interval, cooldown, and searches per source) were plain white boxes on a dark page. They now match the rest of Settings.",
+                "The album browser no longer suggests Lidarr for a proper album. Albums have come down whole from Usenet, Soulseek, or torrents for a while now, and the note finally says so.",
+                "The guide has fresh screenshots, and its directions to each setting now match the Settings tabs as they are today."]
         }]
     },
     "4.5.2": {

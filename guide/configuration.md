@@ -58,14 +58,16 @@ you scroll, and your browser remembers which one you were last in. Every setting
 stays in the page whichever pill is showing, so **Save Settings** always saves the
 lot.
 
+<img src="../assets/SettingsTab.png" alt="The Settings tab, on its Downloads pill" width="560">
+
 **Downloads**
-- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, and Monochrome, plus Prowlarr (Usenet) and Torrents for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek, Prowlarr and Torrents are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
+- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, Monochrome, and Zarz, plus Prowlarr (Usenet) and Torrents for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek, Prowlarr and Torrents are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
 - **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Deezer metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
 - **Audio**: Keep source or convert to FLAC, AIFF, ALAC/AAC-in-M4A, Opus, or MP3 (with MP3/Opus/ALAC quality presets), optional loudness normalisation, ReplayGain tags, minimum bitrate, and track upgrades (scan the library for files below the configured quality tier, and how often)
 - **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
 
 **Library**
-- **Layout**: organise by artist, track-number filenames, auto-album routing, years on album folders, playlist compilation tagging, and singles-only mode
+- **Layout**: organise by artist, track-number filenames, auto-album routing, years on album folders, playlist compilation tagging, singles-only mode, and albums as individual tracks
 - **Folders**: Singles, Playlists, and Albums subfolders, automatic Music import, and file permissions
 
 **Connections**
@@ -86,7 +88,7 @@ lot.
 
 **System**
 - **Updates** (admin only): whether to check GitLab for new releases
-- **Users** (admin only): create and manage user accounts, reset passwords
+- **User Management** (admin only): create and manage user accounts, reset passwords
 - **Security**: API key for authentication, and changing your own password
 - **Maintenance** (admin only): preview and remove orphaned watched imports, clear selected Queue-history states, reconcile missing files, or rebuild path records from audio beneath the configured Singles, Playlists, and Albums folders. These actions change database records only; they never delete or move library audio
 - **Server networking** (admin only): view the configured internal bind address and port, with instructions for changing `LISTEN_PORT` and sharing a VPN container's network; see [Networking](networking.md#vpn-container-networking)

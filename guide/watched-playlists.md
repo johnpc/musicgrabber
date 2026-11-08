@@ -6,10 +6,12 @@ UK Official Chart, and it checks
 for new tracks on a schedule and downloads them as they appear. Set it once, and new
 additions turn up in your library without any further help from you.
 
+<img src="../assets/WatchedPlaylists.png" alt="The Watched tab, with playlists from ListenBrainz, Spotify and Tidal kept current" width="560">
+
 ## Adding a watched playlist
 
 1. Open the **Watched** tab
-2. Paste a playlist URL, or a bare ListenBrainz username
+2. Paste a playlist URL. For ListenBrainz's weekly playlists, open **+ ListenBrainz "Created for You" playlists** and give a username instead
 3. Choose its options:
    - **Sync mode:** Append or Mirror (see [below](#append-or-mirror))
    - **Check interval:** 30 minutes, hourly, 6 or 12 hours, daily, weekly, or monthly
@@ -18,7 +20,7 @@ additions turn up in your library without any further help from you.
    - **Folder:** the standard Playlists directory, or a custom subfolder under your music root
    - **Sources and preferred source:** which sources it may use, and which wins a tie
    - **Re-download missing files:** inherit the global setting, or override it for this playlist
-4. Click **Add**
+4. Click **Watch** (or **Add**, for a ListenBrainz username)
 
 What each option does once the playlist is running:
 

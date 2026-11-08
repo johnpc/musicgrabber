@@ -4,16 +4,18 @@ MusicGrabber is a singles tool at heart, but it does the odd full album properly
 the right pressing from MusicBrainz, tracks numbered and tagged with album context,
 cover files, and an optional album-local M3U. There is no separate Albums tab;
 albums are browsed from **Artists** and **Bulk Import**, and the album browser is
-hidden altogether with Singles Only Mode.
+hidden altogether with **Singles-only mode**.
+
+<img src="../assets/AlbumMode.png" alt="An album's tracklist in the Artists tab, every missing track ticked, ready to download" width="560">
 
 ## Downloading an album
 
-1. In **Artists**, search an artist and pick the right MusicBrainz candidate. Or, in **Bulk Import**, search by album name, or paste an album link
-2. Pick a release and look over its tracklist; tracks already on disk are marked
+1. In **Artists**, search an artist, pick the right MusicBrainz candidate, and choose **Download an Album** (or **Follow for Albums** to tick several at once). Or, in **Bulk Import**, search by album name, or paste an album link
+2. Pick an album and look over its tracklist; tracks already on disk are marked
    and greyed out. Every missing track is ticked: untick any you don't want (Untick
    all, then tick a couple, is the quick way to take two songs off a long album)
-3. Choose Keep source or Convert to, whether to write an album M3U, and, with Prowlarr or Torrents on, whether to fetch [the Dolby Atmos version](#the-dolby-atmos-version) too
-4. Download. Only the ticked missing tracks are queued, each as its own Queue job,
+3. Choose whether to write an album M3U and, with Prowlarr or Torrents on, whether to fetch [the Dolby Atmos version](#the-dolby-atmos-version) too. Keep source or Convert to follows the switch in the header
+4. Download Album. Only the ticked missing tracks are queued, each as its own Queue job,
    still numbered by its place on the album
 
 The album lands in `Albums/Artist/Album/`. Equivalent folders and numbered or fuzzy
@@ -138,7 +140,7 @@ With Prowlarr switched on, a Usenet release is asked for before any of this; see
 ```
 
 The extension follows Keep source or Convert to; `.flac` is just an example. The
-numbered names assume **Track-number filenames** is on; without it, album tracks
+numbered names assume **Include Track Number in Filename** is on; without it, album tracks
 keep their plain titles except where noted below.
 
 - Tracks on a multi-disc album always get a disc and track prefix (`02-01 - Track.flac`), so the same title on two discs cannot land on one filename

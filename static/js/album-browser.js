@@ -54,7 +54,7 @@
                     <button id="${eid('artistSearchBtn')}" class="btn btn-primary search-btn">Search</button>
                 </div>
                 <div class="album-search-note">
-                    Album mode uses best-effort single-track matching, not full release mirroring. It will try to source each track intelligently, but it may not produce a perfect 1:1 album copy. For exact album hunting, use Lidarr (with Usenet/torrents) or Soulseek.
+                    Albums come down whole where they can, from Usenet, a Soulseek folder or a torrent, whichever you have switched on. Anything still missing is found track by track, so the odd song may come from a different pressing.
                 </div>
                 ` : ''}
                 <div id="${eid('artistResults')}" class="album-artist-results" style="display:none;"></div>
@@ -779,7 +779,7 @@
             const panel = document.getElementById('artistOneOffPanel');
             if (panel) panel.style.display = 'block';
             const nameEl = document.getElementById('artistOneOffName');
-            if (nameEl) nameEl.textContent = artistName ? `Albums by ${artistName}` : 'Download an album';
+            if (nameEl) nameEl.textContent = artistName ? `Download an album by ${artistName}` : 'Download an album';
             return ensureOneOffAlbumBrowser();
         }
 

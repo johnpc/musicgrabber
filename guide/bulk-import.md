@@ -8,6 +8,8 @@ rather than flattened into loose singles. Album search does not need an artist
 first, so soundtracks and various-artists compilations work; uncertain matches ask
 which release you meant instead of guessing.
 
+<img src="../assets/BulkImport.png" alt="A pasted list of songs in Bulk Import, about to become a playlist" width="560">
+
 ## Track lists
 
 Upload a text file or paste a list of songs in the format:
@@ -69,12 +71,12 @@ once, watch it; see [Watched Playlists](watched-playlists.md).
 
 By default, only public Spotify content is accessible. To unlock private playlists,
 liked songs playlists, and anything else that requires a login, upload your Spotify
-browser cookies in **Settings, Spotify**.
+browser cookies in **Settings, Connections, Spotify**.
 
 1. Install a cookie export extension such as [Get cookies.txt LOCALLY](https://chrome.google.com/webstore/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc) (Chrome) or [cookies.txt](https://addons.mozilla.org/en-US/firefox/addon/cookies-txt/) (Firefox)
 2. Log in to [open.spotify.com](https://open.spotify.com) in your browser
 3. Use the extension to export cookies for `open.spotify.com` as a `cookies.txt` file (Netscape format)
-4. In MusicGrabber, go to **Settings, Spotify**, click **Upload cookies.txt**, and select the file
+4. In MusicGrabber, go to **Settings, Connections, Spotify**, click **Upload cookies.txt**, and select the file
 5. Click **Test Cookies** to confirm the session is active
 6. Private playlist URLs will now work in Bulk Import and Watched Playlists
 
@@ -88,7 +90,7 @@ Settings when it detects the cookies have stopped working.
 
 Public Apple Music playlists and albums work without credentials, at any length.
 Only private `music.apple.com/library/...` playlists need your Apple Music user
-token: add it in **Settings, Apple Music**. In DevTools the header is called
+token: add it in **Settings, Connections, Apple Music**. In DevTools the header is called
 `media-user-token` (Apple's docs still call it `Music-User-Token`; same value, and
 MusicGrabber sends both). MusicGrabber fetches the web bearer token automatically
 from Apple's public bundle, trying each candidate in that bundle until amp-api

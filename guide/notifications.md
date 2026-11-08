@@ -6,6 +6,8 @@ webhook are built in too. Configure one or more channels in **Settings,
 Notifications** or by environment variable; the same triggers apply to all of them,
 and each has a Test button.
 
+<img src="../assets/Notifications.png" alt="Settings, Notifications: Apprise, Telegram, a webhook and email" width="560">
+
 ## What triggers a notification
 
 `NOTIFY_ON` takes a comma-separated list:

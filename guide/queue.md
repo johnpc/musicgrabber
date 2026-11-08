@@ -4,10 +4,12 @@ Every download is a job in the **Queue** tab, from the moment it is asked for un
 long after it lands. This page covers following jobs, rescuing the ones that failed,
 correcting what arrived, the Trash, and the **Stats** tab.
 
+<img src="../assets/Queue.png" alt="The Queue, with work in progress on top and the history below" width="560">
+
 ## The Queue
 
 - **Three pills:** the Queue tab is split into **Download Queue**, **Save to Device**, and **Trash**. Only the Download Queue refreshes itself while you watch; the other two load when you open them
-- **View progress:** see queued, in-progress, completed, and failed jobs
+- **View progress:** see queued, in-progress, completed, and failed jobs. A line at the top says what is happening right now (how many are on the workbench and how many are waiting, or all caught up) and how many seconds ago it last checked
 - **The whole history, a page at a time:** pages come from the server, so every job is reachable by paging, not only the newest 250. Ten to a page on phones, 25 on a computer, where the cards take one line each. The sort (newest first, or a status first) applies to the whole history, with work in progress always on top. A "later succeeded on retry" link finds its job on whichever page it is on
 - **Search:** a search box narrows the queue by artist, title, album or playlist name, and searches the whole job history rather than only the page on screen, so fixing one wrong track out of a 900-track import does not mean paging through the other 899
 - **Save to Device:** every completed download, newest first, with a Save button that downloads the file to whatever you are browsing on
@@ -42,7 +44,7 @@ counts it as pending, cancelling its import withdraws the question, and
 - **Retry next option:** failed automatic jobs open a new numbered acquisition cycle, keep the failed Queue row, and try saved untried candidates before performing a fresh quality-led search across the original allowed sources
 - **Choose version:** inspect the candidates saved during automatic search, preview them where supported, explicitly retry one (including an option already attempted), or search the allowed sources again. Album/playlist destination, expected identity, conversion choice, and source exclusions survive the rescue
 - **Re-download:** repeat a completed or manually source-pinned download. Manually selected tracks keep this ordinary source-pinned re-download rather than Retry next option
-- **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality. Blacklisted videos and uploaders are suppressed from future searches; admins manage the list under Settings, Blacklist
+- **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality. Blacklisted videos and uploaders are suppressed from future searches; admins manage the list under Settings, Downloads, Blacklist
 - **Edit tags:** completed downloads can be retagged from the queue, including artist, title, album, album artist, year, and track number. The editor opens with what the file carries now, and a field left empty keeps the file's existing tag rather than clearing it. MusicBrainz can have a guess too, which is handy when the filename is doing its best impression of a ransom note
 
 A wrong track on an album has a better route, which keeps its folder, numbering and

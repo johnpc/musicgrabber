@@ -87,7 +87,7 @@ That is for a source build. An image-based install pulls and recreates instead; 
 ### Downloads failing with 403 errors
 
 - YouTube's bot detection may be blocking requests
-- Go to Settings, YouTube and upload browser cookies (export from a browser where you're signed into YouTube); see [YouTube cookies](integrations.md#youtube-cookies)
+- Go to Settings, Connections, YouTube and upload browser cookies (export from a browser where you're signed into YouTube); see [YouTube cookies](integrations.md#youtube-cookies)
 - Cookies expire periodically; re-export if downloads start failing again
 
 ### Downloads failing for other reasons
@@ -165,7 +165,7 @@ title did not match. Play it from **Queue, Trash**. If it is right after all,
 - Both are confidence-gated; low-confidence matches are rejected rather than applied, so no metadata is better than wrong metadata
 - AcoustID lookup is skipped for clips shorter than 30 seconds; MusicBrainz text lookup and source metadata remain available
 - Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet. With `ENABLE_DEEZER_METADATA=true`, Deezer can fill missing album details after a confident artist/title match; cleaned source metadata remains the fallback
-- If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings > Downloads > AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
+- If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings, Downloads, Matching and Metadata, AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
 - A single wrong tag can be fixed with **Edit tags** on its Queue card
 
 ## Playlists and imports
@@ -184,7 +184,7 @@ title did not match. Play it from **Queue, Trash**. If it is right after all,
 ### Private Spotify playlist returns "not found" or "expired cookies"
 
 - Private playlists require authentication cookies; see [Spotify private playlists](bulk-import.md#spotify-private-playlists-and-personal-library)
-- If you had working cookies and they've stopped, Spotify invalidated the session (logout, password change, or long inactivity). Re-export from `open.spotify.com` and upload them in Settings, Spotify
+- If you had working cookies and they've stopped, Spotify invalidated the session (logout, password change, or long inactivity). Re-export from `open.spotify.com` and upload them in Settings, Connections, Spotify
 - An amber warning banner appears in Settings when MusicGrabber detects the cookies have expired; it clears automatically when valid cookies are saved
 
 ### Watched playlist says tracks are downloaded, but the M3U is missing some entries
@@ -223,7 +223,7 @@ some reputation by sharing.
 
 ### Soulseek results are missing
 
-- Switch Soulseek on in Settings, Search Sources (or `SOURCE_SOULSEEK_ENABLED=true`); credentials alone do not enable it
+- Switch Soulseek on in Settings, Downloads, Search Sources (or `SOURCE_SOULSEEK_ENABLED=true`); credentials alone do not enable it
 - `SLSKD_REQUIRE_FREE_SLOT=true` (the default) hides peers with no free upload slot; set it to `false` if that leaves too little
 - Soulseek searches listen for 12 seconds (30 for a whole album folder) and keep whatever has answered by then, so very slow peers can miss the boat
 - Check slskd itself is running and connected to the Soulseek network

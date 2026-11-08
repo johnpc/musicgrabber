@@ -19,12 +19,12 @@ development build, unreleased features and all.
 
 | Page | What's in it |
 |------|--------------|
-| [Search and Download](search-and-download.md) | The Tracks tab, the sources, ranking, previews, and the quality filter |
+| [Search and Download](search-and-download.md) | The Tracks tab, the sources and their health, ranking, previews, the quality filter, and sending a download to a playlist or album |
 | [Bulk Import](bulk-import.md) | Track lists, playlist links, album links, and splitting long YouTube mixes |
-| [Albums](albums.md) | Album mode, whole albums from Soulseek, and repairing a single track |
+| [Albums](albums.md) | Downloading an album, where whole albums come from, the Dolby Atmos version, made-to-measure silence, and repairing a single track |
 | [Usenet and Torrents](usenet-and-torrents.md) | Whole albums through Prowlarr, with SABnzbd or qBittorrent doing the downloading |
 | [Watched Playlists](watched-playlists.md) | Playlists that keep themselves current, and the M3U editor |
-| [Watched Artists](watched-artists.md) | Following artists for new releases, and Find New Artists |
+| [Watched Artists](watched-artists.md) | The Artists tab: following artists for new singles and albums, and Find New Artists |
 | [Queue and Stats](queue.md) | Jobs, retries, tag editing, Trash, and the Stats tab |
 
 ## Your library

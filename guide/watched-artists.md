@@ -7,15 +7,17 @@ actually listen to.
 
 ## Following an artist
 
-1. Search by name and pick the right one from up to five MusicBrainz candidates, disambiguation included
-2. Set the singles from-date, which defaults to today so your back-catalogue stays put, and a check interval
-3. Choose Keep source or Convert to, whether to watch singles, and whether to collect new albums automatically
-4. Follow, then use the card to refresh, pause and resume, or see missing and all tracks
+1. Search by name and pick the right one from up to five MusicBrainz candidates, disambiguation included. A name only one artist answers to is picked for you
+2. Choose what you are there for:
+   - **Follow for Singles**: set the from-date, which defaults to today so your back-catalogue stays put, a daily, weekly or monthly check, and Keep source or Convert to, then **Watch Artist**
+   - **Follow for Albums**: tick the albums to grab now (Select all and Select none help) and, if you like, **Automatically download future albums**, then **Download selected**
+   - **Download an Album**: one album, just this once, with nothing followed or remembered; see [Albums](albums.md)
+3. The artist's card then refreshes, pauses and resumes, lists missing and all tracks, opens their albums, and switches singles on or off
 
 An earlier from-date lets older qualifying singles in. A follow can be albums-only
 by switching singles off.
 
-**Automatically add new albums** is off by default. Switching it on marks everything
+**Automatically add new albums** (on the card's album list) is off by default. Switching it on marks everything
 already released as seen, so ticking it never starts a back-catalogue download; it
 only collects albums released from then on. Older albums sit underneath the card for
 browsing and picking off individually. A transient failure while handing a new
@@ -85,9 +87,13 @@ what you have downloaded) and lays out rows of artists like them that you have n
 saying why it is there. The rows are drawn at random from the forty artists you play
 most, weighted towards your favourites, so no two visits give quite the same page.
 Every suggestion comes with a thirty-second preview, deliberately not their biggest
-hit, since that is the one you most likely already own. "Grab the lot" takes a whole
-row as a single playlist. Click any artist's name and their own lookalikes appear as
-a new row, with a breadcrumb back out, for as long as you care to keep going.
+hit, since that is the one you most likely already own. **Grab it** fetches that
+artist's taster track, and **Grab the lot** takes a whole row as a single playlist.
+Click any artist's name and their own lookalikes appear as a new row, with a
+breadcrumb back out, for as long as you care to keep going. To start from someone in
+particular, name them in the box at the top and press **Find Similar**.
+
+<img src="../assets/FindNewArtists.png" alt="Find New Artists: rows of lookalikes for the artists you play most, each with a preview and Grab it" width="560">
 
 Deezer and ListenBrainz supply the suggestions and the previews, not the downloads;
 those come from your enabled sources like anything else. For lookalikes of an artist

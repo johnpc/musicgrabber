@@ -6,6 +6,8 @@ through slskd. Everything here can be set in **Settings, Connections**, each wit
 own Test button, or by environment variable. Prowlarr, SABnzbd and qBittorrent have
 their own page: [Usenet and Torrents](usenet-and-torrents.md).
 
+<img src="../assets/IntegrationsAndCookies.png" alt="Settings, Connections: media servers, Lidarr, cookies, Soulseek and download clients, each with a Test button" width="560">
+
 ## Navidrome
 
 Navidrome integration gives you:
@@ -36,7 +38,7 @@ environment:
 By default, Navidrome's API returns synthetic paths (`Artist/Album/01-Track.mp3`)
 rather than real filesystem paths. This env var makes it return actual absolute
 paths, which MusicGrabber needs to correctly populate M3U playlists when a track is
-found in Navidrome rather than downloaded fresh. The Settings > Navidrome "Test
+found in Navidrome rather than downloaded fresh. The Settings, Connections, Navidrome "Test
 Connection" button will warn you if this isn't set. The file must also be reachable
 inside MusicGrabber's own music folder; real paths do not fix two containers
 mounting the library in different places.
@@ -129,7 +131,7 @@ choosing the library folder. Untagged files fall back to the path guess, since e
 a folder called `Music (FLAC)` is occasionally all the evidence the internet has
 volunteered.
 
-Soulseek is disabled by default. Turn it on in Settings under Search Sources, or set
+Soulseek is disabled by default. Turn it on in Settings, Downloads, Search Sources, or set
 `SOURCE_SOULSEEK_ENABLED=true`. Entering credentials alone does not enable it.
 
 ### Searching only
@@ -261,12 +263,12 @@ environment:
 ## YouTube cookies
 
 YouTube's bot detection sometimes blocks downloads with a 403. Uploading browser
-cookies in **Settings, YouTube** fixes that, and also unlocks your own
+cookies in **Settings, Connections, YouTube** fixes that, and also unlocks your own
 account-personalised YouTube Music playlists.
 
 1. Install a cookie export extension such as "Get cookies.txt LOCALLY" (Chrome/Firefox)
 2. Export cookies from a browser where you are signed into YouTube, as a Netscape-format `cookies.txt`
-3. Upload it in **Settings, YouTube**, and test it there
+3. Upload it in **Settings, Connections, YouTube**, and test it there
 
 Downloads and playlist fetching, watched-playlist refreshes included, use your own
 cookie file when available, falling back to the shared cookie file otherwise. The

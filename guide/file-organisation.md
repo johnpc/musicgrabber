@@ -28,9 +28,9 @@ Convert to; `.flac` in the examples is just an example.
 ```
 
 - By default, tracks go into `Singles/Artist/` directories
-- Disable "Organise by Artist" in Settings to put all tracks directly in `Singles/` with `Artist - Title` filenames
-- Enable "Include Track Number in Filename" in Settings to prefix saved files with the resolved track number when MusicBrainz or source tags provide one, zero-padded so track 10 doesn't jump the queue
-- Set `PLAYLISTS_SUBDIR` or use the Settings tab to put playlist-routed downloads under a dedicated Playlists folder
+- Disable "Organise by Artist" in Settings, Library, Layout to put all tracks directly in `Singles/` with `Artist - Title` filenames
+- Enable "Include Track Number in Filename" in the same place to prefix saved files with the resolved track number when MusicBrainz or source tags provide one, zero-padded so track 10 doesn't jump the queue
+- Set `PLAYLISTS_SUBDIR` or use Settings, Library, Folders to put playlist-routed downloads under a dedicated Playlists folder
 - Album downloads land under `Albums/Artist/Album/`, or `Albums/Artist/Album (2004)/` with "Year on album folders" on, reusing whichever folder an album already has; see [Albums](albums.md#what-lands-on-disk) for disc and track numbering
 - Artist and title are extracted from source metadata, with YouTube and SoundCloud titles parsed when needed. Common patterns like "Artist - Title" are parsed automatically, and YouTube annotations (Official Audio, Lyrics, etc.) are cleaned from titles
 - Lyrics sit beside the audio with the same name and a `.lrc` extension

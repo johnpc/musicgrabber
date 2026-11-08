@@ -152,8 +152,8 @@ distinguish the quality of the downloaded source from the configured stored outp
 so a lossless source headed for Opus, MP3, or AAC is clearly labelled as a lossy
 converted result.
 
-Searching for and applying a replacement is up to you, one at a time or with
-**Upgrade All**. A replaced original goes into quarantine, where it can be restored
+The proposals are listed under **Watched → Upgrades**. Searching for and applying a
+replacement is up to you, one at a time or with **Upgrade All**. A replaced original goes into quarantine, where it can be restored
 (which quarantines the replacement instead) or deleted for good. Peons cannot use
 upgrades. How the scan keeps its cost down is covered in
 [Library Index and Scans](library-index.md).
