@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.5.3 (DEV)
+## v4.5.3 (2026-11-08)
 
 Lossless has found another way in.
 
