@@ -14,7 +14,7 @@ const RELEASE_NOTES = {
             items: ["Zarz joins Search Sources, bringing Tidal's catalogue and CD-quality FLAC. Verification happens automatically in the background, with no account or API key to enter. Hover over a result for a 30-second taster before you commit. The first download can take a little longer; saved sessions keep the next ones moving."]
         }, {
             heading: "Every download gets a proper listen",
-            items: ["MusicGrabber now plays each download through to the end before filing it, rather than trusting the label on the tin. A preview clip pretending to be the whole song, or a file cut off halfway, gets turned away and another copy fetched. A good file with a muddled length now keeps its place and shows the right length in your player."]
+            items: ["MusicGrabber now plays each download through to the end before filing it, rather than trusting the label on the tin. A preview clip pretending to be the whole song, a file cut off halfway, or one with no sound in it at all gets turned away and another copy fetched. (Nine Inch Nails fans: Broken's 91 seconds of silence are still allowed. They're meant to be like that.) A good file with a muddled length now keeps its place and shows the right length in your player."]
         }, {
             heading: "Watched playlists, renamed",
             items: ["Press Rename on a watched playlist to give it a name of your own, so three DJs' \"Summer Mix\" playlists stop looking identical. If it makes an M3U, that takes the new name too, so your music player shows it as well. Nothing you've already downloaded moves."]

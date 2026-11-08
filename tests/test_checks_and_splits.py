@@ -31,7 +31,7 @@ def _fake_ffprobe(monkeypatch, streams, duration="215.3"):
         lambda *a, **k: SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr=""),
     )
     monkeypatch.setattr(checks, "_check_mid_track_silence", lambda *_a: None)
-    monkeypatch.setattr(checks, "verify_length", lambda _p: (True, "", float(duration)))
+    monkeypatch.setattr(checks, "verify_length", lambda _p, **_: (True, "", float(duration)))
 
 
 @pytest.fixture

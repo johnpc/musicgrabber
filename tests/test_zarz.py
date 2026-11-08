@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 import time
+import xml.etree.ElementTree as ET
 
 import httpx
 import pytest
@@ -219,6 +220,15 @@ def test_unsafe_or_non_lossless_manifests_are_refused(manifest):
         audio._segments(manifest)
 
 
+def test_a_billion_laughs_manifest_is_refused_not_expanded():
+    """The reason the nosec on _segments is honest: expat caps entity expansion."""
+    entities = '<!ENTITY lol0 "lol">' + "".join(
+        f'<!ENTITY lol{n} "{f"&lol{n - 1};" * 10}">' for n in range(1, 10))
+    bomb = f'<?xml version="1.0"?><!DOCTYPE MPD [{entities}]><MPD>&lol9;</MPD>'
+    with pytest.raises(ET.ParseError):
+        audio._segments(bomb)
+
+
 @pytest.mark.parametrize("presentation,quality", [("PREVIEW", "LOSSLESS"), ("FULL", "HIGH")])
 def test_preview_or_lossy_response_never_reaches_the_transfer(monkeypatch, tmp_path, presentation, quality):
     monkeypatch.setattr(audio, "resolve_tidal", lambda track_id: {
@@ -242,7 +252,7 @@ def test_dash_download_is_local_to_ffmpeg_and_rejects_short_audio(monkeypatch, t
         Path(command[-1]).write_bytes(b"test-audio")
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(audio.subprocess, "run", assemble)
-    monkeypatch.setattr(audio, "verify_length", lambda path: (True, "", 30.0))
+    monkeypatch.setattr(audio, "verify_length", lambda path, **_: (True, "", 30.0))
     monkeypatch.setattr(audio, "FLAC", lambda path: SimpleNamespace(info=SimpleNamespace(
         bits_per_sample=16, sample_rate=44100, length=30)))
     path = tmp_path / "track.flac"

@@ -45,6 +45,10 @@ if [ ! -x "$VENV/bin/pyflakes" ]; then
     "$VENV/bin/pip" install -q pyflakes
 fi
 
+if [ ! -x "$VENV/bin/bandit" ]; then
+    "$VENV/bin/pip" install -q 'bandit~=1.9'
+fi
+
 if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'pycryptodome~=4.2.0'
 fi
@@ -55,6 +59,12 @@ PYFLAKES="$VENV/bin/pyflakes"
 echo "Running undefined-name/static analysis..."
 # The root modules plus every package (any directory with an __init__.py).
 "$PYFLAKES" "$SCRIPT_DIR"/../*.py $(dirname "$SCRIPT_DIR"/../*/__init__.py)
+
+echo "Running security analysis (CI's sast job, same scope and flags)..."
+# A finding fails here before it fails the pipeline. stderr is bandit grumbling
+# that the words after each "# nosec Bxxx -" are not test names; a real failure
+# still stops the run, and running the line by hand shows why.
+(cd "$SCRIPT_DIR/.." && "$VENV/bin/bandit" -q -r *.py $(dirname */__init__.py | grep -v '^tests$') -ll -s B608 2>/dev/null)
 
 if [[ "$1" == "--slow" || "$1" == "--all" ]]; then
     shift  # consume our flag so it doesn't reach pytest, which has no idea what --slow means

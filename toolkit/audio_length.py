@@ -10,7 +10,8 @@ the end is the only honest answer, so every downloaded file is decoded.
 A header that undersells the audio is rewritten to match without touching a
 frame of it: a FLAC has its sample count filled in, an MP3 or M4A is repackaged
 exactly as it stands. A header that knows its length and promises more than
-decodes belongs to a file cut short, and that file is refused.
+decodes belongs to a file cut short, and that file is refused. So is one with
+no sound in it from start to finish, unless the caller knows that is the track.
 """
 
 import json
@@ -18,9 +19,16 @@ import os
 import shutil
 import subprocess
 import threading
+from array import array
 from pathlib import Path
 
-from core.constants import LENGTH_AGREEMENT_RATIO, LENGTH_AGREEMENT_SECS, TIMEOUT_LENGTH_DECODE
+from core.constants import (
+    LENGTH_AGREEMENT_RATIO, LENGTH_AGREEMENT_SECS, SILENCE_DETECT_NOISE, TIMEOUT_LENGTH_DECODE,
+)
+
+# The loudest a 16-bit sample may be and still count as silence: the threshold
+# the mid-track silence check holds to, so silence means one thing everywhere.
+_SILENCE_PEAK = round(32768 * 10 ** (SILENCE_DETECT_NOISE / 20))
 
 # Repackaged by stream copy when the header undersells: a fresh moov for an
 # MP4, a Xing header for an MP3. A FLAC's sample count is written in place.
@@ -31,20 +39,24 @@ _REMUX_OPTIONS = {
 }
 
 
-def verify_length(path) -> tuple[bool, str, float]:
+def verify_length(path, silent_ok: bool = False) -> tuple[bool, str, float]:
     """Decode a file to the end and make its header tell the truth.
 
-    Returns (ok, reason, seconds that decode). Not ok when nothing decodes, or
-    when a header that knows its length promises more than the file holds.
+    Returns (ok, reason, seconds that decode). Not ok when nothing decodes,
+    when nothing in it makes a sound (unless *silent_ok*: the caller knows the
+    track is meant to be silence), or when a header that knows its length
+    promises more than the file holds.
     """
     path = Path(path)
     counted = _decoded_samples(path)
     if counted is None:
         return False, "Decoding the audio to check its length timed out", 0.0
-    samples, rate = counted
+    samples, rate, audible = counted
     if not samples:
         return False, "No audio decodes from this file, so it would not play", 0.0
     seconds = samples / rate
+    if not audible and not silent_ok:
+        return False, f"Silent from start to finish: {_mmss(seconds)} without a sound in it", seconds
     claimed = _header_seconds(path)
     if claimed is None or _agrees(claimed, seconds):
         # None: no reader for this container (WebM), so there is no header to fix.
@@ -58,26 +70,33 @@ def verify_length(path) -> tuple[bool, str, float]:
     return True, "", seconds
 
 
-def _decoded_samples(path: Path) -> tuple[int, int] | None:
-    """(samples, rate) of the first audio stream, decoded to the end; None on timeout.
+def _decoded_samples(path: Path) -> tuple[int, int, bool] | None:
+    """(samples, rate, audible) of the first audio stream, decoded to the end; None on timeout.
 
-    One byte per sample, mono, at the stream's own rate, counted as it streams
-    past, so a two-hour mix never sits in memory and a FLAC's count is exact.
+    Mono 16-bit at the stream's own rate, counted as it streams past, so a
+    two-hour mix never sits in memory and a FLAC's count is exact. Audible from
+    the first sample above the silence threshold, after which the samples are
+    only counted. Not 8-bit, which would be cheaper: its smallest step is
+    louder than the silence threshold, and a FLAC's dither truncates to a sound.
     """
     rate = _sample_rate(path)
     if not rate:
-        return 0, 0
+        return 0, 0, False
     proc = subprocess.Popen(
         ["ffmpeg", "-nostdin", "-v", "quiet", "-i", str(path), "-map", "0:a:0",
-         "-ac", "1", "-ar", str(rate), "-f", "u8", "-acodec", "pcm_u8", "pipe:1"],
+         "-ac", "1", "-ar", str(rate), "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     watchdog = threading.Timer(TIMEOUT_LENGTH_DECODE, proc.kill)
     watchdog.start()
-    samples = 0
+    size = 0
+    audible = False
     try:
         while chunk := proc.stdout.read(1 << 20):
-            samples += len(chunk)
+            size += len(chunk)
+            if not audible:
+                pcm = array("h", chunk[: len(chunk) & ~1])
+                audible = max(pcm, default=0) > _SILENCE_PEAK or min(pcm, default=0) < -_SILENCE_PEAK
         proc.wait()
     finally:
         watchdog.cancel()
@@ -87,7 +106,7 @@ def _decoded_samples(path: Path) -> tuple[int, int] | None:
         proc.stdout.close()
     if proc.returncode < 0:
         return None
-    return samples, rate
+    return size // 2, rate, audible
 
 
 def _sample_rate(path: Path) -> int:

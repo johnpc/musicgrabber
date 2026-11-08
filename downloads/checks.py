@@ -56,11 +56,12 @@ def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> t
 
     Uses ffprobe to ensure at least one audio stream exists and the start offset
     is not suspiciously large (preview segment indicator), then decodes it to the
-    end: nothing decoding, or less than the header promises, fails it, and a
-    header that undersells the audio is rewritten to match (verify_length).
-    *mb_title* is the track's title on its MusicBrainz release, when the job
-    knows it; a title that lists a deliberate silence excuses the mid-track
-    silence check, and nothing else.
+    end: nothing decoding, nothing audible, or less than the header promises,
+    fails it, and a header that undersells the audio is rewritten to match
+    (verify_length). *mb_title* is the track's title on its MusicBrainz release,
+    when the job knows it; a title that lists a deliberate silence excuses the
+    mid-track silence check, one that is nothing but "[silence]" lets a file
+    with no sound in it through as well, and neither excuses anything else.
 
     Returns (ok, reason, actual_duration_secs). Duration is 0.0 on failure.
     """
@@ -106,7 +107,7 @@ def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> t
     # The header's length is a claim, and ffprobe takes it on trust: a FLAC
     # encoded to a pipe claims no length at all, one cut off halfway claims the
     # whole song. What decodes is the length every later check is held to.
-    whole, length_reason, duration = verify_length(file_path)
+    whole, length_reason, duration = verify_length(file_path, silent_ok=_silence_is_the_track(mb_title))
     if not whole:
         return False, length_reason, 0.0
 
@@ -158,6 +159,17 @@ def _silence_on_the_tracklist(mb_title: str | None) -> bool:
     an upload or a filename is exactly where a fraud upload would put it.
     """
     return "[silence]" in (mb_title or "").casefold()
+
+
+def _silence_is_the_track(mb_title: str | None) -> bool:
+    """Does MusicBrainz say this track is nothing but silence?
+
+    Then its title is "[silence]" and nothing else, as on the 91 one-second
+    tracks between "Gave Up" and "Physical" on Nine Inch Nails' Broken. A title
+    that merely includes it ("Pig / [silence] / [unknown]") still has a song in
+    it somewhere, so a file with no sound at all is still refused.
+    """
+    return (mb_title or "").strip().casefold() == "[silence]"
 
 
 def _check_mid_track_silence(file_path: Path, duration: float) -> str | None:

@@ -38,7 +38,10 @@ def _segments(raw):
     Fetch segments ourselves so ffmpeg only opens a local file. A remote
     manifest never gets to ask ffmpeg to fetch URLs of its own choosing.
     """
-    root = ET.fromstring(raw)
+    # The XML is a stranger's, and ElementTree is safe with it: it never fetches an
+    # external entity, and the image's expat (2.9) caps entity expansion, so a
+    # billion laughs ends in a ParseError (tested in test_zarz.py).
+    root = ET.fromstring(raw)  # nosec B314 - expat caps entity expansion, see above
     reps = root.findall(".//{*}Representation")
     if len(reps) != 1 or reps[0].get("codecs", "").lower() != "flac":
         raise ValueError("Zarz manifest is not a single FLAC stream")
@@ -122,8 +125,9 @@ def download_tidal(track_id, output_path, expected_duration):
                             file.write(chunk)
         # Decoded rather than read off the header: an init segment that never
         # states the length leaves the copy claiming no samples at all, which
-        # verify_length fills in (GitLab #105).
-        whole, reason, seconds = verify_length(path)
+        # verify_length fills in (GitLab #105). Silence is left to the integrity
+        # check that runs next, which knows whether the tracklist calls for it.
+        whole, reason, seconds = verify_length(path, silent_ok=True)
         if not whole:
             raise RuntimeError(f"Zarz audio failed its length check: {reason}")
         info = FLAC(path).info

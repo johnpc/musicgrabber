@@ -19,6 +19,9 @@ from toolkit import audio_length  # noqa: E402
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
 
 SINE = "sine=frequency=440:duration={}:sample_rate=44100"
+SILENCE = "anullsrc=r=44100:cl=stereo:d={}"
+PEAKING_AT = "aevalsrc={amp}*sin(2*PI*440*t):s=44100:d={{}}"  # sine= peaks at -18 dBFS, not 0
+DITHER = "anoisesrc=d={}:c=white:a=0.00003:r=44100"  # a sample either side of zero
 
 
 def _ffmpeg(*args, stdout=None):
@@ -26,8 +29,9 @@ def _ffmpeg(*args, stdout=None):
                    check=True, stdout=stdout)
 
 
-def _make(path: Path, codec: list[str], seconds=12, fmt: list[str] = (), to_pipe=False) -> Path:
-    source = ["-f", "lavfi", "-i", SINE.format(seconds), "-ac", "2", *codec, *fmt]
+def _make(path: Path, codec: list[str], seconds=12, fmt: list[str] = (), to_pipe=False,
+          sound=SINE) -> Path:
+    source = ["-f", "lavfi", "-i", sound.format(seconds), "-ac", "2", *codec, *fmt]
     if to_pipe:
         with path.open("wb") as out:
             _ffmpeg(*source, "pipe:1", stdout=out)
@@ -129,6 +133,67 @@ def test_a_file_that_will_not_play_is_refused(tmp_path, content):
     broken.write_bytes(content)
     ok, reason, _ = audio_length.verify_length(broken)
     assert not ok and "would not play" in reason
+
+
+@pytest.mark.parametrize("name,codec", [
+    ("silent.flac", FLAC_CODEC),
+    ("silent.mp3", ["-c:a", "libmp3lame", "-q:a", "2"]),
+    ("silent.opus", ["-c:a", "libopus", "-b:a", "128k"]),
+    ("silent.m4a", ["-c:a", "aac", "-b:a", "192k"]),
+])
+def test_a_file_silent_from_start_to_finish_is_refused(tmp_path, name, codec):
+    song = _make(tmp_path / name, codec, sound=SILENCE)
+    assert audio_length.verify_length(song) == (
+        False, "Silent from start to finish: 0:12 without a sound in it", pytest.approx(12, abs=0.05))
+
+
+def test_dither_alone_is_still_silence(tmp_path):
+    """16-bit dither is how a quiet master stores nothing; it is not a sound."""
+    song = _make(tmp_path / "dither.flac", FLAC_CODEC, sound=DITHER)
+    assert not audio_length.verify_length(song)[0]
+
+
+@pytest.mark.parametrize("name,codec", [
+    ("quiet.flac", FLAC_CODEC),
+    ("quiet.mp3", ["-c:a", "libmp3lame", "-q:a", "2"]),
+])
+@pytest.mark.parametrize("dbfs,audible", [(-45, True), (-55, False)])
+def test_silence_is_anything_below_the_threshold_the_silence_check_uses(tmp_path, name, codec,
+                                                                        dbfs, audible):
+    """-50 dBFS, as for the mid-track check: a whisper is a sound, a murmur under it is not."""
+    song = _make(tmp_path / name, codec, sound=PEAKING_AT.format(amp=10 ** (dbfs / 20)))
+    assert audio_length.verify_length(song)[0] is audible
+
+
+def test_a_hidden_track_after_a_long_silence_is_heard(tmp_path):
+    """The sound arrives three reads into the decode, and still counts."""
+    song = tmp_path / "hidden.flac"
+    _ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=40", "-f", "lavfi", "-i", SINE.format(5),
+            "-filter_complex", "[0][1]concat=n=2:v=0:a=1", *FLAC_CODEC, str(song))
+    ok, reason, seconds = audio_length.verify_length(song)
+    assert (ok, reason) == (True, "") and seconds == pytest.approx(45, abs=0.01)
+
+
+def test_silence_passes_when_the_caller_knows_it_is_the_track(tmp_path):
+    song = _make(tmp_path / "silence.flac", FLAC_CODEC, seconds=1, sound=SILENCE)
+    ok, reason, seconds = audio_length.verify_length(song, silent_ok=True)
+    assert (ok, reason) == (True, "") and seconds == pytest.approx(1, abs=0.01)
+
+
+@pytest.mark.parametrize("mb_title,passes", [
+    ("[silence]", True),
+    (" [Silence] ", True),
+    (None, False),
+    ("Pig / [silence] / [unknown]", False),
+    ("4′33″", False),
+])
+def test_only_a_track_musicbrainz_calls_silence_may_be_silent(tmp_path, mb_title, passes):
+    """Broken's tracks 7 to 97 are a second of nothing each, and meant to be."""
+    from downloads import checks
+    song = _make(tmp_path / "silence.flac", FLAC_CODEC, seconds=1, sound=SILENCE)
+    ok, reason, _ = checks._validate_audio_integrity(song, mb_title=mb_title)
+    assert ok is passes
+    assert passes or reason.startswith("Silent from start to finish")
 
 
 def test_the_integrity_check_now_passes_a_zero_count_flac_and_fails_a_cut_one(tmp_path):
