@@ -335,6 +335,29 @@ def test_usenet_is_given_each_tracks_length_to_check_the_release_against(monkeyp
     assert lengths == [[241, None]]
 
 
+def test_a_release_is_matched_by_its_songs_not_by_the_silences_that_get_made(monkeypatch):
+    """Broken's 91 one-second "[silence]" tracks are made locally, so no release
+    is asked for them or judged short for lacking them. Physical keeps its pick key."""
+    _album_rows(monkeypatch, titles=("Gave Up", "[silence]", "[silence]", "Physical"),
+                seconds=(249, 1, 1, 330))
+    lengths = []
+    asked = _album_sources(monkeypatch, usenet={1: {"source": "prowlarr", "video_id": "physical"}},
+                           asked_lengths=lengths)
+
+    resolved = bulk_import._resolve_album_up_front("import-1", "/music/Albums/Nine Inch Nails/Broken")
+
+    assert lengths == [[249, 330]] and asked
+    assert _ids(resolved) == {104: "physical"}
+
+
+def test_an_album_of_nothing_but_silence_asks_no_source_at_all(monkeypatch):
+    _album_rows(monkeypatch, titles=("[silence]", "[silence]"), seconds=(1, 1))
+    asked = _album_sources(monkeypatch, usenet={})
+
+    assert bulk_import._resolve_album_up_front("import-1", "/music/Albums/Nine Inch Nails/Broken") == {}
+    assert asked == []
+
+
 def test_usenet_is_told_when_nothing_else_could_fetch_the_album(monkeypatch):
     _album_rows(monkeypatch)
     asked = _album_sources(monkeypatch, usenet={})

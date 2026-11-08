@@ -254,6 +254,64 @@ def test_an_album_track_already_in_the_library_is_skipped_before_any_search(noth
     assert imp["searched"] == 2
 
 
+def _broken(tmp_path, monkeypatch, **columns):
+    """Broken's middle: a song, then two of its one-second "[silence]" tracks."""
+    from downloads import naming
+    titles = ["Gave Up", "[silence]", "[silence]"]
+    tracks = [{"title": title} for title in titles]
+    # Known up front, as queue_album_download leaves it, so no lock asks MusicBrainz.
+    monkeypatch.setitem(naming._RELEASE_TITLE_COUNTS, "accfc6f5",
+                        (naming.album_title_counts(tracks), naming.album_stem_counts(tracks)))
+    _import(tmp_path, titles, override_dir=str(tmp_path / "Albums"), **columns)
+    with db.db_conn() as conn:
+        conn.execute("UPDATE bulk_import_tracks SET album_track_seconds = "
+                     "CASE song WHEN '[silence]' THEN 1 ELSE 249 END")
+        conn.commit()
+    _albums_as_tracks(monkeypatch)
+    monkeypatch.setattr(bulk_import, "_singles_for", lambda artist, song, allowed: {})
+    searched = []
+    monkeypatch.setattr(bulk_import, "search_all_cached",
+                        lambda query, *a, **k: (searched.append(query), ([], {}))[1])
+    return searched
+
+
+def test_an_album_s_silences_are_made_and_never_searched_for_or_asked_of_the_library(
+        nothing_else_has_it, tmp_path, monkeypatch):
+    """A search would find somebody's "Silence", and the library would answer
+    every one of Broken's 91 with whichever silence was made first."""
+    searched = _broken(tmp_path, monkeypatch, album_release_mbid="accfc6f5")
+    # What a Soulseek album folder offered for both silences on the live run:
+    # somebody else's song, which must lose to the silence that is made.
+    leaden = {"source": "soulseek", "video_id": "", "title": "A Leaden Silence", "channel": "sanya567xxx",
+              "slskd_username": "sanya567xxx", "slskd_filename": "20. A Leaden Silence.flac"}
+    with db.db_conn() as conn:
+        ids = [row[0] for row in conn.execute("SELECT id FROM bulk_import_tracks WHERE song = '[silence]'")]
+    monkeypatch.setattr(bulk_import, "_resolve_album_up_front", lambda *a, **k: dict.fromkeys(ids, leaden))
+    monkeypatch.setattr(bulk_import, "check_duplicate", lambda artist, title, user_id=None: (
+        tmp_path / "Albums" / "07 - [silence].flac" if title == "[silence]" else None))
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert searched == ["R.E.M. - Gave Up"]
+    made = [args[1] for name, args, _kw in nothing_else_has_it.submitted]
+    assert [(c["source"], c["source_url"]) for c in made] == [("silence", "silence:1")] * 2
+    assert sorted(tuple(row) for row in _job_rows()) == [("silence", "[silence]", "R.E.M.")] * 2
+
+
+@pytest.mark.parametrize("columns", [{}, {"album_release_mbid": "accfc6f5", "atmos": 1}])
+def test_silence_is_only_made_for_a_musicbrainz_release_in_stereo(nothing_else_has_it, tmp_path, monkeypatch,
+                                                                 columns):
+    """No release, no MusicBrainz title to trust; an Atmos album is Atmos or nothing."""
+    searched = _broken(tmp_path, monkeypatch, **columns)
+    monkeypatch.setattr(bulk_import, "check_duplicate", lambda *a, **k: None)
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert nothing_else_has_it.submitted == []
+    assert searched == ([] if columns.get("atmos") else
+                        ["R.E.M. - Gave Up", "R.E.M. - [silence]", "R.E.M. - [silence]"])
+
+
 def test_with_the_setting_off_album_tracks_never_ask_the_library(nothing_else_has_it, tmp_path, monkeypatch):
     _import(tmp_path, ["Drive"], override_dir=str(tmp_path / "Albums"), album_release_mbid="mbid-1")
     _albums_as_tracks(monkeypatch, on=False)

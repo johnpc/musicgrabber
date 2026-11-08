@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from core.db import db_conn
 from core.notifications import failure_notices_held, send_notification
 from core.settings import get_setting_bool
+from downloads import silence
 from downloads.fallback import _find_alternate_search_candidate
 from downloads.jobs import _is_slskd_job, _job_was_cancelled, _update_job
 from downloads.worker_slskd import process_slskd_download
@@ -216,6 +217,19 @@ def process_acquisition_cycle(
                         slskd_size=slskd_size,
                         skip_dupe_check=skip_dupe_check,
                     )
+                elif source == silence.SOURCE:
+                    silence.make_silence(
+                        job_id,
+                        source_url,
+                        expected_artist,
+                        expected_title,
+                        convert_audio,
+                        playlist_name=playlist_name,
+                        use_playlists_dir=use_playlists_dir,
+                        user_id=user_id,
+                        override_dir=override_dir,
+                        custom_subdir=custom_subdir,
+                    )
                 else:
                     process_download(
                         job_id,
@@ -261,7 +275,8 @@ def process_acquisition_cycle(
         if candidate_id:
             attempted_ids.add(candidate_id)
 
-        if not automatic or not get_setting_bool(
+        # Silence that could not be made will not be found by searching for it.
+        if not automatic or source == silence.SOURCE or not get_setting_bool(
             "source_offline_fallback", True, user_id=user_id
         ):
             _give_up()

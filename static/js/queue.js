@@ -752,6 +752,7 @@
             const labels = {
                 'acoustid_fingerprint': 'AcoustID fingerprint',
                 'musicbrainz_text': 'MusicBrainz text match',
+                'musicbrainz_tracklist': 'MusicBrainz tracklist',
                 'youtube_guessed': 'YouTube embedded/guessed',
                 'soundcloud_guessed': 'SoundCloud embedded/guessed',
                 'mp3phoenix_guessed': 'MP3Phoenix embedded/guessed',

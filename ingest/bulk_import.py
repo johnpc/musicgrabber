@@ -23,6 +23,7 @@ from core.constants import (
     TIER_LOSSLESS,
 )
 from core.db import db_conn, upsert_album_track_lock
+from downloads import silence
 from downloads.acquisition_cycle import process_acquisition_cycle
 from downloads.finish import find_owned_copy
 from downloads.m3u import _tag_track_comment, create_bulk_playlist, rebuild_watched_playlist_m3u
@@ -670,6 +671,10 @@ def _resolve_album_up_front(
     except Exception as exc:
         print(f"Bulk import {import_id}: could not read tracks for album resolution: {exc}")
         return {}
+    if not atmos:
+        # Silence is made rather than matched (downloads.silence), and a release
+        # should be found by its songs, not judged short for lacking 91 silences.
+        rows = [r for r in rows if not silence.candidate(r[2], r[3])]
     if not rows:
         return {}
 
@@ -1069,8 +1074,15 @@ def process_bulk_import_worker(import_id: str):
             track_id = track["id"]
             artist = track["artist"]
             song = track["song"]
+            # A track MusicBrainz says is pure silence is made, not searched for.
+            # Never asked of the library either: Broken's 91 share one title, and
+            # the first one made would answer for all the rest.
+            made_silence = (
+                silence.candidate(song, track.get("album_track_seconds"))
+                if override_dir and album_release_mbid and not atmos else None
+            )
 
-            if album_tracks_from_library:
+            if album_tracks_from_library and not made_silence:
                 # Asked now rather than only at queue time: the whole-album
                 # sources above may have taken an hour, and beets may have
                 # filed this very song from another album in the meantime.
@@ -1141,7 +1153,9 @@ def process_bulk_import_worker(import_id: str):
                 # Layer 0: the album pick, settled before the loop began. Already
                 # tied to one release, which is the only reliable way to tell two
                 # identically-titled tracks on different albums apart.
-                best_match = album_picks.get(track_id)
+                # Made silence first: it is exact by construction, and an album
+                # pick's matcher has been known to call "A Leaden Silence" one.
+                best_match = made_silence or album_picks.get(track_id)
                 # Usenet's singles of the track, when nothing else would do (see _singles_for).
                 singles: dict[str, list] = {}
 

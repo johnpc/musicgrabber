@@ -395,6 +395,7 @@ def _finish_track(
     fallback_album: str = "",
     source_url: str = "",
     source_tags: dict | None = None,
+    look_up: bool = True,
 ) -> FinishedTrack:
     """Everything that happens to a track once its audio is on disk, for every worker.
 
@@ -419,6 +420,10 @@ def _finish_track(
     track came from a whole album or from a single.
     *source_tags* is the album, year and album artist as the source files it
     (JioSaavn knows its own albums), used where MusicBrainz has none.
+    *look_up* False is for a track MusicGrabber made itself from the album's
+    MusicBrainz tracklist (downloads.silence): AcoustID, a text search and a
+    lyrics site have nothing to add to it, and a looked-up length would only be
+    another recording's length to wrongly hold it to.
 
     Raises WrongRecording or UnwantedVersion (see each), or a plain Exception
     for anything else that sinks the track.
@@ -465,11 +470,12 @@ def _finish_track(
     # question, rather than AcoustID guessing between remasters and reissues.
     job.stage("Looking up metadata")
     mb_metadata = None
-    if isrc:
+    if look_up and isrc:
         mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
-    if not mb_metadata:
+    if look_up and not mb_metadata:
         mb_metadata = lookup_metadata(artist, title, audio_file)
-    metadata_source = (mb_metadata or {}).get("metadata_source") or _default_metadata_source(source)
+    metadata_source = (mb_metadata or {}).get("metadata_source") or (
+        _default_metadata_source(source) if look_up else "musicbrainz_tracklist")
 
     # What the file will be tagged with, and so where it will live. Worked out
     # now so that a rejection below can say where the track would have gone.
@@ -562,11 +568,11 @@ def _finish_track(
     )
 
     job.stage("Fetching lyrics")
-    lyrics = fetch_lyrics(tag_artist, tag_title)
+    lyrics = fetch_lyrics(tag_artist, tag_title) if look_up else None
     if lyrics:
         save_lyrics_file(audio_file, lyrics)
         print(f"Saved lyrics for {tag_artist} - {tag_title}")
-    else:
+    elif look_up:
         print(f"No lyrics found for {tag_artist} - {tag_title}")
 
     _apply_replaygain(audio_file, user_id=user_id, job_id=progress_job_id)

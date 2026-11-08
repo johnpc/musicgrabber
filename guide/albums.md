@@ -41,6 +41,20 @@ and an album that lists the same title twice gets it once. The Dolby Atmos versi
 is never affected, since your stereo songs are not its Atmos mix. The library has to
 be inside the music folder MusicGrabber indexes, which is where it looks.
 
+### Tracks that are pure silence
+
+MusicBrainz titles a track that is nothing but silence `[silence]`. Nine Inch Nails'
+*Broken* has 91 of them, a second each, before its two hidden tracks. Searching for
+one only ever finds somebody else's song, so MusicGrabber makes them instead: digital
+silence of exactly the length MusicBrainz gives, then converted, tagged, numbered and
+filed like any other track. They show in the Queue with the source **silence**, and
+their metadata comes from the **MusicBrainz tracklist**; nothing is searched, matched
+or looked up for them, and Albums as individual tracks never takes one for another.
+
+Only a title that is exactly `[silence]` counts. "Pig / [silence] / [unknown]" has a
+song in it, so it is searched for as normal, as are silences on a Dolby Atmos import
+or on an album from a source's own listing rather than MusicBrainz.
+
 Album search in Bulk Import does not need an artist, so soundtracks and
 various-artists compilations work, and album links from MusicBrainz, Spotify, Apple
 Music, YouTube Music, Amazon Music, Beatport, Tidal, Monochrome and Qobuz go down the same
