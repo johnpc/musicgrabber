@@ -17,6 +17,7 @@ from core.constants import (
     TIMEOUT_ZARZ_DOWNLOAD, TIMEOUT_ZARZ_HTTP, ZARZ_MAX_SEGMENTS,
     ZARZ_SEGMENT_CONCURRENCY,
 )
+from toolkit.audio_length import verify_length
 from toolkit.zarz_session import resolve_tidal
 
 
@@ -119,10 +120,16 @@ def download_tidal(track_id, output_path, expected_duration):
                             if time.monotonic() >= deadline:
                                 raise RuntimeError("Zarz audio transfer timed out")
                             file.write(chunk)
+        # Decoded rather than read off the header: an init segment that never
+        # states the length leaves the copy claiming no samples at all, which
+        # verify_length fills in (GitLab #105).
+        whole, reason, seconds = verify_length(path)
+        if not whole:
+            raise RuntimeError(f"Zarz audio failed its length check: {reason}")
         info = FLAC(path).info
         if info.bits_per_sample < 16 or info.sample_rate < 44100:
             raise RuntimeError("Zarz supplied audio below CD quality")
-        if not expected_duration or abs(info.length - expected_duration) > max(5, expected_duration * 0.02):
+        if not expected_duration or abs(seconds - expected_duration) > max(5, expected_duration * 0.02):
             raise RuntimeError("Zarz audio duration does not match the requested recording")
     except Exception as error:
         path.unlink(missing_ok=True)

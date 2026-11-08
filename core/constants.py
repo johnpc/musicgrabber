@@ -448,6 +448,12 @@ WATCHED_GONE_STRIKES_BEFORE_PAUSE = int(os.getenv("WATCHED_GONE_STRIKES_BEFORE_P
 ACOUSTID_MIN_SCORE = 0.8         # Below this, the match is too dodgy to trust
 MIN_SONG_DURATION_SECS = 30      # Files shorter than this are too brief to fingerprint reliably
 MAX_AUDIO_START_OFFSET_SECS = 1.0  # Start offsets above this indicate a preview segment, not a full track
+# Every download is decoded to the end, because a header can say anything: a FLAC
+# encoded to a pipe claims no samples at all, and one cut off halfway still claims
+# the full song. Within this much, the header and the audio agree.
+LENGTH_AGREEMENT_SECS = 2.0
+LENGTH_AGREEMENT_RATIO = 0.02
+TIMEOUT_LENGTH_DECODE = 300      # A two-hour mix decodes in about 15 seconds; this is for slow disks
 MB_DURATION_TOLERANCE = 0.10     # 10% either side of MusicBrainz expected duration; outside = wrong track
 # Manual picks may intentionally differ from MusicBrainz, but the downloaded
 # bytes should still resemble the duration advertised by the exact result the

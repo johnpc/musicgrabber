@@ -242,6 +242,7 @@ def test_dash_download_is_local_to_ffmpeg_and_rejects_short_audio(monkeypatch, t
         Path(command[-1]).write_bytes(b"test-audio")
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(audio.subprocess, "run", assemble)
+    monkeypatch.setattr(audio, "verify_length", lambda path: (True, "", 30.0))
     monkeypatch.setattr(audio, "FLAC", lambda path: SimpleNamespace(info=SimpleNamespace(
         bits_per_sample=16, sample_rate=44100, length=30)))
     path = tmp_path / "track.flac"

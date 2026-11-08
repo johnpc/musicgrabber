@@ -63,9 +63,10 @@ What each source supplies:
 
 ## Checks every download passes
 
-Before a file reaches the library it must be a non-empty, readable audio stream with
-a positive duration, and it is checked for the tricks a bad upload plays:
+Before a file reaches the library it must be a non-empty, readable audio stream, and it
+is checked for the tricks a bad upload plays:
 
+- **It plays, all the way through:** every file is decoded to the end, because a header can say anything. A file that decodes to nothing is refused, as is one that holds less than its own header promises: a download cut off partway, or a 30-second preview wearing a full-length header. A header that undersells the audio is corrected without touching the audio itself. A FLAC encoded to a pipe, or copied out of streaming fragments, says it holds no samples, so the true count is written in; a fragmented M4A, or an MP3 with no Xing header, is repackaged as it stands so players show the right length. The length every later check uses is the one that decodes
 - **Preview segments:** audio starting more than 1 second in is treated as a preview or shifted segment, not the full track
 - **Silence padding:** 8 or more continuous seconds below -50 dB within the first 60% of the track, ignoring anything that starts in the first 15 seconds, flags a sabotaged upload (the classic ContentID dodge). The last 40% is left alone for hidden tracks. An album track whose MusicBrainz title lists a deliberate silence, such as Coal Chamber's "Pig / [silence] / [unknown]", skips this one check. A single has no MusicBrainz title yet when it is checked, so it is always scanned
 - **Wrong length:** an automatic pick must be within 10% of MusicBrainz's expected duration, or it is the wrong recording

@@ -26,6 +26,7 @@ from core.settings import get_setting, get_setting_bool
 from core.utils import move_to_trash
 from downloads.audio import probe_audio_quality
 from metadata.versions import verify_recording, parse_reject_keywords, title_has_version_annotation
+from toolkit.audio_length import verify_length
 from toolkit.matching import words_only
 
 
@@ -53,8 +54,10 @@ def _find_downloaded_audio_or_raise(artist_dir: Path, sanitized_title: str) -> P
 def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> tuple[bool, str, float]:
     """Validate that a downloaded audio file is decodable and non-empty.
 
-    Uses ffprobe to ensure at least one audio stream exists, duration is > 0,
-    and the start offset is not suspiciously large (preview segment indicator).
+    Uses ffprobe to ensure at least one audio stream exists and the start offset
+    is not suspiciously large (preview segment indicator), then decodes it to the
+    end: nothing decoding, or less than the header promises, fails it, and a
+    header that undersells the audio is rewritten to match (verify_length).
     *mb_title* is the track's title on its MusicBrainz release, when the job
     knows it; a title that lists a deliberate silence excuses the mid-track
     silence check, and nothing else.
@@ -74,7 +77,7 @@ def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> t
             [
                 "ffprobe",
                 "-v", "error",
-                "-show_entries", "format=duration,size,start_time:stream=codec_type,codec_name,duration",
+                "-show_entries", "format=size,start_time:stream=codec_type,codec_name",
                 "-of", "json",
                 str(file_path),
             ],
@@ -100,15 +103,12 @@ def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> t
         return False, "No audio stream found", 0.0
 
     fmt = info.get("format") or {}
-    duration_raw = fmt.get("duration")
-    if duration_raw in (None, "", "N/A"):
-        duration_raw = audio_streams[0].get("duration")
-    try:
-        duration = float(duration_raw or 0)
-    except (TypeError, ValueError):
-        duration = 0.0
-    if duration <= 0:
-        return False, "Audio duration is zero or unreadable", 0.0
+    # The header's length is a claim, and ffprobe takes it on trust: a FLAC
+    # encoded to a pipe claims no length at all, one cut off halfway claims the
+    # whole song. What decodes is the length every later check is held to.
+    whole, length_reason, duration = verify_length(file_path)
+    if not whole:
+        return False, length_reason, 0.0
 
     # A start_time well above zero means this is a preview segment, not a full track.
     # Normal encoder delay is a few milliseconds; anything above the threshold is a red flag.
