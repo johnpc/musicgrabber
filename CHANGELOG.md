@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.5.4 (DEV)
+
+Gone fishing. The kettle is on, should anyone need it.
+
 ## v4.5.3 (2026-11-08)
 
 Lossless has found another way in.

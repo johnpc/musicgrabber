@@ -7,6 +7,10 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
+    "4.5.4": {
+        title: "What's New in v4.5.4",
+        sections: []
+    },
     "4.5.3": {
         title: "What's New in v4.5.3",
         sections: [{
