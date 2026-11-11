@@ -414,6 +414,7 @@ def _search_all_events(
     include_slow: bool = False,
     enforce_availability: bool = True,
     slot_wait: float = 0.0,
+    timeout_secs: float | None = None,
 ):
     """Run the multi-source fan-out, yielding progress events as sources land.
 
@@ -441,7 +442,22 @@ def _search_all_events(
     *enforce_availability* gates the servicecheck parking: True for the normal
     multi-source search, False when the caller explicitly asked for a specific
     source and should get it even if it's currently parked.
+
+    *timeout_secs* is the caller's own limit, for one that would rather have what
+    has arrived than wait for everybody (a media server searching as its user
+    types). It shortens SEARCH_ALL_DEADLINE, never lengthens it, and covers the
+    trailing MusicBrainz wait too. A source cut off by it was not given the full
+    deadline, so it gets no timeout strike: otherwise three impatient searches
+    would park a merely leisurely source for everyone. Queueing for a source's
+    admission slot stops at the same limit, so a search nobody is waiting for
+    never starts.
     """
+    deadline = SEARCH_ALL_DEADLINE
+    caller_cut_short = timeout_secs is not None and timeout_secs < SEARCH_ALL_DEADLINE
+    if caller_cut_short:
+        deadline = timeout_secs
+        slot_wait = min(slot_wait, deadline)
+
     active = _enabled_sources(include_slow=include_slow)
     if sources is not None:
         # An explicit source list is an allow-list, not a preference. If none of
@@ -505,7 +521,7 @@ def _search_all_events(
 
         timed_out = False
         try:
-            for future in as_completed(futures, timeout=SEARCH_ALL_DEADLINE):
+            for future in as_completed(futures, timeout=deadline):
                 source_name = futures[future]
                 # Grab the MB duration the instant it's ready so this and every
                 # later batch gets the duration score, and catch up the batches
@@ -562,17 +578,20 @@ def _search_all_events(
                 if not f.done():
                     # Three consecutive deadline blow-outs and servicecheck parks
                     # the source, so a limping platform can't bleed a 500-track
-                    # bulk import 30 seconds at a time.
-                    servicecheck.record_search_timeout(name)
+                    # bulk import 30 seconds at a time. Only the full deadline
+                    # counts; a caller's shorter limit says nothing about health.
+                    if not caller_cut_short:
+                        servicecheck.record_search_timeout(name)
                     yield {"type": "source", "source": name, "status": "timeout"}
-            print(f"search_all: {SEARCH_ALL_DEADLINE}s deadline hit")
+            whose = "caller's " if caller_cut_short else ""
+            print(f"search_all: {whose}{deadline:g}s deadline hit")
 
         # Every source answered before MusicBrainz did. The cards are already on
         # screen, so only the progress panel notices the wait, and automatic
         # downloads picking the top result very much want the right order. Give
         # MB what is left of the deadline, then catch up what went out unscored.
         if not mb_settled and unscored:
-            remaining = max(0.0, SEARCH_ALL_DEADLINE - (time.monotonic() - started))
+            remaining = max(0.0, deadline - (time.monotonic() - started))
             try:
                 expected_dur = mb_future.result(timeout=remaining)
             except Exception:
@@ -600,7 +619,8 @@ def _search_all_events(
 def search_all(query: str, limit: int, sources: list[str] | None = None,
                include_slow: bool = False, slot_wait: float = 0.0,
                status_out: dict | None = None,
-               return_all_source_results: bool = False) -> tuple[list[dict], dict | None]:
+               return_all_source_results: bool = False,
+               timeout_secs: float | None = None) -> tuple[list[dict], dict | None]:
     """Search enabled sources in parallel, merge by relevance score.
 
     Thin blocking consumer of _search_all_events: it drains the progress events
@@ -616,13 +636,17 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     it comes back with "busy" and "timeout" lists. An empty result with a
     non-empty "busy" means nobody has told you the track doesn't exist, only
     that we didn't manage to ask, which is a very different thing to act on.
+
+    *timeout_secs* shortens the deadline for this one search; see
+    _search_all_events.
     """
     all_results: list[dict] = []
     album_suggestion = None
     busy: list[str] = []
     timed_out: list[str] = []
     for ev in _search_all_events(query, limit, sources=sources,
-                                 include_slow=include_slow, slot_wait=slot_wait):
+                                 include_slow=include_slow, slot_wait=slot_wait,
+                                 timeout_secs=timeout_secs):
         if ev["type"] == "source" and ev["status"] == "done":
             all_results.extend(ev["results"])
         elif ev["type"] == "source" and ev["status"] == "busy":

@@ -84,6 +84,11 @@ class SearchRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=MAX_SEARCH_QUERY_LENGTH)
     limit: int = 15
     source: str = "all"  # Registry source ID, or "all"
+    # The most a multi-source search may take, for callers that would rather have
+    # what has arrived by then than wait for the slowest source. Anything above
+    # SEARCH_ALL_DEADLINE is capped to it by the search; absent means no limit
+    # beyond that deadline, which is how every search behaved before.
+    timeout_secs: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
 
 class AlbumTrackSelection(BaseModel):
     artist: str = Field(min_length=1)
