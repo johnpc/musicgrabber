@@ -2,7 +2,8 @@
 
 ## v4.5.4 (DEV)
 
-Gone fishing. The kettle is on, should anyone need it.
+### Fixed
+- **Monochrome gets its old FLAC route back, and a standby**: the official `tracks.monochrome.st` client has been recovered from Git and made the primary, with Indiachrome's guest MP3 relay retained as backup. Resolution and delivery failures try the other instance before cross-source fallback; health checks park Monochrome only when both fail, and Test Downloads reports both. Exact catalogue ISRC matching applies to official FLAC; the relay still relies on recording metadata and duration. Results, ranking, file extensions, and measured provenance follow the route actually used, including a primary failing after a FLAC result was selected. Each route gets one transfer retry within a shared timeout, resuming only with the same strong ETag and a validated byte range. Partial files are removed and the existing audio checks remain in place. Indiachrome currently asks for sign-in even for MP3, so it is an unavailable standby until guest access returns. No new settings or revived URL overrides. The forwarding address now has a forwarding address.
 
 ## v4.5.3 (2026-11-08)
 

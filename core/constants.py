@@ -163,7 +163,7 @@ TIMEOUT_FREEMP3CLOUD_DOWNLOAD = int(os.getenv("TIMEOUT_FREEMP3CLOUD_DOWNLOAD", "
 TIMEOUT_JIOSAAVN_SEARCH = 15     # JioSaavn api.php search
 TIMEOUT_JIOSAAVN_DOWNLOAD = int(os.getenv("TIMEOUT_JIOSAAVN_DOWNLOAD", "120"))  # JioSaavn direct AAC stream
 TIMEOUT_SOUNDCLOUD_SEARCH = 15   # SoundCloud api-v2 search, and each page fetched hunting its client_id
-TIMEOUT_MONOCHROME_SEARCH = 15   # Indiachrome relay matching and stream resolution
+TIMEOUT_MONOCHROME_SEARCH = 15   # Monochrome catalogue search and stream resolution
 TIMEOUT_MONOCHROME_DOWNLOAD = int(os.getenv("TIMEOUT_MONOCHROME_DOWNLOAD", "300"))  # Monochrome audio download
 # The health probe pulls this much audio and wants it inside the deadline. A
 # search answering proves nothing about audio: on 2026-10-04 searches were fine
@@ -521,8 +521,9 @@ DEFAULT_CONVERT_AUDIO = os.getenv(
     os.getenv("DEFAULT_CONVERT_TO_FLAC", "false"),
 ).lower() == "true"
 
-# Indiachrome's relay has its own protocol. Other frontends need not use it,
-# so this integration is deliberately fixed rather than a configurable URL.
+# The official tracks API is serving FLAC again. This is a fixed protocol;
+# retired frontend/API environment overrides remain ignored.
+MONOCHROME_TRACKS_API_URL = "https://tracks.monochrome.st"
 MONOCHROME_RELAY_API_URL = "https://indiachrome.pages.dev"
 MONOCHROME_STREAM_CACHE_TTL = 5 * 60
 MONOCHROME_STREAM_CACHE_SIZE = 256

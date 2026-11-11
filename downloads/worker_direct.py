@@ -6,6 +6,7 @@ zvu4no, FreeMp3Cloud): fetch, check, fall back across sources, finish.
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 from core.notifications import send_notification
 from core.settings import get_setting_bool
@@ -95,7 +96,10 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         download_failed_reason = ""
         for attempt in range(1, _AUDIO_RECHECK_MAX_ATTEMPTS + 1):
             try:
-                download_fn(download_url, source_path)
+                actual_path = download_fn(download_url, source_path)
+                if isinstance(actual_path, Path):
+                    source_path = actual_path
+                    source_ext = source_path.suffix
             except Exception as dl_exc:
                 # Source itself blew up (e.g. Monochrome has nothing under this ISRC).
                 # Don't keep retrying the same dead source; bail out and let the alternate-candidate

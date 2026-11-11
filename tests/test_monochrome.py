@@ -7,6 +7,16 @@ import httpx
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def unavailable_backup(monkeypatch):
+    """Ordinary unit tests never ask a real standby service."""
+    from toolkit import monochrome_relay
+    monkeypatch.setattr(monochrome_relay, "find_track", lambda *a: None)
+    monkeypatch.setattr(monochrome_relay, "resolve_stream_url", lambda *a: None)
+    monkeypatch.setattr(monochrome_relay, "search_tracks", lambda *a: [])
+    monkeypatch.setattr(monochrome_relay, "health", lambda: (False, "backup unavailable"))
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -18,7 +28,9 @@ import pytest
 def test_download_leg_health_is_the_tracks_api(monkeypatch):
     from sources import monochrome
     monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (False, "tracks API unreachable"))
-    assert monochrome.download_leg_healthy() == (False, "tracks API unreachable")
+    ok, detail = monochrome.download_leg_healthy()
+    assert not ok
+    assert "tracks API unreachable" in detail and "backup unavailable" in detail
     monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (True, "answering"))
     assert monochrome.download_leg_healthy() == (True, "answering")
 
@@ -97,9 +109,9 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
             "monochrome://123?isrc=GBAYE9200070&quality=LOSSLESS",
             artist_hint="Radiohead", title_hint="Creep", trace=trace,
         )
-    assert trace[0]["leg"] == "Indiachrome relay"
+    assert trace[0]["leg"] == "Monochrome tracks API"
     assert trace[0]["ok"] is False
-    assert "tracks API down" in trace[0]["detail"]
+    assert "ConnectError" in trace[0]["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +164,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert len(results) == 1
     r = results[0]
     assert r["source"] == "monochrome"
-    assert r["quality"] == "MP3 320kbps"          # verified guest MP3 is offered
+    assert r["quality"] == "LOSSLESS"          # verified guest MP3 is offered
     assert r["channel"] == "Daft Punk"         # the lead artist; features are in the title
     assert r["title"].startswith("Get Lucky")
     assert r["duration"] == "6:09"
@@ -160,7 +172,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert r["source_url"].startswith("monochrome://155142501534011392?")
     assert "isrc=USQX91300108" in r["source_url"]
     assert "src=tracks" in r["source_url"]
-    assert "via=relay-checked-deezer" in r["score_breakdown"]
+    assert "via=tracks-api" in r["score_breakdown"]
 
 
 def test_tracks_search_leg_skips_junk_and_unplayable(monkeypatch):
@@ -207,7 +219,7 @@ def test_search_monochrome_uses_plain_search_when_structured_results_are_empty(m
 
     assert results
     assert results[0]["title"].startswith("Get Lucky")
-    assert "via=relay-checked-deezer" in results[0]["score_breakdown"]
+    assert "via=tracks-api" in results[0]["score_breakdown"]
 
 
 # ---------------------------------------------------------------------------
@@ -240,16 +252,18 @@ def test_isrc_valid():
     assert not monochrome._isrc_valid("GB28K110003X") # designation must be digits
 
 
-def test_jiosaavn_ranks_above_equivalent_monochrome_mp3_picks(monkeypatch):
+@pytest.mark.parametrize("quality,winner", [("LOSSLESS", "monochrome"), ("MP3 320kbps", "jiosaavn")])
+def test_monochrome_route_quality_controls_ranking_against_jiosaavn(monkeypatch, quality, winner):
     from sources import monochrome, jiosaavn
     from ingest.acquisition import rank_automatic_candidates
     from search.engine import quality_tier_of_result
-    from core.constants import TIER_LOSSY_320
+    from core.constants import TIER_LOSSLESS, TIER_LOSSY_320
 
     item = _make_deezer_item(isrc="GBAYE9200070", artist="Radiohead", title="Creep", duration=238,
                              rank=1000000)
     track = _make_tracks_item(isrc="GBAYE9200070", title="Creep", artists=("Radiohead",))
     track["duration"] = 238000
+    track["_quality"] = quality
     monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
     monkeypatch.setattr(monochrome.deezer, "search_tracks", lambda *a: [item])
     monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda *a: (track, False))
@@ -266,11 +280,11 @@ def test_jiosaavn_ranks_above_equivalent_monochrome_mp3_picks(monkeypatch):
                   monochrome.resolve_by_isrc("GBAYE9200070", "Radiohead", "Creep")]
 
     for mono in mono_picks:
-        assert mono["relevance_score"] < js["relevance_score"]
-        assert quality_tier_of_result(mono) == TIER_LOSSY_320
+        assert (mono["relevance_score"] > js["relevance_score"]) == (winner == "monochrome")
+        assert quality_tier_of_result(mono) == (TIER_LOSSLESS if quality == "LOSSLESS" else TIER_LOSSY_320)
         ranked, rejected = rank_automatic_candidates([mono, js], "Radiohead", "Creep")
         assert not rejected
-        assert ranked[0]["source"] == "jiosaavn"
+        assert ranked[0]["source"] == winner
 
 
 def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
@@ -293,7 +307,7 @@ def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
     results = monochrome._deezer_search_leg("david guetta titanium", 5)
 
     assert len(results) == 2  # the clean miss was dropped
-    assert {r["quality"] for r in results} == {"MP3 320kbps"}
+    assert {r["quality"] for r in results} == {"LOSSLESS"}
     assert all("src=deezer" in r["source_url"] for r in results)
     assert all(r["source"] == "monochrome" for r in results)
     assert all(any("via=deezer-isrc" in b for b in r["score_breakdown"]) for r in results)
@@ -400,6 +414,7 @@ class _FakeStreamResponse:
     """Pretend httpx.stream context manager serving a small FLAC-ish blob."""
     def __init__(self, payload=b"FLACDATA" * 16):
         self._payload = payload
+        self.status_code = 200
         self.headers = {"content-length": str(len(payload))}
 
     def __enter__(self):
@@ -507,10 +522,10 @@ def test_vocals_only_version_is_penalised_unless_asked_for(version):
     assert monochrome._version_penalty(version, f"Adele Hello {version}") == (0, None)
 
 
-def test_download_removes_a_file_rejected_by_relay_validation(monkeypatch, tmp_path):
+def test_download_removes_a_file_rejected_by_catalogue_validation(monkeypatch, tmp_path):
     from sources import monochrome
     from toolkit.monochrome_tracks import RecordingMismatch
-    monkeypatch.setattr(monochrome, "_resolve_monochrome_stream_url", lambda *a, **kw: "https://relay.test/s/audio")
+    monkeypatch.setattr(monochrome, "_resolve_monochrome_stream_url", lambda *a, **kw: "https://tracks.test/track/1")
     monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **kw: _FakeStreamResponse())
     def reject(*args):
         raise RecordingMismatch("Downloaded FLAC carries a different ISRC")
@@ -520,3 +535,142 @@ def test_download_removes_a_file_rejected_by_relay_validation(monkeypatch, tmp_p
     with pytest.raises(RecordingMismatch):
         monochrome.download_monochrome_track("monochrome://1?isrc=GBAYE9200070", target)
     assert not target.exists()
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+def test_interrupted_download_retries_once_and_cleans_up(monkeypatch, tmp_path, recovers):
+    from sources import monochrome
+    monkeypatch.setattr(monochrome, "_resolve_monochrome_stream_url", lambda *a, **kw: "https://tracks.test/track/1")
+    monkeypatch.setattr("toolkit.monochrome_tracks.stream_recording", lambda *a: {})
+    monkeypatch.setattr("toolkit.monochrome_tracks.validate_download", lambda *a: None)
+    monkeypatch.setattr(monochrome.time, "sleep", lambda _seconds: None)
+    calls = []
+    class Interrupted(_FakeStreamResponse):
+        def iter_bytes(self, chunk_size=None):
+            yield b"partial"
+            raise httpx.RemoteProtocolError("peer closed connection")
+    def stream(*args, **kwargs):
+        calls.append(1)
+        return _FakeStreamResponse(payload=b"x" * 4096) if recovers and len(calls) == 2 else Interrupted()
+    monkeypatch.setattr(monochrome.httpx, "stream", stream)
+    target = tmp_path / "retried.flac"
+    if recovers:
+        monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, lambda *a: None, "1", monochrome.time.monotonic() + 300)
+        assert target.read_bytes() == b"x" * 4096
+    else:
+        with pytest.raises(httpx.RemoteProtocolError):
+            monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, lambda *a: None, "1", monochrome.time.monotonic() + 300)
+        assert not target.exists()
+    assert len(calls) == 2
+
+
+def test_refused_download_is_not_retried(monkeypatch, tmp_path):
+    from sources import monochrome
+    monkeypatch.setattr(monochrome, "_resolve_monochrome_stream_url", lambda *a, **kw: "https://tracks.test/track/1")
+    monkeypatch.setattr("toolkit.monochrome_tracks.stream_recording", lambda *a: {})
+    calls = []
+    def stream(*args, **kwargs):
+        calls.append(1)
+        return httpx.Response(403, request=httpx.Request("GET", args[1]))
+    # Response itself is not a context manager; use the ordinary fake stream.
+    class Refused(_FakeStreamResponse):
+        def raise_for_status(self):
+            stream("GET", "https://tracks.test/track/1").raise_for_status()
+    monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **kw: Refused())
+    target = tmp_path / "refused.flac"
+    with pytest.raises(httpx.HTTPStatusError):
+        monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, lambda *a: None, "1", monochrome.time.monotonic() + 300)
+    assert calls == [1]
+    assert not target.exists()
+
+
+def test_backup_is_not_asked_when_the_primary_has_the_recording(monkeypatch):
+    from sources import monochrome
+    monkeypatch.setattr("toolkit.monochrome_tracks.find_track", lambda *a: _make_tracks_item())
+    def unexpected(*args):
+        pytest.fail("a working primary must not ask the backup")
+    monkeypatch.setattr("toolkit.monochrome_relay.find_track", unexpected)
+    track, failed = monochrome._tracks_isrc_lookup("GBAYE9200070", "Radiohead", "Creep")
+    assert track and not failed
+
+
+def test_backup_result_has_lossy_quality_and_ranks_below_jiosaavn(monkeypatch):
+    from sources import monochrome
+    from core.constants import TIER_LOSSY_320
+    monkeypatch.setattr("toolkit.monochrome_tracks.find_track", lambda *a: None)
+    backup = {**_make_tracks_item(), "_quality": "MP3 320kbps", "_provider": "indiachrome"}
+    monkeypatch.setattr("toolkit.monochrome_relay.find_track", lambda *a: backup)
+    monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
+    result = monochrome.resolve_by_isrc("GBAYE9200070", "Daft Punk", "Get Lucky")
+    assert result["quality"] == "MP3 320kbps"
+    assert monochrome._estimate_tier(result) == (TIER_LOSSY_320, True)
+    assert "source_quality=+30" in result["score_breakdown"]
+
+
+def test_health_uses_the_backup_when_the_primary_is_down(monkeypatch):
+    from sources import monochrome
+    monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (False, "primary down"))
+    monkeypatch.setattr("toolkit.monochrome_relay.health", lambda: (True, "backup MP3 answering"))
+    ok, detail = monochrome.download_leg_healthy()
+    assert ok and "backup MP3 answering" in detail
+
+
+def test_delivery_failure_uses_backup_and_returns_its_mp3_path(monkeypatch, tmp_path):
+    from sources import monochrome
+    from toolkit import monochrome_tracks, monochrome_relay
+    monkeypatch.setattr(monochrome_tracks, "resolve_stream_url", lambda *a: "https://tracks.test/track/1")
+    monkeypatch.setattr(monochrome_relay, "resolve_stream_url", lambda *a: "https://relay.test/s/audio")
+    monkeypatch.setattr(monochrome_tracks, "stream_recording", lambda *a: {})
+    monkeypatch.setattr(monochrome_relay, "stream_recording", lambda *a: {})
+    calls = []
+    def fetch(url, path, expected, validate, track_ref, deadline):
+        calls.append(url)
+        path.write_bytes(b"partial" if "/track/" in url else b"MP3 audio")
+        if "/track/" in url:
+            raise httpx.RemoteProtocolError("primary dropped")
+    monkeypatch.setattr(monochrome, "_download_monochrome_stream", fetch)
+    requested = tmp_path / "track.flac"
+    actual = monochrome.download_monochrome_track(
+        "monochrome://1?isrc=GBAYE9200070&quality=LOSSLESS", requested,
+        artist_hint="Radiohead", title_hint="Creep")
+    assert actual == requested.with_suffix(".mp3")
+    assert actual.read_bytes() == b"MP3 audio" and not requested.exists()
+    assert calls == ["https://tracks.test/track/1", "https://relay.test/s/audio"]
+
+
+@pytest.mark.parametrize("reply", ["resume", "restart", "changed-etag", "wrong-range"])
+def test_transfer_resume_requires_matching_etag_and_range(monkeypatch, tmp_path, reply):
+    from sources import monochrome
+    monkeypatch.setattr(monochrome.time, "sleep", lambda _seconds: None)
+    calls = []
+    class Partial(_FakeStreamResponse):
+        def __init__(self):
+            super().__init__(b"abcdef")
+            self.status_code = 200
+            self.headers["etag"] = '"same-file"'
+        def iter_bytes(self, chunk_size=None):
+            yield b"abc"
+            raise httpx.RemoteProtocolError("peer closed")
+    class Remaining(_FakeStreamResponse):
+        def __init__(self):
+            super().__init__(b"def" if reply != "restart" else b"uvwxyz")
+            self.status_code = 200 if reply == "restart" else 206
+            self.headers.update({"etag": '"different"' if reply == "changed-etag" else '"same-file"',
+                                 "content-range": "bytes 2-5/6" if reply == "wrong-range" else "bytes 3-5/6"})
+    def serve(method, url, **kwargs):
+        calls.append(kwargs["headers"])
+        return Partial() if len(calls) == 1 else Remaining()
+    monkeypatch.setattr(monochrome.httpx, "stream", serve)
+    target = tmp_path / "audio.flac"
+    def download():
+        monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {},
+                                                lambda *a: None, "1", monochrome.time.monotonic() + 300)
+    if reply in ("changed-etag", "wrong-range"):
+        with pytest.raises(RuntimeError, match="different file or invalid resume"):
+            download()
+        assert not target.exists()
+    else:
+        download()
+        assert target.read_bytes() == (b"abcdef" if reply == "resume" else b"uvwxyz")
+    assert calls[1]["Range"] == "bytes=3-"
+    assert calls[1]["If-Range"] == '"same-file"'

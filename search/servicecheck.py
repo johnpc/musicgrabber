@@ -10,8 +10,8 @@ ones that can't, and parks a failing source for a cooldown before re-checking.
 
 Design notes:
 - Each source gets the *cheapest* check that proves it works. Monochrome resolves
-  a known recording through its guest relay and pulls the first megabyte of
-  MP3, checking the encoding, bitrate, and full stream size, since search kept
+  a known recording through its tracks API and pulls the first megabyte of
+  FLAC, checking the encoding and recording length, since search kept
   answering while downloads died. Direct-MP3 sites just need a live root. The
   big platforms need host reachability. Soulseek needs to be configured and
   slskd reachable.

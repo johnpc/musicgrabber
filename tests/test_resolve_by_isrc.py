@@ -50,10 +50,10 @@ def _tracks_item(title="Creep", artists=("Radiohead",), track_id="15404968174210
 
 
 # ---------------------------------------------------------------------------
-# 1. Valid ISRC, stocked -> an identity-pinned MP3 result
+# 1. Valid ISRC, stocked -> an identity-pinned FLAC result
 # ---------------------------------------------------------------------------
 
-def test_stocked_isrc_returns_pinned_mp3_result():
+def test_stocked_isrc_returns_pinned_flac_result():
     monochrome = _import_monochrome_or_skip()
 
     with patch.object(monochrome, "_tracks_isrc_lookup",
@@ -61,8 +61,8 @@ def test_stocked_isrc_returns_pinned_mp3_result():
         result = monochrome.resolve_by_isrc(_VALID_ISRC, "Radiohead", "Creep")
 
     assert result is not None
-    # The guest rendition is labelled at its real, lossy quality.
-    assert result["quality"] == "MP3 320kbps"
+    # The restored official route is labelled as lossless.
+    assert result["quality"] == "LOSSLESS"
     assert result["source"] == "monochrome"
     assert result["source_url"].startswith("monochrome://154049681742106624?")
     assert _VALID_ISRC in result["source_url"]
@@ -70,7 +70,7 @@ def test_stocked_isrc_returns_pinned_mp3_result():
     assert "via=isrc-direct" in result["score_breakdown"]
     assert result["duration"] == "3:59"
     assert result["thumbnail"] == "https://tracks.test/proxy/mi/cover.jpg"
-    # Its identity does not give a lossy candidate an unbeatable score.
+    # Pinned results still compete with other sources at their actual quality.
     assert 0 < result["relevance_score"] < 1000
     mock_lookup.assert_called_once_with(_VALID_ISRC, "Radiohead", "Creep")
 
@@ -171,7 +171,7 @@ def test_disabled_source_returns_none_without_lookup(monkeypatch):
 def test_no_title_is_a_clean_miss_without_a_search(monkeypatch):
     monochrome = _import_monochrome_or_skip()
     monkeypatch.setattr(
-        "toolkit.monochrome_tracks.deezer.get",
+        "toolkit.monochrome_tracks.search_tracks",
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing to search by")),
     )
     assert monochrome._tracks_isrc_lookup(_VALID_ISRC, "Radiohead", "") == (None, False)
@@ -179,9 +179,15 @@ def test_no_title_is_a_clean_miss_without_a_search(monkeypatch):
 
 def test_lookup_turns_an_outage_into_transport_failure(monkeypatch):
     import httpx
+    from toolkit import monochrome_tracks
     monochrome = _import_monochrome_or_skip()
+    # A preceding live download may have cached this probe recording. This test
+    # needs an actual catalogue request, rather than a valid cached answer.
+    with monochrome_tracks._cache_lock:
+        monochrome_tracks._streams.clear()
     monkeypatch.setattr(
-        "toolkit.monochrome_tracks.deezer.get",
+        "toolkit.monochrome_tracks.search_tracks",
         lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")),
     )
+    monkeypatch.setattr("toolkit.monochrome_relay.find_track", lambda *a: None)
     assert monochrome._tracks_isrc_lookup(_VALID_ISRC, "Radiohead", "Creep") == (None, True)

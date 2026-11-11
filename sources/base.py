@@ -72,7 +72,8 @@ class Source:
     # When this source is the only one searching and comes back empty, wait this
     # many seconds and ask once more. 0 never retries.
     retry_empty_after: float = 0.0
-    # direct pipeline: (source_url, output_path, artist, title) -> None, raising on failure.
+    # direct pipeline: (source_url, output_path, artist, title) -> Path | None,
+    # raising on failure. Return the actual staging path if a fallback changes format.
     download: Callable | None = None
     # (command, user_id=None) -> command, for a source's isolated yt-dlp runtime.
     # Used for both metadata and download; ordinary yt-dlp sources leave it unset.

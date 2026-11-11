@@ -9,7 +9,10 @@
 const RELEASE_NOTES = {
     "4.5.4": {
         title: "What's New in v4.5.4",
-        sections: []
+        sections: [{
+            heading: "Monochrome is back at its old address",
+            items: ["Monochrome prefers the official FLAC service again and keeps Indiachrome's MP3 route as backup. It switches automatically when a route fails and keeps the saved format and quality honest. Interrupted transfers can resume safely, and Test Downloads reports both instances. Indiachrome currently demands sign-in, so it will remain an unavailable standby until guest access returns."]
+        }]
     },
     "4.5.3": {
         title: "What's New in v4.5.3",

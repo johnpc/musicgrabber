@@ -252,17 +252,17 @@ def test_effective_tier_lossy_falls_back_to_source_quality_kbps():
 
 # --- _estimate_result_tier (verified vs needs-download) ----------------------
 
-def test_estimate_monochrome_old_lossless_label_uses_current_mp3_quality():
+def test_estimate_monochrome_lossless_is_verified():
     tier, verified = _estimate_result_tier({"source": "monochrome", "quality": "LOSSLESS"})
-    assert tier == TIER_LOSSY_320 and verified is True
+    assert tier == TIER_LOSSLESS and verified is True
 
 
-def test_estimate_monochrome_old_hires_label_uses_current_mp3_quality():
+def test_estimate_monochrome_old_hires_uses_current_flac_quality():
     tier, verified = _estimate_result_tier({"source": "monochrome", "quality": "HI_RES_LOSSLESS"})
-    assert tier == TIER_LOSSY_320 and verified is True
+    assert tier == TIER_LOSSLESS and verified is True
 
 
-def test_estimate_monochrome_high_is_verified_lossy():
+def test_estimate_monochrome_backup_high_is_lossy():
     tier, verified = _estimate_result_tier({"source": "monochrome", "quality": "HIGH"})
     assert tier == TIER_LOSSY_320 and verified is True
 

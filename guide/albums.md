@@ -114,7 +114,7 @@ in this order:
 
 1. A complete lossless Soulseek folder, for the whole album.
 2. Otherwise, whichever lossless answer holds the most tracks, such as a lossless folder one track short.
-3. If nothing lossless matched, whichever lossy answer holds the most tracks: an MP3 320 Soulseek folder or Monochrome's release matches. Monochrome supplies MP3 320 rather than FLAC. Its pinned tracks compete with ordinary per-track search, so equivalent JioSaavn results take priority; the pins remain available as fallbacks.
+3. If nothing lossless matched, an MP3 320 Soulseek folder can supply the release. Monochrome's release matches prefer official FLAC and can use Indiachrome MP3 as backup. Its pinned tracks compete with ordinary per-track search at their actual quality, so equivalent JioSaavn results precede an MP3 backup.
 4. Anything still unmatched, the missing track from a short folder included, is searched track by track, as before.
 
 Each track remains its own Queue job, so retry, Choose version and repair work as

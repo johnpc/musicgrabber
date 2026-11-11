@@ -173,7 +173,7 @@ recognised too, and go down the same album pipeline. Monochrome album links work
 `indiachrome.pages.dev`, `monochrome.st`, and the older `monochrome.tf`. Indiachrome
 Tidal album links are named by Tidal, and its `/album/d:ID` links by Deezer. Older
 `.st` links to Monochrome’s own catalogue still need that catalogue’s original
-tracks API to answer; Indiachrome cannot translate those retired release IDs. Unlike a
+tracks API to answer; Indiachrome cannot translate those catalogue release IDs. Unlike a
 MusicBrainz link there is no MBID in the URL, so MusicGrabber reads the artist and
 album name off the page and matches that against MusicBrainz behind a confidence
 gate: a clear winner downloads, anything doubtful asks which release you meant

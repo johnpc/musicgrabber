@@ -921,6 +921,19 @@ def test_the_direct_worker_downloads_into_staging_never_the_library(workers):
     assert not (w.lib.music / ".mg_staging").exists()  # the sandbox is cleared on the way out
 
 
+def test_direct_fallback_keeps_the_actual_file_extension(workers):
+    w = workers
+    def download(url, requested):
+        actual = requested.with_suffix(".flac")
+        actual.write_bytes(b"actual FLAC audio")
+        return actual
+    _run_direct(w, download)
+    (ended,) = w.seen["ended"]
+    assert ended.suffix == ".flac"
+    assert ended.read_bytes() == b"actual FLAC audio"
+    assert not (w.lib.music / ".mg_staging").exists()
+
+
 def test_a_dropped_stream_cannot_touch_the_copy_already_in_the_library(workers):
     """The review's scenario: Add to an album folder that already holds the track,
     the stream drops halfway. The original used to be truncated and then deleted."""

@@ -113,20 +113,24 @@ unavailable; the downloaded file can be played from the library.
 
 ### Monochrome downloads always failing
 
-Run **Test Downloads** under Settings, Connections, Monochrome. It searches,
-downloads, and probes a complete track. MusicGrabber requests Indiachrome's
-anonymous 320 kbps MP3 stream; its FLAC route now requires sign-in. If an older
-build reports **Indiachrome requires sign-in for lossless audio**, update to a
-build with the guest MP3 integration. Signing in on the website does not sign
-the container in, and no login is needed for the MP3 route.
+Run **Test Downloads** under Settings, Connections, Monochrome. It reports the
+health of the official FLAC API and Indiachrome MP3 backup, then searches,
+downloads, and verifies a complete recording. A warning about the standby does
+not mean the working primary is unavailable. Indiachrome currently asks for
+sign-in even on its guest MP3 resolver; MusicGrabber does not support that login.
 
-A 30-second preview is refused even if it has a full-length MP3 header. Both
-health checks and complete downloads compare the stream's size with the expected
-duration, and downloads also check the parsed duration. If the relay changes or
-goes down, try again later or update MusicGrabber; changing a frontend URL cannot
-repair a different playback protocol. The old URL overrides are ignored; see
-[Monochrome](search-and-download.md#monochrome). With cross-source fallback on
-(`SOURCE_OFFLINE_FALLBACK`, the default), other enabled sources pick up the slack.
+A working homepage or catalogue does not prove audio delivery works. Automatic
+health checks test the primary's actual audio, then the backup's if necessary.
+An interrupted transfer gets one retry, resuming only with a matching strong
+ETag and valid byte range; otherwise it starts afresh. If primary delivery still
+fails, Indiachrome gets a turn. Full encoding, duration, embedded ISRC, and audio
+decoding checks apply before a file is accepted. A successful MP3 backup is
+saved and labelled as MP3, even if the original search result promised FLAC.
+
+If neither instance works, normal cross-source fallback
+(`SOURCE_OFFLINE_FALLBACK`, on by default) can try another enabled source.
+Different frontends use different protocols; the old URL overrides remain
+ignored. See [Monochrome](search-and-download.md#monochrome).
 
 ### Zarz results appear, but the download fails
 

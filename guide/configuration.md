@@ -81,7 +81,7 @@ lot.
 - **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
 - **Prowlarr, SABnzbd and qBittorrent (albums)**: each one's address and key (or qBittorrent's login) with its own Test button, and SABnzbd's completed folder and qBittorrent's download folder as MusicGrabber sees them
 - **SoundCloud**: an optional Device File path and Test Downloads button for protected audio. Drop your own `device.wvd` into the `soundcloud` folder in the data mount, or enter another container path; see [SoundCloud setup](integrations.md#soundcloud-protected-downloads)
-- **Monochrome**: a Test Downloads button that proves Indiachrome’s fixed relay route end to end. There is no custom URL field; other frontends may use different protocols
+- **Monochrome**: a Test Downloads button that checks both the official FLAC API and Indiachrome MP3 backup, then proves a complete download. There is no custom URL field; other frontends may use different protocols
 
 **Notifications**
 - Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings; see [Notifications](notifications.md)
@@ -216,13 +216,14 @@ enjoy finding out why they were set that way.
 | `SEARCH_ALL_DEADLINE` | `30` | Maximum collection time for one multi-source search before slow sources are left behind. Per-provider admission is bounded by `SEARCH_CONCURRENCY`, so abandoned calls cannot stack without limit |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Internal bulk/watched download-worker limit. Kept out of the normal Settings UI to discourage accidental provider hammering |
 
-Monochrome uses Indiachrome's fixed guest audio-relay protocol and requests
-320 kbps MP3 without an account. FLAC now requires Indiachrome sign-in, which
-MusicGrabber does not support. No account setting or environment variable is
-needed for the MP3 route. The former `MONOCHROME_WEB_URL` and
-`MONOCHROME_TRACKS_API_URL` environment variables are retired and ignored; remove
-them from old Compose files. A different frontend URL is not necessarily
-compatible. See [Monochrome](search-and-download.md#monochrome).
+Monochrome prefers the official `https://tracks.monochrome.st` FLAC API and uses
+Indiachrome's guest MP3 relay as a backup. Both use their own fixed protocols;
+there is no instance setting to maintain. Indiachrome currently requires sign-in
+even on its guest resolver, so it remains an unavailable standby until anonymous
+access returns. MusicGrabber does not support its accounts. A failing backup does
+not disable a working primary. The former `MONOCHROME_WEB_URL` and
+`MONOCHROME_TRACKS_API_URL` environment overrides remain retired and ignored.
+See [Monochrome](search-and-download.md#monochrome).
 
 ### YouTube and yt-dlp
 
@@ -340,4 +341,4 @@ compatible. See [Monochrome](search-and-download.md#monochrome).
 | `TIMEOUT_ZVU4NO_DOWNLOAD` | `120` | Timeout in seconds for zvu4no direct MP3 downloads |
 | `TIMEOUT_FREEMP3CLOUD_DOWNLOAD` | `120` | Timeout in seconds for FreeMp3Cloud direct MP3 downloads |
 | `TIMEOUT_JIOSAAVN_DOWNLOAD` | `120` | Timeout in seconds for JioSaavn direct AAC downloads |
-| `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Timeout in seconds for Monochrome audio downloads |
+| `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Total time budget in seconds for a Monochrome audio download, shared by both instance routes and their transfer retries |

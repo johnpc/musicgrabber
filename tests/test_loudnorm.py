@@ -42,12 +42,13 @@ def test_noop_when_setting_off(tmp_path, monkeypatch, source):
     assert f.read_bytes() == b"not audio, must not be touched"
 
 
-def test_noop_for_lossless_sources(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["soulseek", "monochrome"])
+def test_noop_for_lossless_sources(tmp_path, monkeypatch, source):
     f = tmp_path / "track.flac"
     f.write_bytes(b"a proper master, hands off")
     monkeypatch.setattr(downloads, "get_setting_bool", lambda *a, **k: True)
     monkeypatch.setattr(downloads, "_measure_loudness", lambda *a: pytest.fail("measured a lossless source"))
-    downloads._normalise_loudness(f, "soulseek")
+    downloads._normalise_loudness(f, source)
     assert f.read_bytes() == b"a proper master, hands off"
 
 
@@ -60,7 +61,7 @@ def test_noop_for_unsupported_container(tmp_path, monkeypatch):
     assert f.read_bytes() == b"webm stays webm"
 
 
-@pytest.mark.parametrize("source", ["youtube", "monochrome"])
+@pytest.mark.parametrize("source", ["youtube"])
 def test_skips_reencode_when_already_at_target(tmp_path, monkeypatch, source):
     f = tmp_path / "track.flac"
     f.write_bytes(b"already sitting pretty at -14")
