@@ -103,7 +103,7 @@ not.
 
 - **Connections:** every one that is set up gets the same test as its own Test button, and the result also appears beside that button
 - **Sources against connections:** a source switched on with nothing behind it (Prowlarr on, SABnzbd not set up) is a problem, and a connection set up for a source that is switched off is a warning, since credentials alone switch nothing on
-- **The music folder:** that it is mounted from your server rather than living inside the container, and that MusicGrabber can write to it and to the Singles, Albums and Playlists folders
+- **The music folder:** that it is mounted from your server rather than living inside the container, that it is still the library it was (not the empty folder under a share that has not mounted; see [Downloads paused](troubleshooting.md#downloads-paused-because-the-music-library-is-not-the-one-it-was)), and that MusicGrabber can write to it and to the Singles, Albums and Playlists folders
 - **Notifications, without sending any:** Apprise must recognise the URL, the mail server must accept the login, Telegram must know the bot and the chat, and a channel with nothing ticked under Notify on is pointed out. The Test buttons beside each channel still send a real one
 - **Sources:** any switched-on source that is currently parked
 

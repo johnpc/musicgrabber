@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from library.audio_probe import probe_file
+from library.library_mount import library_problem
 from core.constants import (
     AUDIO_EXTENSIONS,
     LIBRARY_INDEX_BUSY_TIMEOUT_MS,
@@ -851,6 +852,10 @@ def reconcile(root: Path | str, *, walker=None, probe=None) -> dict:
             return summary
     except OSError as exc:
         summary["error"] = f"root unavailable: {exc}"
+        return summary
+    problem = library_problem()
+    if problem and Path(problem["path"]) == Path(root_str):
+        summary["error"] = "skipped: the music library is not the one it was"
         return summary
 
     with _scan_state_lock:

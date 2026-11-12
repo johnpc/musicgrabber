@@ -31,7 +31,9 @@ from pathlib import Path
 from library import library_index
 import sources
 from library.audio_probe import probe_file
+from library.library_mount import library_problem
 from core.constants import (
+    LIBRARY_MOUNT_RECHECK_SECONDS,
     MUSIC_DIR,
     UPGRADE_SCAN_INTERVAL_HOURS,
     UPGRADE_SCAN_WRITE_BATCH,
@@ -1495,6 +1497,10 @@ def upgrade_scan_scheduler():
     print(f"Upgrade scan scheduler started (every {UPGRADE_SCAN_INTERVAL_HOURS}h)")
     time.sleep(45)  # let the heavier watched schedulers settle first
     while _scheduler_running:
+        # Nothing is below target in a library that is not there; scan it once it is.
+        if library_problem():
+            time.sleep(LIBRARY_MOUNT_RECHECK_SECONDS)
+            continue
         try:
             interval = get_setting_int("upgrade_scan_interval_hours", UPGRADE_SCAN_INTERVAL_HOURS)
             if interval <= 0:

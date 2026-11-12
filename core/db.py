@@ -1744,6 +1744,14 @@ def reconcile_deleted_library_files(batch_size: int = 500) -> tuple[int, int]:
     """
     # Local import avoids circular import: utils -> settings -> db
     from core.utils import check_duplicate
+    from library.library_mount import library_problem
+
+    # Against a missing library every file is "deleted", and every watched
+    # track unlinked here is downloaded again by its next refresh. This runs at
+    # boot, which is exactly when a share is most likely to be late.
+    if library_problem():
+        print("Library reconcile: skipped, the music library is not the one it was")
+        return 0, 0
 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row

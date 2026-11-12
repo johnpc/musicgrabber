@@ -20,7 +20,7 @@ from downloads.checks import (
     _find_downloaded_audio_or_raise, _note_blacklist_entry, _validate_audio_integrity,
 )
 from downloads.finish import TrackJob, UnwantedVersion, WrongRecording, _finish_track
-from downloads.jobs import _job_was_cancelled, _local_final_path, _update_job
+from downloads.jobs import _job_was_cancelled, _local_final_path, _update_job, _wait_for_library
 from downloads.m3u import _m3u_entry, merge_into_m3u
 from downloads.media_servers import (
     _copy_to_auto_import, trigger_jellyfin_scan, trigger_navidrome_scan, trigger_plex_scan,
@@ -45,7 +45,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
     Playlists/PlaylistName/ with 'Artist - Title' naming. Otherwise falls back to Singles.
     """
     try:
-        if _job_was_cancelled(job_id):
+        if not _wait_for_library(job_id) or _job_was_cancelled(job_id):
             return
         _update_job(job_id, status="downloading")
 

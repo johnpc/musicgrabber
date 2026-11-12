@@ -14,7 +14,7 @@ from core.notifications import failure_notices_held, send_notification
 from core.settings import get_setting_bool
 from downloads import silence
 from downloads.fallback import _find_alternate_search_candidate
-from downloads.jobs import _is_slskd_job, _job_was_cancelled, _update_job
+from downloads.jobs import _is_slskd_job, _job_was_cancelled, _update_job, _wait_for_library
 from downloads.worker_slskd import process_slskd_download
 from downloads.worker_ytdlp import process_download
 from ingest.acquisition import (
@@ -126,6 +126,9 @@ def process_acquisition_cycle(
     initial_candidate it goes straight there, using singles_found, which is
     what a caller that found nothing else hands it.
     """
+    if not _wait_for_library(job_id):
+        finish_acquisition_cycle(target_id, "cancelled", "Cancelled")
+        return
     candidate = dict(initial_candidate) if initial_candidate else None
     available_candidates = [dict(item) for item in (candidate_pool or [])]
     attempted_ids: set[str] = set()

@@ -24,6 +24,7 @@ from downloads.naming import (
     _numbered_output_stem, _output_stem, album_folder_name, existing_album_folder,
     is_other_album,
 )
+from library.library_mount import library_problem
 
 
 # One placement at a time: "is something already there?" and "put this there"
@@ -160,6 +161,13 @@ def _make_staging_dir(job_id: str, user_id: str | None = None) -> Path:
     _clear_staging_dir() in a finally.
     """
     music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+    # Jobs wait at the door for a missing library (_wait_for_library); this is
+    # for anything that came in another way, or a library that left mid-job.
+    if library_problem():
+        raise Exception(
+            f"Not downloading into {music_dir}: it is not the music library it was. "
+            "See the warning at the top of the page."
+        )
     staging = music_dir / STAGING_DIR_NAME / job_id
     try:
         # A job handed on to an alternate source arrives here a second time with

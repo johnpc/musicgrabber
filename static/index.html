@@ -125,6 +125,14 @@
             </div>
         </header>
 
+        <div id="libraryBanner" class="update-banner library-banner" style="display:none;" role="alert">
+            <i class="fa-solid fa-triangle-exclamation update-banner-icon" aria-hidden="true"></i>
+            <span class="update-banner-text"><strong>Downloads are paused.</strong> <span id="libraryBannerText"></span> Watched playlists and artists wait too. If a network share mounted after the container started, restart the container and everything carries on by itself. <a href="https://gitlab.com/g33kphr33k/musicgrabber/-/blob/main/guide/troubleshooting.md#downloads-paused-because-the-music-library-is-not-the-one-it-was" target="_blank" rel="noopener noreferrer">More in the guide</a></span>
+            <div class="update-banner-actions">
+                <button type="button" id="libraryBannerAccept" class="btn btn-ghost update-banner-btn" data-ui-click="acceptLibraryMount" title="Only if you moved the library on purpose: use what is mounted now as the music library from here on">It moved on purpose</button>
+            </div>
+        </div>
+
         <div id="updateBanner" class="update-banner" style="display:none;" role="status">
             <i class="fa-solid fa-gift update-banner-icon" aria-hidden="true"></i>
             <span class="update-banner-text">MusicGrabber <strong id="updateBannerLatest"></strong> is out; you are on <span id="updateBannerCurrent"></span>. Worth pulling before the next download trips over something already fixed.</span>

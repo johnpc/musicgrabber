@@ -12,6 +12,7 @@ from pathlib import Path
 from core.db import db_conn
 from downloads.naming import _derive_names_from_override_dir
 from library import library_index
+from library.library_mount import wait_for_library
 import sources
 
 
@@ -341,3 +342,20 @@ def _job_was_cancelled(job_id: str) -> bool:
     with db_conn() as conn:
         row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
     return bool(row and row[0] == "cancelled")
+
+
+def _wait_for_library(job_id: str) -> bool:
+    """Hold a job at the door while the music library is missing.
+
+    A job that starts while the share is unmounted would ask an empty folder
+    what the library owns, then download into the local disk underneath it
+    (library/library_mount.py). Waiting here, before either, costs nothing once
+    the library is back. False if the job was cancelled while it waited.
+    """
+    def say(stage: str | None) -> bool:
+        if _job_was_cancelled(job_id):
+            return False
+        _update_job(job_id, progress_stage=stage)
+        return True
+
+    return wait_for_library(say)

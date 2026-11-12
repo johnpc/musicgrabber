@@ -40,6 +40,7 @@ import sources
 from search.engine import search_all_cached, log_ranked_results, quality_tier_of_result
 from core.settings import get_setting_bool, get_setting_int
 from core.utils import check_duplicate, check_near_miss, hash_track, spawn_daemon_thread
+from library.library_mount import wait_for_library
 from toolkit.matching import clean_artist, fold_script, normalise_string
 
 # Limits concurrent downloads spawned by bulk imports to avoid overwhelming
@@ -872,6 +873,10 @@ def process_bulk_import_worker(import_id: str):
     Searches all available sources in parallel
     via search_all() and picks the best result by relevance score.
     """
+    # Nothing is asked of a missing library, or searched for on its behalf, until
+    # it is back. A cancellation while waiting is picked up just below.
+    wait_for_library(lambda stage: _set_import_stage(import_id, stage))
+
     # Load import details
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row

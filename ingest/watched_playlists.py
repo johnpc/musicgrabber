@@ -21,9 +21,11 @@ from core.constants import (
     WATCHED_REFRESH_STALE_SECONDS,
     WATCHED_GONE_STRIKES_BEFORE_PAUSE,
     AUDIO_EXTENSIONS,
+    LIBRARY_MOUNT_RECHECK_SECONDS,
 )
 from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
+from library.library_mount import library_problem
 import platforms
 from downloads.m3u import rebuild_watched_playlist_m3u
 from core.settings import (
@@ -569,6 +571,15 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 
         if not playlist:
             return {"error": "Playlist not found", "playlist_id": playlist_id}
+
+        # A refresh against a missing library finds every track gone, and with
+        # redownload on, fetches the lot again onto the wrong disk.
+        if library_problem():
+            return {
+                "error": "Not refreshed: the music library is not the one it was. "
+                         "See the warning at the top of the page.",
+                "playlist_id": playlist_id, "library_missing": True,
+            }
 
         playlist = dict(playlist)
         sync_mode = playlist.get("sync_mode", "append")
@@ -1148,6 +1159,11 @@ def watched_playlist_scheduler():
         # the query/refresh pass it sets the event again and the wait below returns
         # immediately, so no changed deadline is lost.
         _scheduler_wake_event.clear()
+        # Every refresh would decline (refresh_watched_playlist), and its
+        # deadline would still be due, so sit the pass out instead of spinning.
+        if library_problem():
+            _scheduler_wake_event.wait(timeout=LIBRARY_MOUNT_RECHECK_SECONDS)
+            continue
         try:
             # Run the check
             print("Scheduler: Checking watched playlists...")

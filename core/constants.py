@@ -412,6 +412,11 @@ LIBRARY_INDEX_DELETE_FLOOR = float(os.getenv("LIBRARY_INDEX_DELETE_FLOOR", "0.5"
 # often. A warm pass finishes long before the first line is due and stays quiet.
 # Idea borrowed from Michael Strong's persistent-library-index branch.
 LIBRARY_INDEX_PROGRESS_SECONDS = int(os.getenv("LIBRARY_INDEX_PROGRESS_SECONDS", "30"))
+# How long a look at what is behind music_dir is believed (library/library_mount.py),
+# and how often a download held at the door while the library is missing looks
+# again. Reading /proc/self/mountinfo is cheap; this is about not asking it six
+# times per track during a bulk import.
+LIBRARY_MOUNT_RECHECK_SECONDS = 30
 ROOT_PATH = _normalise_root_path(os.getenv("ROOT_PATH", ""))
 
 # Other settings that don't change at runtime (not in UI)

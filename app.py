@@ -19,6 +19,7 @@ from downloads.staging import sweep_staging_dirs
 from ingest.watched_artists import start_artist_scheduler
 from ingest.watched_playlists import start_scheduler
 from library.library_index import start_library_index_scheduler
+from library.library_mount import library_problem
 from library.upgrades import start_upgrade_scheduler
 from search import servicecheck
 from toolkit.ytdlp import _sync_cookies_file
@@ -42,6 +43,9 @@ async def _lifespan(_app: FastAPI):
 
     # Initialise database and start background monitors
     init_db()
+    # Learn what is behind music_dir on first boot; on later ones, say loudly if
+    # it is not what it was (a share that mounted after the container started).
+    library_problem(fresh=True)
     migrate_trash_to_per_user()  # Reshape the bin if the account count has changed
     # Downloads killed mid-flight leave their staging sandbox behind, and nothing
     # survives a restart, so anything still there is scrap. Swept here, before

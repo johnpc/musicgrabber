@@ -27,7 +27,7 @@ from downloads.finish import (
     _complete_if_existing_album_track, _complete_single_job, _destination, _fail_job,
     _finish_track, _load_track_job,
 )
-from downloads.jobs import _job_was_cancelled, _update_job
+from downloads.jobs import _job_was_cancelled, _update_job, _wait_for_library
 from downloads.staging import _cleanup_temp_files, _clear_staging_dir, _make_staging_dir
 from downloads.worker_direct import _process_direct_mp3_download
 from downloads.ytdlp_command import (
@@ -59,7 +59,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
     override_dir, when set, is an absolute path string used as the download directory
     instead of the normal Singles/Artist layout  -  used by album downloads.
     """
-    if _job_was_cancelled(job_id):
+    if not _wait_for_library(job_id) or _job_was_cancelled(job_id):
         return
     is_url_source  = bool(source_url)
     # Belt and braces behind the API's own check. If a source_url arrived that

@@ -29,6 +29,56 @@ If MusicGrabber shows a warning that the music directory doesn't appear to be
 mounted, this is the fix: until it is, downloads land inside the container and are
 lost when it is recreated.
 
+### Downloads paused because the music library is not the one it was
+
+MusicGrabber remembers what it first found behind the music folder, such as a
+share from your NAS or a second disk. When it later finds something else there,
+a red banner says so and work that touches the library waits:
+
+- Downloads wait their turn in the Queue.
+- Watched playlists and artists skip their refreshes.
+- The library index, the upgrade scan, and the tidy-up that notices deleted files all sit it out.
+
+Nothing is lost, and all of it carries on by itself once the library is back.
+
+The usual cause is a network share that mounted after the container started, at
+boot for instance. Docker then binds the empty folder the share mounts over, and
+the container keeps seeing that folder until it is restarted. Once the share is
+mounted, restart the container:
+
+```bash
+docker compose restart music-grabber
+```
+
+To stop it happening at boot, make Docker wait for the share. For a share in
+`/etc/fstab`, mounted at `/mnt/music`:
+
+```bash
+sudo systemctl edit docker.service
+# then add, and save:
+[Unit]
+RequiresMountsFor=/mnt/music
+```
+
+If you moved the library on purpose (a new NAS, a new disk), an admin can press
+**It moved on purpose** on the banner, and MusicGrabber remembers the new one
+instead. Only do that for a deliberate move: pressed while a share is simply late,
+it makes the empty folder the library.
+
+A plain folder on the same disk as everything else never trips this, and neither
+does a NAS that changes its address.
+
+Before this check existed, downloads in that state went to the host's own disk,
+under the mount point, where the share hides them once it is mounted. To look for
+any without unmounting the share, bind the host's root filesystem somewhere else,
+which shows it without the share on top:
+
+```bash
+sudo mkdir -p /mnt/under && sudo mount --bind / /mnt/under
+ls -la /mnt/under/mnt/music     # anything here is hidden under the share
+sudo umount /mnt/under
+```
+
 ### Files created as root, or permission denied
 
 - By default, the application runs as UID/GID `1000:1000`; older releases defaulted to root. The entrypoint repairs `/data` ownership before dropping privileges

@@ -28,6 +28,7 @@ from core.settings import (
     _get_typed_setting, get_albums_dir, get_playlists_dir, get_setting, get_singles_dir,
 )
 from routes import connection_tests as tests
+from library import library_mount
 from routes.basic import _is_volume_mounted
 from routes.common import _is_peon
 from search.servicecheck import health_snapshot
@@ -80,7 +81,7 @@ def _writable(path: Path) -> bool:
 # say. Status is ok, warn, error, or off (not set up, which is not a fault).
 # ---------------------------------------------------------------------------
 
-def _music(_request: Request) -> dict:
+def _music(request: Request) -> dict:
     music_dir = Path(get_setting("music_dir", str(MUSIC_DIR)))
     if not music_dir.is_dir():
         return {"status": "error", "message": _sentence(
@@ -90,6 +91,11 @@ def _music(_request: Request) -> dict:
         return {"status": "error", "message": _sentence(
             f"MusicGrabber runs as UID {os.getuid()} and cannot write to {music_dir}",
             "Set PUID and PGID to the library's owner, or fix the folder's permissions")}
+    missing = library_mount.status(with_source=request.state.is_admin)
+    if missing:
+        return {"status": "error", "message": _sentence(
+            missing["message"], "Downloads and watched refreshes wait until it is back",
+            "If a network share mounted after the container started, restart the container")}
     if not _is_volume_mounted():
         return {"status": "warn", "message": _sentence(
             f"{music_dir} is inside the container rather than mounted from your server",

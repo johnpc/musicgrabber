@@ -17,7 +17,7 @@ from downloads.finish import (
     UnwantedVersion, _complete_if_already_have, _complete_if_existing_album_track,
     _complete_single_job, _destination, _fail_job, _finish_track, _load_track_job,
 )
-from downloads.jobs import _job_was_cancelled, _update_job
+from downloads.jobs import _job_was_cancelled, _update_job, _wait_for_library
 from downloads.staging import _clear_staging_dir, _make_staging_dir
 from metadata.tags import read_artist_title
 from toolkit.slskd import (
@@ -57,7 +57,7 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
     staging the untrusted bytes away from the library. They stay there, for the
     whole of _finish_track, until it places the finished file.
     """
-    if _job_was_cancelled(job_id):
+    if not _wait_for_library(job_id) or _job_was_cancelled(job_id):
         return
     staging = None
     job = _load_track_job(

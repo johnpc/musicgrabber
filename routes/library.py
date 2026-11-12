@@ -16,7 +16,7 @@ from core.constants import MUSIC_DIR
 from core.db import db_conn
 from core.models import M3uSaveRequest, M3uCreateRequest
 from core.settings import get_setting, get_playlists_dir
-from library import playlist_files
+from library import library_mount, playlist_files
 from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_playlists
 from routes.common import _is_peon, _user_scope
@@ -214,6 +214,19 @@ def delete_m3u_file(http_request: Request, path: str = ""):
     """Bin the M3U. The tracks it lists stay exactly where they are."""
     _no_peons(http_request)
     return _m3u_call(playlist_files.delete_playlist, http_request.state.user_id, path)
+
+
+@router.post("/api/library/mount/accept")
+def accept_library_mount(http_request: Request):
+    """The library moved on purpose (new NAS, new disk): learn the new one.
+
+    Until then, a music_dir that is not what it was holds every download and
+    watched refresh (library/library_mount.py). Returns the check afterwards,
+    which is null once the new library is learned."""
+    if not http_request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    library_mount.accept_current()
+    return {"library": library_mount.status()}
 
 
 @router.get("/api/library/search")

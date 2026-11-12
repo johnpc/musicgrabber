@@ -10,9 +10,12 @@ import threading
 import time
 
 from ingest import albums
-from core.constants import WATCHED_PLAYLIST_CHECK_HOURS, WATCHED_REFRESH_STALE_SECONDS
+from core.constants import (
+    LIBRARY_MOUNT_RECHECK_SECONDS, WATCHED_PLAYLIST_CHECK_HOURS, WATCHED_REFRESH_STALE_SECONDS,
+)
 from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
+from library.library_mount import library_problem
 from metadata.artists import fetch_artist_singles, fetch_artist_albums
 from metadata.musicbrainz import MusicBrainzUnavailable
 from metadata.releases import resolve_album_release
@@ -242,6 +245,14 @@ def refresh_watched_artist(artist_id: str) -> dict:
 
         if not artist:
             return {"error": "Artist not found", "artist_id": artist_id}
+
+        # Asking a missing library which singles it has gets "none of them".
+        if library_problem():
+            return {
+                "error": "Not refreshed: the music library is not the one it was. "
+                         "See the warning at the top of the page.",
+                "artist_id": artist_id, "library_missing": True,
+            }
 
         artist = dict(artist)
         user_id = artist.get("user_id")
@@ -557,6 +568,10 @@ def watched_artist_scheduler():
 
     while _scheduler_running:
         _scheduler_wake_event.clear()
+        # As the playlist scheduler: every refresh would decline, so wait it out.
+        if library_problem():
+            _scheduler_wake_event.wait(timeout=LIBRARY_MOUNT_RECHECK_SECONDS)
+            continue
         try:
             print("Artist scheduler: Checking watched artists...")
             with db_conn() as conn:

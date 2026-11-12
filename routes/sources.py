@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.utils import spawn_daemon_thread
 from downloads.checks import verify_downloaded_audio
+from library import library_mount
 from routes.basic import _static_cache_bust
 from search import servicecheck
 from search.engine import get_available_sources
@@ -44,12 +45,18 @@ def list_sources():
 
 
 @router.get("/api/sources/health")
-def sources_health():
+def sources_health(http_request: Request):
     """Per-source health snapshot; parked sources carry their cooldown reason.
 
     Also carries the static build token. Every open tab polls this, so it is how
-    a tab left open across a redeploy finds out it is running yesterday's scripts."""
-    return {"sources": servicecheck.health_snapshot(), "build": _static_cache_bust()}
+    a tab left open across a redeploy finds out it is running yesterday's scripts,
+    and how every tab hears that the music library has gone missing (`library`,
+    null while it is fine; where it was mounted from is for admins' eyes)."""
+    return {
+        "sources": servicecheck.health_snapshot(),
+        "build": _static_cache_bust(),
+        "library": library_mount.status(with_source=http_request.state.is_admin),
+    }
 
 
 @router.post("/api/sources/health/recheck")

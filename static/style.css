@@ -3723,6 +3723,15 @@ h1 {
     font-size: 13px;
 }
 
+/* The music library is not the one it was: the same banner, in red */
+.library-banner {
+    border-color: var(--error);
+}
+
+.library-banner .update-banner-icon {
+    color: var(--error);
+}
+
 /* The settings bar's coffee button, shrunk to banner size */
 .donation-link.update-banner-coffee {
     flex: none;
