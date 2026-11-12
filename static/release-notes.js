@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.5.4": {
         title: "What's New in v4.5.4",
         sections: [{
+            heading: "Coming soon: Plunderfin, for Jellyfin",
+            items: ["Plunderfin is a Jellyfin plugin in the works. Search in Jellyfin, or in Finamp or any other Jellyfin app, and when your library comes up empty, MusicGrabber's best matches appear among the results as songs you can play. Press play and MusicGrabber fetches the track, tags it, and files it into your library. It's pre-alpha, so there's nothing to install just yet (the ship has a name and a hull; the sails are still in the post), but MusicGrabber has already learned to answer quickly enough for searching as you type. Follow along at gitlab.com/g33kphr33k/plunderfin."]
+        }, {
             heading: "Monochrome is back at its old address",
             items: ["Monochrome prefers the official FLAC service again and keeps Indiachrome's MP3 route as backup. It switches automatically when a route fails and keeps the saved format and quality honest. Interrupted transfers can resume safely, and Test Downloads reports both instances. Indiachrome currently demands sign-in, so it will remain an unavailable standby until guest access returns."]
         }]
