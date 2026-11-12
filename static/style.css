@@ -6588,6 +6588,21 @@ h1 {
     color: var(--accent);
 }
 
+.library-picker-busy {
+    opacity: 0.55;
+    border-color: var(--accent);
+    cursor: progress;
+}
+
+.library-picker-busy::after {
+    content: "one moment\2026";
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-3);
+    font-size: 11px;
+    color: var(--accent);
+}
+
 .library-picker-title {
     font-size: 13px;
     font-weight: 600;

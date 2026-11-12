@@ -22,7 +22,9 @@ from core.utils import (
     authoritative_audio_file, hash_track, sanitize_filename, sanitize_playlist_name, spawn_daemon_thread,
 )
 from downloads.acquisition_cycle import process_acquisition_cycle
-from downloads.m3u import rebuild_watched_playlist_m3u, watched_playlist_m3u_path
+from downloads.m3u import (
+    rebuild_watched_playlist_m3u, rebuild_watched_playlist_m3u_soon, watched_playlist_m3u_path,
+)
 from ingest.acquisition import (
     attach_job_to_acquisition, begin_acquisition_cycle, ensure_acquisition_target,
 )
@@ -40,6 +42,11 @@ from search.engine import search_all
 
 
 router = APIRouter()
+
+# Downloaded once, but the last refresh could not find the file anywhere and the
+# missing-file policy is leaving it alone (migration v30). The card counts these
+# and the Missing panel lists them; both must use this, or they argue again.
+_FILE_GONE_SQL = "wpt.downloaded_at IS NOT NULL AND wpt.file_missing_at IS NOT NULL"
 
 
 @router.post("/api/watched-playlists")
@@ -247,15 +254,25 @@ def list_watched_playlists(http_request: Request):
                   WHERE wpt.playlist_id = wp.id AND wpt.removed_at IS NULL
                     AND wpt.downloaded_at IS NOT NULL) as downloaded_count,
                 (SELECT COUNT(*) FROM watched_playlist_tracks wpt
-                  WHERE wpt.playlist_id = wp.id AND wpt.removed_at IS NOT NULL) as departed_count
+                  WHERE wpt.playlist_id = wp.id AND wpt.removed_at IS NOT NULL) as departed_count,
+                (SELECT COUNT(*) FROM watched_playlist_tracks wpt
+                  WHERE wpt.playlist_id = wp.id AND {_FILE_GONE_SQL}
+                    AND (COALESCE(wp.sync_mode, 'append') != 'mirror'
+                         OR wpt.removed_at IS NULL)) as files_gone_count
             FROM watched_playlists wp
             WHERE {_scope_frag}
             ORDER BY wp.created_at DESC
         """, _scope_params).fetchall()
 
-    return {
-        "playlists": [_expose_conversion_intent(dict(p)) for p in playlists]
-    }
+    result = []
+    for p in playlists:
+        p = dict(p)
+        # The stored column is the last refresh's count; this is the live one,
+        # from the same rows the Missing panel lists, so relinking the last
+        # track takes the warning away without waiting for a refresh.
+        p["unresolved_tracks"] = p.pop("files_gone_count")
+        result.append(_expose_conversion_intent(p))
+    return {"playlists": result}
 
 
 @router.get("/api/watched-playlists/schedule")
@@ -549,10 +566,13 @@ def delete_watched_playlist(playlist_id: str, http_request: Request):
 
 @router.get("/api/watched-playlists/{playlist_id}/missing")
 def get_missing_watched_tracks(playlist_id: str, http_request: Request):
-    """Return tracks that were never successfully downloaded for a watched playlist.
+    """Return a watched playlist's tracks that have no file to show for themselves.
 
     A track is 'missing' if it has no downloaded_at timestamp and either has no job,
     or its job ended in failure. Tracks still actively queued or downloading are excluded.
+    So is one downloaded once whose file the last refresh could not find (the card's
+    "can no longer be found on disk" warning); those carry file_missing_at, so the
+    panel can say which is which and From Library can point them at their new home.
 
     In mirror mode, a track that has left the upstream playlist is not missing, it
     is simply gone, so it is excluded; chasing it would be downloading something
@@ -579,13 +599,16 @@ def get_missing_watched_tracks(playlist_id: str, http_request: Request):
             if (playlist["sync_mode"] or "append") == "mirror" else ""
         )
         rows = conn.execute(
-            f"""SELECT wpt.track_hash, wpt.artist, wpt.title, wpt.first_seen, wpt.removed_at, j.status as job_status
+            f"""SELECT wpt.track_hash, wpt.artist, wpt.title, wpt.first_seen, wpt.removed_at,
+                      wpt.file_missing_at, j.status as job_status
                FROM watched_playlist_tracks wpt
                LEFT JOIN jobs j ON wpt.job_id = j.id
                WHERE wpt.playlist_id = ?
-                 AND wpt.downloaded_at IS NULL
                  {_departed_frag}
-                 AND (j.status IS NULL OR j.status IN ('failed', 'completed_with_errors'))""",
+                 AND ((wpt.downloaded_at IS NULL
+                       AND (j.status IS NULL OR j.status IN ('failed', 'completed_with_errors')))
+                      OR ({_FILE_GONE_SQL}))
+               ORDER BY wpt.file_missing_at IS NOT NULL, COALESCE(wpt.position, 999999), wpt.first_seen""",
             (playlist_id,)
         ).fetchall()
 
@@ -622,7 +645,7 @@ def get_watched_playlist_tracks(playlist_id: str, http_request: Request):
 
         rows = conn.execute(
             """SELECT wpt.track_hash, wpt.artist, wpt.title, wpt.downloaded_at, wpt.job_id,
-                      wpt.first_seen, wpt.removed_at,
+                      wpt.first_seen, wpt.removed_at, wpt.file_missing_at,
                       j.status as job_status, j.error as job_error
                FROM watched_playlist_tracks wpt
                LEFT JOIN jobs j ON wpt.job_id = j.id
@@ -747,6 +770,14 @@ def match_watched_track_to_library_file(
     folder; whether it is the right song is your call, which is the point. It is
     recorded as the track's resolved path exactly as a download would be, so the
     M3U rebuild picks it up and the next refresh leaves it alone.
+
+    Works for a track whose downloaded file has gone walkabout too: the new path
+    clears its file_missing_at (migration v30's trigger), which is what takes it
+    off the card's warning.
+
+    The link is written before this returns; the M3U rebuild is not. A rebuild
+    can take seconds on a large playlist (12 s measured on a 210-track one), so
+    it runs in the background and several relinks in a row share one.
     """
     user_id = http_request.state.user_id
     is_admin = http_request.state.is_admin
@@ -780,7 +811,7 @@ def match_watched_track_to_library_file(
         conn.commit()
 
     if track["make_m3u"]:
-        rebuild_watched_playlist_m3u(
+        rebuild_watched_playlist_m3u_soon(
             track["id"], track["name"],
             use_playlists_dir=bool(track["use_playlists_dir"]),
             sync_mode=track["sync_mode"] or "append",

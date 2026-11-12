@@ -154,13 +154,17 @@ curl -X POST http://localhost:38274/api/watched-playlists/{id}/refresh
 ## Missing tracks
 
 Each card shows the total, downloaded and missing counts. **Missing** lists the
-tracks that never made it, with:
+tracks that never made it, and, when the missing-file policy is leaving vanished
+files alone, the ones that downloaded once but whose file a refresh could no longer
+find. Those are marked **not on disk**, and they are the tracks the card's "can no
+longer be found on disk" warning counts. Each has:
 
 - **Retry**, which searches again automatically
 - **Search**, which shows candidate results to pick from by hand
-- **From Library**, which matches a missing track to a file already in your library. The chosen file is recorded as the track's file, exactly as a download would be, so it joins the M3U and later refreshes leave it alone. If its tags disagree with the playlist you are asked to confirm, not refused
+- **From Library**, which matches a missing track to a file already in your library, and is the way to tell MusicGrabber where another tool has moved a file. The chosen file is recorded as the track's file, exactly as a download would be, so it joins the M3U and later refreshes leave it alone. If its tags disagree with the playlist you are asked to confirm, not refused. The match takes effect straight away and the card's warning count drops with it; the M3U is rebuilt in the background a moment later
 
-**Tracks** shows the full list, with each track's status.
+**Tracks** shows the full list, with each track's status; a downloaded track whose
+file has gone shows **not on disk** rather than a tick.
 
 A download whose artist or title disagrees with what the playlist asked for goes to
 the Trash rather than into the playlist, so you can listen before deciding; see

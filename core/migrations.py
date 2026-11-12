@@ -515,6 +515,34 @@ def _v29_watched_playlist_custom_name(conn):
     return "watched playlists can be renamed"
 
 
+# A watched track downloaded once whose file the last refresh could not find
+# anywhere (only recorded while re-downloading missing files is off). The card
+# counts these and the Missing panel lists them, from the same rows, so the two
+# can no longer disagree; the M3U rebuild skips hunting for them again.
+#
+# The trigger is the "it's back" half: any write that marks the track downloaded
+# again or points it at a different file (a relink, a retried download, a heal)
+# clears the flag, so no code path has to remember to. The refresh itself only
+# ever sets the flag, and never touches downloaded_at or resolved_path to do it.
+def _v30_watched_track_file_missing(conn):
+    try:
+        conn.execute("ALTER TABLE watched_playlist_tracks ADD COLUMN file_missing_at TIMESTAMP")
+    except sqlite3.OperationalError:
+        pass  # Column already present
+    conn.execute("""
+    CREATE TRIGGER IF NOT EXISTS clear_watched_track_file_missing
+    AFTER UPDATE OF downloaded_at, resolved_path ON watched_playlist_tracks
+    WHEN NEW.file_missing_at IS NOT NULL
+     AND (NEW.downloaded_at IS NOT OLD.downloaded_at
+          OR NEW.resolved_path IS NOT OLD.resolved_path)
+    BEGIN
+        UPDATE watched_playlist_tracks SET file_missing_at = NULL
+        WHERE rowid = NEW.rowid;
+    END
+    """)
+    return "watched tracks remember when their file has gone"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -542,4 +570,5 @@ MIGRATIONS = (
     (27, _v27_bulk_import_album_release_title),
     (28, _v28_bulk_import_atmos),
     (29, _v29_watched_playlist_custom_name),
+    (30, _v30_watched_track_file_missing),
 )

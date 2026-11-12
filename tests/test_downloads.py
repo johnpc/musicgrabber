@@ -1811,7 +1811,7 @@ def _weekly_playlist_db(monkeypatch, downloads, playlists_dir, sync_mode="mirror
         CREATE TABLE watched_playlist_tracks (
             playlist_id TEXT, track_hash TEXT, artist TEXT, title TEXT,
             downloaded_at TIMESTAMP, resolved_path TEXT, job_id TEXT,
-            removed_at TIMESTAMP, position INTEGER,
+            removed_at TIMESTAMP, position INTEGER, file_missing_at TIMESTAMP,
             first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (playlist_id, track_hash));
     """)

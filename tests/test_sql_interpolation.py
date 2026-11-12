@@ -75,6 +75,7 @@ REVIEWED = {
     ('routes/watched_playlists.py', '_scope_frag'),
     ('routes/watched_playlists.py', 'frag'),
     ('routes/watched_playlists.py', '_departed_frag'),
+    ('routes/watched_playlists.py', '_FILE_GONE_SQL'),  # module constant, 2026-11-12
 }
 
 

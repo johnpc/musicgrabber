@@ -175,13 +175,13 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `PUT` | `/api/watched-playlists/{id}` | Update watched playlist settings. `custom_name` (up to 200 characters) gives it a name of its own, which its M3U takes too, while its folder keeps the source's; `""` goes back to the source's name. A rename that would land its M3U on a different existing file is refused with 409 |
 | `DELETE` | `/api/watched-playlists/{id}` | Remove a watched playlist and atomically cancel its active refresh/import; up to two active files may finish, untouched jobs are cancelled, and Queue history remains |
 | `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks |
-| `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download |
+| `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download, plus downloaded tracks whose file the last refresh could not find (those carry `file_missing_at`) |
 | `GET` | `/api/watched-playlists/{id}/tracks` | List all tracks with per-track status |
 | `DELETE` | `/api/watched-playlists/{id}/tracks/{track_hash}/file` | Move a watched track's file to trash and mark it missing, independently of disposable Queue history |
 | `GET` | `/api/watched-playlists/{id}/track-candidates` | Search top candidate matches for a missing watched-playlist track (`?artist=...&title=...&limit=4`) |
 | `POST` | `/api/watched-playlists/{id}/queue-track-candidate` | Queue a specific watched-playlist candidate (`{artist, title, video_id, source, source_url?, slskd_username?, slskd_filename?}`) |
 | `POST` | `/api/watched-playlists/{id}/retry-track` | Retry a specific missing track with the automatic watched-playlist search (`{artist, title}`) |
-| `POST` | `/api/watched-playlists/{id}/tracks/{track_hash}/match` | Use a file already in the library for a missing watched track (`{path}`, absolute); rebuilds the M3U |
+| `POST` | `/api/watched-playlists/{id}/tracks/{track_hash}/match` | Use a file already in the library for a missing watched track (`{path}`, absolute); returns once the match is saved and rebuilds the M3U in the background |
 | `POST` | `/api/watched-playlists/check-all` | Check all watched playlists |
 | `POST` | `/api/watched-playlists/tag-all-playlists-comment` | Backfill watched-playlist Comment tags across existing files |
 

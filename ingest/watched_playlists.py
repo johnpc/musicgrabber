@@ -308,20 +308,21 @@ def _reconcile_append_history(
     return healed
 
 
-def _count_unresolved_downloaded_history(
+def _unresolved_downloaded_history(
     conn: sqlite3.Connection,
     playlist: dict,
     tracked: dict,
     current_hashes: set[str],
     lidarr_cache: dict | None = None,
-) -> int:
-    """Count retained append-history downloads whose files have wandered off.
+) -> set[str]:
+    """Retained append-history downloads whose files have wandered off.
 
     These tracks are no longer upstream, so they must never be queued again.
     When the missing-file policy says to leave downloads alone, they still belong
     in the card's unresolved count because append mode deliberately retains them.
+    Returns their track hashes.
     """
-    unresolved = 0
+    unresolved = set()
     for track_hash, row in tracked.items():
         if track_hash in current_hashes or not row["downloaded_at"]:
             continue
@@ -329,13 +330,42 @@ def _count_unresolved_downloaded_history(
             playlist, row, lidarr_cache=lidarr_cache
         )
         if not found:
-            unresolved += 1
+            unresolved.add(track_hash)
             continue
         if local_file and str(local_file) != (row["resolved_path"] or ""):
             _persist_healed_watched_track(
                 conn, playlist, track_hash, artist, title, local_file
             )
     return unresolved
+
+
+def _record_missing_files(conn: sqlite3.Connection, playlist_id: str, gone: set[str]) -> None:
+    """Flag exactly the downloaded tracks this refresh could not find, and no others.
+
+    The flag is what the card counts and the Missing panel lists. A track already
+    flagged keeps the date it was first missed. Clearing is mostly the trigger's
+    job (see migration v30), but a track that turned up again without either
+    column changing, or one this pass did not look at, is cleared here.
+    """
+    for track_hash in gone:
+        conn.execute(
+            """UPDATE watched_playlist_tracks
+               SET file_missing_at = COALESCE(file_missing_at, datetime('now'))
+               WHERE playlist_id = ? AND track_hash = ?""",
+            (playlist_id, track_hash),
+        )
+    flagged = conn.execute(
+        """SELECT track_hash FROM watched_playlist_tracks
+           WHERE playlist_id = ? AND file_missing_at IS NOT NULL""",
+        (playlist_id,),
+    ).fetchall()
+    for (track_hash,) in flagged:
+        if track_hash not in gone:
+            conn.execute(
+                """UPDATE watched_playlist_tracks SET file_missing_at = NULL
+                   WHERE playlist_id = ? AND track_hash = ?""",
+                (playlist_id, track_hash),
+            )
 
 
 def _playlist_track_dir(playlist: dict) -> pathlib.Path | None:
@@ -735,7 +765,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             missing_tracks = []
             removed_count = 0
             healed_history_count = 0
-            unresolved_count = 0
+            # Downloaded once, file nowhere to be found, left alone by policy.
+            files_gone: set[str] = set()
             lidarr_refresh_cache = {}
             # When this is off, a track downloaded once stays downloaded even if
             # we can no longer find the file. Stops the merry-go-round where an
@@ -787,7 +818,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                             # Downloaded once, and that's that. The file has gone
                             # walkabout somewhere we cannot see; we note it and
                             # leave well alone rather than fetching a duplicate.
-                            unresolved_count += 1
+                            files_gone.add(track_hash)
                             continue
                         conn.execute(
                             "UPDATE watched_playlist_tracks SET downloaded_at = NULL WHERE playlist_id = ? AND track_hash = ?",
@@ -848,7 +879,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                         f"healed {healed_history_count} historical track(s) from the local library"
                     )
                 if not redownload_missing:
-                    unresolved_count += _count_unresolved_downloaded_history(
+                    files_gone |= _unresolved_downloaded_history(
                         conn, playlist, tracked, current_hashes,
                         lidarr_cache=lidarr_refresh_cache,
                     )
@@ -910,6 +941,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 
             # Update playlist metadata
             set_refresh_stage("finalizing")
+            _record_missing_files(conn, playlist_id, files_gone)
+            unresolved_count = len(files_gone)
             conn.execute("""
                 UPDATE watched_playlists
                 SET last_checked = datetime('now'), last_track_count = ?,

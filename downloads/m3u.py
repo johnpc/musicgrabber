@@ -19,7 +19,7 @@ from core.db import db_conn
 from core.settings import (
     get_setting, get_setting_bool, get_singles_dir, get_playlists_dir, resolve_custom_subdir,
 )
-from core.utils import sanitize_playlist_name, check_duplicate, set_file_permissions
+from core.utils import sanitize_playlist_name, check_duplicate, set_file_permissions, spawn_daemon_thread
 from downloads.checks import _watched_track_matches_expected
 from downloads.media_servers import check_lidarr_duplicate, check_navidrome_duplicate
 from downloads.naming import _playlist_stem
@@ -497,7 +497,7 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
         if sync_mode == "mirror":
             rows = conn.execute(
                 """SELECT wpt.artist AS wpt_artist, wpt.title AS wpt_title,
-                          wpt.resolved_path AS resolved_path,
+                          wpt.resolved_path AS resolved_path, wpt.file_missing_at,
                           j.artist AS job_artist, j.title AS job_title
                    FROM watched_playlist_tracks wpt
                    LEFT JOIN jobs j ON j.id = wpt.job_id
@@ -508,7 +508,7 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
         else:
             rows = conn.execute(
                 """SELECT wpt.artist AS wpt_artist, wpt.title AS wpt_title,
-                          wpt.resolved_path AS resolved_path,
+                          wpt.resolved_path AS resolved_path, wpt.file_missing_at,
                           j.artist AS job_artist, j.title AS job_title
                    FROM watched_playlist_tracks wpt
                    LEFT JOIN jobs j ON j.id = wpt.job_id
@@ -572,6 +572,19 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
 
         pairs = _candidate_pairs(row)
         if not pairs:
+            continue
+
+        if row["file_missing_at"]:
+            # The last refresh already looked everywhere this would (and a
+            # playlist folder besides) and came back empty-handed. Looking again
+            # on every rebuild cost 11 of a 12-second rebuild for two such tracks
+            # on a 210-track playlist, and every finished download pays it.
+            unresolved_rows.append((
+                row["wpt_artist"] or "",
+                row["wpt_title"] or "",
+                row["job_artist"] or "",
+                row["job_title"] or "",
+            ))
             continue
 
         if playlists_dir:
@@ -708,6 +721,43 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
             )
     print(f"Watched playlist M3U updated: {m3u_path.name} ({len(playlist_files)} tracks)")
     return m3u_path
+
+
+# Playlists with a background rebuild under way, mapped to the arguments for one
+# more pass if somebody asked again meanwhile (None if nobody has).
+_SOON_REBUILDS: dict[str, tuple | None] = {}
+_SOON_REBUILDS_GUARD = threading.Lock()
+
+
+def rebuild_watched_playlist_m3u_soon(playlist_id: str, playlist_name: str, **kwargs) -> None:
+    """rebuild_watched_playlist_m3u on a background thread, for callers who should not wait.
+
+    Asking again while one is running does not start a second (two rebuilds
+    racing to write the same file, the older one possibly last); it books one
+    more pass after the current one, which reads the database afresh. Five
+    quick relinks therefore cost two rebuilds, not five.
+    """
+    with _SOON_REBUILDS_GUARD:
+        if playlist_id in _SOON_REBUILDS:
+            _SOON_REBUILDS[playlist_id] = (playlist_name, kwargs)
+            return
+        _SOON_REBUILDS[playlist_id] = None
+
+    def run(name: str, options: dict) -> None:
+        while True:
+            try:
+                rebuild_watched_playlist_m3u(playlist_id, name, **options)
+            except Exception as e:
+                print(f"Background M3U rebuild failed for watched playlist {playlist_id}: {e}")
+            with _SOON_REBUILDS_GUARD:
+                again = _SOON_REBUILDS.get(playlist_id)
+                if again is None:
+                    _SOON_REBUILDS.pop(playlist_id, None)
+                    return
+                _SOON_REBUILDS[playlist_id] = None
+            name, options = again
+
+    spawn_daemon_thread(run, playlist_name, kwargs)
 
 
 def _watched_playlist_m3u_disabled(playlist_name: str, user_id: str | None) -> bool:
