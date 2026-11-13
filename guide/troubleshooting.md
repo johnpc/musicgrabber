@@ -68,6 +68,14 @@ it makes the empty folder the library.
 A plain folder on the same disk as everything else never trips this, and neither
 does a NAS that changes its address.
 
+If the banner keeps coming back after **It moved on purpose**, your setup shows a
+different filesystem behind the music folder from one start to the next, and the
+check cannot tell that apart from a missing library. Set `LIBRARY_MOUNT_CHECK=false`
+in the container's environment and recreate it to switch the check off. That also
+switches off the protection, so a late share goes back to receiving downloads
+underneath it. A [GitLab issue](https://gitlab.com/g33kphr33k/musicgrabber/-/issues)
+with the two filesystems the banner named would help fix it properly.
+
 Before this check existed, downloads in that state went to the host's own disk,
 under the mount point, where the share hides them once it is mounted. To look for
 any without unmounting the share, bind the host's root filesystem somewhere else,

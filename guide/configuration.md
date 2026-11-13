@@ -299,6 +299,7 @@ See [Monochrome](search-and-download.md#monochrome).
 | `LIBRARY_INDEX_START_DELAY` | `300` | Seconds after start-up before the first reconciliation, so it does not race the other schedulers |
 | `LIBRARY_INDEX_DELETE_FLOOR` | `0.5` | A walk finding fewer than this fraction of the previous scan's files is refused rather than published as deletions |
 | `LIBRARY_INDEX_PROGRESS_SECONDS` | `30` | Seconds between progress lines in the log during a long index build |
+| `LIBRARY_MOUNT_CHECK` | `true` | Pause downloads and library work when the music folder is no longer the filesystem it was, such as a NAS share that mounted late. `false` switches the check off, for a setup that trips it on every start; see [Downloads paused because the music library is not the one it was](troubleshooting.md#downloads-paused-because-the-music-library-is-not-the-one-it-was) |
 
 ### Notifications
 

@@ -417,6 +417,10 @@ LIBRARY_INDEX_PROGRESS_SECONDS = int(os.getenv("LIBRARY_INDEX_PROGRESS_SECONDS",
 # again. Reading /proc/self/mountinfo is cheap; this is about not asking it six
 # times per track during a bulk import.
 LIBRARY_MOUNT_RECHECK_SECONDS = 30
+# The way out for a setup whose library honestly shows a different filesystem
+# from one start to the next, which would otherwise trip the check every time.
+# Only a plain "no" switches it off; a typo leaves the guard where it is.
+LIBRARY_MOUNT_CHECK = os.getenv("LIBRARY_MOUNT_CHECK", "true").strip().lower() not in ("false", "0", "no", "off")
 ROOT_PATH = _normalise_root_path(os.getenv("ROOT_PATH", ""))
 
 # Other settings that don't change at runtime (not in UI)

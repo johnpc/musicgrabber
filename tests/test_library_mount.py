@@ -55,6 +55,7 @@ def mounts(monkeypatch, tmp_path, fresh_db):
     monkeypatch.setattr(library_mount, "MOUNTINFO", str(path))
     monkeypatch.setenv("MUSIC_DIR", "/music")
     monkeypatch.setattr(library_mount, "LIBRARY_MOUNT_RECHECK_SECONDS", 0)
+    monkeypatch.setattr(library_mount, "LIBRARY_MOUNT_CHECK", True)
     monkeypatch.setattr(library_mount, "_last", {"at": 0.0, "path": None, "problem": None})
 
     def write(*lines):
@@ -211,6 +212,37 @@ def test_moving_on_purpose_learns_the_new_library(mounts):
     assert library_mount.library_problem() is None
     mounts(OVERLAY, NAS)
     assert library_mount.library_problem()["expected"]["type"] == "nfs4"
+
+
+def test_switched_off_it_never_trips_and_holds_nothing(mounts, monkeypatch):
+    mounts(OVERLAY, NAS)
+    library_mount.library_problem()
+    mounts(OVERLAY, BARE_FOLDER)
+    monkeypatch.setattr(library_mount, "LIBRARY_MOUNT_CHECK", False)
+
+    assert library_mount.library_problem(fresh=True) is None
+    assert library_mount.status() is None
+    assert library_mount.wait_for_library(lambda stage: pytest.fail("held while switched off"))
+
+    # Switched back on, it still remembers the library it learned first.
+    monkeypatch.setattr(library_mount, "LIBRARY_MOUNT_CHECK", True)
+    assert library_mount.library_problem(fresh=True)["expected"]["type"] == "cifs"
+
+
+def test_only_a_plain_no_switches_it_off():
+    """A typo in the compose file leaves the guard on rather than quietly off."""
+    import subprocess
+    child = (
+        "import importlib, os, core.constants as c\n"
+        "for value in ['false', 'FALSE', ' Off ', '0', 'no', 'true', '1', '', 'flase']:\n"
+        "    os.environ['LIBRARY_MOUNT_CHECK'] = value\n"
+        "    print(importlib.reload(c).LIBRARY_MOUNT_CHECK)\n"
+    )
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-c", child], cwd=root, capture_output=True,
+                         text=True, check=True).stdout.split()
+
+    assert out == ["False"] * 5 + ["True"] * 4
 
 
 def test_the_ui_hears_where_it_was_mounted_from_only_if_admin(mounts):

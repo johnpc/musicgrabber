@@ -14,7 +14,9 @@ the new one is the library now (accept_current).
 
 A plain local folder never changes, so it never trips. A music_dir that is part
 of the container's own filesystem (no volume at all) is not remembered either;
-the volume warning in routes/basic.py speaks for that one.
+the volume warning in routes/basic.py speaks for that one. A setup that honestly
+changes from one start to the next can switch the lot off with
+LIBRARY_MOUNT_CHECK=false.
 """
 
 import json
@@ -25,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from core.constants import LIBRARY_MOUNT_RECHECK_SECONDS, MUSIC_DIR
+from core.constants import LIBRARY_MOUNT_CHECK, LIBRARY_MOUNT_RECHECK_SECONDS, MUSIC_DIR
 from core.settings import get_setting, set_setting
 
 MOUNTINFO = "/proc/self/mountinfo"
@@ -112,8 +114,12 @@ def library_problem(*, fresh: bool = False) -> dict | None:
 
     Believed for LIBRARY_MOUNT_RECHECK_SECONDS unless fresh. Never raises: a
     check that cannot be made lets everything carry on, as it did before there
-    was one.
+    was one, and so does a check switched off with LIBRARY_MOUNT_CHECK=false.
     """
+    if not LIBRARY_MOUNT_CHECK:
+        if fresh:
+            print("Music library check: switched off (LIBRARY_MOUNT_CHECK=false)")
+        return None
     try:
         music_dir = str(Path(get_setting("music_dir", str(MUSIC_DIR))))
         now = time.monotonic()
