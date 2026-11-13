@@ -177,8 +177,32 @@ def _make_staging_dir(job_id: str, user_id: str | None = None) -> Path:
     except OSError as e:
         # Read-only or unmountable music dir; the download was doomed regardless,
         # but fail here with something that actually explains itself.
-        raise Exception(f"Could not create staging directory {staging}: {e}")
+        why = staging_refusal(music_dir)
+        if not why and isinstance(e, PermissionError):
+            why = (f"MusicGrabber runs as UID {os.getuid()}: set PUID and PGID to the "
+                   "library's owner, or fix the folder's permissions")
+        raise Exception(f"Could not create staging directory {staging}: {e}" + (f". {why}" if why else ""))
     return staging
+
+
+def staging_refusal(music_dir: Path) -> str | None:
+    """Why no download can start in this library's staging folder, or None.
+
+    The usual culprit is a .mg_staging made by an install that ran as root
+    (PUID defaulted to 0 before v4.4.1). The library itself lets the container
+    user in, so it passes for writable, and every download still dies here.
+    """
+    staging_root = music_dir / STAGING_DIR_NAME
+    try:
+        if not staging_root.is_dir() or os.access(staging_root, os.W_OK | os.X_OK):
+            return None
+        owner = staging_root.stat().st_uid
+    except OSError:
+        return None
+    left_by = ", probably left behind by an install that ran as root" if owner == 0 else ""
+    return (f"MusicGrabber runs as UID {os.getuid()} and cannot write to {staging_root}, "
+            f"where every download starts. It belongs to UID {owner}{left_by}. "
+            "Delete it on the host and MusicGrabber will make a fresh one")
 
 
 def _clear_staging_dir(staging: Path | None) -> None:

@@ -29,6 +29,11 @@ def fresh_db(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "_db_pool_created", 0)
     monkeypatch.setattr(db, "_db_pool_lock", threading.Lock())
     db.init_db()
+    # An album track's lock asks the release whether its title repeats, and
+    # "mbid-1" is no release MusicBrainz has heard of. An empty tracklist means
+    # nothing repeats, as the failed lookup did, without leaving the building.
+    from downloads import naming
+    monkeypatch.setattr(naming, "fetch_album_release", lambda mbid: {"tracks": []})
 
 
 def _import(tmp_path, titles, **columns):

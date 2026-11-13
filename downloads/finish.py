@@ -42,7 +42,7 @@ from downloads.checks import (
     _reject_if_unwanted_version,
 )
 from downloads.jobs import (
-    _bulk_album_context, _default_metadata_source, _get_album_track_tag_context,
+    _default_metadata_source, _get_album_track_tag_context,
     _get_job_album_context, _local_final_path, _update_job,
 )
 from downloads.m3u import _append_to_physical_m3u, _refresh_album_m3u_if_present
@@ -156,22 +156,17 @@ def _album_art_from_sidecar(override_dir: str | None) -> tuple[bytes | None, str
     return None, None
 
 
-def _mb_track_title(job_id: str, album: dict) -> str | None:
+def _mb_track_title(album: dict) -> str | None:
     """The track's title on its MusicBrainz release, or None if the job has none.
 
     Only an album track knows it this early: the context names the release, and
-    the title is the one on its tracklist. A rescued album track's own row names
-    the release but not the title, which only the import row it now serves
-    still carries. A single meets MusicBrainz in _finish_track, too late here.
+    the title is the one on its tracklist (a rescued one's included, since its
+    context is filled in from the import row it serves). A single meets
+    MusicBrainz in _finish_track, too late here.
     """
     if not album.get("release_mbid"):
         return None
-    if album.get("track_title"):
-        return album["track_title"]
-    try:
-        return _bulk_album_context(job_id).get("track_title")
-    except Exception:
-        return None
+    return album.get("track_title") or None
 
 
 def _load_track_job(
@@ -203,7 +198,7 @@ def _load_track_job(
         skip_dupe_check=skip_dupe_check, album=album,
         track_number=track_number, track_total=track_total,
         art_bytes=art_bytes, art_mime=art_mime,
-        mb_title=_mb_track_title(job_id, album),
+        mb_title=_mb_track_title(album),
     )
 
 

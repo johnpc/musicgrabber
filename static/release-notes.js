@@ -12,6 +12,12 @@ const RELEASE_NOTES = {
         sections: [{
             heading: "Press play, Winamp style",
             items: ["MusicGrabber can now play what it grabbed. Press the new headphones button at the top and Webamp opens in its own window: Winamp 2, rebuilt for the browser, with the equaliser, the playlist window, and the Milkdrop visualiser swirling away beside it. Browse your folders, search, or pick one of your playlists, and tap to play. On a phone it opens full screen with your library underneath. It comes dressed in a MusicGrabber skin, green on black, and the classic Winamp look is a right-click away under Skins. It's an early version, so there's a short gap between tracks."]
+        }, {
+            heading: "Small fixes",
+            items: [
+                "Check my config now spots a folder left behind by an older install that stopped every download with \"Permission denied\", and tells you how to clear it.",
+                "Retrying a failed album track keeps its title, disc, and year, so it lands named and tagged like the rest of the album."
+            ]
         }]
     },
     "4.5.4": {

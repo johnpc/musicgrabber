@@ -93,6 +93,16 @@ body.player-page > div:has(> svg[height="0"]) {
     overflow: hidden;
 }
 
+/* Milkdrop's right-click menu offers Desktop Mode, which moves the visualiser
+   into a div Webamp appends to <body> at z-index -1. Behind this page's panels
+   it shows as a sliver at best, and with its window gone there is nothing left
+   to right-click to bring it back. The menu item is the only one in Webamp
+   wearing this hotkey, and nothing else switches the mode on. The id is there
+   to outrank Webamp's own "#webamp-context-menu .context-menu li". */
+#webamp-context-menu .context-menu li[hotkey="Alt+D"] {
+    display: none;
+}
+
 .player-stage-note {
     position: absolute;
     inset: 0;

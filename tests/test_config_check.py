@@ -356,3 +356,65 @@ def test_notify_on_names_what_is_ticked(monkeypatch):
     _settings(monkeypatch, apprise_url="json://localhost/hook", notify_on="playlists, errors")
 
     assert config_check._notify(_request()) == {"status": "ok", "message": "Notifying on playlists and errors"}
+
+
+def _staging_locked(monkeypatch, music_dir):
+    """A library the container user may write to, holding a .mg_staging it may not."""
+    (music_dir / ".mg_staging").mkdir()
+    real_access = os.access
+    monkeypatch.setattr(os, "access",
+                        lambda path, mode: os.path.basename(path) != ".mg_staging" and real_access(path, mode))
+
+
+def test_a_staging_folder_the_container_cannot_write_fails_the_music_check(monkeypatch, tmp_path):
+    """Left by an install that ran as root: the library passed for writable and
+    every download still died on Permission denied, staging there first."""
+    _staging_locked(monkeypatch, tmp_path)
+    _settings(monkeypatch, music_dir=str(tmp_path))
+    monkeypatch.setattr(config_check.library_mount, "status", lambda with_source=True: None)
+
+    found = config_check._music(_request())
+
+    assert found["status"] == "error"
+    assert f"UID {os.getuid()} and cannot write to {tmp_path / '.mg_staging'}" in found["message"]
+    assert "Delete it on the host" in found["message"]
+
+
+def test_a_staging_folder_that_lets_us_in_passes(monkeypatch, tmp_path):
+    (tmp_path / ".mg_staging").mkdir()
+    _settings(monkeypatch, music_dir=str(tmp_path))
+    monkeypatch.setattr(config_check.library_mount, "status", lambda with_source=True: None)
+    monkeypatch.setattr(config_check, "_is_volume_mounted", lambda: True)
+
+    assert config_check._music(_request())["status"] == "ok"
+
+
+def test_a_download_that_cannot_stage_says_who_it_runs_as(monkeypatch, tmp_path):
+    from pathlib import Path
+    from downloads import staging
+    _staging_locked(monkeypatch, tmp_path)
+    monkeypatch.setattr(staging, "get_setting", lambda key, default=None, **kw: str(tmp_path))
+    monkeypatch.setattr(staging, "library_problem", lambda: None)
+
+    def refused(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", str(self))
+    monkeypatch.setattr(Path, "mkdir", refused)
+
+    with pytest.raises(Exception) as failed:
+        staging._make_staging_dir("job-a")
+    assert "Permission denied" in str(failed.value)
+    assert f"MusicGrabber runs as UID {os.getuid()} and cannot write to {tmp_path / '.mg_staging'}" in str(failed.value)
+
+
+def test_a_library_it_cannot_write_points_at_puid(monkeypatch, tmp_path):
+    from pathlib import Path
+    from downloads import staging
+    monkeypatch.setattr(staging, "get_setting", lambda key, default=None, **kw: str(tmp_path))
+    monkeypatch.setattr(staging, "library_problem", lambda: None)
+
+    def refused(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", str(self))
+    monkeypatch.setattr(Path, "mkdir", refused)
+
+    with pytest.raises(Exception, match=f"runs as UID {os.getuid()}: set PUID and PGID"):
+        staging._make_staging_dir("job-a")

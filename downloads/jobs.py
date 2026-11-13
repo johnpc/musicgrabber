@@ -141,10 +141,17 @@ def _get_job_album_context(job_id: str) -> dict:
         track_number = int(row["album_track_number"]) if row["album_track_number"] else None
         track_total = int(row["album_track_total"]) if row["album_track_total"] else None
 
-        if not any([override_dir, release_mbid, album_name, track_title, track_number, track_total]):
-            bulk_context = _bulk_album_context(job_id)
-            if bulk_context:
-                return bulk_context
+        # An album import's own jobs carry none of this; the import row does. A
+        # rescue of one names the folder and release (from its acquisition
+        # target) and nothing else, so the import row it now serves still fills
+        # in the track artist, title, disc, and year, and its own columns win.
+        bulk_context = _bulk_album_context(job_id)
+        if bulk_context:
+            own = {
+                "override_dir": override_dir, "release_mbid": release_mbid, "album_name": album_name,
+                "track_title": track_title, "track_number": track_number, "track_total": track_total,
+            }
+            return {**bulk_context, **{key: value for key, value in own.items() if value is not None}}
 
         album_artist, album_name_from_dir = _derive_names_from_override_dir(override_dir)
         return {

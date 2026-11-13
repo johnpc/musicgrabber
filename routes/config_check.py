@@ -28,6 +28,7 @@ from core.settings import (
     _get_typed_setting, get_albums_dir, get_playlists_dir, get_setting, get_singles_dir,
 )
 from routes import connection_tests as tests
+from downloads.staging import staging_refusal
 from library import library_mount
 from routes.basic import _is_volume_mounted
 from routes.common import _is_peon
@@ -96,6 +97,9 @@ def _music(request: Request) -> dict:
         return {"status": "error", "message": _sentence(
             missing["message"], "Downloads and watched refreshes wait until it is back",
             "If a network share mounted after the container started, restart the container")}
+    stuck = staging_refusal(music_dir)
+    if stuck:
+        return {"status": "error", "message": _sentence(stuck)}
     if not _is_volume_mounted():
         return {"status": "warn", "message": _sentence(
             f"{music_dir} is inside the container rather than mounted from your server",

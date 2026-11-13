@@ -484,6 +484,43 @@ def test_old_album_import_rows_still_fall_back_to_their_line(repair_library):
     assert downloads._album_repair_output_stem(context, "old-job", None) == "03 - Same Song"
 
 
+def test_a_rescued_album_track_keeps_its_place_on_the_album(repair_library, monkeypatch):
+    """The rescue's own row names the folder and the release, and nothing else;
+    the import row it now serves knows the rest (the VM's Coal Chamber job)."""
+    from downloads import finish
+    from ingest import bulk_import
+    from routes import rescue
+    folder, _selection = repair_library
+    monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args, **kwargs: None)
+    result = albums.queue_album_download("Various Artists", "Record", RELEASE, convert_audio=False)
+    with db.db_conn() as conn:
+        target_id = conn.execute(
+            """SELECT acquisition_target_id FROM bulk_import_tracks
+               WHERE import_id = ? AND artist = 'Guest Two'""",
+            (result["import_id"],),
+        ).fetchone()[0]
+        conn.execute("UPDATE bulk_import_tracks SET job_id = 'first-try' WHERE acquisition_target_id = ?",
+                     (target_id,))
+        conn.execute(
+            """INSERT INTO jobs (id, video_id, title, artist, status, download_type, source, acquisition_target_id)
+               VALUES ('first-try', '', 'Same Song', 'Guest Two', 'failed', 'single', 'youtube', ?)""",
+            (target_id,),
+        )
+        conn.commit()
+    before = downloads._get_job_album_context("first-try")
+
+    job, destination = rescue._rescue_context("first-try", None, True)
+    rescue_id, _cycle = rescue._create_rescue_job(job, destination)
+
+    after = downloads._get_job_album_context(rescue_id)
+    assert after == before
+    assert (after["override_dir"], after["release_mbid"]) == (str(folder), RELEASE)
+    assert (after["track_artist"], after["track_title"], after["disc_number"], after["disc_total"]) == (
+        "Guest Two", "Same Song", 2, 2)
+    assert after["year"]
+    assert finish._mb_track_title(after) == "Same Song"
+
+
 @pytest.mark.parametrize("sidecar,expected", [(None, "Record"), ({"album": "Record Proper"}, "Record Proper")])
 def test_add_to_album_keeps_the_folder_year_out_of_the_album_tag(repair_library, monkeypatch, sidecar, expected):
     """"Add to album..." names the folder it picked; with a "(2004)" folder that

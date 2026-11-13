@@ -95,33 +95,19 @@ def test_only_musicbrainz_silence_notation_counts(title, silent):
 
 def test_an_album_track_knows_its_musicbrainz_title():
     album = {"release_mbid": "551e10bb", "track_title": COAL_CHAMBER}
-    assert finish._mb_track_title("job-1", album) == COAL_CHAMBER
+    assert finish._mb_track_title(album) == COAL_CHAMBER
 
 
 @pytest.mark.parametrize("album", [
     {},
     {"track_title": COAL_CHAMBER},  # an album folder with no release behind it
     {"override_dir": "/music/Albums/Coal Chamber/Coal Chamber", "track_title": COAL_CHAMBER},
+    {"release_mbid": "551e10bb", "track_title": None},  # a release, but no title to go by
 ])
-def test_a_job_with_no_release_has_no_musicbrainz_title(monkeypatch, album):
-    monkeypatch.setattr(finish, "_bulk_album_context", lambda job_id: pytest.fail("not asked"))
-    assert finish._mb_track_title("job-1", album) is None
-
-
-def test_a_rescued_album_track_finds_its_title_on_the_import_row(monkeypatch):
-    """The VM's second try: the rescue's own row named the release, not the title."""
-    monkeypatch.setattr(finish, "_bulk_album_context",
-                        lambda job_id: {"track_title": COAL_CHAMBER} if job_id == "rescue-1" else {})
-    album = {"release_mbid": "551e10bb", "track_title": None}
-    assert finish._mb_track_title("rescue-1", album) == COAL_CHAMBER
-    assert finish._mb_track_title("someone-else", album) is None
-
-
-def test_a_database_hiccup_leaves_the_check_on(monkeypatch):
-    def broken(job_id):
-        raise RuntimeError("database is locked")
-    monkeypatch.setattr(finish, "_bulk_album_context", broken)
-    assert finish._mb_track_title("rescue-1", {"release_mbid": "551e10bb"}) is None
+def test_a_job_without_a_release_and_its_title_has_no_musicbrainz_title(album):
+    """A rescued album track's title comes through its album context now; see
+    test_a_rescued_album_track_keeps_its_place_on_the_album."""
+    assert finish._mb_track_title(album) is None
 
 
 def test_load_track_job_carries_the_title(monkeypatch):

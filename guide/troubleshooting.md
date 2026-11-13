@@ -97,6 +97,7 @@ sudo umount /mnt/under
     - PGID=1000
   ```
 - Find your UID/GID with: `id $USER`
+- Library writable, yet every download fails with `Permission denied` on `.mg_staging`? Each download starts in that folder at the top of the library, and an install that once ran as root can leave it behind owned by root. Delete it on the host (`sudo rm -rf /path/to/music/.mg_staging`, with no downloads running) and MusicGrabber makes a fresh one. **Check my config** spots this
 - Double-check the values are correct; a wrong `PUID`/`PGID` can also break Spotify playlist imports (Chromium won't launch if it can't write to its temp directories)
 - TrueNAS commonly uses service UID/GID `568`. Debian may print `useradd warning: ... outside of the UID_MIN ... range` when the container creates that account. This is cosmetic: low numeric IDs are supported. Check that the container becomes healthy and that the host dataset grants `568:568` write access; changing the IDs merely to silence the warning usually swaps a harmless complaint for a real permissions problem
 
