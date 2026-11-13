@@ -21,6 +21,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Watched playlists stop arguing with themselves",
             items: ["When a watched playlist says some downloaded tracks can no longer be found on disk, its Missing list now actually shows them, marked \"not on disk\", instead of cheerfully claiming nothing is missing. If another app has moved them, From Library points the playlist at their new home; the match happens the moment you click, and the warning goes away once the last one is sorted. Playlists with a few lost tracks also update their M3U noticeably faster after each download."]
+        }, {
+            heading: "Small fixes",
+            items: ["The Select buttons under Find Artist on the Artists tab were white writing on a pale grey button in the dark theme. They can be read again."]
         }]
     },
     "4.5.3": {

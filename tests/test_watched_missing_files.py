@@ -288,3 +288,25 @@ def test_background_rebuilds_fold_into_one_more_pass(monkeypatch):
         ("pl-soon", "Old Name", {"sync_mode": "append"}),
         ("pl-soon", "New Name", {"sync_mode": "mirror"}),
     ]
+
+
+def test_upgrading_makes_warning_playlists_due_at_once(fresh_db):
+    """The warning counts flags only a refresh sets, so the upgrade that adds
+    them makes every enabled playlist with gone files due straight away, rather
+    than leaving its card quiet until the next scheduled refresh."""
+    with fresh_db() as conn:
+        for pid, unresolved, enabled in (("warns", 2, 1), ("fine", 0, 1), ("off", 3, 0)):
+            conn.execute(
+                """INSERT INTO watched_playlists
+                   (id, url, name, platform, last_checked, unresolved_tracks, enabled)
+                   VALUES (?, ?, ?, 'spotify', '2026-11-12 09:00:00', ?, ?)""",
+                (pid, f"https://example.test/{pid}", pid, unresolved, enabled),
+            )
+        conn.execute("UPDATE settings SET value = '29' WHERE key = 'db_version'")
+        conn.commit()
+
+    db.init_db()
+
+    with fresh_db() as conn:
+        checked = dict(conn.execute("SELECT id, last_checked FROM watched_playlists"))
+    assert checked == {"warns": None, "fine": "2026-11-12 09:00:00", "off": "2026-11-12 09:00:00"}

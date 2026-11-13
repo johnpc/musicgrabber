@@ -540,7 +540,14 @@ def _v30_watched_track_file_missing(conn):
         WHERE rowid = NEW.rowid;
     END
     """)
-    return "watched tracks remember when their file has gone"
+    # The card's warning now counts the flags, which only a refresh sets, so a
+    # playlist warning about gone files would go quiet until its next one. Make
+    # those due now; the scheduler gets to them seconds after start-up.
+    nudged = conn.execute(
+        "UPDATE watched_playlists SET last_checked = NULL WHERE enabled = 1 AND unresolved_tracks > 0"
+    ).rowcount
+    note = "watched tracks remember when their file has gone"
+    return f"{note}; {nudged} playlist(s) refresh to find theirs" if nudged else note
 
 
 MIGRATIONS = (
