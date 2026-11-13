@@ -34,6 +34,7 @@ development build, unreleased features and all.
 | [File Organisation](file-organisation.md) | Where files land, M3Us, duplicate detection, and Trash |
 | [Audio Quality and Metadata](audio-quality-and-metadata.md) | Formats and conversion, download checks, tagging, ReplayGain, track upgrades, and the provenance audit |
 | [Library Index and Scans](library-index.md) | How MusicGrabber keeps up with a large library without reading all of it every day |
+| [Player](player.md) | Playing your library in the browser through Webamp, with Milkdrop, folders, search, and your M3U playlists |
 
 ## Connecting things
 

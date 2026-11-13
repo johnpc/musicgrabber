@@ -25,6 +25,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/` | Web UI |
+| `GET` | `/player` | The [player](player.md) page. Public like `/`, since it is a shell; what it loads from `/api` is not |
 | `GET` | `/favicon.ico` | Favicon |
 | `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`). On installs that need a login, an unauthenticated caller only gets `version`, `root_path`, `auth_required`, `auth_mode` and `users_exist`; send a Bearer token or `X-API-Key` for the rest |
 | `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
@@ -268,6 +269,19 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 | `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
 | `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal, Monochrome or Qobuz album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
 | `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing, or (`"source_id"` and `"source_album_id"` in place of `release_mbid`) from a source's own album. `"atmos": true` also queues its Dolby Atmos release from Usenet or torrents into `Album (Dolby Atmos)/`, answering with `atmos_import_id` and `atmos_dir`, or `atmos_warning` when there is nothing to do. `"track_indexes": [0, 4]` (places in the tracklist, from 0) queues only those tracks among the missing ones; left out, every missing track |
+
+## Player
+
+What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps}`. `index_ready` is false until the library index has finished its first scan of the music folder.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/player/browse?folder=...` | One folder: its subfolders (`name`, `path`, `tracks` beneath it) and the tracks directly in it, sorted by path. Leave `folder` out for the top. With `all=1`, every track in it and below instead, up to 2,000, with `truncated` saying whether it stopped short |
+| `GET` | `/api/player/search?q=...` | Tracks whose artist, title, album or path contain every word (`limit` up to 200) |
+| `GET` | `/api/player/playlists` | The M3U files the player can load: `path`, `name`, `folder`, `entries`, `missing`. Not available to peons |
+| `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped`. Not available to peons |
+| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it |
+| `GET` | `/api/player/art?path=...` | Cover art: the file's embedded picture, else a `cover`, `folder`, `front` or `album` image beside it. Accepts the playback cookie |
 
 ## Trash Bin
 

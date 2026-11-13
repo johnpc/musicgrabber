@@ -11,6 +11,7 @@
             changePasswordOnEnter: function(event, args) { if(event.key==='Enter') doChangePassword(); },
             doChangePassword: function(event, args) { doChangePassword(); },
             doLogout: function(event, args) { doLogout(); },
+            openPlayer: function(event, args) { openPlayer(); },
             dismissUpdateBanner: function(event, args) { dismissUpdateBanner(); },
             reloadPage: function(event, args) { location.reload(); },
             dismissReloadBanner: function(event, args) { dismissReloadBanner(); },
@@ -595,6 +596,31 @@
         document.getElementById('themeToggle').addEventListener('click', () => {
             setTheme(nextTheme(getTheme()));
         });
+
+        // The player lives in its own window so the music carries on whatever
+        // the app gets up to. One already open is focused, not reloaded, since
+        // reloading it stops the song: the one thing a player must never do.
+        // Given a playlist, a fresh window plays it on arrival and an open one
+        // hears about it over the channel.
+        function openPlayer(playlistPath = '') {
+            const query = playlistPath ? `?playlist=${encodeURIComponent(playlistPath)}` : '';
+            const phone = window.matchMedia('(max-width: 720px), (pointer: coarse)').matches;
+            const win = window.open('', 'musicgrabber-player', phone ? '' : 'popup,width=1100,height=600');
+            if (!win) {
+                showToast('The browser blocked the player window. Allow pop-ups for MusicGrabber and try again.', true);
+                return;
+            }
+            let fresh = true;
+            try { fresh = win.location.href === 'about:blank'; } catch { fresh = true; }
+            if (fresh) {
+                win.location.href = withRootPath('/player') + query;
+            } else if (playlistPath) {
+                try {
+                    new BroadcastChannel('musicgrabber-player').postMessage({ type: 'play-playlist', path: playlistPath });
+                } catch { /* no BroadcastChannel: it is open, at least */ }
+            }
+            win.focus();
+        }
 
         // =============================================================================
         // DOM Elements

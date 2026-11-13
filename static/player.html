@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="musicgrabber-root-path" content="__ROOT_PATH__">
+    <meta name="musicgrabber-build" content="__CACHE_BUST__">
+    <meta name="theme-color" content="#0a0a0b">
+    <title>MusicGrabber Player</title>
+    <link rel="icon" type="image/png" href="__ROOT_PATH__/static/favicon.png">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="__ROOT_PATH__/static/style.css?v=__CACHE_BUST__">
+    <link rel="stylesheet" href="__ROOT_PATH__/static/player.css?v=__CACHE_BUST__">
+    <script src="__ROOT_PATH__/static/theme.js?v=__CACHE_BUST__"></script>
+</head>
+<body class="player-page">
+    <header class="player-bar">
+        <a class="player-home" href="__ROOT_PATH__/" target="_blank" rel="noopener" title="Open MusicGrabber">
+            <img src="__ROOT_PATH__/static/favicon.png" alt="" width="24" height="24">
+            <span>MusicGrabber</span>
+        </a>
+        <span class="player-bar-spacer"></span>
+        <button type="button" class="theme-toggle-btn" id="playerVisualiserToggle" title="Show or hide the Milkdrop visualiser">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+        </button>
+        <button type="button" class="theme-toggle-btn" id="playerLibraryToggle" title="Show or hide the library" aria-pressed="true">
+            <i class="fa-solid fa-list"></i>
+        </button>
+    </header>
+
+    <div class="player-shell" id="playerShell">
+        <section class="player-stage" id="playerStage" aria-label="Webamp">
+            <div class="player-stage-note" id="playerStageNote">Warming up the valves...</div>
+        </section>
+
+        <aside class="player-library" id="playerLibrary" aria-label="Library">
+            <div class="player-library-head">
+                <div class="pill-group" id="playerModePills">
+                    <button type="button" class="pill active" data-value="browse">Folders</button>
+                    <button type="button" class="pill" data-value="search">Search</button>
+                    <button type="button" class="pill" data-value="playlists" id="playerPlaylistsPill">Playlists</button>
+                    <span class="pill-indicator"></span>
+                </div>
+            </div>
+
+            <div class="player-mode" data-mode="browse">
+                <nav class="player-crumbs" id="playerCrumbs" aria-label="Folder"></nav>
+                <div class="player-actions" id="playerFolderActions" hidden>
+                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play folder</button>
+                    <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add folder</button>
+                </div>
+                <ul class="player-list" id="playerBrowseList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="search" hidden>
+                <input type="search" class="player-search" id="playerSearch" placeholder="Artist, title, album or path" autocomplete="off" spellcheck="false">
+                <div class="player-actions" id="playerSearchActions" hidden>
+                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayResults"><i class="fa-solid fa-play"></i> Play all</button>
+                    <button type="button" class="btn btn-sm" id="playerAddResults"><i class="fa-solid fa-plus"></i> Add all</button>
+                </div>
+                <ul class="player-list" id="playerSearchList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="playlists" hidden>
+                <ul class="player-list" id="playerPlaylistList"></ul>
+            </div>
+        </aside>
+    </div>
+
+    <div class="player-toast" id="playerToast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="__ROOT_PATH__/static/js/player.js?v=__CACHE_BUST__"></script>
+</body>
+</html>

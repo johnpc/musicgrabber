@@ -68,8 +68,14 @@ restricted to the application's `/api` path (including `ROOT_PATH`), and Secure 
 MusicGrabber sees HTTPS directly or through a trusted proxy. It expires after five
 minutes at most; the UI renews it during playback so long tracks and seeking keep
 working. The response contains only `expires_in`, with `Cache-Control: no-store`.
-Playback cookies authorise only audio GET/HEAD requests, and each stream route still
-applies its ownership checks. They do not authorise downloads or other API calls.
+Playback cookies authorise only audio GET/HEAD requests (and the player's cover art,
+which a phone's lock screen fetches just as headerlessly), and each stream route still
+applies its ownership checks; the player's will only serve files the library index
+holds for that account. They do not authorise downloads or other API calls.
+
+The [player](player.md) page (`/player`) is the one page whose Content Security
+Policy differs from the rest: `script-src` adds `'wasm-unsafe-eval'`, which lets
+Milkdrop compile its visualiser presets to WebAssembly and permits nothing else.
 Signing out revokes the browser's current playback cookie; changing a password
 revokes all of that account's playback cookies. `?stream_token=` is no longer
 accepted. API clients should continue sending Bearer or `X-API-Key` headers.

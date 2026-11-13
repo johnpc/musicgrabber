@@ -135,6 +135,10 @@ def _is_audio_stream_path(path: str) -> bool:
     parts = path.strip("/").split("/")
     if parts == ["api", "trash", "stream"]:
         return True
+    # The player's stream, and its cover art, which the lock screen fetches
+    # with no more say over headers than an <audio> element has.
+    if parts in (["api", "player", "stream"], ["api", "player", "art"]):
+        return True
     return (
         len(parts) == 4
         and parts[0] == "api"
@@ -237,8 +241,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 content={"detail": "HTTPS is required"},
             )
 
-        # Static files and root are always public
-        if path == "/" or path.startswith("/static"):
+        # Static files and the two page shells are always public; what they
+        # load from /api is not.
+        if path in ("/", "/player") or path.startswith("/static"):
             return _apply_security_headers(request, await call_next(request))
 
         # Rate limiting on all API paths

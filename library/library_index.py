@@ -777,6 +777,81 @@ def paths_under(directory: Path | str) -> list[Path] | None:
         return None
 
 
+def _player_track(row) -> dict:
+    """One indexed row as the player wants it: a path beneath the root, and tags."""
+    return {
+        "path": row["relative_path"],
+        "artist": row["artist"] or "",
+        "title": row["title"] or "",
+        "album": row["album"] or "",
+        "duration": float(row["duration"] or 0.0),
+        "codec": row["codec"] or "",
+        "bitrate_kbps": row["bitrate_kbps"],
+    }
+
+
+def tracks_under(root: Path | str, folder: str = "") -> list[dict] | None:
+    """Every indexed file in `folder` (relative to `root`) and below it, or None.
+
+    The player's folder browser reads this. Sorted by path, which for numbered
+    filenames is album order as well. None means no finished scan of this root,
+    or no index at all, so the caller can say "still indexing" rather than
+    "empty", which would be a fib with consequences for someone's evening.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        if target not in _indexed_roots_ready():
+            return None
+        with index_conn(read_only=True) as conn:
+            conn.row_factory = sqlite3.Row
+            if folder:
+                start, end = _prefix_range(folder)
+                rows = conn.execute(
+                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps "
+                    "FROM library_files WHERE root_path = ? "
+                    "AND relative_path >= ? AND relative_path < ? ORDER BY relative_path",
+                    (target, start, end),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps "
+                    "FROM library_files WHERE root_path = ? ORDER BY relative_path",
+                    (target,),
+                ).fetchall()
+        return [_player_track(row) for row in rows]
+    except Exception as exc:
+        print(f"Library index folder listing failed: {exc}")
+        return None
+
+
+def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
+    """The indexed tracks among these paths (relative to `root`), keyed by path.
+
+    Paths the index does not hold are simply absent, which is the point: the
+    player streams only what is in here. An unavailable index is an empty dict.
+    """
+    found: dict[str, dict] = {}
+    try:
+        if not init_index():
+            return found
+        target = str(root)
+        with index_conn(read_only=True) as conn:
+            conn.row_factory = sqlite3.Row
+            for rel in relative_paths:
+                row = conn.execute(
+                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps "
+                    "FROM library_files WHERE root_path = ? AND relative_path = ?",
+                    (target, rel),
+                ).fetchone()
+                if row:
+                    found[rel] = _player_track(row)
+    except Exception as exc:
+        print(f"Library index track lookup failed: {exc}")
+    return found
+
+
 def file_count(root: Path | str) -> int:
     """Rows held for a root. Diagnostics and tests."""
     if not init_index():

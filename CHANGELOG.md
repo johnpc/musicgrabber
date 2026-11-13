@@ -4,6 +4,9 @@
 
 The paint is still wet. Please keep off the grass.
 
+### Added
+- **It really whips the library's llama**: MusicGrabber can now play what it grabbed, through [Webamp](https://github.com/captbaritone/webamp), Winamp 2 rebuilt for the browser, equaliser, playlist window, Milkdrop visualiser and all. The new headphones button in the header opens it in a window of its own on a computer, so the music carries on whatever the app gets up to, and pressing it again brings that window forward rather than reloading it mid-song. On a phone it opens full screen, windows scaled to fit and the library underneath. A panel beside Webamp walks the music folder as it is filed, searches it, and lists the M3U playlists; tap a track to play its folder from there, or a playlist to play the lot. Tags and durations come from the library index, so Webamp never downloads the start of every FLAC just to find out what it is called. It plays only what the library index holds for your account, and the stream refuses anything else whatever path it is handed. Webamp 2.3.1 is served from `static/vendor/webamp/` rather than a CDN, and the player page alone adds `'wasm-unsafe-eval'` to its Content Security Policy, since Milkdrop compiles its presets to WebAssembly. Still a prototype: Webamp's classic skin only, no gapless, and an iPhone may pause it once the screen locks. It is a player, not a streaming server. New: `/player` and `/api/player/` (`browse`, `search`, `playlists`, `playlist`, `stream`, `art`).
+
 ## v4.5.4 (2026-11-13)
 
 Monochrome finds its way home, and the library learns to check it is still the library.

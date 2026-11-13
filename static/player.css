@@ -1,0 +1,322 @@
+/* =============================================================================
+   MusicGrabber - player.css
+   The Webamp player page (/player). Leans on style.css for tokens, fonts,
+   buttons and pills; this is only the page's own layout. Webamp brings its own
+   styles for everything inside its windows, and would like us not to touch them.
+   ============================================================================= */
+
+html, body.player-page {
+    height: 100%;
+}
+
+body.player-page {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+}
+
+.player-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    padding-top: max(var(--space-2), env(safe-area-inset-top));
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+
+.player-home {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.player-home img {
+    border-radius: var(--radius-sm);
+}
+
+.player-bar-spacer {
+    flex: 1;
+}
+
+.player-shell {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.player-shell.library-hidden {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.player-shell.library-hidden .player-library {
+    display: none;
+}
+
+/* Webamp positions its windows inside this, centred, and drags them about
+   within it. The backdrop is the closest thing a browser has to a desktop. */
+.player-stage {
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    background:
+        radial-gradient(ellipse at 30% 20%, rgba(34, 197, 94, 0.08), transparent 60%),
+        var(--bg-primary);
+}
+
+.player-stage-note {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-5);
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.player-stage-note[hidden] {
+    display: none;
+}
+
+.player-library {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+
+.player-library-head {
+    padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+.player-mode {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.player-mode[hidden] {
+    display: none;
+}
+
+.player-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-3) var(--space-2);
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.player-crumbs button {
+    padding: var(--space-0-5) var(--space-1);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+}
+
+.player-crumbs button:hover {
+    color: var(--text-primary);
+}
+
+.player-crumbs button:last-child {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.player-actions {
+    display: flex;
+    gap: var(--space-2);
+    padding: 0 var(--space-3) var(--space-2);
+}
+
+.player-actions[hidden] {
+    display: none;
+}
+
+.player-search {
+    margin: 0 var(--space-3) var(--space-2);
+    padding: var(--space-2-5) var(--space-3);
+    font-size: 15px;
+    font-family: inherit;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.player-search:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.1);
+}
+
+.player-list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0 var(--space-2) var(--space-3);
+    overflow-y: auto;
+    list-style: none;
+}
+
+.player-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    border-radius: var(--radius-sm);
+    transition: background 0.15s;
+}
+
+.player-row:hover {
+    background: var(--bg-tertiary);
+}
+
+.player-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-2);
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.player-row-icon {
+    width: 16px;
+    flex-shrink: 0;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.player-row.is-folder .player-row-icon {
+    color: var(--accent);
+}
+
+.player-row-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.player-row-title,
+.player-row-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.player-row-title {
+    font-size: 14px;
+}
+
+.player-row-sub {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.player-row-meta {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.player-row-btn {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+
+.player-row-btn:hover {
+    color: var(--accent);
+    background: var(--bg-primary);
+}
+
+.player-empty {
+    padding: var(--space-6) var(--space-4);
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-secondary);
+}
+
+.player-toast {
+    position: fixed;
+    left: 50%;
+    bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    z-index: 100000;
+    max-width: calc(100% - 2 * var(--space-4));
+    padding: var(--space-2-5) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 14px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, var(--space-2));
+    transition: opacity 0.2s, transform 0.2s;
+}
+
+.player-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+/* A phone, or a narrow pop-out: Webamp on top, scaled to the width by
+   player.js, and the library underneath it. */
+@media (max-width: 720px) {
+    .player-shell,
+    .player-shell.library-hidden {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .player-stage {
+        flex-shrink: 0;
+        align-self: center;
+        width: 275px;
+    }
+
+    .player-shell.library-hidden .player-stage {
+        flex: 1;
+    }
+
+    .player-library {
+        flex: 1;
+        border-left: none;
+        border-top: 1px solid var(--border);
+    }
+
+    .player-row-btn {
+        width: 40px;
+        height: 40px;
+    }
+}

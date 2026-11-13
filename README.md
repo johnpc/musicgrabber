@@ -73,6 +73,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Duplicate checks** against your files, Navidrome and Lidarr before anything downloads
 - **Track upgrades** find better copies of what you have, and a read-only **provenance audit** tells you which "lossless" files really are
 - **ReplayGain**, loudness normalisation, and synced lyrics, all optional
+- **A player built in:** Webamp, Milkdrop and all, for what you have grabbed, in a window of its own or full screen on a phone
 
 **Play nicely with others**
 - **Navidrome, Jellyfin and Plex** rescans, and a macOS Music import folder
@@ -89,7 +90,7 @@ MusicGrabber is intentionally narrow. It is **not**:
 
 - **A full music manager** (not Lidarr, not a replacement for Navidrome/Jellyfin)
 - **A back-catalogue hoover** (followed artists can opt in to collecting new albums as they are released, but nothing ever retro-downloads a discography; switching that on marks everything already out as seen)
-- **A full library streaming server/player** (completed Queue downloads and trashed audio can be played in the browser; use Navidrome, Jellyfin or another music server to browse and stream your whole library)
+- **A streaming server** (the built-in player plays your library in the browser, and that is where it stops; use Navidrome, Jellyfin or another music server to stream to other apps and devices)
 - **A DJ/pro-audio workflow tool** (no Atmos/spatial-audio specialist pipeline)
 - **A custom library templating engine** (no advanced token-based naming/structure rules)
 
@@ -153,7 +154,7 @@ Everything else lives in [the guide](guide/README.md), one page per area:
 |---|---|
 | **Setting up** | [Installation](guide/installation.md) · [Configuration](guide/configuration.md) · [Networking](guide/networking.md) |
 | **Using it** | [Search and Download](guide/search-and-download.md) · [Bulk Import](guide/bulk-import.md) · [Albums](guide/albums.md) · [Usenet and Torrents](guide/usenet-and-torrents.md) · [Watched Playlists](guide/watched-playlists.md) · [Watched Artists](guide/watched-artists.md) · [Queue and Stats](guide/queue.md) |
-| **Your library** | [File Organisation](guide/file-organisation.md) · [Audio Quality and Metadata](guide/audio-quality-and-metadata.md) · [Library Index and Scans](guide/library-index.md) |
+| **Your library** | [File Organisation](guide/file-organisation.md) · [Audio Quality and Metadata](guide/audio-quality-and-metadata.md) · [Library Index and Scans](guide/library-index.md) · [Player](guide/player.md) |
 | **Connecting things** | [Integrations](guide/integrations.md) · [Notifications](guide/notifications.md) · [Multi-User and Security](guide/security.md) |
 | **Reference** | [API Reference](guide/api.md) · [Troubleshooting](guide/troubleshooting.md) · [Changelog](CHANGELOG.md) |
 

@@ -1,0 +1,270 @@
+"""
+MusicGrabber - Player routes
+
+The Webamp player: its page, the library as it sees it (folders, search, M3U
+playlists), and the stream and cover art its <audio> element and the lock
+screen point at.
+
+It only knows the library index. Anything the index does not hold is not ours
+to stream, which is what keeps /api/player/stream from being a polite way to
+read any file on the box.
+"""
+
+import base64
+import mimetypes
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse
+
+from core.constants import MUSIC_DIR
+from core.middleware import CONTENT_SECURITY_POLICY
+from core.settings import get_setting
+from library import library_index, playlist_files
+from routes.basic import _static_cache_bust
+from routes.common import _AUDIO_MIME_TYPES, _is_peon, _request_root_path
+
+
+router = APIRouter()
+
+# Milkdrop compiles its presets to WebAssembly, which the app-wide policy does
+# not allow. 'wasm-unsafe-eval' permits WebAssembly compilation and nothing
+# else: no eval(), no new Function(). Only this page gets it. The middleware
+# sets the usual policy with setdefault, so a header set here stands.
+PLAYER_CSP = CONTENT_SECURITY_POLICY.replace(
+    "script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';", 1,
+)
+
+# A folder of everything plays well enough; a folder of 21,000 things is a
+# request to make Webamp's playlist window cry. Enough for any album or playlist
+# folder, and the response says when it stopped short.
+FOLDER_TRACK_LIMIT = 2000
+SEARCH_LIMIT = 200
+
+_COVER_NAMES = ("cover", "folder", "front", "album")
+_COVER_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _music_root(user_id: str | None) -> Path:
+    return Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+
+
+def _clean_rel(value: str, *, allow_empty: bool = False) -> str:
+    """A client-supplied path beneath the music folder, or a 400.
+
+    Lookups are exact matches against the index, so this is belt and braces:
+    no '..', no '.', no empty segments, no NUL.
+    """
+    rel = (value or "").strip("/")
+    if not rel:
+        if allow_empty:
+            return ""
+        raise HTTPException(status_code=400, detail="No path given")
+    if "\x00" in rel or any(part in ("", ".", "..") for part in rel.split("/")):
+        raise HTTPException(status_code=400, detail="Invalid path")
+    return rel
+
+
+def _indexed_file(user_id: str | None, path: str) -> Path:
+    """The file a player request names, provided the index holds it for this user."""
+    rel = _clean_rel(path)
+    root = _music_root(user_id)
+    if rel not in library_index.tracks_by_path(root, [rel]):
+        raise HTTPException(status_code=404, detail="Not in the library index")
+    full = root / rel
+    if not full.is_file():
+        raise HTTPException(status_code=404, detail="File not found on disk")
+    return full
+
+
+def _no_peons(http_request: Request):
+    # Same rope as the M3U editor: the Playlists folder is often shared.
+    if _is_peon(http_request):
+        raise HTTPException(status_code=403, detail="Playlists are not available to this account")
+
+
+# =============================================================================
+# The page
+# =============================================================================
+
+@router.get("/player", response_class=HTMLResponse)
+def player_page(request: Request):
+    """The player page. Public like '/', since it is a shell: every byte of the
+    library behind it still asks for a login."""
+    html = Path("static/player.html").read_text(encoding="utf-8")
+    html = html.replace("__ROOT_PATH__", _request_root_path(request))
+    html = html.replace("__CACHE_BUST__", _static_cache_bust())
+    response = HTMLResponse(content=html)
+    response.headers["Content-Security-Policy"] = PLAYER_CSP
+    return response
+
+
+# =============================================================================
+# The library, as the player sees it
+# =============================================================================
+
+@router.get("/api/player/browse")
+def browse(http_request: Request, folder: str = "", all: bool = False):
+    """One folder of the library: its subfolders and the tracks directly in it.
+
+    With all=1, every track in it and below instead, for "play this folder".
+    """
+    rel = _clean_rel(folder, allow_empty=True)
+    tracks = library_index.tracks_under(_music_root(http_request.state.user_id), rel)
+    if tracks is None:
+        return {"index_ready": False, "folder": rel, "folders": [], "tracks": []}
+
+    if all:
+        return {
+            "index_ready": True, "folder": rel, "folders": [],
+            "tracks": tracks[:FOLDER_TRACK_LIMIT],
+            "truncated": len(tracks) > FOLDER_TRACK_LIMIT,
+        }
+
+    prefix = f"{rel}/" if rel else ""
+    counts: dict[str, int] = {}
+    here = []
+    for track in tracks:
+        head, sep, _rest = track["path"][len(prefix):].partition("/")
+        if sep:
+            counts[head] = counts.get(head, 0) + 1
+        else:
+            here.append(track)
+    folders = [
+        {"name": name, "path": f"{prefix}{name}", "tracks": count}
+        for name, count in sorted(counts.items(), key=lambda item: item[0].casefold())
+    ]
+    return {"index_ready": True, "folder": rel, "folders": folders, "tracks": here}
+
+
+@router.get("/api/player/search")
+def search(http_request: Request, q: str = "", limit: int = 100):
+    """Tracks whose tags or path contain every word of q."""
+    root = _music_root(http_request.state.user_id)
+    found = library_index.search_files(root, q, limit=max(1, min(limit, SEARCH_LIMIT)))
+    if found is None:
+        return {"index_ready": False, "tracks": []}
+    rels = [row["relative_path"] for row in found]
+    indexed = library_index.tracks_by_path(root, rels)
+    return {"index_ready": True, "tracks": [indexed[rel] for rel in rels if rel in indexed]}
+
+
+@router.get("/api/player/playlists")
+def playlists(http_request: Request):
+    """The M3U files the player can load: the same ones the M3U editor lists."""
+    _no_peons(http_request)
+    try:
+        found = playlist_files.list_playlists(http_request.state.user_id)
+    except playlist_files.PlaylistFileError as e:
+        raise HTTPException(status_code=e.status, detail=e.detail)
+    return {"playlists": [
+        {"path": p["path"], "name": p["name"], "folder": p["folder"],
+         "entries": p["entries"], "missing": p["missing"]}
+        for p in found
+    ]}
+
+
+@router.get("/api/player/playlist")
+def playlist(http_request: Request, path: str = ""):
+    """One M3U as playable tracks, in its order. Entries the index does not
+    hold (missing, external, or simply not indexed yet) are left out and counted."""
+    _no_peons(http_request)
+    user_id = http_request.state.user_id
+    try:
+        data = playlist_files.read_playlist(user_id, path)
+    except playlist_files.PlaylistFileError as e:
+        raise HTTPException(status_code=e.status, detail=e.detail)
+
+    root = _music_root(user_id)
+    wanted = []
+    for entry in data["entries"]:
+        rel = None
+        if entry["state"] == "ok" and entry["path"]:
+            try:
+                rel = Path(entry["path"]).relative_to(root).as_posix()
+            except ValueError:
+                rel = None
+        wanted.append(rel)
+    indexed = library_index.tracks_by_path(root, [rel for rel in wanted if rel])
+    tracks = [indexed[rel] for rel in wanted if rel and rel in indexed]
+    return {
+        "name": data["name"], "path": data["path"],
+        "tracks": tracks, "skipped": len(wanted) - len(tracks),
+    }
+
+
+# =============================================================================
+# What the <audio> element and the lock screen fetch (playback cookie)
+# =============================================================================
+
+@router.get("/api/player/stream")
+def stream(http_request: Request, path: str = ""):
+    """One indexed library file, with range requests so seeking works."""
+    full = _indexed_file(http_request.state.user_id, path)
+    mime = (
+        _AUDIO_MIME_TYPES.get(full.suffix.lower())
+        or mimetypes.guess_type(full.name)[0]
+        or "application/octet-stream"
+    )
+    return FileResponse(path=str(full), media_type=mime)
+
+
+@router.get("/api/player/art")
+def art(http_request: Request, path: str = ""):
+    """Cover art for one indexed file: its embedded picture, else the folder's cover."""
+    full = _indexed_file(http_request.state.user_id, path)
+    headers = {"Cache-Control": "private, max-age=86400"}
+    embedded = _embedded_art(full)
+    if embedded:
+        data, mime = embedded
+        return Response(content=data, media_type=mime, headers=headers)
+    cover = _folder_art(full.parent)
+    if cover:
+        return FileResponse(path=str(cover), headers=headers)
+    raise HTTPException(status_code=404, detail="No cover art")
+
+
+def _embedded_art(path: Path) -> tuple[bytes, str] | None:
+    """The first picture in a file's tags, front cover preferred, or None."""
+    from metadata.coverart import _guess_cover_mime
+    try:
+        import mutagen
+        audio = mutagen.File(str(path))
+    except Exception:
+        return None
+    if audio is None:
+        return None
+
+    pictures = list(getattr(audio, "pictures", None) or [])  # FLAC
+    tags = audio.tags
+    if not pictures and tags is not None:
+        if hasattr(tags, "getall"):  # ID3
+            pictures = tags.getall("APIC")
+        elif "covr" in tags:  # MP4
+            data = bytes(tags["covr"][0])
+            return data, _guess_cover_mime(data)
+        elif "metadata_block_picture" in tags:  # Ogg Opus and Vorbis
+            from mutagen.flac import Picture
+            for encoded in tags["metadata_block_picture"]:
+                try:
+                    pictures.append(Picture(base64.b64decode(encoded)))
+                except Exception:
+                    continue
+    if not pictures:
+        return None
+    front = next((p for p in pictures if getattr(p, "type", None) == 3), pictures[0])
+    data = bytes(front.data)
+    return data, _guess_cover_mime(data, getattr(front, "mime", None))
+
+
+def _folder_art(folder: Path) -> Path | None:
+    try:
+        names = {p.name.lower(): p for p in folder.iterdir() if p.is_file()}
+    except OSError:
+        return None
+    for stem in _COVER_NAMES:
+        for ext in _COVER_EXTS:
+            found = names.get(f"{stem}{ext}")
+            if found:
+                return found
+    return None

@@ -19,10 +19,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# The only things anyone may ask without logging in: the page itself, the login,
-# and the little the login screen needs to draw (version, whether to ask for a
-# password). Static files are public too, and are not routes of ours to walk.
-PUBLIC_API = {("GET", "/"), ("POST", "/api/auth/login"), ("GET", "/api/config")}
+# The only things anyone may ask without logging in: the page itself (and the
+# player's page, another empty shell), the login, and the little the login
+# screen needs to draw (version, whether to ask for a password). Static files
+# are public too, and are not routes of ours to walk.
+PUBLIC_API = {("GET", "/"), ("GET", "/player"), ("POST", "/api/auth/login"), ("GET", "/api/config")}
 
 SKIPPED_METHODS = {"HEAD", "OPTIONS"}
 
