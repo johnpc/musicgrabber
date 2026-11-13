@@ -72,6 +72,16 @@ body.player-page {
         var(--bg-primary);
 }
 
+/* What Webamp renders into. On a computer player.js sizes it to the windows
+   exactly, pinned top left, because Webamp centres its windows in whatever it
+   is given and only grows in 25x29 steps: given the whole stage, the windows
+   float a few pixels adrift of the library panel. On a phone it is the stage. */
+.player-webamp {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
 .player-stage-note {
     position: absolute;
     inset: 0;
@@ -307,6 +317,10 @@ body.player-page {
 
     .player-shell.library-hidden .player-stage {
         flex: 1;
+    }
+
+    .player-webamp {
+        inset: 0;
     }
 
     .player-library {

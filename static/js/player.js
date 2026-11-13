@@ -14,7 +14,11 @@ const WEBAMP_URL = '../vendor/webamp/webamp.butterchurn-bundle.min.mjs?v=2.3.1';
 // Webamp's windows are fixed pixel art: 275x116 each, resized in 25x29 steps.
 const WIN_W = 275;
 const WIN_H = 116;
+const SEG_W = 25;
 const SEG_H = 29;
+// The gap round Webamp's windows on a computer: the library panel's own top
+// padding (var(--space-3)), so the two line up across the page.
+const STAGE_PAD = 12;
 const PHONE_PLAYLIST_ROWS = 3;
 const PHONE_MILKDROP_ROWS = 3;
 
@@ -481,12 +485,52 @@ function windowLayout() {
             milkdrop: { position: { top: WIN_H + playlistHeight, left: 0 }, size: { extraHeight: PHONE_MILKDROP_ROWS, extraWidth: 0 }, closed: true },
         };
     }
+    const { playlistRows, milkdropRows, milkdropCols } = desktopFit();
     return {
         main: { position: { top: 0, left: 0 } },
         equalizer: { position: { top: WIN_H, left: 0 } },
-        playlist: { position: { top: WIN_H * 2, left: 0 }, size: { extraHeight: 4, extraWidth: 0 } },
-        milkdrop: { position: { top: 0, left: WIN_W }, size: { extraHeight: 12, extraWidth: 7 } },
+        playlist: { position: { top: WIN_H * 2, left: 0 }, size: { extraHeight: playlistRows, extraWidth: 0 } },
+        milkdrop: { position: { top: 0, left: WIN_W }, size: { extraHeight: milkdropRows, extraWidth: milkdropCols } },
     };
+}
+
+// On a computer the windows fill the stage: main, equaliser and a playlist
+// stretched to the full height down the left, Milkdrop as tall as all three
+// and as wide as the rest. Webamp only grows in 25x29 steps, so up to a step
+// is left over, which Webamp shares out by centring; `spareX`/`spareY` say how
+// much, so a pop-out can take it off its own size and line up to the pixel.
+function desktopFit() {
+    const height = stage.clientHeight - STAGE_PAD * 2;
+    const width = stage.clientWidth - STAGE_PAD * 2;
+    const playlistRows = Math.max(0, Math.floor((height - WIN_H * 3) / SEG_H));
+    const columnHeight = WIN_H * 3 + SEG_H * playlistRows;
+    // Two windows are exactly eight steps (232 = 8 x 29), so Milkdrop matches
+    // the column to the pixel.
+    const milkdropRows = (columnHeight - WIN_H) / SEG_H;
+    const milkdropCols = Math.max(0, Math.floor((width - WIN_W * 2) / SEG_W));
+    return {
+        playlistRows, milkdropRows, milkdropCols,
+        spareX: Math.max(0, width - (WIN_W * 2 + SEG_W * milkdropCols)),
+        spareY: Math.max(0, height - columnHeight),
+    };
+}
+
+// A pop-out we opened may resize itself, so it trims the odd pixels Webamp
+// cannot fill and the bottom and right edges meet the page square as well as
+// the top and left. A tab cannot, and keeps up to a step spare at the bottom
+// and right. The window manager has the last word on the size (one in testing
+// applied a third of it, and late), which is fine: the windows are pinned top
+// left in a box of their own size, so a late or partial trim moves nothing.
+async function trimPopOut() {
+    if (!window.opener || narrowQuery.matches) return;
+    const { spareX, spareY } = desktopFit();
+    if (!spareX && !spareY) return;
+    const resized = new Promise((resolve) => {
+        window.addEventListener('resize', resolve, { once: true });
+        setTimeout(resolve, 400);
+    });
+    try { window.resizeBy(-spareX, -spareY); } catch { return; }
+    await resized;
 }
 
 
@@ -508,6 +552,13 @@ async function startWebamp() {
         return;
     }
 
+    await trimPopOut();
+    const webampBox = $('playerWebamp');
+    if (!narrowQuery.matches) {
+        const fit = desktopFit();
+        webampBox.style.width = `${STAGE_PAD * 2 + WIN_W * 2 + SEG_W * fit.milkdropCols}px`;
+        webampBox.style.height = `${STAGE_PAD * 2 + WIN_H * 3 + SEG_H * fit.playlistRows}px`;
+    }
     webamp = new Webamp({
         windowLayout: windowLayout(),
         enableMediaSession: true,
@@ -548,7 +599,7 @@ async function startWebamp() {
     });
 
     try {
-        await webamp.renderInto(stage);
+        await webamp.renderInto(webampBox);
         stageNote.hidden = true;
     } catch (error) {
         console.error('Webamp failed to render', error);
