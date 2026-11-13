@@ -32,6 +32,15 @@ const ROOT_PATH = (() => {
 })();
 const withRoot = (path) => `${ROOT_PATH}${path}`;
 
+// The house skin, and the one Webamp opens in. Its own base skin stays in the
+// Skins menu for anyone who misses 1998. The build stamp busts the cache when a
+// new version of the skin ships.
+const BUILD = document.querySelector('meta[name="musicgrabber-build"]')?.content || '';
+const SKIN = {
+    url: withRoot(`/static/skins/musicgrabber.wsz?v=${encodeURIComponent(BUILD)}`),
+    name: 'MusicGrabber',
+};
+
 const stage = $('playerStage');
 const stageNote = $('playerStageNote');
 const shell = $('playerShell');
@@ -561,6 +570,8 @@ async function startWebamp() {
     }
     webamp = new Webamp({
         windowLayout: windowLayout(),
+        initialSkin: SKIN,
+        availableSkins: [SKIN],
         enableMediaSession: true,
         // Global hotkeys would fire while you type in the search box.
         enableHotkeys: false,

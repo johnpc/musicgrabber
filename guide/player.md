@@ -61,12 +61,20 @@ Your browser does the decoding, so a few formats depend on which browser you use
 - **Opus** plays in Chrome, Edge and Firefox; in Safari it depends on the version.
 - FLAC, MP3 and AAC play everywhere.
 
+## Skins
+
+The player wears the MusicGrabber skin: green on black, with the playlist set in the
+app's own font. Webamp's classic skin is still there for anyone who misses 1998.
+Right-click any Webamp window, open **Skins**, and pick `<Base Skin>`.
+**Load Skin...** in the same menu tries on a `.wsz` from your computer. Either choice
+lasts until the page reloads, which puts the MusicGrabber skin back.
+
 ## Things it does not do (yet)
 
 - **Gapless playback**: there is a short gap between tracks, which live albums
   notice.
-- **Skins of your own**: Webamp's classic skin only, for now. A MusicGrabber skin,
-  and a folder for your own `.wsz` files, are on the way.
+- **A skins folder**: there is nowhere yet to drop your own `.wsz` files so the
+  player offers them every time. That is on the way.
 - **Playing on with the screen locked on an iPhone**: iOS tends to pause it.
   Android, with its lock-screen controls, is fine.
 
