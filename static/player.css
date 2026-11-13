@@ -82,6 +82,17 @@ body.player-page {
     left: 0;
 }
 
+/* Once a skin is loaded, Webamp appends a zero-size <svg> of clip paths to
+   <body>, wrapped in a plain div that still takes a line of height. In this
+   flex column that line came out of the stage after the windows had been
+   sized to it, so they ran off the bottom. Out of the flow it goes. */
+body.player-page > div:has(> svg[height="0"]) {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
 .player-stage-note {
     position: absolute;
     inset: 0;

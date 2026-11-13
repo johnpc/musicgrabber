@@ -63,8 +63,8 @@ Your browser does the decoding, so a few formats depend on which browser you use
 
 ## Skins
 
-The player wears the MusicGrabber skin: green on black, with the playlist set in the
-app's own font. Webamp's classic skin is still there for anyone who misses 1998.
+The player wears the MusicGrabber skin: green on black, Milkdrop's window included,
+with the playlist set in the app's own font. Webamp's classic skin is still there for anyone who misses 1998.
 Right-click any Webamp window, open **Skins**, and pick `<Base Skin>`.
 **Load Skin...** in the same menu tries on a `.wsz` from your computer. Either choice
 lasts until the page reloads, which puts the MusicGrabber skin back.
