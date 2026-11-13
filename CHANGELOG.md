@@ -1,6 +1,8 @@
 # Changelog
 
-## v4.5.4 (DEV)
+## v4.5.4 (2026-11-13)
+
+Monochrome finds its way home, and the library learns to check it is still the library.
 
 ### Added
 - **Searches that know when to give up**: `POST /api/search` takes an optional `timeout_secs`, made for [Plunderfin](https://gitlab.com/g33kphr33k/plunderfin), a Jellyfin plugin that offers to fetch a song through MusicGrabber when a Jellyfin search comes up empty (pre-alpha, so nothing to install yet). It searches as its user types, so it would rather have the quick sources' answers in three seconds than everybody's in fifteen, and any other caller in a hurry is welcome to the same. With `"source": "all"`, the search answers with whatever has arrived by then, ranked as usual. The MusicBrainz duration check keeps to the same limit, so results it has not scored by then go out unscored. Values above `SEARCH_ALL_DEADLINE` are capped to it; zero, negative numbers, and anything that is not a number are refused. A source left behind by a caller's limit is not counted towards parking it, since being slower than somebody's patience is not the same as being broken. A search still queueing for a busy source when its caller stops listening gives up at the same moment, rather than running later for nobody. `/api/search/stream` honours it too; a single-source `/api/search` ignores it. Leave it out and nothing changes.
