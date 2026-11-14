@@ -47,7 +47,10 @@ Webamp's own menus know about MusicGrabber too: right-click the main window and
 
 The list button at the top right hides the library, for when you just want the
 player. The wand beside it shows or hides **Milkdrop**; right-click Milkdrop's window
-and choose **Fullscreen** to fill the screen.
+and choose **Fullscreen** to fill the screen, or **Desktop Mode** to turn it into
+the wallpaper behind the other windows. Right-click the wallpaper and choose
+Desktop Mode again to put it back in its window. Milkdrop only moves while
+something is playing.
 
 ## What it will play
 

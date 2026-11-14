@@ -93,14 +93,32 @@ body.player-page > div:has(> svg[height="0"]) {
     overflow: hidden;
 }
 
-/* Milkdrop's right-click menu offers Desktop Mode, which moves the visualiser
-   into a div Webamp appends to <body> at z-index -1. Behind this page's panels
-   it shows as a sliver at best, and with its window gone there is nothing left
-   to right-click to bring it back. The menu item is the only one in Webamp
-   wearing this hotkey, and nothing else switches the mode on. The id is there
-   to outrank Webamp's own "#webamp-context-menu .context-menu li". */
-#webamp-context-menu .context-menu li[hotkey="Alt+D"] {
-    display: none;
+/* Milkdrop's Desktop Mode (right-click it): Webamp moves the visualiser out of
+   its window into a div of its own on <body>, across the whole page at z-index
+   -1, which here is behind every panel with nothing left to right-click to
+   bring it back. Instead it is pinned to the stage, by the rectangle player.js
+   keeps in these properties, above the stage's backdrop and below the windows
+   (Webamp stacks those at 10), so Milkdrop becomes the wallpaper. Right-click
+   the wallpaper to put it back in its window. Black, like the window it came
+   from: Milkdrop only draws while something plays, and otherwise picking
+   Desktop Mode would look like it had simply wandered off. */
+body.player-page > .webamp-desktop {
+    background: #000;
+    position: fixed;
+    top: var(--player-stage-top, 0);
+    left: var(--player-stage-left, 0);
+    right: auto;
+    bottom: auto;
+    width: var(--player-stage-width, 100%);
+    height: var(--player-stage-height, 100%);
+    z-index: 1;
+    overflow: hidden;
+}
+
+/* Webamp renders it at the size of the whole page, measured once on the way
+   in; cover keeps the swirls round in a stage of another shape. */
+body.player-page > .webamp-desktop canvas {
+    object-fit: cover;
 }
 
 .player-stage-note {

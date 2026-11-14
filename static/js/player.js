@@ -485,6 +485,22 @@ function fitStage() {
 
 window.addEventListener('resize', () => { fitStage(); moveIndicator(); });
 
+// Milkdrop's Desktop Mode puts the visualiser in a div of Webamp's own on
+// <body>, where nothing here can reach it, so player.css pins that div to the
+// stage by these properties. The stage only moves by changing size (the
+// library going, the window resizing, the phone layout growing), so watching
+// its size is enough.
+function pinDesktopToStage() {
+    const { top, left, width, height } = stage.getBoundingClientRect();
+    const style = document.body.style;
+    style.setProperty('--player-stage-top', `${top}px`);
+    style.setProperty('--player-stage-left', `${left}px`);
+    style.setProperty('--player-stage-width', `${width}px`);
+    style.setProperty('--player-stage-height', `${height}px`);
+}
+
+new ResizeObserver(pinDesktopToStage).observe(stage);
+
 function windowLayout() {
     if (narrowQuery.matches) {
         const playlistHeight = WIN_H + SEG_H * PHONE_PLAYLIST_ROWS;

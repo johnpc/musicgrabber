@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.5.5",
         sections: [{
             heading: "Press play, Winamp style",
-            items: ["MusicGrabber can now play what it grabbed. Press the new headphones button at the top and Webamp opens in its own window: Winamp 2, rebuilt for the browser, with the equaliser, the playlist window, and the Milkdrop visualiser swirling away beside it. Browse your folders, search, or pick one of your playlists, and tap to play. On a phone it opens full screen with your library underneath. It comes dressed in a MusicGrabber skin, green on black, and the classic Winamp look is a right-click away under Skins. It's an early version, so there's a short gap between tracks."]
+            items: ["MusicGrabber can now play what it grabbed. Press the new headphones button at the top and Webamp opens in its own window: Winamp 2, rebuilt for the browser, with the equaliser, the playlist window, and the Milkdrop visualiser swirling away beside it. Right-click Milkdrop and pick Desktop Mode to have it swirl behind the whole player instead. Browse your folders, search, or pick one of your playlists, and tap to play. On a phone it opens full screen with your library underneath. It comes dressed in a MusicGrabber skin, green on black, and the classic Winamp look is a right-click away under Skins. It's an early version, so there's a short gap between tracks."]
         }, {
             heading: "Small fixes",
             items: [
