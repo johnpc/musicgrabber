@@ -117,6 +117,28 @@
             soulseek: 'SLSK',
         };
 
+        function sourceHealthClass(source) {
+            if (source.healthy === null) return 'checking';
+            return source.available ? 'healthy' : 'unavailable';
+        }
+
+        // A phone gets one line instead of three rows of chips; tapping it opens
+        // the chips. Remembered across the health poll's re-renders.
+        let sourceHealthOpen = false;
+
+        function sourceHealthSummary(enabled) {
+            const counts = { healthy: 0, checking: 0, unavailable: 0 };
+            enabled.forEach(source => { counts[sourceHealthClass(source)] += 1; });
+            const total = enabled.length;
+            if (counts.unavailable) {
+                return { state: 'unavailable', text: `${counts.healthy} of ${total}, ${counts.unavailable} parked` };
+            }
+            if (counts.checking) {
+                return { state: 'checking', text: `${counts.healthy} of ${total}, ${counts.checking} checking` };
+            }
+            return { state: 'healthy', text: `${total} healthy` };
+        }
+
         function renderSourceHealth(sources) {
             const strip = document.getElementById('sourceHealthStrip');
             if (!strip) return;
@@ -127,9 +149,7 @@
                 return;
             }
             const chips = enabled.map(source => {
-                const stateClass = source.healthy === null
-                    ? 'checking'
-                    : (source.available ? 'healthy' : 'unavailable');
+                const stateClass = sourceHealthClass(source);
                 const shortLabel = SOURCE_HEALTH_SHORT_LABELS[source.id] || source.label || source.id;
                 return `<span class="source-health-chip ${stateClass}" title="${escapeAttr(sourceHealthTitle(source))}">
                     <span class="source-health-dot"></span>${escapeHtml(shortLabel)}
@@ -138,8 +158,18 @@
             const recheck = isAdmin()
                 ? '<button type="button" class="source-health-recheck" id="sourceHealthRecheck">Re-check</button>'
                 : '';
-            strip.innerHTML = `<span class="source-health-label">Sources</span>${chips}${recheck}`;
+            const summary = sourceHealthSummary(enabled);
+            strip.innerHTML = `<button type="button" class="source-health-summary ${summary.state}" aria-expanded="${sourceHealthOpen}">`
+                + `<span class="source-health-label">Sources</span><span class="source-health-dot"></span>${escapeHtml(summary.text)}`
+                + '<i class="fa-solid fa-chevron-down source-health-caret" aria-hidden="true"></i></button>'
+                + `<span class="source-health-label">Sources</span>${chips}${recheck}`;
+            strip.classList.toggle('source-health-open', sourceHealthOpen);
             strip.style.display = 'flex';
+            strip.querySelector('.source-health-summary').addEventListener('click', event => {
+                sourceHealthOpen = !sourceHealthOpen;
+                strip.classList.toggle('source-health-open', sourceHealthOpen);
+                event.currentTarget.setAttribute('aria-expanded', String(sourceHealthOpen));
+            });
             document.getElementById('sourceHealthRecheck')?.addEventListener('click', recheckSourceHealth);
         }
 

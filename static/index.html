@@ -118,11 +118,18 @@
                         <span class="toggle-slider"></span>
                     </div>
                 </label>
-                <button id="playerLaunch" class="theme-toggle-btn" title="Open the player" aria-label="Open the player" data-ui-click="openPlayer"><i class="fa-solid fa-headphones"></i></button>
-                <button id="themeToggle" class="theme-toggle-btn" title="Toggle light/dark theme"><i class="fa-solid fa-moon"></i></button>
-                <span id="versionLabel" class="version-label"></span>
-                <span id="currentUserDisplay" style="display:none;" class="header-user-text"></span>
-                <button id="logoutBtn" style="display:none;" class="btn btn-ghost logout-btn" data-ui-click="doLogout">Sign out</button>
+                <!-- A row of buttons on a desktop, a menu behind the button below on a
+                     phone. popover gives the menu its tap-outside and Escape for free. -->
+                <div id="headerActions" class="header-actions" popover>
+                    <button type="button" class="theme-toggle-btn header-menu-only peon-hide" data-ui-click="openTabFromMenu" data-ui-click-args='["stats"]' popovertarget="headerActions" popovertargetaction="hide"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i><span class="header-menu-label">Stats</span></button>
+                    <button type="button" class="theme-toggle-btn header-menu-only peon-hide" data-ui-click="openTabFromMenu" data-ui-click-args='["settings"]' popovertarget="headerActions" popovertargetaction="hide"><i class="fa-solid fa-gear" aria-hidden="true"></i><span class="header-menu-label">Settings</span></button>
+                    <button id="playerLaunch" class="theme-toggle-btn" title="Open the player" aria-label="Open the player" data-ui-click="openPlayer"><i class="fa-solid fa-headphones"></i><span class="header-menu-label">Player</span></button>
+                    <button id="themeToggle" class="theme-toggle-btn" title="Toggle light/dark theme"><i class="fa-solid fa-moon"></i></button>
+                    <span id="versionLabel" class="version-label"></span>
+                    <span id="currentUserDisplay" style="display:none;" class="header-user-text"></span>
+                    <button id="logoutBtn" style="display:none;" class="btn btn-ghost logout-btn" data-ui-click="doLogout"><i class="fa-solid fa-right-from-bracket header-menu-label" aria-hidden="true"></i>Sign out</button>
+                </div>
+                <button type="button" id="headerMenuBtn" class="theme-toggle-btn header-menu-btn" popovertarget="headerActions" title="Menu" aria-label="Menu"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
             </div>
         </header>
 
@@ -223,12 +230,14 @@
             </div>
         </div>
 
+        <!-- Along the top on a desktop; a bar along the bottom on a phone, where the
+             icons show and Stats and Settings move into the header menu. -->
         <div class="tabs">
-            <button class="tab active" data-tab="results">Tracks</button>
-            <button class="tab" data-tab="bulk">Bulk Import</button>
-            <button class="tab" data-tab="artists" id="artistsTabBtn">Artists</button>
-            <button class="tab" data-tab="watched">Watched</button>
-            <button class="tab" data-tab="queue">Queue</button>
+            <button class="tab active" data-tab="results"><i class="fa-solid fa-music tab-icon" aria-hidden="true"></i>Tracks</button>
+            <button class="tab" data-tab="bulk"><i class="fa-solid fa-file-import tab-icon" aria-hidden="true"></i><span class="tab-label-extra">Bulk </span>Import</button>
+            <button class="tab" data-tab="artists" id="artistsTabBtn"><i class="fa-solid fa-microphone-lines tab-icon" aria-hidden="true"></i>Artists</button>
+            <button class="tab" data-tab="watched"><i class="fa-solid fa-eye tab-icon" aria-hidden="true"></i>Watched</button>
+            <button class="tab" data-tab="queue"><i class="fa-solid fa-list-ul tab-icon" aria-hidden="true"></i>Queue</button>
             <button class="tab peon-hide" data-tab="stats">Stats</button>
             <button class="tab peon-hide" data-tab="settings">Settings</button>
         </div>

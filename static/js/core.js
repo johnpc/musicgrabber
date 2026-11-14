@@ -12,6 +12,7 @@
             doChangePassword: function(event, args) { doChangePassword(); },
             doLogout: function(event, args) { doLogout(); },
             openPlayer: function(event, args) { openPlayer(); },
+            openTabFromMenu: function(event, args) { document.querySelector(`.tabs .tab[data-tab="${args[0]}"]`)?.click(); },
             dismissUpdateBanner: function(event, args) { dismissUpdateBanner(); },
             reloadPage: function(event, args) { location.reload(); },
             dismissReloadBanner: function(event, args) { dismissReloadBanner(); },
@@ -580,7 +581,7 @@
             localStorage.setItem('theme', theme);
             const btn = document.getElementById('themeToggle');
             if (btn) {
-                btn.innerHTML = `<i class="fa-solid ${THEME_ICONS[theme]}"></i>`;
+                btn.innerHTML = `<i class="fa-solid ${THEME_ICONS[theme]}"></i><span class="header-menu-label">Theme</span>`;
                 const label = theme === 'system' ? `following your system (${shown})` : theme;
                 btn.title = `Theme: ${label}. Click for ${nextTheme(theme)}.`;
             }
@@ -689,7 +690,14 @@
             // Text only; the warning triangle is a sibling element and would not
             // survive being written over.
             const headerText = document.getElementById('headerFormatText');
-            if (headerText) headerText.textContent = conversionChoiceLabel(convertAudioCheckbox.checked);
+            if (headerText) {
+                // "Convert to" gets its own span so a phone can drop it and keep the format.
+                const choice = conversionChoiceLabel(convertAudioCheckbox.checked);
+                const verb = 'Convert to ';
+                headerText.innerHTML = choice.startsWith(verb)
+                    ? `<span class="header-format-verb">${verb}</span>${escapeHtml(choice.slice(verb.length))}`
+                    : escapeHtml(choice);
+            }
 
             const watchedLabel = document.getElementById('watchedFormatLabel');
             if (watchedLabel && watchedConvertAudio) {

@@ -518,9 +518,51 @@ h1 {
     background: var(--text-secondary);
 }
 
-.source-health-chip.healthy .source-health-dot { background: var(--success, #22c55e); }
-.source-health-chip.checking .source-health-dot { background: var(--warning, #f59e0b); }
-.source-health-chip.unavailable .source-health-dot { background: var(--error, #ef4444); }
+.source-health-chip.healthy .source-health-dot,
+.source-health-summary.healthy .source-health-dot { background: var(--success, #22c55e); }
+.source-health-chip.checking .source-health-dot,
+.source-health-summary.checking .source-health-dot { background: var(--warning, #f59e0b); }
+.source-health-chip.unavailable .source-health-dot,
+.source-health-summary.unavailable .source-health-dot { background: var(--error, #ef4444); }
+
+/* A phone gets one line ("Sources ● 10 healthy") in place of three rows of
+   chips, and a tap on it opens them. */
+@media (max-width: 768px) {
+    /* The strip in front, or the desktop rule hiding it, later in the file, wins */
+    .source-health-strip .source-health-summary {
+        display: flex;
+        flex: 0 0 100%;
+        align-items: center;
+        gap: var(--space-1-5);
+        min-height: 32px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--text-secondary);
+        font-size: 12px;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .source-health-summary.unavailable {
+        color: var(--warning);
+    }
+
+    .source-health-caret {
+        font-size: 10px;
+        transition: transform 0.2s;
+    }
+
+    .source-health-open .source-health-caret {
+        transform: rotate(180deg);
+    }
+
+    .source-health-strip > .source-health-label,
+    .source-health-strip:not(.source-health-open) > .source-health-chip,
+    .source-health-strip:not(.source-health-open) > .source-health-recheck {
+        display: none;
+    }
+}
 
 .source-health-recheck,
 .search-source-retry {
@@ -700,6 +742,41 @@ h1 {
     transform: translateY(-50%) scale(0.98);
 }
 
+/* A phone gets the magnifying glass instead of the word, so the box has room
+   to say "Search for a song..." rather than "Search for a sor". The words stay
+   in the button for screen readers; a search in flight spins. */
+@media (max-width: 520px) {
+    /* .search-box in front, or .btn's padding and size, later in the file, win */
+    .search-box .search-btn {
+        min-width: 0;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        font-size: 0;
+    }
+
+    .search-box .search-btn::before {
+        display: inline-block;
+        font: var(--fa-font-solid);
+        font-size: 17px;
+        content: "\f002";
+    }
+
+    .search-box .search-btn:disabled::before {
+        content: "\f110";
+        animation: spin 0.8s linear infinite;
+    }
+
+    /* Clear the 44px button and its 8px offset, with a gap */
+    .search-clear-btn {
+        right: 60px;
+    }
+
+    .search-input {
+        padding-right: 96px;
+    }
+}
+
 .source-selector {
     position: absolute;
     right: 90px;
@@ -810,16 +887,66 @@ h1 {
     display: none;
 }
 
-/* Seven tabs do not fit across a phone, and a hidden scrollbar meant Stats and
-   Settings sat off the edge with nothing to say they existed. Two rows, every
-   tab one tap away, and the tabs stretch so the rows look intentional. */
+/* Seven tabs do not fit across a phone. A scrolling row hid Stats and Settings
+   off the edge, and two rows of wrapped buttons looked like an accident. So a
+   phone gets a bar along the bottom, where thumbs live, with the five tabs
+   everyone has; Stats and Settings, admin-only anyway, are in the header menu. */
 @media (max-width: 768px) {
+    :root {
+        /* 48px of tab, 4px above and below it, and the 1px top border */
+        --bottom-bar-height: 57px;
+    }
+
     .tabs {
-        flex-wrap: wrap;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 90;
+        gap: 0;
+        margin: 0;
+        padding: var(--space-1) var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+        background: var(--bg-secondary);
+        border-top: 1px solid var(--border);
+        overflow: visible;
     }
 
     .tabs .tab {
-        flex: 1 1 auto;
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-1);
+        height: 48px;
+        padding: var(--space-1) 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: none;
+        font-size: 11px;
+    }
+
+    .tabs .tab.active {
+        background: none;
+        color: var(--accent);
+    }
+
+    .tabs .tab-icon {
+        display: block;
+        font-size: 18px;
+    }
+
+    .tabs .tab-label-extra,
+    .tabs .tab[data-tab="stats"],
+    .tabs .tab[data-tab="settings"] {
+        display: none;
+    }
+
+    /* Room at the end of every page for the bar (on body, which no other phone
+       rule pads; .container's padding is reset under 400px). The Settings save
+       bar is lifted onto it beside its own rules. */
+    body {
+        padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
     }
 }
 
@@ -3626,6 +3753,38 @@ h1 {
     gap: var(--space-3);
 }
 
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+/* It is a popover so a phone gets a proper menu for free. A popover's own
+   styles float it in the middle of the screen, and on a desktop it is just
+   the rest of the row. */
+.header-actions[popover] {
+    position: static;
+    inset: auto;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    overflow: visible;
+}
+
+/* The phone layout's own pieces (the menu button, the menu's extra rows and
+   labels, the bottom bar's icons, the Sources summary), unseen on a desktop. */
+.header-menu-btn,
+.header-menu-only,
+.header-menu-label,
+.tab-icon,
+.source-health-summary {
+    display: none;
+}
+
 .header-format-label {
     display: flex;
     align-items: center;
@@ -3787,40 +3946,133 @@ h1 {
     color: var(--text-secondary);
 }
 
-@media (max-width: 560px) {
-    .version-label,
-    .header-user-text {
-        display: none !important;
-    }
-
+/* Phones and small tablets: one row of logo, title, the conversion toggle (it
+   decides what every download becomes, so it stays in sight) and a menu
+   button. The player, theme, version, Sign out, and the Stats and Settings
+   tabs the bottom bar has no room for all live in that menu. Before this the
+   controls took a second row, right-aligned and unable to wrap, and on a phone
+   narrower than they were they ran off the left edge, "Convert" first. */
+@media (max-width: 768px) {
     header {
         gap: var(--space-2);
     }
 
-    .header-controls {
-        gap: var(--space-2);
+    h1 {
+        flex: 1 1 auto;
         min-width: 0;
-    }
-}
-
-/* 520px rather than the phone-ish 430px: signed in, the controls beside the
-   two-line title clip Sign out off the edge up to 498px, and only have a
-   sensible gutter again from about 515px */
-@media (max-width: 520px) {
-    header {
-        flex-wrap: wrap;
-    }
-
-    /* The header has wrapped, so there is room for the version again, and on a
-       phone that is the only place to find out which one you are running */
-    .version-label {
-        display: inline !important;
-        font-size: 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .header-controls {
-        flex-basis: 100%;
-        justify-content: flex-end;
+        flex-shrink: 0;
+        gap: var(--space-2);
+    }
+
+    /* "Opus" says it; "Convert to" is what a phone can spare */
+    .header-format-verb {
+        display: none;
+    }
+
+    .header-menu-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        anchor-name: --header-menu;
+    }
+
+    .header-actions:not(:popover-open) {
+        display: none;
+    }
+
+    .header-actions[popover]:popover-open {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-0-5);
+        position: fixed;
+        inset: auto;
+        top: 64px;
+        right: var(--space-4);
+        min-width: 210px;
+        padding: var(--space-1-5);
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        opacity: 1;
+        transform: none;
+        transition: opacity 0.15s, transform 0.15s;
+    }
+
+    @starting-style {
+        .header-actions[popover]:popover-open {
+            opacity: 0;
+            transform: translateY(-4px);
+        }
+    }
+
+    /* Hung off the menu button where the browser can, so it stays put however
+       tall the header turns out; the fixed top above is the fallback. */
+    @supports (anchor-name: --a) {
+        .header-actions[popover]:popover-open {
+            position-anchor: --header-menu;
+            top: anchor(bottom);
+            right: anchor(right);
+            margin-top: var(--space-1-5);
+        }
+    }
+
+    .header-actions:popover-open .theme-toggle-btn,
+    .header-actions:popover-open .logout-btn {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: var(--space-3);
+        width: 100%;
+        min-height: 44px;
+        padding: var(--space-2) var(--space-3);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: none;
+        color: var(--text-primary);
+        font-size: 15px;
+        font-weight: 500;
+        text-align: left;
+    }
+
+    .header-actions:popover-open .theme-toggle-btn:hover,
+    .header-actions:popover-open .logout-btn:hover {
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+    }
+
+    .header-actions:popover-open .theme-toggle-btn i,
+    .header-actions:popover-open .logout-btn i {
+        width: 18px;
+        text-align: center;
+        color: var(--text-secondary);
+    }
+
+    .header-actions:popover-open .header-menu-label {
+        display: inline;
+    }
+
+    .header-actions:popover-open .version-label,
+    .header-actions:popover-open .header-user-text {
+        padding: var(--space-1) var(--space-3);
+        font-size: 12px;
+    }
+
+    .header-actions:popover-open .version-label {
+        margin-top: var(--space-1);
+        padding-top: var(--space-2);
+        border-top: 1px solid var(--border);
+    }
+
+    .header-actions:popover-open .header-user-text::before {
+        content: "Signed in as ";
     }
 }
 
@@ -5252,6 +5504,13 @@ h1 {
     background: var(--bg-secondary);
     border-top: 1px solid var(--border);
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* On a phone the tabs bar owns the bottom edge; Save sits on top of it. */
+@media (max-width: 768px) {
+    .settings-floating-bar {
+        bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    }
 }
 
 .settings-floating-bar-inner {

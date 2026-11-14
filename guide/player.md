@@ -11,7 +11,8 @@ smart speaker, Navidrome, Jellyfin and friends are still the people to see.
 
 ## Opening it
 
-The **headphones** button in the header opens the player.
+The **headphones** button in the header (on a phone, **Player** in the menu at the
+top right) opens the player.
 
 - **On a computer** it opens in a window of its own, so the music carries on
   whatever you do in the main app. Press the button again and the window you

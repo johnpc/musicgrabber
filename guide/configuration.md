@@ -53,6 +53,10 @@ mode, plus anything set by environment variable.
 
 ## The Settings tab
 
+On a phone the tabs move to a bar along the bottom of the screen, and Settings and
+Stats, which it has no room for, are in the menu at the top right, along with the
+player, the theme, the version, and Sign out.
+
 The Settings tab is split into five pills, which stay at the top of the screen as
 you scroll, and your browser remembers which one you were last in. Every setting
 stays in the page whichever pill is showing, so **Save Settings** always saves the
