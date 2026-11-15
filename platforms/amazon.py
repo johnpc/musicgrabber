@@ -86,7 +86,12 @@ def fetch_amazon_playlist(url: str) -> dict:
     if not tracks:
         raise HTTPException(
             status_code=422,
-            detail="No tracks found in Amazon playlist. The page structure may have changed."
+            detail=(
+                "No tracks found in Amazon playlist. Amazon sometimes serves a page with "
+                "nothing on it for a few minutes, so try again shortly; if it keeps "
+                "happening, the page has changed. What it served: "
+                f"{data.get('saw') or 'not recorded'}"
+            ),
         )
 
     return {

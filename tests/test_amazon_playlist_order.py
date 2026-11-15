@@ -179,3 +179,38 @@ def test_featured_artist_suffix_leaves_ordinary_titles_alone():
 def test_featured_artist_suffix_ignores_a_dangling_plus():
     assert amazonpl._strip_featured_suffix("Something + ", "Someone") == "Something + "
     assert amazonpl._strip_featured_suffix(" + Someone", "Someone") == " + Someone"
+
+
+def test_an_empty_scrape_says_what_amazon_served():
+    class Page:
+        url = "https://music.amazon.co.uk/"
+
+        def title(self):
+            return "Amazon Music"
+
+        def evaluate(self, _js):
+            return "Sorry,\n  this playlist is no longer available"
+
+    saw = amazonpl._describe_page(Page(), ["200, 0 rows"])
+
+    assert "address https://music.amazon.co.uk/" in saw
+    assert 'title "Amazon Music"' in saw
+    assert "playlist data request: 200, 0 rows" in saw
+    assert "Sorry, this playlist is no longer available" in saw
+
+
+def test_describing_a_page_that_has_gone_away_does_not_raise():
+    class Page:
+        @property
+        def url(self):
+            raise RuntimeError("target closed")
+
+        def title(self):
+            raise RuntimeError("target closed")
+
+        def evaluate(self, _js):
+            raise RuntimeError("target closed")
+
+    saw = amazonpl._describe_page(Page(), [])
+
+    assert "address unknown" in saw and "playlist data request: never made" in saw

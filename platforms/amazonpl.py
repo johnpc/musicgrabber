@@ -328,6 +328,24 @@ def _accept_cookie_banner(page) -> None:
         time.sleep(1.5)
 
 
+def _describe_page(page, show_home_seen: list[str]) -> str:
+    """One line on what Amazon served, for a scrape that found no tracks."""
+    def attempt(read) -> str:
+        try:
+            return re.sub(r"\s+", " ", str(read() or "")).strip()
+        except Exception:
+            return ""
+
+    title = attempt(page.title)
+    text = attempt(lambda: page.evaluate("() => (document.body && document.body.innerText) || ''"))
+    return (
+        f"address {attempt(lambda: page.url) or 'unknown'}; "
+        f"title \"{title[:80]}\"; "
+        f"playlist data request: {', then '.join(show_home_seen) or 'never made'}; "
+        f"page text: \"{text[:160]}\""
+    )
+
+
 def main() -> None:
     if sync_playwright is None:
         print(
@@ -353,6 +371,12 @@ def main() -> None:
     # more than once; the payload with the most rows is the playlist rather
     # than some later navigation fragment.
     network_candidates: list[tuple[dict[int, str], list[str]]] = []
+    # What each showHome request came back with, and what the page turned out
+    # to be, for the day there are no tracks: "200, no rows", "503" and a
+    # robot check are three different problems that all used to read as
+    # "the page structure may have changed".
+    show_home_seen: list[str] = []
+    saw = ""
 
     try:
         with sync_playwright() as p:
@@ -381,6 +405,7 @@ def main() -> None:
                     response = route.fetch()
                 except Exception as exc:
                     print(f"Amazon JSON request capture failed: {exc}", file=sys.stderr)
+                    show_home_seen.append("request failed")
                     route.continue_()
                     return
 
@@ -391,8 +416,10 @@ def main() -> None:
                     _extract_from_payload(payload, rows, names)
                     if rows:
                         network_candidates.append((rows, names))
+                    show_home_seen.append(f"{response.status}, {len(rows)} rows")
                 except Exception as exc:
                     print(f"Amazon JSON response parse failed: {exc}", file=sys.stderr)
+                    show_home_seen.append(f"{response.status}, not JSON")
 
                 route.fulfill(response=response)
 
@@ -501,6 +528,9 @@ def main() -> None:
                         stale = 0
                         previous = new_total
 
+            if not network_rows and not dom_tracks:
+                saw = _describe_page(page, show_home_seen)
+
             browser.close()
 
         if network_rows:
@@ -518,6 +548,8 @@ def main() -> None:
                 track for track, _ in sorted(dom_tracks.items(), key=lambda item: item[1])
             ]
             print(f"Amazon extract: dom-fallback={len(dom_tracks)}", file=sys.stderr)
+        if saw:
+            print(f"Amazon served no tracks: {saw}", file=sys.stderr)
         print(
             json.dumps(
                 {
@@ -525,6 +557,7 @@ def main() -> None:
                     "tracks": tracks,
                     "playlist_name": playlist_name,
                     "count": len(tracks),
+                    "saw": saw,
                 }
             )
         )
