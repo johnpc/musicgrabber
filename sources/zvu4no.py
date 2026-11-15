@@ -3,7 +3,8 @@ MusicGrabber - zvu4no Source
 
 Russian MP3 portal with server-rendered search pages and direct MP3 links.
 No auth required. Search results include artist, title, duration, optional
-thumbnail, and a data.zvu4it.org download URL.
+thumbnail, and a direct MP3 link on a subdomain of the site (h1.zvu4it.org in
+November 2026, data.zvu4it.org before that).
 """
 
 import hashlib
@@ -27,18 +28,25 @@ _HEADERS = {
     "Referer": _BASE_URL + "/",
 }
 
-_RE_BLOCK = re.compile(r'<div class="f-table">.*?(?=<div class="f-table">|<div id="queries"|</div>\s*</div>\s*<div id="amp-player")', re.DOTALL)
+# Each result opens with this div. Splitting on it, rather than matching up to
+# whatever follows the last result, means a new footer cannot quietly eat the
+# final track: the old pattern waited for one that had been replaced by a
+# paginator, and every search came back one result short.
+_BLOCK_START = '<div class="f-table">'
 _RE_ARTIST = re.compile(r'<div class="artist-name">\s*<a [^>]*>(.*?)</a>\s*</div>', re.DOTALL)
 _RE_TITLE = re.compile(r'<div class="track-name">(.*?)</div>', re.DOTALL)
 _RE_DUR = re.compile(r'<div class="time-text">(.*?)</div>', re.DOTALL)
-# Domain-agnostic: the site rebranded from zvu4no.org to zvu4it.org under our
-# feet, so match whichever CDN host serves the links rather than duplicating
-# the current hostname here.
-_RE_HREF = re.compile(r'<a class="mp3" href="(//data\.[a-z0-9.-]+/download-track/[^"]+\.mp3)"', re.DOTALL)
+# Host- and path-agnostic: the site rebranded from zvu4no.org to zvu4it.org,
+# then moved its links from //data.<host>/download-track/<file>.mp3 to
+# //h1.<host>/mp3-download/<token>/<hash>/<file>.mp3, each time under our feet.
+# Take any MP3 link the download button points at, then keep only those on
+# the site's own hosts (`is_zvu4no_url`), since automatic picks fetch a result
+# without passing the browser's source_url check.
+_RE_HREF = re.compile(r'<a class="mp3" href="(//[a-z0-9.-]+/[^"]+\.mp3)"', re.DOTALL)
 _RE_IMG = re.compile(r'<img src="(//img\.[a-z0-9.-]+/[^"]+)"', re.DOTALL)
 
 
-# The site rebranded from zvu4no.org and serves audio off data.<host>.
+# The site rebranded from zvu4no.org and serves audio off its own subdomains.
 is_zvu4no_url = hosts("zvu4it.org")
 
 
@@ -51,7 +59,7 @@ def search_zvu4no(query: str, limit: int) -> list[dict]:
 
         results = []
         seen_urls = set()
-        for block in _RE_BLOCK.findall(resp.text):
+        for block in resp.text.split(_BLOCK_START)[1:]:
             artist_m = _RE_ARTIST.search(block)
             title_m = _RE_TITLE.search(block)
             dur_m = _RE_DUR.search(block)
@@ -63,7 +71,7 @@ def search_zvu4no(query: str, limit: int) -> list[dict]:
             title = html_text(title_m.group(1))
             dur = html_text(dur_m.group(1)) if dur_m else ""
             href = "https:" + html.unescape(href_m.group(1))
-            if href in seen_urls:
+            if href in seen_urls or not is_zvu4no_url(href):
                 continue
             seen_urls.add(href)
 
