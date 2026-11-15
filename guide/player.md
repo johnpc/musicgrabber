@@ -1,8 +1,8 @@
 # Player
 
-MusicGrabber can play what it grabbed. Choose **Winamp**, powered by
-[Webamp](https://github.com/captbaritone/webamp), or **Native**, the spacious
-MusicGrabber player with a graphic equaliser, a queue, and audio-driven visuals.
+MusicGrabber can play what it grabbed. **Native**, the spacious MusicGrabber
+player with a graphic equaliser, a queue, and audio-driven visuals, is the default;
+**Winamp**, powered by [Webamp](https://github.com/captbaritone/webamp), is a toggle away.
 Both browse the same library and play the same original files.
 
 It is a player, not a streaming server: it lives in the browser, knows only your
@@ -12,9 +12,9 @@ smart speaker, Navidrome, Jellyfin and friends are still the people to see.
 ## Opening it
 
 The **headphones** button in the header (on a phone, **Player** in the menu at the
-top right) opens the player selected in
-**Settings, System, Player**. Choose **Winamp** or **Native**, then press
-**Save Settings**. Winamp remains the default. The choice belongs to your account
+top right) opens Native. To have it open Winamp instead, turn on **Classic Winamp
+Player** in **Settings, System, Player** and press **Save Settings**; turn it off
+to go back. The choice belongs to your account
 (or the shared settings in single-user mode); `PLAYER_TYPE` can lock it for everyone.
 
 - **On a computer** it opens in a window of its own, so the music carries on

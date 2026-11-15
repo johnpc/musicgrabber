@@ -1756,15 +1756,17 @@
             <div class="mode-panel mode-hidden" data-mode="system">
             <div class="settings-section">
                 <h3 class="settings-section-title">Player</h3>
-                <div class="settings-form">
-                    <div class="settings-row">
-                        <label for="settingPlayerType">Music player</label>
-                        <select id="settingPlayerType">
-                            <option value="winamp">Winamp</option>
-                            <option value="native">Native</option>
-                        </select>
-                        <span class="settings-hint">The headphones button opens your chosen player. Native is the spacious MusicGrabber player with an equaliser and Milkdrop. Save, then press the headphones button to switch; switching stops the old player.</span>
-                    </div>
+                <div class="settings-grid">
+                    <label class="settings-label settings-label-wrap">
+                        <span>Classic Winamp Player</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingPlayerWinamp">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <!-- The stored value; the toggle above is its face. -->
+                        <input type="hidden" id="settingPlayerType">
+                        <span class="settings-hint settings-hint-full">Off: the headphones button opens the native MusicGrabber player, with a ten-band equaliser, gapless playback, and Milkdrop. On: Winamp 2, rebuilt for the browser, for anyone who misses skins. Save, then press the headphones button to switch; switching stops the old player.</span>
+                    </label>
                 </div>
             </div>
             <div class="settings-section admin-only">

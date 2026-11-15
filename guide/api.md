@@ -274,7 +274,7 @@ What the [player](player.md) asks for. Paths are relative to the caller's music 
 Both `/player` (Winamp) and `/player2` (Native) use these endpoints. The authenticated
 `GET /api/config` response includes the caller's `player_type`; `GET /api/settings`
 and `PUT /api/settings` expose and save that per-user choice (`winamp` or `native`,
-default `winamp`). An invalid value is rejected with 422. `PLAYER_TYPE` takes
+default `native`). An invalid value is rejected with 422. `PLAYER_TYPE` takes
 precedence and locks the field. An unauthenticated config response on a protected
 installation does not expose this preference.
 

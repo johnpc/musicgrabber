@@ -605,7 +605,7 @@
         // hears about it over the channel.
         function openPlayer(playlistPath = '') {
             const query = playlistPath ? `?playlist=${encodeURIComponent(playlistPath)}` : '';
-            const native = serverConfig?.player_type === 'native';
+            const native = serverConfig?.player_type !== 'winamp';
             const path = withRootPath(native ? '/player2' : '/player');
             const phone = window.matchMedia('(max-width: 720px), (pointer: coarse)').matches;
             const features = phone ? '' : native ? 'popup,width=1280,height=820' : 'popup,width=1100,height=600';

@@ -856,11 +856,11 @@ def test_config_uses_the_authenticated_accounts_player_preference(fresh_db, monk
 
     monkeypatch.delenv("PLAYER_TYPE", raising=False)
     _two_users(fresh_db)
-    set_user_setting("aaaa1111", "player_type", "native")
+    set_user_setting("aaaa1111", "player_type", "winamp")
     alice = create_session("aaaa1111")
     bob = create_session("bbbb2222")
-    assert basic.get_config(_config_request({"Authorization": f"Bearer {alice}"}))["player_type"] == "native"
-    assert basic.get_config(_config_request({"Authorization": f"Bearer {bob}"}))["player_type"] == "winamp"
+    assert basic.get_config(_config_request({"Authorization": f"Bearer {alice}"}))["player_type"] == "winamp"
+    assert basic.get_config(_config_request({"Authorization": f"Bearer {bob}"}))["player_type"] == "native"
 
 
 def test_config_with_an_api_key_set_hides_paths_until_the_key_is_shown(fresh_db):

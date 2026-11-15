@@ -64,7 +64,7 @@ def test_player_choice_is_validated_and_winamp_stays_the_default():
     from core.models import SettingsUpdate
     from pydantic import ValidationError
 
-    assert SETTINGS_SCHEMA["player_type"]["default"] == "winamp"
+    assert SETTINGS_SCHEMA["player_type"]["default"] == "native"
     for value in ("winamp", "native"):
         assert SettingsUpdate(player_type=value).player_type == value
     with pytest.raises(ValidationError):

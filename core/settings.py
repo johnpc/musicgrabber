@@ -185,7 +185,7 @@ USER_EMPTY_MEANS_OFF = {"playlists_subdir", "auto_import_dir"}
 # Define all configurable settings with their types and defaults
 SETTINGS_SCHEMA = {
     # General
-    "player_type": {"type": "str", "default": "winamp", "env": "PLAYER_TYPE"},
+    "player_type": {"type": "str", "default": "native", "env": "PLAYER_TYPE"},
     "music_dir": {"type": "str", "default": "/music", "env": "MUSIC_DIR"},
     "enable_musicbrainz": {"type": "bool", "default": True, "env": "ENABLE_MUSICBRAINZ"},
     "enable_deezer_metadata": {"type": "bool", "default": True, "env": "ENABLE_DEEZER_METADATA"},

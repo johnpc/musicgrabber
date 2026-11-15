@@ -34,7 +34,7 @@ use the global values. Each standard user can have their own:
   playlist compilation tagging
 - **Audio:** output format and bitrates, convert lossless only, loudness
   normalisation, and ReplayGain
-- **Player:** Winamp or Native for the headphones button
+- **Player:** Native or Classic Winamp for the headphones button
 - **Media servers:** Navidrome, Jellyfin, Plex and Lidarr connections, and the
   Navidrome duplicate check
 - **Notifications:** triggers, Apprise, Telegram, webhook and SMTP
@@ -94,7 +94,7 @@ lot.
 - Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings; see [Notifications](notifications.md)
 
 **System**
-- **Player**: choose Winamp (the default) or Native for the headphones button. Save, then open the player to switch. This is a per-user choice; [Player](player.md) covers both interfaces
+- **Player**: the headphones button opens Native unless **Classic Winamp Player** is on. Save, then open the player to switch. This is a per-user choice; [Player](player.md) covers both interfaces
 - **Updates** (admin only): whether to check GitLab for new releases
 - **User Management** (admin only): create and manage user accounts, reset passwords
 - **Security**: API key for authentication, and changing your own password
@@ -145,7 +145,7 @@ enjoy finding out why they were set that way.
 | `DB_PATH` | `/data/music_grabber.db` | SQLite database path |
 | `ROOT_PATH` | *(empty)* | URL prefix when serving behind a reverse proxy subpath, e.g. `/musicgrabber`. Your proxy should strip this prefix before forwarding to MusicGrabber |
 | `UPDATE_CHECK_ENABLED` | `true` | Check GitLab's public release tags and show a banner when a newer release is out. Successful answers are cached for 12 hours; failures for one hour. `false` means MusicGrabber never asks |
-| `PLAYER_TYPE` | `winamp` | Player opened by the headphones button: `winamp` (`/player`) or `native` (`/player2`). Locks Settings, System, Player when set; otherwise each account can choose |
+| `PLAYER_TYPE` | `native` | Player opened by the headphones button: `native` (`/player2`) or `winamp` (`/player`). Locks Settings, System, Player when set; otherwise each account can choose |
 
 ### Audio and conversion
 

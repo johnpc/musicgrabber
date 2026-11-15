@@ -279,6 +279,7 @@
 
                 // Sync notify_on checkboxes from the hidden field value
                 _syncNotifyOnCheckboxes();
+                _syncPlayerToggle();
 
                 // Populate singles subfolder dropdown from actual directories
                 await _populateSubdirDropdown(settings['singles_subdir'] || 'Singles');
@@ -894,6 +895,22 @@
             document.getElementById('settingNotifyOn').value = parts.join(',');
         }
 
+        // player_type is 'native' or 'winamp'; the toggle is on for Winamp.
+        // It follows the hidden field's env lock too.
+        function _syncPlayerToggle() {
+            const stored = document.getElementById('settingPlayerType');
+            const toggle = document.getElementById('settingPlayerWinamp');
+            if (!stored || !toggle) return;
+            toggle.checked = stored.value === 'winamp';
+            toggle.disabled = stored.disabled;
+        }
+
+        function _syncPlayerTypeHidden() {
+            const stored = document.getElementById('settingPlayerType');
+            const toggle = document.getElementById('settingPlayerWinamp');
+            if (stored && toggle) stored.value = toggle.checked ? 'winamp' : 'native';
+        }
+
         async function saveSettings() {
             const saveBtn = document.getElementById('saveSettingsBtn');
             const resultDiv = document.getElementById('settingsSaveResult');
@@ -903,8 +920,9 @@
             resultDiv.textContent = '';
             resultDiv.classList.remove('error');
 
-            // Build the hidden notify_on value from checkboxes before reading it
+            // Build the hidden notify_on and player values from their toggles before reading them
             _syncNotifyOnHidden();
+            _syncPlayerTypeHidden();
 
             try {
                 const updates = {};
@@ -1347,6 +1365,7 @@
         function hasUnsavedSettings() {
             if (!settingsLoaded) return false;
             _syncNotifyOnHidden();
+            _syncPlayerTypeHidden();
             return Object.entries(settingsFieldMap).some(([key, elementId]) => {
                 if (envOverrides.includes(key) || key.endsWith('_subdir')) return false;
                 const element = document.getElementById(elementId);
