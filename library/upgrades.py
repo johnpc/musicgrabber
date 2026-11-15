@@ -4,7 +4,8 @@ Lidarr-style "hold out for a better copy" feature. This module owns the cheap,
 network-free half: walk the library, work out each file's quality tier, and flag
 the ones sitting below the quality the user already downloads at. The actual
 searching and file-swapping (Phase 2) lives elsewhere; the scan never touches a
-file or hits the network.
+file or hits the network. It runs as one step of the library health scan
+(`library/health.py`), which owns the schedule and the Scan Library button.
 
 Ground rules (see docs/upgrades-design.md):
 - The filesystem is the source of truth, and the scan still self-corrects; it no
@@ -31,11 +32,8 @@ from pathlib import Path
 from library import library_index
 import sources
 from library.audio_probe import _digits_to_int, probe_file
-from library.library_mount import library_problem
 from core.constants import (
-    LIBRARY_MOUNT_RECHECK_SECONDS,
     MUSIC_DIR,
-    UPGRADE_SCAN_INTERVAL_HOURS,
     UPGRADE_SCAN_WRITE_BATCH,
     UPGRADE_SEARCH_TTL_SECONDS,
     UPGRADE_MATCH_FLOOR,
@@ -56,15 +54,11 @@ __all__ = [
 from core.db import db_conn
 from core.settings import (
     get_setting_bool,
-    get_setting_int,
     get_setting,
     get_singles_dir,
     get_playlists_dir,
 )
-from core.utils import (
-    spawn_daemon_thread,
-    iter_library_audio_files,
-)
+from core.utils import iter_library_audio_files
 
 _LOSSLESS_CODECS = {"flac", "aiff", "alac", "wav", "wave", "pcm", "ape", "wavpack", "tak"}
 _LOSSLESS_CODECS.update(f"pcm_s{depth}{endian}" for depth in (16, 24, 32) for endian in ("le", "be"))
@@ -1434,81 +1428,3 @@ def delete_orphaned_quarantine_file(filename: str) -> dict:
     except OSError as e:
         return {"status": "error", "reason": f"Could not delete file: {e}"}
     return {"status": "deleted"}
-
-
-def _eligible_user_ids() -> list[str | None]:
-    """Non-peon users to scan, plus the global/single-user pass (None)."""
-    try:
-        with db_conn() as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                "SELECT id FROM users WHERE role != 'peon'"
-            ).fetchall()
-        ids = [r["id"] for r in rows]
-    except Exception:
-        ids = []
-    # None covers single-user mode (no per-user dirs) and the global settings fallback.
-    return ids if ids else [None]
-
-
-_scheduler_running = False
-_scheduler_lock = threading.Lock()
-
-
-def run_scan_all() -> dict:
-    """Scan every eligible user once. Safe to call from a route or the scheduler."""
-    totals = {"users": 0, "scanned": 0, "eligible": 0, "below_target": 0,
-              "skipped_unchanged": 0, "from_index": 0}
-    for uid in _eligible_user_ids():
-        try:
-            summary = scan_user_library(uid)
-        except Exception as e:
-            print(f"Upgrade scan error for user {uid}: {e}")
-            continue
-        totals["users"] += 1
-        totals["scanned"] += summary["scanned"]
-        totals["eligible"] += summary["eligible"]
-        totals["below_target"] += summary["below_target"]
-        totals["skipped_unchanged"] += summary.get("skipped_unchanged", 0)
-        totals["from_index"] += summary.get("from_index", 0)
-    return totals
-
-
-def upgrade_scan_scheduler():
-    """Background loop: periodically rescan eligible libraries. Cheap, no network."""
-    print(f"Upgrade scan scheduler started (every {UPGRADE_SCAN_INTERVAL_HOURS}h)")
-    time.sleep(45)  # let the heavier watched schedulers settle first
-    while _scheduler_running:
-        # Nothing is below target in a library that is not there; scan it once it is.
-        if library_problem():
-            time.sleep(LIBRARY_MOUNT_RECHECK_SECONDS)
-            continue
-        try:
-            interval = get_setting_int("upgrade_scan_interval_hours", UPGRADE_SCAN_INTERVAL_HOURS)
-            if interval <= 0:
-                interval = UPGRADE_SCAN_INTERVAL_HOURS
-            totals = run_scan_all()
-            if totals["users"]:
-                print(f"Upgrade scan: {totals['below_target']} below-target across "
-                      f"{totals['eligible']} eligible files ({totals['users']} user(s)), "
-                      f"{totals['skipped_unchanged']} unchanged and left on disk, "
-                      f"{totals['from_index']} answered by the index")
-        except Exception as e:
-            print(f"Upgrade scan scheduler error: {e}")
-            interval = UPGRADE_SCAN_INTERVAL_HOURS
-
-        sleep_seconds = max(3600, interval * 3600)
-        elapsed = 0
-        while elapsed < sleep_seconds and _scheduler_running:
-            time.sleep(60)
-            elapsed += 60
-
-
-def start_upgrade_scheduler():
-    """Start the background scan scheduler if not already running."""
-    global _scheduler_running
-    with _scheduler_lock:
-        if _scheduler_running:
-            return
-        _scheduler_running = True
-    spawn_daemon_thread(upgrade_scan_scheduler)

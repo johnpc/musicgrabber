@@ -228,7 +228,6 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 | `POST` | `/api/upgrades/candidates/{id}/dismiss` | Dismiss one upgrade candidate |
 | `POST` | `/api/upgrades/candidates/{id}/upgrade` | Download, verify and swap one proposed replacement synchronously; original goes to quarantine |
 | `POST` | `/api/upgrades/upgrade-all` | Start a background run of eligible upgrade proposals |
-| `POST` | `/api/upgrades/rescan` | Run a fresh library quality scan (admin only; returns scan totals) |
 | `GET` | `/api/upgrades/upgrade-all/status` | Progress of the current user's background Upgrade All run |
 | `GET` | `/api/upgrades/quarantine` | List replaced originals; admins also see untracked quarantine files |
 | `POST` | `/api/upgrades/quarantine/{entry_id}/restore` | Restore an original and quarantine its replacement |
@@ -243,10 +242,10 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/audio-audit` | Get the current complete snapshot, summary/filter options, and any running scan's progress |
-| `POST` | `/api/audio-audit/scans` | Start a full configured-library read-only audit |
+| `GET` | `/api/audio-audit` | Get the current complete report, summary/filter options, what the last scan did about empty files (`current.empty_note`), and any running scan's progress |
+| `POST` | `/api/audio-audit/scans` | Start a library health scan for your library in the background: index refresh, upgrade candidates, empty files, and a fresh report. Returns `started` or `already_running` |
 | `GET` | `/api/audio-audit/files` | List evidence rows (`?page=1&per_page=25` plus optional filters) |
-| `GET` | `/api/audio-audit/export` | Download the filtered dry-run report (`?format=csv|json`) |
+| `GET` | `/api/audio-audit/export` | Download the filtered report (`?format=csv|json`) |
 
 ## Album Downloads
 

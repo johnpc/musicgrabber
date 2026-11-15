@@ -428,9 +428,20 @@ SLSKD_REQUIRE_FREE_SLOT = os.getenv("SLSKD_REQUIRE_FREE_SLOT", "true").lower() =
 SLSKD_MAX_RETRIES = int(os.getenv("SLSKD_MAX_RETRIES", "5"))
 WATCHED_PLAYLIST_CHECK_HOURS = int(os.getenv("WATCHED_PLAYLIST_CHECK_HOURS", "24"))
 WATCHED_HISTORY_RECHECK_HOURS = int(os.getenv("WATCHED_HISTORY_RECHECK_HOURS", "24"))
-# How often the track-upgrades scan walks the library (hours). Cheap and network-free,
-# so daily is plenty; this is not time-sensitive.
+# How often the library health scan runs (hours): index refresh, upgrade
+# candidates, the provenance report, and empty files. Cheap and network-free, so
+# daily is plenty. The name predates the health scan, and renaming an env var
+# breaks compose files quietly, so it stays.
 UPGRADE_SCAN_INTERVAL_HOURS = int(os.getenv("UPGRADE_SCAN_INTERVAL_HOURS", "24"))
+# The health scan moves empty (0 byte) audio files to Trash on its own, but only
+# a few at a time. A mount having a funny turn can report every size as 0, and
+# the cure for that is not binning the library. More than EMPTY_FILE_LIMIT empty
+# files, or EMPTY_FILE_MAX_SHARE of the library or more, and it moves nothing and
+# says so. A file must also have sat untouched for EMPTY_FILE_MIN_AGE_HOURS, so
+# a download still being written is left to finish.
+EMPTY_FILE_LIMIT = 10
+EMPTY_FILE_MAX_SHARE = 0.01
+EMPTY_FILE_MIN_AGE_HOURS = 24
 # How many row writes the upgrade scan batches into one transaction. SQLite in
 # WAL mode fsyncs on every commit, and committing once per file means one fsync
 # per file; on a twenty thousand track library that is twenty thousand of them

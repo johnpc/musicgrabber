@@ -17,7 +17,6 @@ from core.db import db_conn
 from core.models import M3uSaveRequest, M3uCreateRequest
 from core.settings import get_setting, get_playlists_dir
 from library import library_mount, playlist_files
-from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_playlists
 from routes.common import _forbid_peons, _user_scope, _require_admin
 
@@ -30,7 +29,6 @@ router = APIRouter()
 # =============================================================================
 
 @router.get("/api/music-dirs")
-@prioritise_over_audio_audit
 def list_music_dirs(path: str = "", recursive: bool = False, max_depth: int | None = None):
     """List subdirectories of MUSIC_DIR (or a subpath) for the subfolder picker.
 
@@ -103,7 +101,6 @@ def list_music_dirs(path: str = "", recursive: bool = False, max_depth: int | No
 # =============================================================================
 
 @router.get("/api/playlists")
-@prioritise_over_audio_audit
 def list_playlists(http_request: Request):
     """List available playlists for the playlist routing selector.
 

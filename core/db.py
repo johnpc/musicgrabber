@@ -741,6 +741,8 @@ def init_db():
             UNIQUE(run_id, path)
         )
         """)
+        # What the health scan did about empty files on this run, in a sentence.
+        _add_columns(conn, "audio_audit_runs", "empty_note TEXT")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_audio_audit_current "
             "ON audio_audit_runs(user_id, is_current, status)"

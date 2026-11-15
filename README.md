@@ -71,7 +71,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Keep the source format, or convert** to FLAC, AIFF, ALAC, AAC, Opus or MP3
 - **Nothing half-made** ever reaches the library, and nothing is deleted outright: it goes to the Trash, one click from restored
 - **Duplicate checks** against your files, Navidrome and Lidarr before anything downloads
-- **Track upgrades** find better copies of what you have, and a read-only **provenance audit** tells you which "lossless" files really are
+- **Track upgrades** find better copies of what you have, and a daily **library health scan** tells you which "lossless" files really are, and bins the empty ones
 - **ReplayGain**, loudness normalisation, and synced lyrics, all optional
 - **A player built in:** choose Winamp or the spacious native player, with gapless playback in Native, an equaliser, and Milkdrop, in a window of its own or a tab on a phone
 

@@ -47,8 +47,8 @@ Every full-library scan shares one walker, and that walker now reads directory
 entries directly rather than asking the filesystem the same questions repeatedly. A
 pass over 1,675 files went from 16,475 metadata operations to 2,547, which is 9.84
 per file down to 1.52. The scans that benefit are the persistent index, Track
-Upgrades, the Stats storage totals, the admin library rebuild and the provenance
-audit. Nothing about what they find changes; symlinked files and directories are
+Upgrades, the Stats storage totals and the admin library rebuild. (The provenance
+report no longer walks at all; it reads the index.) Nothing about what they find changes; symlinked files and directories are
 still skipped and NAS bins are still excluded, so nothing a scan returns can have
 left the music root.
 
@@ -137,7 +137,10 @@ forgiving.
 
 Stats storage figures, duplicate tag checks, the Track Upgrades scan and the admin
 library rebuild all read from the index, retaining their existing scans as the
-fallback for when it cannot answer.
+fallback for when it cannot answer. The library health scan's Audit report has no
+fallback: it is built from the index alone, so it waits for the first build to finish.
+On a real library over SMB that took a report from eighteen minutes to eleven seconds,
+most of which is the index checking it is still up to date.
 
 The Track Upgrades scan is the largest beneficiary. Most of a real library was never
 downloaded by MusicGrabber and can never become an upgrade candidate, yet every pass

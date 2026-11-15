@@ -1,7 +1,8 @@
 """
 MusicGrabber - Audio audit routes
 
-The read-only provenance audit over the whole library, and its CSV/JSON export.
+The provenance report over the whole library, its CSV/JSON export, and the
+button that starts a library health scan (which is what builds the report).
 """
 
 import csv
@@ -11,9 +12,8 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from library.audio_provenance import (
-    get_audit_export, get_audit_files, get_audit_status, start_audit_scan,
-)
+from library.audio_provenance import get_audit_export, get_audit_files, get_audit_status
+from library.health import start_health_scan
 from routes.common import _forbid_peons
 
 
@@ -45,16 +45,17 @@ def _audio_audit_filters(
 
 @router.get("/api/audio-audit")
 def audio_audit_status(http_request: Request):
-    """Current trusted snapshot plus any in-progress read-only scan."""
+    """The current report, plus any health scan in progress."""
     _forbid_peons(http_request)
     return get_audit_status(http_request.state.user_id)
 
 
 @router.post("/api/audio-audit/scans")
 def start_audio_audit(http_request: Request):
-    """Start a full-library provenance scan without changing any audio files."""
+    """Start a library health scan: index refresh, upgrade candidates, empty
+    files, and a fresh report. Progress shows up in GET /api/audio-audit."""
     _forbid_peons(http_request)
-    return start_audit_scan(http_request.state.user_id)
+    return start_health_scan(http_request.state.user_id)
 
 
 @router.get("/api/audio-audit/files")
@@ -98,7 +99,7 @@ def export_audio_audit(
     effective_quality: str = "",
     lossless_only: str = "",
 ):
-    """Download the filtered snapshot as an explicitly dry-run CSV or JSON report."""
+    """Download the filtered report as CSV or JSON."""
     _forbid_peons(http_request)
     export_format = format.strip().lower()
     if export_format not in ("csv", "json"):
@@ -144,8 +145,6 @@ def export_audio_audit(
         "container",
         "codec",
         "bitrate_kbps",
-        "sample_rate_hz",
-        "bits_per_sample",
         "source",
         "source_quality",
         "source_codec",
@@ -172,8 +171,6 @@ def export_audio_audit(
             "container": item.get("container"),
             "codec": item.get("codec"),
             "bitrate_kbps": item.get("bitrate_kbps"),
-            "sample_rate_hz": item.get("sample_rate_hz"),
-            "bits_per_sample": item.get("bits_per_sample"),
             "source": item.get("source"),
             "source_quality": item.get("source_quality"),
             "source_codec": item.get("source_codec"),

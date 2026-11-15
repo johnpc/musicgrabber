@@ -965,32 +965,3 @@ def test_mismatch_restore_answers_409_when_the_original_is_occupied(monkeypatch,
 
     assert exc.value.status_code == 409
     assert binned.read_bytes() == b"older" and occupied.read_bytes() == b"newer"
-
-
-def test_audit_walker_keeps_recycler_the_album_and_drops_recycler_the_bin(tmp_path):
-    from library import audio_provenance
-
-    root = tmp_path / "music"
-    (root / "Albums" / "ZZ Top" / "Recycler").mkdir(parents=True)
-    (root / "Albums" / "ZZ Top" / "Recycler" / "Concrete and Steel.flac").write_bytes(b"x")
-    (root / "Recycler").mkdir()
-    (root / "Recycler" / "Binned.flac").write_bytes(b"x")
-
-    files, _excluded = audio_provenance._gather_files(root, set())
-
-    assert [p.name for p in files] == ["Concrete and Steel.flac"]
-
-
-def test_audit_walker_skips_our_own_folders_inside_the_library(tmp_path):
-    from library import audio_provenance
-
-    root = tmp_path / "music"
-    (root / "Albums" / "Burial").mkdir(parents=True)
-    (root / "Albums" / "Burial" / "Rival Dealer.flac").write_bytes(b"x")
-    (root / "slskd-staging" / "half-done").mkdir(parents=True)
-    (root / "slskd-staging" / "half-done" / "Partial.flac").write_bytes(b"x")
-
-    files, excluded = audio_provenance._gather_files(root, {root / "slskd-staging"})
-
-    assert [p.name for p in files] == ["Rival Dealer.flac"]
-    assert excluded == 1

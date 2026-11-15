@@ -33,7 +33,6 @@ from ingest.watched_playlists import (
     detect_playlist_platform, fetch_playlist_tracks, refresh_watched_playlist,
     fetch_listenbrainz_createdfor, wake_scheduler,
 )
-from library.audio_provenance import prioritise_over_audio_audit
 import platforms
 from routes.common import (
     bin_library_file, _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
@@ -301,7 +300,6 @@ def _scoped_playlist_dicts(http_request: Request) -> list[dict]:
 
 
 @router.get("/api/watched-playlists/orphans")
-@prioritise_over_audio_audit
 def list_playlist_orphans(http_request: Request):
     """Audio files sitting in playlist folders that no watched playlist claims.
 

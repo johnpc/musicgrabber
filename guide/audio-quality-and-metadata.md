@@ -136,14 +136,52 @@ If both `NORMALISE_LOSSY_AUDIO` and `ENABLE_REPLAYGAIN` are on, normalisation ru
 first and ReplayGain measures the result, so the tags describe the file as it
 actually sits on disk.
 
+## Library health scan
+
+One scan looks after the library as a whole. For each account (peons excepted) it:
+
+1. Brings the [library index](library-index.md) up to date. When nothing has changed
+   that is a quick look at every file's size and date, not a read of it.
+2. Re-ranks [Track upgrades](#track-upgrades) candidates, if Track Upgrades is on.
+3. Moves empty (0 byte) audio files to Trash, within strict limits (below).
+4. Rebuilds the [Audio Provenance Audit](#audio-provenance-audit) report from the
+   index, opening nothing the index has already read.
+
+It runs by itself once every `UPGRADE_SCAN_INTERVAL_HOURS` (default 24, also under
+Settings as Library Scan Interval) for any account whose last scan is older than
+that, so restarting the container does not set it off again. **Scan Library**, on
+both **Watched → Upgrades** and **Watched → Audit**, runs one now for your library.
+On a 21,100 track library over SMB it takes about eleven seconds; the very first scan
+waits for the index's first build, which reads every file once.
+
+### Empty files
+
+An empty audio file is never music, just a download or copy that died before its
+first byte. The scan moves them to Trash, where **Queue → Trash** can restore them,
+but only when it is safe to assume that is what they are:
+
+- **At most 10 at once, and under 1% of the library.** A mount having a bad day can
+  report every file as 0 bytes. Find more than that and the scan moves none of them,
+  and says so in the Audit's status line.
+- **Untouched for 24 hours.** A file still being written is left to finish.
+- **Still empty when checked.** Each one is looked at on disk again just before it moves.
+
+A scan that finds the library far smaller than it was last time (half of it gone,
+say) changes nothing at all and fails with a note to check the mount, leaving the
+previous report in place. Our own folders inside the library, such as a Soulseek
+staging folder, are not part of it, so nothing in them is ever counted or moved.
+Each empty file appears in the Audit under **Empty file**, with what the scan did
+about it.
+
 ## Track upgrades
 
-Opt-in (`ENABLE_TRACK_UPGRADES`). The library scanner flags files below your quality
-tier on the configured interval (`UPGRADE_SCAN_INTERVAL_HOURS`, default 24), follows
-tagged files moved inside the library, and revalidates the original immediately
-before any safe, recoverable replacement. Only files MusicGrabber downloaded (the
-ones carrying its `SOURCE` tags) in Singles and playlist folders are considered;
-albums are deliberately out of scope.
+Opt-in (`ENABLE_TRACK_UPGRADES`). The [library health scan](#library-health-scan)
+flags files below your quality tier, follows tagged files moved inside the library,
+and the original is revalidated immediately before any safe, recoverable
+replacement. Only files MusicGrabber downloaded (the ones carrying its `SOURCE`
+tags) in Singles and playlist folders are considered; albums are deliberately out
+of scope. With Track Upgrades off the scan skips this step, since ranking reads each
+new download in full once to fingerprint it.
 
 Files whose size and modification time are unchanged since the last pass are
 re-ranked from cached data rather than re-opened and re-hashed, so a settled library
@@ -160,33 +198,32 @@ upgrades. How the scan keeps its cost down is covered in
 
 ## Audio Provenance Audit
 
-A separate, read-only scan of the complete configured music directory, Albums and
-historical files included. It distinguishes the stored format from recorded
-acquisition history, explains every classification, leaves uncertain
-lossless-looking files unknown, and exports filtered CSV/JSON dry-run reports.
-Peons cannot use it.
+A report on the complete configured music directory, Albums and historical files
+included, rebuilt by every [library health scan](#library-health-scan). It
+distinguishes the stored format from recorded acquisition history, explains every
+classification, leaves uncertain lossless-looking files unknown, and exports
+filtered CSV/JSON reports. Peons cannot use it.
 
-Open **Watched → Audit** and choose **Run Audit**. The scan walks every supported
-audio file beneath the configured music directory, including Singles, Playlists,
-Albums, and older files MusicGrabber did not download. Symlinks and known trash,
-upgrade-quarantine, and acquisition-staging directories are excluded, as are
-NAS-generated bins (`@Recycle`, `#recycle`, `.Trash-1000`, `$RECYCLE.BIN`) and
-metadata folders (`@eaDir`, `System Volume Information`, `lost+found`, the macOS
-Spotlight caches). The same exclusion list is shared by the track-upgrades scan and
-the Stats storage figure, so none of them count files you deleted weeks ago that the
-NAS has quietly held on to. Album folders genuinely named *Trash* are unaffected;
-only the hidden bin names above are skipped. The undotted NAS names (`@Recycle`,
+Open **Watched → Audit**; press **Scan Library** for a fresh one. The report covers
+every file the library index holds beneath the configured music directory, including
+Singles, Playlists, Albums, and older files MusicGrabber did not download: FLAC,
+Opus, M4A, WebM, MP3, Ogg, and AIFF. Symlinks and known trash, upgrade-quarantine,
+and acquisition-staging directories are excluded, as are NAS-generated bins
+(`@Recycle`, `#recycle`, `.Trash-1000`, `$RECYCLE.BIN`) and metadata folders
+(`@eaDir`, `System Volume Information`, `lost+found`, the macOS Spotlight caches).
+The same exclusion list is shared by the index, the track-upgrades scan, and the
+Stats storage figure, so none of them count files you deleted weeks ago that the NAS
+has quietly held on to. Album folders genuinely named *Trash* are unaffected; only
+the hidden bin names above are skipped. The undotted NAS names (`@Recycle`,
 `#recycle`, `$RECYCLE.BIN`, `Recycler`, `System Volume Information`, `lost+found`)
 only count at the top of the music folder, where NAS firmware puts them, so ZZ Top's
 *Recycler* three folders down is read like any other album. Dotted names and
-`@eaDir` are skipped at any depth. A new result only becomes current when the whole
-scan has completed, so a failed scan cannot replace the last complete report.
-Interactive library views take priority over the background reader, so a large NAS
-audit waits its turn rather than making the rest of the UI seize up.
+`@eaDir` are skipped at any depth. A new report only becomes current when the whole
+scan has completed, so a failed scan cannot replace the last complete one.
 
 The report keeps three ideas separate:
 
-- **Stored format** is what the file is now: its container, codec, observed bitrate, sample rate, and bit depth where available.
+- **Stored format** is what the file is now: its container (from the extension), codec, and observed bitrate.
 - **Recorded provenance** comes from MusicGrabber's `SOURCE`, `SOURCE_QUALITY`, `SOURCE_CODEC`, and `SOURCE_BITRATE` tags, including the older human-readable tag format.
 - **Effective quality** is a conservative conclusion from those two sets of evidence. A lossy input converted to FLAC remains lossy; a historical FLAC with no decisive provenance remains unknown.
 
@@ -200,6 +237,7 @@ Each file is placed in one of these classes:
 | Recorded lossless acquisition | Both stored and acquisition codecs were recorded as lossless |
 | Historical or unknown provenance | The available history is missing or too ambiguous for a firmer conclusion |
 | Unreadable audio file | The extension is supported but Mutagen could not inspect the file |
+| Empty file (0 bytes) | Nothing in it to judge; the evidence says whether the scan moved it to Trash, and if not, why |
 
 "Recorded lossless" is intentionally not called "genuine lossless." Container,
 bitrate, metadata, and spectral analysis cannot prove that a file has never passed
@@ -214,7 +252,8 @@ or use the two deliberately separate lossless views:
 - **Stored in a lossless codec** includes unknown-history lossless-looking files.
 - **Recorded lossless acquisition** includes only files whose acquisition metadata records a lossless codec.
 
-CSV and JSON exports include the scan version, filters, evidence, caveats, and an
-explicit dry-run notice. The audit never renames, retags, moves, deletes, or
-replaces audio. It also does not feed anything into Watched Upgrades yet; that
-bridge stays out until the report has earned trust with real libraries.
+CSV and JSON exports include the scan version, filters, evidence, caveats, and a
+notice of what the scan changed. The report itself never renames, retags, moves,
+deletes, or replaces audio; the scan's one change is the empty files above. Its
+verdicts do not feed anything into Watched Upgrades yet; that bridge stays out until
+the report has earned trust with real libraries.

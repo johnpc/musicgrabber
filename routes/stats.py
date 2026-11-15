@@ -19,7 +19,6 @@ from core.utils import (
     authoritative_audio_file, hash_track, move_to_trash, restore_from_trash, trash_restore_target,
 )
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
-from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_storage
 from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _require_admin
 from routes.jobs import requeue_job
@@ -29,7 +28,6 @@ router = APIRouter()
 
 
 @router.get("/api/stats")
-@prioritise_over_audio_audit
 def get_stats(http_request: Request):
     """Return download statistics for the dashboard.
 

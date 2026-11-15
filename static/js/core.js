@@ -20,7 +20,7 @@
             upgradeAll: function(event, args) { upgradeAll(); },
             exportAudioAuditCsv: function(event, args) { exportAudioAudit('csv'); },
             exportAudioAuditJson: function(event, args) { exportAudioAudit('json'); },
-            runAudioAudit: function(event, args) { runAudioAudit(); },
+            startLibraryScan: function(event, args) { startLibraryScan(); },
             loadM3uFiles: function(event, args) { loadM3uFiles(); },
             toggleLbRow: function(event, args) { toggleLbRow(); },
             addListenBrainzPlaylists: function(event, args) { addListenBrainzPlaylists(); },

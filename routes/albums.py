@@ -26,7 +26,6 @@ from ingest.albums import (
     album_on_disk, AlbumTracklistUnavailable, _normalise_album_match_text, album_track_numbers,
     fetch_source_album,
 )
-from library.audio_provenance import prioritise_over_audio_audit
 from metadata.artists import search_artist_mbid, fetch_artist_albums
 from metadata.musicbrainz import MusicBrainzUnavailable
 from metadata.releases import (
@@ -405,7 +404,6 @@ def albums_missing_tracks(release_mbid: str, artist: str, album_title: str, requ
 
 
 @router.get("/api/albums/dirs")
-@prioritise_over_audio_audit
 def albums_list_artists(request: Request):
     """List artist folders found under the Albums directory on disk."""
     user_id = getattr(request.state, "user_id", None)
@@ -420,7 +418,6 @@ def albums_list_artists(request: Request):
 
 
 @router.get("/api/albums/dirs/{artist}")
-@prioritise_over_audio_audit
 def albums_list_albums(artist: str, request: Request):
     """List album folders within an artist directory."""
     # sanitize_filename() blanks "." and friends, and base / "" is base itself.
@@ -439,7 +436,6 @@ def albums_list_albums(artist: str, request: Request):
 
 
 @router.get("/api/albums/dirs/{artist}/{album}/info")
-@prioritise_over_audio_audit
 def albums_dir_info(artist: str, album: str, request: Request):
     """Read .albuminfo sidecar from an album directory and return MB tracklist."""
     if ".." in artist or ".." in album or not sanitize_filename(artist) or not sanitize_filename(album):

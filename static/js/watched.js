@@ -1445,37 +1445,13 @@
         });
         refreshAllWatchedBtn.addEventListener('click', refreshAllWatched);
 
-        // Watched Upgrades controls (pager + rescan)
+        // Watched Upgrades pager. Scan Library is shared with the Audit view
+        // (startLibraryScan, further down).
         (function wireUpgradeControls() {
             const prev = document.getElementById('upgradesPrevBtn');
             const next = document.getElementById('upgradesNextBtn');
-            const rescan = document.getElementById('rescanUpgradesBtn');
             if (prev) prev.addEventListener('click', () => { if (upgradesPage > 1) { upgradesPage--; loadWatchedUpgrades(); } });
             if (next) next.addEventListener('click', () => { upgradesPage++; loadWatchedUpgrades(); });
-            if (rescan) rescan.addEventListener('click', async () => {
-                rescan.disabled = true;
-                const original = rescan.textContent;
-                rescan.textContent = 'Scanning...';
-                try {
-                    const resp = await apiFetch('/api/upgrades/rescan', { method: 'POST' });
-                    if (resp.ok) {
-                        const data = await resp.json();
-                        const t = data.totals || {};
-                        showToast(`Scan done: ${t.below_target || 0} below target across ${t.eligible || 0} files`);
-                        upgradesPage = 1;
-                        loadWatchedUpgrades();
-                    } else if (resp.status === 400) {
-                        showToast('Enable Track Upgrades in Settings first', true);
-                    } else if (resp.status === 403) {
-                        showToast('Admin only', true);
-                    }
-                } catch (e) {
-                    showToast('Scan failed', true);
-                } finally {
-                    rescan.disabled = false;
-                    rescan.textContent = original;
-                }
-            });
         })();
 
         // Quarantine panel: files a Track Upgrade swap displaced. Collapsed by
@@ -1548,7 +1524,7 @@
                 if (disabledNote) disabledNote.style.display = 'none';
 
                 if (!data.items.length) {
-                    list.innerHTML = '<p class="watched-empty-text">No upgrade candidates. Either everything is already at target quality, or the library has not been scanned yet (try Rescan Library).</p>';
+                    list.innerHTML = '<p class="watched-empty-text">No upgrade candidates. Either everything is already at target quality, or the library has not been scanned yet (try Scan Library).</p>';
                     if (pager) pager.style.display = 'none';
                     return;
                 }
@@ -1910,6 +1886,7 @@
             recorded_lossless: 'Recorded lossless acquisition',
             historical_unknown: 'Historical or unknown provenance',
             unreadable: 'Unreadable audio file',
+            empty: 'Empty file (0 bytes)',
         };
         const AUDIO_AUDIT_QUALITY_LABELS = {
             recorded_lossless: 'Recorded lossless',
@@ -1991,6 +1968,7 @@
                 'recorded_lossless',
                 'historical_unknown',
                 'unreadable',
+                'empty',
             ];
             element.innerHTML = ordered.map(key => `
                 <div class="audio-audit-summary-card audit-${key}">
@@ -2002,19 +1980,15 @@
 
         function renderAudioAuditStatus(status) {
             const element = document.getElementById('audioAuditStatus');
-            const runButton = document.getElementById('runAudioAuditBtn');
             if (!element) return;
             const running = status.running;
             const current = status.current;
-            if (runButton) {
-                runButton.disabled = !!running;
-                runButton.textContent = running ? 'Auditing...' : 'Run Audit';
-            }
+            setLibraryScanButtons(!!running);
             if (running) {
                 const scanned = Number(running.scanned_files || 0).toLocaleString();
                 const total = Number(running.total_files || 0).toLocaleString();
                 if (!running.total_files) {
-                    element.innerHTML = '<strong>Discovering:</strong> walking the configured music directory for supported audio files. Nothing is being changed.';
+                    element.innerHTML = '<strong>Scanning:</strong> bringing the library index up to date and ranking upgrade candidates. Seconds, usually; longer the very first time.';
                     return;
                 }
                 const progress = running.total_files ? ` (${running.progress_percent || 0}%)` : '';
@@ -2024,14 +1998,15 @@
             }
             if (current) {
                 const when = current.completed_at ? new Date(`${current.completed_at}Z`).toLocaleString() : 'unknown time';
-                element.innerHTML = `<strong>Complete:</strong> ${Number(current.total_files || 0).toLocaleString()} supported audio files inspected at ${escapeHtml(when)}. ${escapeHtml(status.read_only_notice || '')}`;
+                const empty = current.empty_note ? ` <strong>${escapeHtml(current.empty_note)}</strong>` : '';
+                element.innerHTML = `<strong>Complete:</strong> ${Number(current.total_files || 0).toLocaleString()} audio files checked at ${escapeHtml(when)}.${empty} ${escapeHtml(status.read_only_notice || '')}`;
                 return;
             }
             if (status.last_failed) {
-                element.innerHTML = `<strong>Last audit failed:</strong> ${escapeHtml(status.last_failed.error || 'Unknown error')}. No previous report was replaced.`;
+                element.innerHTML = `<strong>Last scan failed:</strong> ${escapeHtml(status.last_failed.error || 'Unknown error')}. No previous report was replaced.`;
                 return;
             }
-            element.textContent = 'No audit report yet. Run one when you fancy learning what the tags actually remember.';
+            element.textContent = 'No report yet. The daily library scan will make one, or press Scan Library to find out now what the tags actually remember.';
         }
 
         function renderAudioAuditRow(item) {
@@ -2097,8 +2072,8 @@
 
                 if (!status.current) {
                     list.innerHTML = status.running
-                        ? '<p class="watched-empty-text">Building the first report. Audio files are being read, not touched.</p>'
-                        : '<p class="watched-empty-text">No completed audit report yet.</p>';
+                        ? '<p class="watched-empty-text">Building the first report.</p>'
+                        : '<p class="watched-empty-text">No completed report yet.</p>';
                     if (pager) pager.style.display = 'none';
                 } else {
                     const query = audioAuditQuery();
@@ -2130,25 +2105,66 @@
             }
         }
 
-        async function runAudioAudit() {
-            const button = document.getElementById('runAudioAuditBtn');
-            if (button) {
-                button.disabled = true;
-                button.textContent = 'Starting...';
+        // Scan Library: one library health scan feeds both Upgrades and Audit,
+        // so both views carry the same button and it reads the same everywhere.
+        let libraryScanPollTimer = null;
+
+        function setLibraryScanButtons(running) {
+            document.querySelectorAll('.library-scan-btn').forEach(button => {
+                button.disabled = running;
+                button.textContent = running ? 'Scanning...' : 'Scan Library';
+            });
+        }
+
+        // The Audit view polls through loadAudioAudit, which redraws the report as
+        // it goes. Everywhere else this keeps the buttons honest and refreshes the
+        // upgrade candidates once a scan we saw running has finished.
+        async function pollLibraryScan(sawRunning = false) {
+            clearTimeout(libraryScanPollTimer);
+            libraryScanPollTimer = null;
+            try {
+                const response = await apiFetch('/api/audio-audit');
+                if (!response.ok) return;
+                const status = await response.json();
+                setLibraryScanButtons(!!status.running);
+                if (status.running) {
+                    if (currentTab === 'watched' && watchedMode === 'upgrades') {
+                        libraryScanPollTimer = setTimeout(() => pollLibraryScan(true), 2000);
+                    }
+                    return;
+                }
+                if (!sawRunning) return;
+                const failed = status.last_failed;
+                if (failed && (!status.current || failed.completed_at > status.current.completed_at)) {
+                    showToast(`Library scan failed: ${failed.error || 'unknown error'}`, true);
+                } else {
+                    showToast(status.current?.empty_note ? `Library scan finished. ${status.current.empty_note}` : 'Library scan finished');
+                }
+                if (currentTab === 'watched' && watchedMode === 'upgrades') {
+                    upgradesPage = 1;
+                    loadWatchedUpgrades();
+                }
+            } catch (error) {
+                // A missed poll is not worth a toast; the next press or visit catches up.
             }
+        }
+
+        async function startLibraryScan() {
+            setLibraryScanButtons(true);
             try {
                 const response = await apiFetch('/api/audio-audit/scans', { method: 'POST' });
                 const data = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(data.detail || 'Could not start audit');
-                audioAuditPage = 1;
-                showToast(data.status === 'already_running' ? 'An audio audit is already running' : 'Audio audit started');
-                loadAudioAudit();
-            } catch (error) {
-                showToast(`Could not start audio audit: ${error.message}`, true);
-                if (button) {
-                    button.disabled = false;
-                    button.textContent = 'Run Audit';
+                if (!response.ok) throw new Error(data.detail || 'Could not start the scan');
+                showToast(data.status === 'already_running' ? 'A library scan is already running' : 'Library scan started');
+                if (watchedMode === 'audit') {
+                    audioAuditPage = 1;
+                    loadAudioAudit();
+                } else {
+                    pollLibraryScan(true);
                 }
+            } catch (error) {
+                showToast(`Could not start the library scan: ${error.message}`, true);
+                setLibraryScanButtons(false);
             }
         }
 
@@ -2205,6 +2221,7 @@
                 populateSourceChips();
             } else if (mode === 'upgrades') {
                 loadWatchedUpgrades();
+                pollLibraryScan();
             } else if (mode === 'audit') {
                 loadAudioAudit();
             } else if (mode === 'm3u') {
@@ -2218,6 +2235,10 @@
             if (mode !== 'audit' && audioAuditPollTimer) {
                 clearTimeout(audioAuditPollTimer);
                 audioAuditPollTimer = null;
+            }
+            if (mode !== 'upgrades' && libraryScanPollTimer) {
+                clearTimeout(libraryScanPollTimer);
+                libraryScanPollTimer = null;
             }
             loadWatchedMode(mode);
         }

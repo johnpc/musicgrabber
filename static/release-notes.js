@@ -19,6 +19,9 @@ const RELEASE_NOTES = {
             heading: "Tidier on your phone",
             items: ["On a phone, the tabs now sit in a bar along the bottom of the screen, right under your thumb. Stats, Settings, the player, the theme, and Sign out are in the menu at the top right. The list of sources folds into one line you can tap to open, and the search box finally has room to finish its sentence."]
         }, {
+            heading: "One button to check the whole library",
+            items: ["Watched, Upgrades and Watched, Audit now share one Scan Library button, and the scan behind it runs by itself every day as well. It reads what MusicGrabber already knows about your files instead of opening every one of them again, so the Audit report that used to take the best part of half an hour on a big library is done in seconds. While it's there it bins empty (0 byte) files, the ghosts of downloads that never arrived, into Trash where you can restore them. It only ever moves a handful at once, and leaves anything newer than a day alone in case it's still on its way."]
+        }, {
             heading: "Small fixes",
             items: [
                 "Check my config now spots a folder left behind by an older install that stopped every download with \"Permission denied\", and tells you how to clear it.",

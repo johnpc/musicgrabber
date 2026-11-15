@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from core.settings import get_setting_bool
 from core.utils import spawn_daemon_thread
 from library.upgrades import (
-    run_scan_all, get_candidates_page, search_candidate, dismiss_candidate, perform_upgrade,
+    get_candidates_page, search_candidate, dismiss_candidate, perform_upgrade,
     perform_upgrade_all, get_upgrade_all_progress, mark_upgrade_all_starting, list_quarantine,
     restore_from_quarantine, delete_quarantine_entry, delete_orphaned_quarantine_file,
 )
@@ -96,15 +96,6 @@ def upgrade_all_status(http_request: Request):
     and refresh the list itself instead of asking the user to hit reload."""
     _forbid_peons(http_request)
     return get_upgrade_all_progress(http_request.state.user_id)
-
-
-@router.post("/api/upgrades/rescan")
-def rescan_upgrades(http_request: Request):
-    """Kick off an immediate library scan (admin only). Cheap and network-free."""
-    _require_admin(http_request)
-    if not get_setting_bool("enable_track_upgrades", False):
-        raise HTTPException(status_code=400, detail="Track upgrades are disabled")
-    return {"status": "ok", "totals": run_scan_all()}
 
 
 @router.get("/api/upgrades/quarantine")

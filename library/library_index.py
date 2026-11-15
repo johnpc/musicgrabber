@@ -839,6 +839,38 @@ def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
     return found
 
 
+def indexed_files(root: Path | str) -> list[dict] | None:
+    """Every row the index holds for a root, as dicts, or None if we cannot say.
+
+    The health scan builds its whole report from this instead of opening twenty
+    thousand files. None means no finished scan of this root, or no index at
+    all, so the caller can say "not yet" rather than publish an empty library.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        if target not in _indexed_roots_ready():
+            return None
+        with index_conn(read_only=True) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                f"SELECT relative_path, size_bytes, mtime_ns, {', '.join(_PARSED_COLUMNS)} "
+                "FROM library_files WHERE root_path = ? ORDER BY relative_path",
+                (target,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+    except Exception as exc:
+        print(f"Library index could not list {root}: {exc}")
+        return None
+
+
+def reconcile_in_progress(root: Path | str) -> bool:
+    """Whether a reconciliation of this root is running right now."""
+    with _scan_state_lock:
+        return str(root) in _scans_running
+
+
 def file_count(root: Path | str) -> int:
     """Rows held for a root. Diagnostics and tests."""
     if not init_index():

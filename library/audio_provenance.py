@@ -1,8 +1,16 @@
-"""Conservative, read-only audio provenance auditing.
+"""Conservative audio provenance reporting.
 
-The audit describes what can be observed and what MusicGrabber previously
+The report describes what can be observed and what MusicGrabber previously
 recorded.  It does not attempt the rather more theatrical trick of proving that
 a lossless-looking file has never met a lossy encoder.
+
+It used to open every file in the library itself, on four threads, behind a
+gate that paused it whenever someone wanted the NAS for anything else. The
+library index had already read all of those files and written the answers
+down, so the health scan (`library.health`) now hands this module the index's
+rows and it classifies those: the same verdicts, in seconds rather than hours.
+This module owns the verdicts, the run records, and the report; the health
+scan owns the walking.
 """
 
 from __future__ import annotations
@@ -11,29 +19,20 @@ import json
 import re
 import sqlite3
 import threading
-import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
-from functools import wraps
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from library.audio_probe import AUDIO_EXTENSIONS, probe_file
-from core.constants import DB_PATH, MUSIC_DIR
+from library.audio_probe import _container_for_path
 from core.db import db_conn
-from core.settings import get_setting, get_trash_dir
-from core.utils import spawn_daemon_thread, iter_library_audio_files
 
 
-CRITERIA_VERSION = "1"
-# A full NAS library is an excellent way to discover how many other endpoints
-# also need that mount. Four readers keep a large audit practical; the priority
-# gate below pauses them between files whenever an interactive library view
-# needs the same storage.
-PROBE_WORKERS = 4
-PROBE_YIELD_SECONDS = 0.025
+# 2: built from the library index, and empty files have a class of their own.
+CRITERIA_VERSION = "2"
+REPORT_WRITE_BATCH = 500
 READ_ONLY_NOTICE = (
-    "Dry-run report: no audio files were renamed, retagged, moved, deleted, "
-    "replaced, or otherwise improved by vigorous staring."
+    "Report only: no audio files were renamed, retagged, replaced, or otherwise "
+    "improved by vigorous staring. The scan's one change is moving the odd empty "
+    "(0 byte) file to Trash, and each one it moved is listed under Empty file."
 )
 
 CLASSIFICATIONS = {
@@ -43,6 +42,7 @@ CLASSIFICATIONS = {
     "recorded_lossless": "Recorded lossless acquisition",
     "historical_unknown": "Historical or unknown provenance",
     "unreadable": "Unreadable audio file",
+    "empty": "Empty file (0 bytes)",
 }
 
 LOSSLESS_CODECS = {
@@ -85,8 +85,6 @@ _CODEC_ALIASES = {
 }
 _scan_lock = threading.Lock()
 _active_users: set[str] = set()
-_library_priority = threading.Condition()
-_priority_readers = 0
 
 
 def _norm_user(user_id: str | None) -> str:
@@ -324,127 +322,131 @@ def _unreadable_result() -> dict:
     }
 
 
-def prioritise_over_audio_audit(func):
-    """Let an interactive library read pause the background audit.
-
-    FastAPI runs these synchronous handlers in worker threads. ``wraps`` keeps
-    their signatures intact for FastAPI's parameter inspection.
-    """
-    @wraps(func)
-    def wrapped(*args, **kwargs):
-        global _priority_readers
-        with _library_priority:
-            _priority_readers += 1
-        try:
-            return func(*args, **kwargs)
-        finally:
-            with _library_priority:
-                _priority_readers -= 1
-                _library_priority.notify_all()
-
-    return wrapped
-
-
-def _polite_probe(path: Path) -> dict | None:
-    with _library_priority:
-        while _priority_readers:
-            _library_priority.wait(timeout=0.5)
-    try:
-        return probe_file(path)
-    finally:
-        time.sleep(PROBE_YIELD_SECONDS)
-
-
-def _is_within(path: Path, parent: Path) -> bool:
-    try:
-        path.relative_to(parent)
-        return True
-    except ValueError:
-        return False
-
-
-def _excluded_roots(user_id: str | None, music_root: Path) -> set[Path]:
-    candidates = {
-        get_trash_dir(user_id),
-        DB_PATH.parent / ".upgrade_quarantine",
+def _empty_result(outcome: str | None) -> dict:
+    """An empty file, and what the health scan did about it."""
+    evidence = [{
+        "kind": "observed_file",
+        "field": "file_size",
+        "label": "File size",
+        "value": "0 bytes",
+        "meaning": "There is no audio in it to judge; usually a download or copy that never finished.",
+    }]
+    if outcome:
+        evidence.append({
+            "kind": "action",
+            "field": "empty_file",
+            "label": "What the scan did",
+            "value": outcome,
+            "meaning": "Anything moved to Trash can be restored from Queue, Trash.",
+        })
+    return {
+        "classification": "empty",
+        "classification_label": CLASSIFICATIONS["empty"],
+        "stored_quality": "unknown",
+        "effective_quality": "unknown",
+        "effective_tier": None,
+        "origin_codec": None,
+        "origin_bitrate_kbps": 0,
+        "evidence": evidence,
+        "caveats": [],
     }
-    staging = get_setting("slskd_downloads_path", "", user_id=user_id).strip()
-    if staging:
-        candidates.add(Path(staging))
-    excluded: set[Path] = set()
-    for candidate in candidates:
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            continue
-        if resolved != music_root and _is_within(resolved, music_root):
-            excluded.add(resolved)
-    return excluded
 
 
-def _gather_files(root: Path, excluded_roots: set[Path]) -> tuple[list[Path], int]:
-    """Every audio file under `root`, and how many of our own folders were skipped.
+def classify_indexed(row: dict, outcome: str | None = None) -> dict:
+    """Classify one library index row. `outcome` is the empty-file verdict, if any.
 
-    The shared library walker does the walking, so the audit skips exactly what
-    every other full scan skips (symlinks, NAS bins, metadata folders), plus the
-    bin, quarantine and staging folders `_excluded_roots` found inside the library.
+    The index records a file mutagen could not read as a row with no codec, so
+    that is "unreadable", unless it is empty, which deserves its own name.
     """
-    files = [
-        path for path, _st in iter_library_audio_files(root, AUDIO_EXTENSIONS, skip_dirs=excluded_roots)
-    ]
-    files.sort(key=lambda item: str(item).casefold())
-    return files, sum(1 for excluded in excluded_roots if excluded.is_dir())
+    if not row.get("size_bytes"):
+        return _empty_result(outcome)
+    if not row.get("codec"):
+        return _unreadable_result()
+    return classify_provenance(row)
 
 
-def _insert_audit_file(
-    conn: sqlite3.Connection,
-    run_id: str,
-    uid: str,
-    root: Path,
-    path: Path,
-    info: dict | None,
-) -> bool:
+def scan_running(user_id: str | None) -> bool:
+    with _scan_lock:
+        return _norm_user(user_id) in _active_users
+
+
+def claim_scan(user_id: str | None, music_root: str) -> str | None:
+    """Record a new running scan for this user and return its id.
+
+    None means one is already running. Whoever gets an id must hand it back
+    through `release_scan`, however the scan ends.
+    """
+    uid = _norm_user(user_id)
+    with _scan_lock:
+        if uid in _active_users:
+            return None
+        _active_users.add(uid)
+
+    run_id = str(uuid.uuid4())
     try:
-        stat = path.stat()
-    except OSError:
-        stat = None
+        with db_conn() as conn:
+            conn.execute(
+                """
+                UPDATE audio_audit_runs
+                SET status='failed', error='Scan interrupted before completion',
+                    completed_at=CURRENT_TIMESTAMP
+                WHERE user_id=? AND status='running'
+                """,
+                (uid,),
+            )
+            conn.execute(
+                """
+                INSERT INTO audio_audit_runs
+                    (id, user_id, music_root, criteria_version, status)
+                VALUES (?, ?, ?, ?, 'running')
+                """,
+                (run_id, uid, music_root, CRITERIA_VERSION),
+            )
+            conn.commit()
+    except Exception:
+        release_scan(user_id)
+        raise
+    return run_id
 
-    result = classify_provenance(info) if info is not None else _unreadable_result()
-    relpath = str(path.relative_to(root))
-    payload = info or {}
+
+def release_scan(user_id: str | None) -> None:
+    with _scan_lock:
+        _active_users.discard(_norm_user(user_id))
+
+
+def _insert_report_row(conn, run_id: str, uid: str, row: dict, result: dict) -> None:
+    rel = row["relative_path"]
+    mtime_ns = row.get("mtime_ns")
     conn.execute(
         """
         INSERT INTO audio_audit_files (
             run_id, user_id, path, filename, file_size, mtime, container, codec,
-            bitrate_kbps, duration, sample_rate_hz, bits_per_sample, channels,
-            source, source_quality, source_codec, source_bitrate_kbps, file_id,
-            artist, title, stored_quality, effective_quality, effective_tier,
-            classification, classification_label, evidence_json, caveats_json,
-            read_error
+            bitrate_kbps, duration, source, source_quality, source_codec,
+            source_bitrate_kbps, file_id, artist, title, stored_quality,
+            effective_quality, effective_tier, classification, classification_label,
+            evidence_json, caveats_json, read_error
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, ?, ?, ?, ?)
+                  ?, ?, ?, ?, ?)
         """,
         (
             run_id,
             uid,
-            relpath,
-            path.name,
-            stat.st_size if stat else None,
-            stat.st_mtime if stat else None,
-            payload.get("container"),
-            payload.get("codec"),
-            payload.get("bitrate_kbps"),
-            payload.get("duration"),
-            payload.get("sample_rate_hz"),
-            payload.get("bits_per_sample"),
-            payload.get("channels"),
-            payload.get("source"),
-            payload.get("source_quality"),
-            result.get("origin_codec") or payload.get("source_codec"),
-            result.get("origin_bitrate_kbps") or payload.get("source_bitrate_kbps"),
-            payload.get("file_id"),
-            payload.get("artist"),
-            payload.get("title"),
+            rel,
+            PurePosixPath(rel).name,
+            row.get("size_bytes"),
+            mtime_ns / 1e9 if mtime_ns is not None else None,
+            # The probe never looked inside for this either; it is the extension.
+            _container_for_path(Path(rel)),
+            row.get("codec"),
+            row.get("bitrate_kbps"),
+            row.get("duration"),
+            row.get("source"),
+            row.get("source_quality"),
+            result.get("origin_codec") or row.get("source_codec"),
+            result.get("origin_bitrate_kbps") or row.get("source_bitrate_kbps"),
+            row.get("file_id"),
+            row.get("artist"),
+            row.get("title"),
             result["stored_quality"],
             result["effective_quality"],
             result["effective_tier"],
@@ -452,168 +454,112 @@ def _insert_audit_file(
             result["classification_label"],
             json.dumps(result["evidence"], ensure_ascii=False),
             json.dumps(result["caveats"], ensure_ascii=False),
-            None if info is not None else "Mutagen could not read this audio file",
+            "Mutagen could not read this audio file" if result["classification"] == "unreadable" else None,
         ),
     )
-    return info is None
 
 
-def run_audit_scan(user_id: str | None, run_id: str | None = None) -> dict:
-    """Build and atomically publish one complete read-only snapshot."""
+def publish_report(
+    user_id: str | None,
+    run_id: str,
+    rows: list[dict],
+    *,
+    outcomes: dict[str, str] | None = None,
+    excluded_paths: int = 0,
+    empty_note: str | None = None,
+) -> None:
+    """Classify these index rows and publish them as the user's current report.
+
+    The rows are written under a run that is not current yet, and only become
+    the report once the last one is in, so a scan that dies half-way can never
+    pass for a finished one. `outcomes` maps a relative path to what the scan
+    did about that empty file.
+    """
     uid = _norm_user(user_id)
-    run_id = run_id or str(uuid.uuid4())
-    configured_root = Path(
-        get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)
-    ).expanduser()
-
-    try:
-        root = configured_root.resolve()
-        if not root.is_dir():
-            raise RuntimeError(f"Music directory is not available: {configured_root}")
-
-        excluded_roots = _excluded_roots(user_id, root)
-        paths, excluded_count = _gather_files(root, excluded_roots)
-
-        with db_conn() as conn:
-            conn.execute(
-                """
-                INSERT INTO audio_audit_runs (
-                    id, user_id, music_root, criteria_version, status,
-                    total_files, excluded_paths
-                ) VALUES (?, ?, ?, ?, 'running', ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    music_root=excluded.music_root,
-                    criteria_version=excluded.criteria_version,
-                    status='running',
-                    total_files=excluded.total_files,
-                    excluded_paths=excluded.excluded_paths,
-                    error=NULL
-                """,
-                (run_id, uid, str(root), CRITERIA_VERSION, len(paths), excluded_count),
-            )
-            conn.commit()
-
-        unreadable = 0
-        batch: list[tuple[int, Path, dict | None]] = []
-        worker_count = min(PROBE_WORKERS, max(1, len(paths)))
-        with ThreadPoolExecutor(
-            max_workers=worker_count,
-            thread_name_prefix="audio-audit",
-        ) as executor:
-            for index, (path, info) in enumerate(
-                zip(paths, executor.map(_polite_probe, paths)),
-                start=1,
-            ):
-                batch.append((index, path, info))
-                if len(batch) < 50 and index < len(paths):
-                    continue
-                with db_conn() as conn:
-                    for _, batch_path, batch_info in batch:
-                        unreadable += int(
-                            _insert_audit_file(
-                                conn, run_id, uid, root, batch_path, batch_info
-                            )
-                        )
-                    conn.execute(
-                        """
-                        UPDATE audio_audit_runs
-                        SET scanned_files=?, classified_files=?, unreadable_files=?
-                        WHERE id=? AND user_id=?
-                        """,
-                        (index, index - unreadable, unreadable, run_id, uid),
-                    )
-                    conn.commit()
-                batch.clear()
-
-        with db_conn() as conn:
-            conn.execute(
-                "UPDATE audio_audit_runs SET is_current=0 WHERE user_id=?",
-                (uid,),
-            )
-            conn.execute(
-                """
-                UPDATE audio_audit_runs
-                SET status='completed', is_current=1,
-                    completed_at=CURRENT_TIMESTAMP
-                WHERE id=? AND user_id=?
-                """,
-                (run_id, uid),
-            )
-            # Keep the current report plus two predecessors for diagnosis. They
-            # are not exposed as selectable reports yet.
-            old_ids = [
-                row[0]
-                for row in conn.execute(
-                    """
-                    SELECT id FROM audio_audit_runs
-                    WHERE user_id=? AND is_current=0 AND status!='running'
-                    ORDER BY started_at DESC LIMIT -1 OFFSET 2
-                    """,
-                    (uid,),
-                ).fetchall()
-            ]
-            if old_ids:
-                conn.executemany(
-                    "DELETE FROM audio_audit_runs WHERE id=? AND user_id=?",
-                    [(old_id, uid) for old_id in old_ids],
-                )
-            conn.commit()
-        return get_audit_status(user_id)
-    except Exception as exc:
-        with db_conn() as conn:
-            conn.execute(
-                """
-                INSERT INTO audio_audit_runs (
-                    id, user_id, music_root, criteria_version, status, error,
-                    completed_at
-                ) VALUES (?, ?, ?, ?, 'failed', ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(id) DO UPDATE SET
-                    status='failed', error=excluded.error,
-                    completed_at=CURRENT_TIMESTAMP
-                """,
-                (run_id, uid, str(configured_root), CRITERIA_VERSION, str(exc)),
-            )
-            conn.commit()
-        return get_audit_status(user_id)
-    finally:
-        with _scan_lock:
-            _active_users.discard(uid)
-
-
-def start_audit_scan(user_id: str | None) -> dict:
-    uid = _norm_user(user_id)
-    with _scan_lock:
-        if uid in _active_users:
-            status = get_audit_status(user_id)
-            return {
-                "status": "already_running",
-                "scan": status.get("running"),
-            }
-        _active_users.add(uid)
-
-    run_id = str(uuid.uuid4())
-    root = get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)
+    outcomes = outcomes or {}
     with db_conn() as conn:
         conn.execute(
             """
-            UPDATE audio_audit_runs
-            SET status='failed', error='Scan interrupted before completion',
-                completed_at=CURRENT_TIMESTAMP
-            WHERE user_id=? AND status='running'
+            UPDATE audio_audit_runs SET total_files=?, excluded_paths=?, empty_note=?
+            WHERE id=? AND user_id=?
             """,
+            (len(rows), excluded_paths, empty_note, run_id, uid),
+        )
+        conn.commit()
+
+    no_verdict = 0
+    for start in range(0, len(rows), REPORT_WRITE_BATCH):
+        batch = rows[start:start + REPORT_WRITE_BATCH]
+        with db_conn() as conn:
+            for row in batch:
+                result = classify_indexed(row, outcomes.get(row["relative_path"]))
+                no_verdict += result["classification"] in ("unreadable", "empty")
+                _insert_report_row(conn, run_id, uid, row, result)
+            scanned = start + len(batch)
+            conn.execute(
+                """
+                UPDATE audio_audit_runs
+                SET scanned_files=?, classified_files=?, unreadable_files=?
+                WHERE id=? AND user_id=?
+                """,
+                (scanned, scanned - no_verdict, no_verdict, run_id, uid),
+            )
+            conn.commit()
+
+    with db_conn() as conn:
+        conn.execute(
+            "UPDATE audio_audit_runs SET is_current=0 WHERE user_id=?",
             (uid,),
         )
         conn.execute(
             """
-            INSERT INTO audio_audit_runs
-                (id, user_id, music_root, criteria_version, status)
-            VALUES (?, ?, ?, ?, 'running')
+            UPDATE audio_audit_runs
+            SET status='completed', is_current=1,
+                completed_at=CURRENT_TIMESTAMP
+            WHERE id=? AND user_id=?
             """,
-            (run_id, uid, root, CRITERIA_VERSION),
+            (run_id, uid),
+        )
+        # Keep the current report plus yesterday's for diagnosis; it is not
+        # exposed as a selectable report. This was two predecessors when the
+        # audit only ran when asked, but a daily run is about 20 MB of rows on
+        # a twenty thousand track library, and a week of those is a lot of
+        # database to keep for a comparison nobody has made yet.
+        old_ids = [
+            row[0]
+            for row in conn.execute(
+                """
+                SELECT id FROM audio_audit_runs
+                WHERE user_id=? AND is_current=0 AND status!='running'
+                ORDER BY started_at DESC LIMIT -1 OFFSET 1
+                """,
+                (uid,),
+            ).fetchall()
+        ]
+        if old_ids:
+            conn.executemany(
+                "DELETE FROM audio_audit_runs WHERE id=? AND user_id=?",
+                [(old_id, uid) for old_id in old_ids],
+            )
+        conn.commit()
+
+
+def fail_scan(user_id: str | None, run_id: str, music_root: str, message: str) -> None:
+    """Mark a run failed. The previous complete report stays current."""
+    with db_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO audio_audit_runs (
+                id, user_id, music_root, criteria_version, status, error,
+                completed_at
+            ) VALUES (?, ?, ?, ?, 'failed', ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+                status='failed', error=excluded.error,
+                completed_at=CURRENT_TIMESTAMP
+            """,
+            (run_id, _norm_user(user_id), music_root, CRITERIA_VERSION, message),
         )
         conn.commit()
-    spawn_daemon_thread(run_audit_scan, user_id, run_id)
-    return {"status": "started", "scan": {"id": run_id, "status": "running"}}
 
 
 def _run_dict(row: sqlite3.Row | None) -> dict | None:

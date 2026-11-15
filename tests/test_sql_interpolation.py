@@ -43,6 +43,7 @@ REVIEWED = {
     ('library/library_index.py', 'SCHEMA_VERSION'),
     ('library/library_index.py', 'placeholders'),
     ('library/library_index.py', "' AND '.join(clauses)"),
+    ('library/library_index.py', "', '.join(_PARSED_COLUMNS)"),  # fixed column tuple (2026-11-15)
     ('library/upgrades.py', 'where'),
     ('library/upgrades.py', 'table'),
     ('routes/auth.py', '_scope_frag'),

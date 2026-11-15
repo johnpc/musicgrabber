@@ -566,12 +566,12 @@
                 <div class="upgrade-header-actions mode-actions mode-hidden" data-mode="upgrades">
                     <button class="btn btn-ghost" id="upgradeAllBtn" data-ui-click="upgradeAll" title="Best-effort: download and swap in every proposed upgrade">Upgrade All</button>
                     <button class="btn btn-ghost" id="quarantineToggleBtn" title="Files an upgrade swapped out: restore or delete them">Quarantine</button>
-                    <button class="btn accent-btn" id="rescanUpgradesBtn">Rescan Library</button>
+                    <button class="btn accent-btn library-scan-btn peon-hide" data-ui-click="startLibraryScan" title="Refresh the library index, rank upgrade candidates, tidy empty files, and rebuild the Audit report">Scan Library</button>
                 </div>
                 <div class="audio-audit-header-actions mode-actions mode-hidden" data-mode="audit">
                     <button class="btn btn-ghost" id="audioAuditExportCsvBtn" data-ui-click="exportAudioAuditCsv">Export CSV</button>
                     <button class="btn btn-ghost" id="audioAuditExportJsonBtn" data-ui-click="exportAudioAuditJson">Export JSON</button>
-                    <button class="btn accent-btn" id="runAudioAuditBtn" data-ui-click="runAudioAudit">Run Audit</button>
+                    <button class="btn accent-btn library-scan-btn" data-ui-click="startLibraryScan" title="Refresh the library index, rank upgrade candidates, tidy empty files, and rebuild this report">Scan Library</button>
                 </div>
                 <div class="mode-actions mode-hidden" data-mode="m3u">
                     <button class="btn accent-btn" id="m3uRefreshBtn" data-ui-click="loadM3uFiles">Refresh</button>
@@ -726,7 +726,7 @@
                     Files MusicGrabber downloaded that are sitting below the quality you currently download at. Each proposal shows the downloaded source quality, then the format MusicGrabber will actually store after conversion. A lossless source converted to Opus, MP3, or AAC remains a lossy output. Hover a proposed upgrade to preview it before you commit. Your Albums are never touched, only Singles and playlist tracks.
                 </p>
                 <p id="upgradesDisabledNote" class="watched-schedule-info" style="display: none;">
-                    Track Upgrades are switched off. Turn them on in Settings, then run a scan, to see candidates here.
+                    Track Upgrades are switched off. Turn them on in Settings, then press Scan Library, to see candidates here.
                 </p>
             </div>
             <div id="watchedUpgradesList" class="results"></div>
@@ -750,7 +750,7 @@
             <div id="audioAudit" class="mode-panel mode-hidden" data-mode="audit">
             <div class="watched-add-panel peon-hide">
                 <p class="watched-panel-text">
-                    A read-only census of every supported audio file under your music directory, including Albums and historical files. It reports observed storage and recorded acquisition evidence; it does not pretend a large bitrate and a confident waistcoat can prove genuine lossless audio.
+                    A census of every audio file under your music directory, Albums and historical files included, rebuilt by the daily library scan (or Scan Library, whenever you like). It reports observed storage and recorded acquisition evidence; it does not pretend a large bitrate and a confident waistcoat can prove genuine lossless audio. The scan changes nothing here except empty (0 byte) files, which it moves to Trash a few at a time.
                 </p>
                 <p id="audioAuditStatus" class="watched-schedule-info">
                     No audit loaded yet.
@@ -1232,12 +1232,12 @@
                             <input type="checkbox" id="settingEnableTrackUpgrades">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">When on, MusicGrabber periodically scans library files it downloaded (Singles and playlist tracks, never Albums) and flags any sitting below the quality you already download at, so you can hold out for a lossless or higher-bitrate copy. The scan only looks; it never searches, downloads, or touches a file on its own. Turning this off also stops an active upgrade scan shortly. Duplicate detection has its own background tag index, which never holds up a download. Off by default.</span>
+                        <span class="settings-hint settings-hint-full">When on, the daily library scan also checks files MusicGrabber downloaded (Singles and playlist tracks, never Albums) and flags any sitting below the quality you already download at, so you can hold out for a lossless or higher-bitrate copy. It only looks; it never searches, downloads, or touches a file on its own. Turning this off stops an upgrade ranking already under way shortly. Duplicate detection reads the library index either way. Off by default.</span>
                     </label>
                     <div class="settings-row admin-only">
-                        <label for="settingUpgradeScanInterval">Upgrade Scan Interval (hours)</label>
+                        <label for="settingUpgradeScanInterval">Library Scan Interval (hours)</label>
                         <input type="number" id="settingUpgradeScanInterval" placeholder="24" value="24" min="1" max="720" class="settings-input-sm">
-                        <span class="settings-hint-sm">How often the library scan runs. Cheap and network-free, so daily (24) is plenty.</span>
+                        <span class="settings-hint-sm">How often the library scan runs: upgrade candidates, the Audit report, and empty files. Cheap and network-free, so daily (24) is plenty.</span>
                     </div>
                 </div>
             </div>
