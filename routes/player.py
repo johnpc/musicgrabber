@@ -24,7 +24,8 @@ from core.utils import authoritative_audio_file
 from core.models import PlayedRequest, QueuePlaylistRequest
 from library import library_index, play_history, player_transcode, playlist_files
 from routes.basic import page_shell
-from routes.common import _AUDIO_MIME_TYPES, _forbid_peons
+from core.db import db_conn
+from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _user_scope
 
 
 router = APIRouter()
@@ -234,6 +235,37 @@ def save_queue_as_playlist(body: QueuePlaylistRequest, http_request: Request):
     except playlist_files.PlaylistFileError as e:
         raise HTTPException(status_code=e.status, detail=e.detail)
     return {**made, "skipped": len(body.paths) - len(entries)}
+
+
+@router.get("/api/player/job-track")
+def job_track(http_request: Request, job_id: str = ""):
+    """The track a download became, once it has landed and been indexed.
+
+    The player asks this about a download started from a search it handed to
+    the main app, so the result can join its queue. `state` is "waiting" until
+    the file is in the library, then "ready" with the track, or "failed".
+    """
+    user_id = http_request.state.user_id
+    scope, params = _user_scope(user_id, http_request.state.is_admin)
+    with db_conn() as conn:
+        row = conn.execute(
+            f"SELECT status, final_path FROM jobs WHERE id = ? AND {scope}", (job_id, *params),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Job not found")
+    status, final_path = row
+    if status in ("failed", "cancelled"):
+        return {"state": "failed", "track": None}
+    if status not in ("completed", "completed_with_errors") or not final_path:
+        return {"state": "waiting", "track": None}
+    root = _music_root(user_id)
+    try:
+        rel = Path(final_path).relative_to(root).as_posix()
+    except ValueError:
+        return {"state": "failed", "track": None}
+    track = library_index.tracks_by_path(root, [rel]).get(rel)
+    # Completed but not yet in the index: a moment's wait, not a failure.
+    return {"state": "ready", "track": track} if track else {"state": "waiting", "track": None}
 
 
 # =============================================================================

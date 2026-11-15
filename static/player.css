@@ -148,6 +148,50 @@ body.player-page > .webamp-desktop canvas {
     padding: var(--space-3) var(--space-3) var(--space-2);
 }
 
+/* The view pills share the panel's width evenly and stay on one row, however
+   narrow the panel or wide the browser's idea of the font. */
+.player-library .pill-group {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+}
+
+.player-library .pill {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A choice within a view (Folders or Artists, Recent or Most played): quieter
+   than the pills above it and than Play all below, so the eye knows which of
+   the three green things is the one that makes a noise. */
+.player-switch {
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.player-switch .btn {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-secondary);
+    box-shadow: none;
+}
+
+.player-switch .btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-tertiary);
+}
+
+.player-switch .btn.btn-primary {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 .player-mode {
     display: flex;
     flex-direction: column;

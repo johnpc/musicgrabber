@@ -54,7 +54,11 @@ and Native adds a fourth.
   type. **Play all** and **Add all** take the results. The last row, **Find "..."
   to download**, is for when the library does not have it: it sends your words to
   the Tracks search in the main app, in a MusicGrabber tab you already have open
-  or a new one, where you pick a result to download as usual.
+  or a new one, where you pick a result to download as usual. Whatever you
+  download from that search is added to the end of the player's queue when it
+  arrives, without interrupting what is playing; if the download fails, the
+  player says so and adds nothing. Searching for something else in the main app
+  yourself ends that, so only the results the player asked for are sent back.
 - **Playlists** lists your M3U files, the same ones the
   [M3U editor](watched-playlists.md) knows. Tap one to play it, or **+** to add it.
   Entries that are not in your library (missing files, or paths from another

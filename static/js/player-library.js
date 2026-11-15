@@ -539,6 +539,26 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         }));
     }
 
+    // A download started from a search this player handed to the main app:
+    // wait for it to land, then add it to the end of the queue. Half an hour
+    // is long enough for a slow source and short enough not to wait for ever.
+    const awaited = new Set();
+    async function awaitDownload(jobId) {
+        if (awaited.has(jobId)) return;
+        awaited.add(jobId);
+        toast('That download will join the queue when it lands');
+        const giveUpAt = Date.now() + 30 * 60 * 1000;
+        try {
+            while (Date.now() < giveUpAt) {
+                await new Promise((resolve) => setTimeout(resolve, 3000));
+                let data;
+                try { data = await api(`/api/player/job-track?job_id=${encodeURIComponent(jobId)}`); } catch { if (signedOut) return; continue; }
+                if (data.state === 'ready') { addTracks([data.track]); return; }
+                if (data.state === 'failed') { toast('That download did not make it, so nothing was added'); return; }
+            }
+        } finally { awaited.delete(jobId); }
+    }
+
     // A playlist named in the address (/player?playlist=Playlists/Foo.m3u) plays
     // on arrival: how the main app hands one over when no player is open yet.
     async function playRequestedPlaylist() {
@@ -557,6 +577,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             if (message.type === 'play-playlist' && message.path) {
                 guarded(async () => playTracks(await playlistTracks(message.path)));
             }
+            if (message.type === 'queue-job' && message.job_id) awaitDownload(String(message.job_id));
         });
     } catch { /* no BroadcastChannel: the address route still works */ }
 

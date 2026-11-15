@@ -284,6 +284,7 @@ installation does not expose this preference.
 | `GET` | `/api/player/browse?folder=...` | One folder: its subfolders (`name`, `path`, `tracks` beneath it) and the tracks directly in it. Leave `folder` out for the top. With `all=1`, every track in it and below instead, up to 2,000, with `truncated` saying whether it stopped short |
 | `GET` | `/api/player/artists` | Every artist the tags name: `key`, `name`, `tracks`, `albums`, sorted by name |
 | `GET` | `/api/player/artist?key=...` | One artist's tracks (the `key` from the list above): albums by name, each in disc and track order, then tracks with no album. Up to 2,000, with `truncated` |
+| `GET` | `/api/player/job-track?job_id=...` | What a download became, for the player's queue: `state` is `waiting` until the file is in the library index, then `ready` with `track`, or `failed`. 404 for a job that is not the caller's |
 | `GET` | `/api/player/search?q=...` | Tracks whose artist, title, album or path contain every word (`limit` up to 200) |
 | `GET` | `/api/player/playlists` | The M3U files the player can load: `path`, `name`, `folder`, `entries`, `missing`. Not available to peons |
 | `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped`. Not available to peons |

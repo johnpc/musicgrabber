@@ -245,10 +245,16 @@
             `);
         }
 
+        // True while the results on screen came from a search the player handed
+        // over. Downloads picked from them are reported back, so they can join
+        // the player's queue; a search typed here ends it.
+        let searchCameFromPlayer = false;
+
         async function search() {
             if (searchBtn.disabled) return;
             const query = searchInput.value.trim();
             if (!query) return;
+            searchCameFromPlayer = false;
 
             // Links (playlists, albums, long videos worth splitting) belong in
             // Bulk Import, which already knows what to do with every URL shape
@@ -1469,7 +1475,8 @@
                 const playlistMsg = pl ? ` → ${pl.name}` : '';
                 const al = getSelectedAlbumRoute();
                 const albumMsg = repairSelection ? ` → ${repairSelection.album_title} (album repair)` : (al ? ` → ${al.album_name}` : '');
-                showToast(`Added to queue${qualityMsg}${formatMsg}${playlistMsg}${albumMsg}`);
+                const playerMsg = tellPlayerAboutDownload(data.job_id) ? '. It will join the player when it lands' : '';
+                showToast(`Added to queue${qualityMsg}${formatMsg}${playlistMsg}${albumMsg}${playerMsg}`);
                 if (repairSelection && _albumRepairSelection === repairSelection) _resetDestination();
             } catch (error) {
                 downloadingIds.delete(result.video_id);
@@ -1487,6 +1494,17 @@
             document.querySelector('.tabs .tab[data-tab="results"]')?.click();
             setSearchValue(wanted);
             search();
+            searchCameFromPlayer = true;
+        }
+
+        function tellPlayerAboutDownload(jobId) {
+            if (!searchCameFromPlayer || !jobId) return false;
+            try {
+                const channel = new BroadcastChannel(serverConfig?.player_type === 'winamp' ? 'musicgrabber-player' : 'musicgrabber-player-native');
+                channel.postMessage({ type: 'queue-job', job_id: jobId });
+                channel.close();
+                return true;
+            } catch { return false; }
         }
 
         try {

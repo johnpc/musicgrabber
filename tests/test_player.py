@@ -489,3 +489,50 @@ def test_an_artists_tracks_come_album_by_album_in_track_order(library, client):
     assert [t["path"] for t in tracks] == [PRAISE_YOU, RIGHT_HERE]
     assert client.get("/api/player/artist", params={"key": "nobody at all"}).json()["tracks"] == []
     assert client.get("/api/player/artist").status_code == 400
+
+
+# --- a download joining the queue -----------------------------------------------
+
+@pytest.fixture
+def jobs(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+
+    db = tmp_path / "jobs.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE jobs (id TEXT PRIMARY KEY, user_id TEXT, status TEXT, final_path TEXT)")
+
+    @contextmanager
+    def conn():
+        connection = sqlite3.connect(db)
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(player, "db_conn", conn)
+
+    def add(job_id, status, final_path=None, user_id=None):
+        with conn() as c:
+            c.execute("INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, ?)", (job_id, user_id, status, final_path))
+    return add
+
+
+def test_a_finished_download_is_handed_to_the_player_as_a_track(library, client, jobs):
+    jobs("a", "downloading")
+    assert client.get("/api/player/job-track", params={"job_id": "a"}).json() == {"state": "waiting", "track": None}
+
+    jobs("a", "completed", str(library / SONG_2))
+    data = client.get("/api/player/job-track", params={"job_id": "a"}).json()
+    assert data["state"] == "ready" and data["track"]["path"] == SONG_2
+
+
+def test_a_download_not_yet_indexed_is_still_waiting_and_a_failed_one_says_so(library, client, jobs):
+    jobs("b", "completed", str(library / "Singles/Blur/Not Indexed Yet.flac"))
+    assert client.get("/api/player/job-track", params={"job_id": "b"}).json()["state"] == "waiting"
+    jobs("c", "failed")
+    assert client.get("/api/player/job-track", params={"job_id": "c"}).json()["state"] == "failed"
+    jobs("d", "completed", "/somewhere/else/entirely.flac")
+    assert client.get("/api/player/job-track", params={"job_id": "d"}).json()["state"] == "failed"
+    assert client.get("/api/player/job-track", params={"job_id": "nope"}).status_code == 404

@@ -51,6 +51,7 @@ REVIEWED = {
     ('routes/auth.py', '_scope_frag'),
     ('routes/bulk.py', '_scope_frag'),
     ('routes/bulk.py', 'scope_frag'),
+    ('routes/player.py', 'scope'),  # _user_scope's fixed fragment; the ids are bound (2026-11-15)
     ('routes/jobs.py', '_scope_frag'),
     ('routes/jobs.py', 'placeholders'),
     ('routes/jobs.py', 'scope_frag'),
