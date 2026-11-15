@@ -15,6 +15,7 @@ Rules, enforced by tests/test_source_layering.py:
 - Core reaches sources only through the registry in sources/__init__.py.
 """
 
+import html
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -242,6 +243,27 @@ def declared_kbps(quality: str) -> int | None:
     "M4A" say nothing about bitrate, and used to read as 3 and 4 kbps."""
     match = re.search(r"(\d+)\s*k", quality or "", re.IGNORECASE) or re.fullmatch(r"\s*(\d+)\s*", quality or "")
     return int(match.group(1)) if match else None
+
+
+_RE_TAGS = re.compile(r"<[^>]+>")
+
+
+def html_text(value: str) -> str:
+    """A scraped HTML fragment as plain text: tags gone, entities decoded."""
+    return html.unescape(_RE_TAGS.sub("", value or "")).strip()
+
+
+def clock_seconds(clock: str) -> int:
+    """'3:45' or '1:02:03' as seconds; 0 for anything else."""
+    try:
+        parts = [int(part) for part in clock.strip().split(":")]
+    except (ValueError, AttributeError):
+        return 0
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    return 0
 
 
 def stream_url_preview(video_id: str, source_url: str, artist: str = "", title: str = "") -> str:

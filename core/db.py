@@ -244,6 +244,19 @@ def backup_before_upgrade() -> Path | None:
     return target
 
 
+def _add_columns(conn: sqlite3.Connection, table: str, *columns: str) -> None:
+    """Add whichever of these column definitions the table does not have yet.
+
+    It asks PRAGMA table_info rather than trying the ALTER and swallowing the
+    error, because "database is locked" is an OperationalError too: swallow
+    that and the column is quietly skipped until something trips over it.
+    """
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for column in columns:
+        if column.split()[0] not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+
+
 def init_db():
     # A failed copy (a full disk, say) is no reason to refuse to start, but it is
     # worth saying out loud.
@@ -290,26 +303,14 @@ def init_db():
         )
     """)
 
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN source TEXT DEFAULT 'youtube'")
-        except sqlite3.OperationalError:
-            pass  # Column already exists
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN source_history TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN slskd_username TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN slskd_filename TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN slskd_size INTEGER")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(
+            conn, "jobs",
+            "source TEXT DEFAULT 'youtube'",
+            "source_history TEXT",
+            "slskd_username TEXT",
+            "slskd_filename TEXT",
+            "slskd_size INTEGER",
+        )
         # Renamed from convert_to_flac in v4.0.0. A DB still carrying the old name
         # is left well alone here; _rename_conversion_columns() below renames it so
         # the values survive. Adding convert_audio now would leave the old column
@@ -317,75 +318,27 @@ def init_db():
         _job_cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
         if not {"convert_audio", "convert_to_flac"} & _job_cols:
             conn.execute("ALTER TABLE jobs ADD COLUMN convert_audio INTEGER DEFAULT 0")
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN source_url TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN failed_tracks INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN skipped_tracks INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN search_query TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN search_token TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN selected_duration_secs REAL")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN audio_quality TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN file_deleted INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN final_path TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN metadata_source TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN override_dir TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN album_release_mbid TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN album_name TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN album_track_title TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN album_track_number INTEGER")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN album_track_total INTEGER")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(
+            conn, "jobs",
+            "source_url TEXT",
+            "failed_tracks INTEGER DEFAULT 0",
+            "skipped_tracks INTEGER DEFAULT 0",
+            "search_query TEXT",
+            "search_token TEXT",
+            "selected_duration_secs REAL",
+            "audio_quality TEXT",
+            "file_deleted INTEGER DEFAULT 0",
+            "final_path TEXT",
+            "metadata_source TEXT",
+            "override_dir TEXT",
+            "album_release_mbid TEXT",
+            "album_name TEXT",
+            "album_track_title TEXT",
+            "album_track_number INTEGER",
+            "album_track_total INTEGER",
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_search_token ON jobs(search_token)")
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN album_context TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "jobs", "album_context TEXT")
 
         # Bulk imports table - tracks the overall import job
         conn.execute("""
@@ -463,39 +416,24 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bulk_import_tracks_import_id ON bulk_import_tracks(import_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bulk_import_tracks_status ON bulk_import_tracks(status)")
 
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN watch_playlist_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN watch_artist_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN album_total_tracks INTEGER")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN cancel_requested INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(
+            conn, "bulk_imports",
+            "watch_playlist_id TEXT",
+            "watch_artist_id TEXT",
+            "album_total_tracks INTEGER",
+            "cancel_requested INTEGER DEFAULT 0",
+        )
         # Album flow carries a per-track ISRC so we can chase the exact studio recording;
         # every other importer leaves this NULL and behaves exactly as before.
-        try:
-            conn.execute("ALTER TABLE bulk_import_tracks ADD COLUMN isrc TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_import_tracks ADD COLUMN original_youtube_video_id TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(
+            conn, "bulk_import_tracks",
+            "isrc TEXT",
+            "original_youtube_video_id TEXT",
+        )
         # Where an album track sits on the release. line_num is only its place in
         # the import, which for a missing-only top-up of a double album is fiction.
         for column in ("album_track_number", "album_track_total", "album_disc_number", "album_disc_total"):
-            try:
-                conn.execute(f"ALTER TABLE bulk_import_tracks ADD COLUMN {column} INTEGER")
-            except sqlite3.OperationalError:
-                pass
+            _add_columns(conn, "bulk_import_tracks", f"{column} INTEGER")
 
         # Long-form YouTube splitting: one master video cut into many tracks via
         # ffmpeg, rather than N independent per-line searches, so it gets its own
@@ -602,10 +540,7 @@ def init_db():
             WHERE job_id = OLD.id;
         END
         """)
-        try:
-            conn.execute("ALTER TABLE watched_playlist_tracks ADD COLUMN original_youtube_video_id TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlist_tracks", "original_youtube_video_id TEXT")
 
         # Search history logs for stats
         conn.execute("""
@@ -619,10 +554,7 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
-        try:
-            conn.execute("ALTER TABLE search_logs ADD COLUMN search_token TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "search_logs", "search_token TEXT")
         conn.execute(
             "UPDATE search_logs SET search_token = lower(hex(randomblob(16))) "
             "WHERE search_token IS NULL OR search_token = ''"
@@ -724,10 +656,7 @@ def init_db():
             ("found_slskd_filename", "TEXT"),
             ("found_slskd_size", "INTEGER"),
         ]:
-            try:
-                conn.execute(f"ALTER TABLE upgrade_candidates ADD COLUMN {_col} {_decl}")
-            except sqlite3.OperationalError:
-                pass
+            _add_columns(conn, "upgrade_candidates", f"{_col} {_decl}")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_upgrade_file_id "
             "ON upgrade_candidates(user_id, file_id)"
@@ -834,74 +763,35 @@ def init_db():
         )
 
         # Migration: add uploader column to jobs (raw channel/uploader name)
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN uploader TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "jobs", "uploader TEXT")
 
         # Migration: add make_m3u to watched_playlists
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN make_m3u INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlists", "make_m3u INTEGER DEFAULT 0")
 
         # Migration: add use_playlists_dir to watched_playlists and bulk_imports
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN use_playlists_dir INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN use_playlists_dir INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlists", "use_playlists_dir INTEGER DEFAULT 0")
+        _add_columns(conn, "bulk_imports", "use_playlists_dir INTEGER DEFAULT 0")
 
         # Migration: sync_mode for watched playlists (append = grow forever, mirror = track removals)
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN sync_mode TEXT DEFAULT 'append'")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlists", "sync_mode TEXT DEFAULT 'append'")
 
         # Migration: removed_at for tracked playlist tracks (set when a track vanishes from upstream)
-        try:
-            conn.execute("ALTER TABLE watched_playlist_tracks ADD COLUMN removed_at TIMESTAMP")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlist_tracks", "removed_at TIMESTAMP")
 
         # Migration: stale_navidrome_paths - count of dead Navidrome entries found during last M3U rebuild
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN stale_navidrome_paths INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN refresh_state TEXT DEFAULT 'idle'")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN refresh_stage TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN refresh_started_at TIMESTAMP")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN refresh_completed_at TIMESTAMP")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN refresh_error TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN refresh_import_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
+        _add_columns(
+            conn, "watched_playlists",
+            "stale_navidrome_paths INTEGER DEFAULT 0",
+            "refresh_state TEXT DEFAULT 'idle'",
+            "refresh_stage TEXT",
+            "refresh_started_at TIMESTAMP",
+            "refresh_completed_at TIMESTAMP",
+            "refresh_error TEXT",
+            "refresh_import_id TEXT",
             # ListenBrainz "Created for You" playlists rotate weekly; store the username so we can
             # re-resolve the current week's UUID when the pinned one goes stale.
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN lb_username TEXT")
-        except sqlite3.OperationalError:
-            pass
+            "lb_username TEXT",
+        )
 
         # Watched artists - artists to monitor for new singles via MusicBrainz
         conn.execute("""
@@ -981,36 +871,20 @@ def init_db():
             ("last_attempt_at", "TIMESTAMP"),
             ("last_error", "TEXT"),
         ):
-            try:
-                conn.execute(
-                    f"ALTER TABLE watched_artist_albums ADD COLUMN {_column} {_declaration}"
-                )
-            except sqlite3.OperationalError:
-                pass
+            _add_columns(conn, "watched_artist_albums", f"{_column} {_declaration}")
 
         # Migration: resolved_path - actual on-disk path saved at download time.
         # Sidesteps artist/title lookup mismatches caused by romanisation or
         # metadata normalisation (e.g. Spotify sends '山下達郎', file lands as 'Tatsuro Yamashita').
-        try:
-            conn.execute("ALTER TABLE watched_playlist_tracks ADD COLUMN resolved_path TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlist_tracks", "resolved_path TEXT")
 
         # Migration: track position within the source playlist for correct M3U ordering
-        try:
-            conn.execute("ALTER TABLE watched_playlist_tracks ADD COLUMN position INTEGER")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlist_tracks", "position INTEGER")
 
         # Last external-library reconciliation for append-only historical rows.
         # Failed lookups are throttled so an unchanged chart history does not
         # make every refresh repeat the same slow Navidrome/Lidarr requests.
-        try:
-            conn.execute(
-                "ALTER TABLE watched_playlist_tracks ADD COLUMN library_checked_at TIMESTAMP"
-            )
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlist_tracks", "library_checked_at TIMESTAMP")
 
         # Multi-user support tables
         conn.execute("""
@@ -1083,84 +957,39 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_user_settings_user ON user_settings(user_id)")
 
         # Multi-user: add user_id to all domain tables
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN user_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN user_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN user_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_artists ADD COLUMN user_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE blacklist ADD COLUMN user_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE search_logs ADD COLUMN user_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN preferred_sources TEXT DEFAULT 'all'")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN preferred_sources TEXT DEFAULT 'all'")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN priority_source TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN priority_source TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN override_dir TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN album_release_mbid TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
+        _add_columns(conn, "jobs", "user_id TEXT")
+        _add_columns(conn, "bulk_imports", "user_id TEXT")
+        _add_columns(conn, "watched_playlists", "user_id TEXT")
+        _add_columns(conn, "watched_artists", "user_id TEXT")
+        _add_columns(conn, "blacklist", "user_id TEXT")
+        _add_columns(conn, "search_logs", "user_id TEXT")
+        _add_columns(conn, "watched_playlists", "preferred_sources TEXT DEFAULT 'all'")
+        _add_columns(conn, "bulk_imports", "preferred_sources TEXT DEFAULT 'all'")
+        _add_columns(conn, "watched_playlists", "priority_source TEXT")
+        _add_columns(
+            conn, "bulk_imports",
+            "priority_source TEXT",
+            "override_dir TEXT",
+            "album_release_mbid TEXT",
             # The release year, so every track on an album agrees on one, rather
             # than each going off to MusicBrainz and coming back with its own.
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN album_year TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN custom_subdir TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_imports ADD COLUMN custom_subdir TEXT")
-        except sqlite3.OperationalError:
-            pass
+            "album_year TEXT",
+        )
+        _add_columns(conn, "watched_playlists", "custom_subdir TEXT")
+        _add_columns(conn, "bulk_imports", "custom_subdir TEXT")
 
         # Force Download was the only thing that ever set this, and it went in
         # v4.4.0. Rolling back is safe; older versions add it straight back.
         if "skip_mismatch_check" in {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}:
             conn.execute("ALTER TABLE jobs DROP COLUMN skip_mismatch_check")
             print("DB: dropped jobs.skip_mismatch_check, which nothing sets any more")
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN progress_stage TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
+        _add_columns(
+            conn, "jobs",
+            "progress_stage TEXT",
             # Heartbeat for the stale-job monitor: bumped on every job update so
             # a slow-but-alive download isn't declared dead on age alone.
-            conn.execute("ALTER TABLE jobs ADD COLUMN progress_at TIMESTAMP")
-        except sqlite3.OperationalError:
-            pass
+            "progress_at TIMESTAMP",
+        )
 
         # Watched track match mismatches  -  persistent audit log so we can spot
         # normalisation gaps without relying on Docker log retention.
@@ -1255,26 +1084,17 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_acquisition_attempts_job "
             "ON acquisition_attempts(job_id)"
         )
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN acquisition_target_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN acquisition_cycle INTEGER")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN requested_video_fallback INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_import_tracks ADD COLUMN acquisition_target_id TEXT")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            conn.execute("ALTER TABLE bulk_import_tracks ADD COLUMN acquisition_cycle INTEGER")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(
+            conn, "jobs",
+            "acquisition_target_id TEXT",
+            "acquisition_cycle INTEGER",
+            "requested_video_fallback INTEGER DEFAULT 0",
+        )
+        _add_columns(
+            conn, "bulk_import_tracks",
+            "acquisition_target_id TEXT",
+            "acquisition_cycle INTEGER",
+        )
 
         # Album track locks  -  records which artist/title combinations are actively
         # being processed for album downloads.  Persists across failures so retries
@@ -1363,18 +1183,12 @@ def init_db():
         # Defensive backstop: early dev builds of v1 silently dropped custom_subdir
         # when recreating watched_playlists. Re-add it for any DB that already
         # passed through that mangled migration. Harmless if the column is present.
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN custom_subdir TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlists", "custom_subdir TEXT")
 
         # Same shape as the custom_subdir backstop: the v1 table recreate predates
         # priority_source, so a fresh DB initialised in one go loses the column.
         # Idempotent; harmless on DBs that already have it.
-        try:
-            conn.execute("ALTER TABLE watched_playlists ADD COLUMN priority_source TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _add_columns(conn, "watched_playlists", "priority_source TEXT")
 
         # Which version last ran this database, for backup_before_upgrade().
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('app_version', ?)", (VERSION,))

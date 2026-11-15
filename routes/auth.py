@@ -20,7 +20,7 @@ from core.models import (
     LoginRequest, ChangePasswordRequest, CreateUserRequest, SetUserPasswordRequest,
     SetUserRoleRequest, DownloadTokenRequest,
 )
-from routes.common import _app_path, _user_scope
+from routes.common import _app_path, _user_scope, _require_admin
 
 
 router = APIRouter()
@@ -149,15 +149,13 @@ def change_own_password(request: Request, body: ChangePasswordRequest):
 
 @router.get("/api/users")
 def get_users(request: Request):
-    if not request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(request)
     return {"users": list_users()}
 
 
 @router.post("/api/users")
 def create_new_user(request: Request, body: CreateUserRequest):
-    if not request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(request)
     if body.role not in ("admin", "user", "peon"):
         raise HTTPException(status_code=400, detail="Role must be 'admin', 'user', or 'peon'")
     if not body.username:
@@ -190,8 +188,7 @@ def create_new_user(request: Request, body: CreateUserRequest):
 
 @router.delete("/api/users/{user_id}")
 def remove_user(request: Request, user_id: str):
-    if not request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(request)
     if user_id == request.state.user_id:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
     if not get_user_by_id(user_id):
@@ -203,8 +200,7 @@ def remove_user(request: Request, user_id: str):
 
 @router.put("/api/users/{user_id}/password")
 def admin_set_password(request: Request, user_id: str, body: SetUserPasswordRequest):
-    if not request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(request)
     if not get_user_by_id(user_id):
         raise HTTPException(status_code=404, detail="User not found")
     if not body.new_password or len(body.new_password) < 8:
@@ -215,8 +211,7 @@ def admin_set_password(request: Request, user_id: str, body: SetUserPasswordRequ
 
 @router.put("/api/users/{user_id}/role")
 def set_user_role(request: Request, user_id: str, body: SetUserRoleRequest):
-    if not request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(request)
     if body.role not in ("admin", "user", "peon"):
         raise HTTPException(status_code=400, detail="Role must be 'admin', 'user', or 'peon'")
     if not get_user_by_id(user_id):
@@ -232,8 +227,7 @@ def set_user_role(request: Request, user_id: str, body: SetUserRoleRequest):
 @router.put("/api/users/{user_id}/force-password-change")
 def flag_password_reset(request: Request, user_id: str):
     """Flag a user's account so they must set a new password on next login."""
-    if not request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(request)
     if user_id == request.state.user_id:
         raise HTTPException(status_code=400, detail="Cannot force-reset your own password")
     if not get_user_by_id(user_id):

@@ -147,14 +147,6 @@ def get_all_settings(user_id: str | None = None) -> dict:
     return result
 
 
-# Define which settings are sensitive (should be masked in GET response)
-SENSITIVE_SETTINGS = {
-    "slskd_pass", "navidrome_pass", "jellyfin_api_key", "plex_token", "lidarr_api_key",
-    "prowlarr_api_key", "sabnzbd_api_key", "qbittorrent_password",
-    "smtp_pass", "telegram_webhook_url", "api_key", "youtube_cookies",
-    "spotify_cookies", "apple_music_user_token",
-}
-
 # Settings that belong to each user (stored in user_settings table)
 USER_SETTINGS_KEYS = {
     "player_type",
@@ -301,7 +293,7 @@ SETTINGS_SCHEMA = {
     # Notifications
     "notify_on": {"type": "str", "default": "playlists,bulk,errors", "env": "NOTIFY_ON"},
     "telegram_webhook_url": {"type": "str", "default": "", "env": "TELEGRAM_WEBHOOK_URL", "sensitive": True},
-    "apprise_url": {"type": "str", "default": "", "env": "APPRISE_URL"},
+    "apprise_url": {"type": "str", "default": "", "env": "APPRISE_URL", "sensitive": True},
     "smtp_host": {"type": "str", "default": "", "env": "SMTP_HOST"},
     "smtp_port": {"type": "int", "default": 587, "env": "SMTP_PORT"},
     "smtp_user": {"type": "str", "default": "", "env": "SMTP_USER"},
@@ -349,12 +341,16 @@ SETTINGS_SCHEMA = {
         "env": "SPOTIFY_BROWSER_STALL_SECONDS",
     },
     # Webhooks
-    "webhook_url": {"type": "str", "default": "", "env": "WEBHOOK_URL"},
+    "webhook_url": {"type": "str", "default": "", "env": "WEBHOOK_URL", "sensitive": True},
     # Downloads
     "max_concurrent_downloads": {"type": "int", "default": 3, "env": "MAX_CONCURRENT_DOWNLOADS"},
     # Security
     "api_key": {"type": "str", "default": "", "env": "API_KEY", "sensitive": True},
 }
+
+# Masked in GET /api/settings. The schema flag is the one source of truth; an
+# Apprise or webhook URL carries a token as often as not.
+SENSITIVE_SETTINGS = {key for key, schema in SETTINGS_SCHEMA.items() if schema.get("sensitive")}
 
 
 def _get_typed_setting(key: str, user_id: str | None = None):

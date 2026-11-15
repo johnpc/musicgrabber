@@ -19,7 +19,7 @@ from ingest.bulk_import import start_bulk_import_for_tracks
 from ingest.watched_artists import refresh_watched_artist, wake_artist_scheduler, seed_artist_albums
 from metadata.artists import search_artist_mbid
 from metadata.musicbrainz import MusicBrainzUnavailable
-from routes.common import _enforce_peon_format, _expose_conversion_intent, _is_peon, _user_scope
+from routes.common import _enforce_peon_format, _expose_conversion_intent, _is_peon, _user_scope, _require_admin
 
 
 router = APIRouter()
@@ -489,8 +489,7 @@ def retry_all_missing_artist_tracks(artist_id: str, http_request: Request):
 @router.post("/api/watched-artists/check-all")
 def check_all_watched_artists(http_request: Request):
     """Trigger a refresh for all watched artists that are due."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         artists = conn.execute("""

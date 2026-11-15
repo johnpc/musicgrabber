@@ -716,7 +716,7 @@ def _tagged_duplicate(artist: str, title: str, user_id: str | None = None) -> Op
                                 _tag_index_running.pop(cache_key, None)
                                 ready.set()
 
-                    threading.Thread(target=refresh, daemon=True).start()
+                    spawn_daemon_thread(refresh)
         if refreshed_snapshot is not None:
             return _tagged_duplicate_after_refresh(
                 refreshed_snapshot, wanted, user_id

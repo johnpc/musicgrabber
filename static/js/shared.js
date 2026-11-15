@@ -608,11 +608,11 @@
             const trackTotal = (tagEditorTrackTotal.value || '').trim();
             const filename = [artist, title].filter(Boolean).join(' - ') || 'Untitled track';
             tagEditorPreview.innerHTML = `
-                <div><strong>Filename preview:</strong> ${escapeHtmlText(filename)}${escapeHtmlText(activeTagEditor.extension || '')}</div>
-                <div><strong>Album tag:</strong> ${album ? escapeHtmlText(album) : '<em>empty</em>'}</div>
-                <div><strong>Album artist:</strong> ${albumArtist ? escapeHtmlText(albumArtist) : '<em>empty</em>'}</div>
-                <div><strong>Track:</strong> ${trackNumber ? `${escapeHtmlText(trackNumber)}${trackTotal ? ` / ${escapeHtmlText(trackTotal)}` : ''}` : '<em>empty</em>'}</div>
-                <div><strong>Year:</strong> ${year ? escapeHtmlText(year) : '<em>empty</em>'}</div>
+                <div><strong>Filename preview:</strong> ${escapeHtml(filename)}${escapeHtml(activeTagEditor.extension || '')}</div>
+                <div><strong>Album tag:</strong> ${album ? escapeHtml(album) : '<em>empty</em>'}</div>
+                <div><strong>Album artist:</strong> ${albumArtist ? escapeHtml(albumArtist) : '<em>empty</em>'}</div>
+                <div><strong>Track:</strong> ${trackNumber ? `${escapeHtml(trackNumber)}${trackTotal ? ` / ${escapeHtml(trackTotal)}` : ''}` : '<em>empty</em>'}</div>
+                <div><strong>Year:</strong> ${year ? escapeHtml(year) : '<em>empty</em>'}</div>
             `;
         }
 
@@ -1061,10 +1061,6 @@
                 btn.disabled = false;
                 btn.textContent = 'Report';
             }
-        }
-
-        function formatTimeFull(isoString) {
-            return formatDateYmd(isoString);
         }
 
         function formatDuration(startIso, endIso) {

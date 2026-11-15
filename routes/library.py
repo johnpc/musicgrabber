@@ -19,7 +19,7 @@ from core.settings import get_setting, get_playlists_dir
 from library import library_mount, playlist_files
 from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_playlists
-from routes.common import _is_peon, _user_scope
+from routes.common import _forbid_peons, _user_scope, _require_admin
 
 
 router = APIRouter()
@@ -165,17 +165,15 @@ def _m3u_call(fn, *args, **kwargs):
         raise HTTPException(status_code=e.status, detail=e.detail)
 
 
-def _no_peons(http_request: Request):
-    # The Playlists folder is often shared, and a peon is not trusted with
-    # anybody else's playlist, so the editor stays behind the same rope as Audit.
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Playlist editing is not available to this account")
+# The Playlists folder is often shared, and a peon is not trusted with
+# anybody else's playlist, so the editor stays behind the same rope as Audit.
+_NO_PLAYLISTS = "Playlist editing is not available to this account"
 
 
 @router.get("/api/m3u")
 def list_m3u_files(http_request: Request):
     """Every M3U in the Playlists folder (or Singles root), with entry and missing counts."""
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     user_id = http_request.state.user_id
     return {
         "playlists": _m3u_call(playlist_files.list_playlists, user_id),
@@ -185,13 +183,13 @@ def list_m3u_files(http_request: Request):
 
 @router.get("/api/m3u/file")
 def read_m3u_file(http_request: Request, path: str = ""):
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     return _m3u_call(playlist_files.read_playlist, http_request.state.user_id, path)
 
 
 @router.put("/api/m3u/file")
 def save_m3u_file(body: M3uSaveRequest, http_request: Request):
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     return _m3u_call(
         playlist_files.save_playlist, http_request.state.user_id, body.path, body.mtime_ns,
         [e.model_dump() for e in body.entries],
@@ -201,7 +199,7 @@ def save_m3u_file(body: M3uSaveRequest, http_request: Request):
 @router.post("/api/m3u")
 def create_m3u_file(body: M3uCreateRequest, http_request: Request):
     """A new empty playlist, or Save as copy when copy_from is given."""
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     return _m3u_call(
         playlist_files.create_playlist, http_request.state.user_id, body.name,
         copy_from=body.copy_from, mtime_ns=body.mtime_ns,
@@ -212,7 +210,7 @@ def create_m3u_file(body: M3uCreateRequest, http_request: Request):
 @router.delete("/api/m3u/file")
 def delete_m3u_file(http_request: Request, path: str = ""):
     """Bin the M3U. The tracks it lists stay exactly where they are."""
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     return _m3u_call(playlist_files.delete_playlist, http_request.state.user_id, path)
 
 
@@ -223,8 +221,7 @@ def accept_library_mount(http_request: Request):
     Until then, a music_dir that is not what it was holds every download and
     watched refresh (library/library_mount.py). Returns the check afterwards,
     which is null once the new library is learned."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     library_mount.accept_current()
     return {"library": library_mount.status()}
 

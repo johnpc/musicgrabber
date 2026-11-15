@@ -14,16 +14,24 @@ from ingest.longform_split import (
     detect_longform_candidate, validate_segments, create_longform_split, cancel_longform_split,
 )
 from routes.common import _user_scope
+from toolkit.ytdlp import canonical_youtube_video_url
 
 
 router = APIRouter()
+
+
+def _video_url(url: str) -> str:
+    canonical = canonical_youtube_video_url(url)
+    if not canonical:
+        raise HTTPException(status_code=400, detail="Long-form splitting needs a single YouTube video link")
+    return canonical
 
 
 @router.post("/api/longform/detect")
 def longform_detect(body: LongformDetectRequest, request: Request):
     """Probe a single YouTube video for long-form split eligibility. No download."""
     user_id = request.state.user_id
-    return detect_longform_candidate(body.url.strip(), user_id=user_id)
+    return detect_longform_candidate(_video_url(body.url), user_id=user_id)
 
 
 @router.post("/api/longform/split")
@@ -35,7 +43,7 @@ def longform_split(body: LongformSplitRequest, request: Request):
     if error:
         raise HTTPException(status_code=400, detail=error)
     split_id = create_longform_split(
-        body.url.strip(), body.video_title.strip(), body.album_artist.strip(), segments, user_id=user_id,
+        _video_url(body.url), body.video_title.strip(), body.album_artist.strip(), segments, user_id=user_id,
     )
     return {"split_id": split_id, "total_segments": len(segments), "status": "pending"}
 

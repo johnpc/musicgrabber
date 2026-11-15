@@ -19,7 +19,7 @@ from core.constants import (
     TIMEOUT_ZVU4NO_DOWNLOAD, TIMEOUT_ZVU4NO_SEARCH,
 )
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration
-from sources.base import Source, hosts, http_alive, stream_url_preview
+from sources.base import Source, clock_seconds, hosts, html_text, http_alive, stream_url_preview
 
 _BASE_URL = "https://zvu4it.org"
 _HEADERS = {
@@ -36,28 +36,10 @@ _RE_DUR = re.compile(r'<div class="time-text">(.*?)</div>', re.DOTALL)
 # the current hostname here.
 _RE_HREF = re.compile(r'<a class="mp3" href="(//data\.[a-z0-9.-]+/download-track/[^"]+\.mp3)"', re.DOTALL)
 _RE_IMG = re.compile(r'<img src="(//img\.[a-z0-9.-]+/[^"]+)"', re.DOTALL)
-_RE_TAGS = re.compile(r"<[^>]+>")
 
 
 # The site rebranded from zvu4no.org and serves audio off data.<host>.
 is_zvu4no_url = hosts("zvu4it.org")
-
-
-def _clean_text(value: str) -> str:
-    value = _RE_TAGS.sub("", value or "")
-    return html.unescape(value).strip()
-
-
-def _duration_to_secs(dur: str) -> int:
-    try:
-        parts = dur.strip().split(":")
-        if len(parts) == 2:
-            return int(parts[0]) * 60 + int(parts[1])
-        if len(parts) == 3:
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-    except (ValueError, AttributeError):
-        pass
-    return 0
 
 
 def search_zvu4no(query: str, limit: int) -> list[dict]:
@@ -77,15 +59,15 @@ def search_zvu4no(query: str, limit: int) -> list[dict]:
             if not (artist_m and title_m and href_m):
                 continue
 
-            artist = _clean_text(artist_m.group(1))
-            title = _clean_text(title_m.group(1))
-            dur = _clean_text(dur_m.group(1)) if dur_m else ""
+            artist = html_text(artist_m.group(1))
+            title = html_text(title_m.group(1))
+            dur = html_text(dur_m.group(1)) if dur_m else ""
             href = "https:" + html.unescape(href_m.group(1))
             if href in seen_urls:
                 continue
             seen_urls.add(href)
 
-            duration_secs = _duration_to_secs(dur)
+            duration_secs = clock_seconds(dur)
             combined_title = f"{artist} - {title}" if artist else title
             relevance_score, score_breakdown = score_search_result_with_breakdown(
                 combined_title, artist, query,

@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 import httpx
 
 import sources
@@ -31,7 +31,7 @@ from routes import connection_tests as tests
 from downloads.staging import staging_refusal
 from library import library_mount
 from routes.basic import _is_volume_mounted
-from routes.common import _is_peon
+from routes.common import _forbid_peons
 from search.servicecheck import health_snapshot
 
 
@@ -296,8 +296,7 @@ def _run(check_id: str, request: Request) -> dict | None:
 def check_config(http_request: Request, body: ConfigCheckRequest = None):
     """Check my config: every saved setting that can be checked, all at once.
     Save sends `changed`, the keys it has just saved, and gets only their checks."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available to this account")
+    _forbid_peons(http_request)
     only = _checks_for(body.changed) if body and body.changed is not None else None
     wanted = [
         check_id for check_id, (_label, _check, admin_only, _watches) in _CHECKS.items()

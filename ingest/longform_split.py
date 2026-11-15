@@ -126,7 +126,7 @@ def _run_ytdlp_json(url: str, extra_args: list[str], timeout: int, *, user_id: O
     # whole - potentially endless - auto-generated mix instead of just this
     # one video, which is the entire reason this function gets called.
     cmd = ["yt-dlp", *_ytdlp_base_args(user_id), "--dump-json", "--no-warnings",
-           "--skip-download", "--no-playlist", *extra_args, url]
+           "--skip-download", "--no-playlist", *extra_args, "--", url]
     result, timed_out = run_ytdlp_with_retries(cmd, timeout, operation=operation)
     if timed_out or result is None or result.returncode != 0:
         return None
@@ -305,7 +305,7 @@ def process_longform_split(split_id: str) -> None:
             "yt-dlp", *_ytdlp_base_args(user_id),
             "-f", "bestaudio", "--no-playlist", "--no-warnings",
             "-o", str(staging / "master.%(ext)s"),
-            split["source_url"],
+            "--", split["source_url"],
         ]
         result, timed_out = run_ytdlp_with_retries(
             download_cmd, TIMEOUT_LONGFORM_DOWNLOAD, operation=f"Long-form master download for {split_id}",

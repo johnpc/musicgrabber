@@ -14,6 +14,7 @@ from routes.basic import _static_cache_bust
 from search import servicecheck
 from search.engine import get_available_sources
 import sources
+from routes.common import _require_admin
 
 
 router = APIRouter()
@@ -30,8 +31,7 @@ def run_source_diagnostic(source_id: str, http_request: Request):
     Tests the SAVED settings, not whatever is currently typed into the form, so
     save before testing.
     """
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     registered = sources.get(source_id)
     if registered is None or registered.diagnostic is None:
         raise HTTPException(status_code=404, detail=f"No download diagnostic for {source_id}")
@@ -62,8 +62,7 @@ def sources_health(http_request: Request):
 @router.post("/api/sources/health/recheck")
 def recheck_sources_health(http_request: Request):
     """Ask every source for a fresh verdict without holding the HTTP request open."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     spawn_daemon_thread(servicecheck.check_all_sources, True)
     return {"status": "checking"}
 

@@ -107,6 +107,17 @@ def _is_peon(request: Request) -> bool:
     return user.get("role") == "peon"
 
 
+def _require_admin(request: Request) -> None:
+    if not request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+
+def _forbid_peons(request: Request, detail: str = "Not available to this account") -> None:
+    """For things the UI already hides from peons; this is the server agreeing."""
+    if _is_peon(request):
+        raise HTTPException(status_code=403, detail=detail)
+
+
 def _enforce_peon_format(request: Request, body) -> None:
     """Peons cannot toggle conversion on or off. Force their requests onto whatever
     the admin has set globally for the default conversion mode. Belt to the UI's braces:

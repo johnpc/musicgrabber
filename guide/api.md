@@ -53,7 +53,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `DELETE` | `/api/users/{id}` | Remove user account |
 | `PUT` | `/api/users/{id}/password` | Reset user password |
 | `PUT` | `/api/users/{id}/role` | Change user role |
-| `PUT` | `/api/users/{id}/force-password-change` | Flag user to change password on next login |
+| `PUT` | `/api/users/{id}/force-password-change` | Flag user to change password on next login. Until they do, their requests other than `/api/auth/me`, `/password` and `/logout` get a 403 |
 
 ## Settings
 
@@ -144,7 +144,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/longform/detect` | Probe a single YouTube video for split eligibility (over the length threshold, and whether chapters/a cue sheet were found). No download |
+| `POST` | `/api/longform/detect` | Probe a single YouTube video for split eligibility (over the length threshold, and whether chapters/a cue sheet were found). No download. `url` must be a YouTube watch or youtu.be link; anything else is a 400 |
 | `POST` | `/api/longform/split` | Confirm a split: download the video once, then cut and tag each segment (`{url, video_title, album_artist, segments: [{start_seconds, end_seconds, title, artist?}]}`) |
 | `GET` | `/api/longform/{split_id}/status` | Poll a split's progress |
 | `POST` | `/api/longform/{split_id}/cancel` | Ask an in-progress split to stop before its next segment |

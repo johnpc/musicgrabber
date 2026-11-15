@@ -159,7 +159,7 @@ def test_a_path_that_merely_starts_like_a_public_one_is_not_public(client, multi
 # look at who is asking. Self-service on /api/auth (your own password, your own
 # session) is deliberately not here.
 GUARDED_PREFIXES = ("/api/users", "/api/settings", "/api/blacklist", "/api/stats", "/api/sources")
-CHECKS_THE_CALLER = re.compile(r"is_admin|_is_peon|_no_peons|_enforce_peon")
+CHECKS_THE_CALLER = re.compile(r"is_admin|_require_admin|_is_peon|_forbid_peons|_enforce_peon")
 
 
 def test_routes_that_reconfigure_or_reach_outward_check_who_is_asking():

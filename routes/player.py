@@ -20,9 +20,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from core.constants import MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.settings import get_setting
+from core.utils import authoritative_audio_file
 from library import library_index, playlist_files
-from routes.basic import _static_cache_bust
-from routes.common import _AUDIO_MIME_TYPES, _is_peon, _request_root_path
+from routes.basic import page_shell
+from routes.common import _AUDIO_MIME_TYPES, _forbid_peons
 
 
 router = APIRouter()
@@ -71,16 +72,16 @@ def _indexed_file(user_id: str | None, path: str) -> Path:
     root = _music_root(user_id)
     if rel not in library_index.tracks_by_path(root, [rel]):
         raise HTTPException(status_code=404, detail="Not in the library index")
-    full = root / rel
-    if not full.is_file():
+    # The same guard as every other route that serves a file: a regular file,
+    # not a symlink swapped in since the index last looked, inside the root.
+    full = authoritative_audio_file(str(root / rel), user_id=user_id)
+    if not full:
         raise HTTPException(status_code=404, detail="File not found on disk")
     return full
 
 
-def _no_peons(http_request: Request):
-    # Same rope as the M3U editor: the Playlists folder is often shared.
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Playlists are not available to this account")
+# Same rope as the M3U editor: the Playlists folder is often shared.
+_NO_PLAYLISTS = "Playlists are not available to this account"
 
 
 # =============================================================================
@@ -91,21 +92,13 @@ def _no_peons(http_request: Request):
 def player_page(request: Request):
     """The player page. Public like '/', since it is a shell: every byte of the
     library behind it still asks for a login."""
-    html = Path("static/player.html").read_text(encoding="utf-8")
-    html = html.replace("__ROOT_PATH__", _request_root_path(request))
-    html = html.replace("__CACHE_BUST__", _static_cache_bust())
-    response = HTMLResponse(content=html)
-    response.headers["Content-Security-Policy"] = PLAYER_CSP
-    return response
+    return page_shell(request, "player.html", {"Content-Security-Policy": PLAYER_CSP})
 
 
 @router.get("/player2", response_class=HTMLResponse)
 def native_player_page(request: Request):
     """The native player, sharing the library, stream, and Milkdrop policy."""
-    html = Path("static/player2.html").read_text(encoding="utf-8")
-    html = html.replace("__ROOT_PATH__", _request_root_path(request))
-    html = html.replace("__CACHE_BUST__", _static_cache_bust())
-    return HTMLResponse(content=html, headers={"Content-Security-Policy": PLAYER_CSP})
+    return page_shell(request, "player2.html", {"Content-Security-Policy": PLAYER_CSP})
 
 
 # =============================================================================
@@ -161,7 +154,7 @@ def search(http_request: Request, q: str = "", limit: int = 100):
 @router.get("/api/player/playlists")
 def playlists(http_request: Request):
     """The M3U files the player can load: the same ones the M3U editor lists."""
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     try:
         found = playlist_files.list_playlists(http_request.state.user_id)
     except playlist_files.PlaylistFileError as e:
@@ -177,7 +170,7 @@ def playlists(http_request: Request):
 def playlist(http_request: Request, path: str = ""):
     """One M3U as playable tracks, in its order. Entries the index does not
     hold (missing, external, or simply not indexed yet) are left out and counted."""
-    _no_peons(http_request)
+    _forbid_peons(http_request, _NO_PLAYLISTS)
     user_id = http_request.state.user_id
     try:
         data = playlist_files.read_playlist(user_id, path)

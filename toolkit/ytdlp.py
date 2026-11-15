@@ -508,3 +508,31 @@ def stream_url(target_url: str, fmt: str, base_args: list[str] | None = None) ->
 def youtube_watch_url(video_id: str) -> str:
     """The canonical URL for a YouTube video ID, the yt-dlp pipeline's ID-only jobs."""
     return f"https://www.youtube.com/watch?v={video_id}"
+
+
+_YOUTUBE_WATCH_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
+
+
+def canonical_youtube_video_url(url: str) -> str | None:
+    """A pasted YouTube watch or youtu.be link as its canonical watch URL, or None.
+
+    Anything handed to yt-dlp from a request goes through here first, so the
+    command only ever sees a URL we built, never an option or another host."""
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https"):
+        return None
+    if host == "youtu.be":
+        video_id = parts.path.strip("/")
+    elif host in _YOUTUBE_WATCH_HOSTS and parts.path == "/watch":
+        video_id = (parse_qs(parts.query).get("v") or [""])[0]
+    else:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        return None
+    return youtube_watch_url(video_id)

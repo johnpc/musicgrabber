@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 import httpx
 
 from core.constants import COOKIES_FILE, TIMEOUT_YTDLP_INFO
@@ -22,7 +22,7 @@ from core.models import (
 )
 from core.notifications import send_test_email
 from core.settings import get_setting, _get_typed_setting
-from routes.common import _is_peon
+from routes.common import _forbid_peons, _require_admin
 from core.utils import subsonic_auth_params
 from downloads.media_servers import jellyfin_auth_headers
 from toolkit import prowlarr, qbittorrent, sabnzbd
@@ -38,8 +38,7 @@ router = APIRouter()
 @router.post("/api/settings/test/slskd")
 def test_slskd_connection(http_request: Request, body: TestSlskdRequest = None):
     """Test connection to slskd server. Uses form values if provided, otherwise saved settings."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     url = (body.url if body and body.url else None) or _get_typed_setting("slskd_url")
     user = (body.username if body and body.username else None) or _get_typed_setting("slskd_user")
     password = (body.password if body and body.password else None) or _get_typed_setting("slskd_pass")
@@ -87,8 +86,7 @@ def test_slskd_connection(http_request: Request, body: TestSlskdRequest = None):
 @router.post("/api/settings/test/prowlarr")
 def test_prowlarr_connection(http_request: Request, body: TestProwlarrRequest = None):
     """Prowlarr reachable, key right, and with a Usenet client to send grabs to."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     url = (body.url if body and body.url else None) or _get_typed_setting("prowlarr_url")
     api_key = (body.api_key if body and body.api_key else None) or _get_typed_setting("prowlarr_api_key")
     if not (url and api_key):
@@ -101,8 +99,7 @@ def test_prowlarr_connection(http_request: Request, body: TestProwlarrRequest = 
 def test_sabnzbd_connection(http_request: Request, body: TestSabnzbdRequest = None):
     """SABnzbd reachable and the key right, then the completed folder visible
     and writable, since imported tracks are moved out of it."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     url = (body.url if body and body.url else None) or _get_typed_setting("sabnzbd_url")
     api_key = (body.api_key if body and body.api_key else None) or _get_typed_setting("sabnzbd_api_key")
     downloads_path = (body.downloads_path if body and body.downloads_path else None) or _get_typed_setting("sabnzbd_downloads_path")
@@ -148,8 +145,7 @@ def _categories_left_packed(url: str, api_key: str) -> list[str]:
 def test_qbittorrent_connection(http_request: Request, body: TestQbittorrentRequest = None):
     """qBittorrent reachable (logged in, if it wants a login), then its
     download folder visible. Readable is all it needs: tracks are copied out."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     url = (body.url if body and body.url else None) or _get_typed_setting("qbittorrent_url")
     username = (body.username if body and body.username else None) or _get_typed_setting("qbittorrent_username") or ""
     password = (body.password if body and body.password else None) or _get_typed_setting("qbittorrent_password") or ""
@@ -382,10 +378,7 @@ def test_lidarr_connection(http_request: Request, body: TestLidarrRequest = None
         return {"success": False, "message": "Connection failed  -  check server logs for details"}
 
 
-def _no_peons(http_request: Request) -> None:
-    """Peons have no Settings, so nothing on this page is theirs to press."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+# Peons have no Settings, so nothing on this page is theirs to press.
 
 
 def _same_setting(supplied, saved) -> bool:
@@ -396,7 +389,7 @@ def _same_setting(supplied, saved) -> bool:
 def test_youtube_cookies(http_request: Request, body: TestYouTubeCookiesRequest = None):
     """Test YouTube cookies by fetching info for a known public video.
     Uses form value if provided, otherwise the saved cookies."""
-    _no_peons(http_request)
+    _forbid_peons(http_request)
     user_id = http_request.state.user_id
     cookies_text = (body.cookies if body and body.cookies else None)
     if cookies_text is None:
@@ -470,7 +463,7 @@ def test_spotify_cookies(http_request: Request, body: TestSpotifyCookiesRequest 
     """Test Spotify cookies by hitting a known private-friendly endpoint.
     Uses the form value if provided, otherwise the saved cookies.
     """
-    _no_peons(http_request)
+    _forbid_peons(http_request)
     user_id = http_request.state.user_id
     cookies_text = (body.cookies if body and body.cookies else None)
     if cookies_text is None:
@@ -531,7 +524,7 @@ def test_apprise_notification(http_request: Request, body: TestAppriseRequest = 
 
     Whatever URL it is given, the server goes and calls it, so it is not for peons.
     """
-    _no_peons(http_request)
+    _forbid_peons(http_request)
     user_id = http_request.state.user_id
     url = (body.url if body and body.url else None) or get_setting("apprise_url", "", user_id=user_id)
 
@@ -563,7 +556,7 @@ def test_email_notification(http_request: Request, body: TestEmailRequest = None
     otherwise anyone signed in could aim this at a mail server of their own and
     be handed the real one.
     """
-    _no_peons(http_request)
+    _forbid_peons(http_request)
     user_id = http_request.state.user_id
 
     def supplied(key: str):

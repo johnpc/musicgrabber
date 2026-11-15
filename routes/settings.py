@@ -23,6 +23,7 @@ from library import library_index
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
 )
+from routes.common import _require_admin
 
 
 router = APIRouter()
@@ -166,6 +167,10 @@ def update_settings(updates: SettingsUpdate, request: Request):
         # Route the write: user-scoped keys go to user_settings (or global in single-user mode);
         # global keys require admin privileges.
         if key in USER_SETTINGS_KEYS:
+            # The copy target sits outside the library and overwrites same-named
+            # files, so only an admin gets to type that path.
+            if key == "auto_import_dir" and not request.state.is_admin:
+                continue
             if user_id is None:
                 # Single-user mode: no user table row, fall back to global store
                 set_setting(key, value)
@@ -212,8 +217,7 @@ def _maintenance_orphan_import_ids(conn: sqlite3.Connection) -> list[str]:
 @router.get("/api/settings/maintenance")
 def maintenance_preview(http_request: Request):
     """Preview database maintenance without changing anything."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         orphan_ids = _maintenance_orphan_import_ids(conn)
         counts = {
@@ -314,8 +318,7 @@ def _rebuild_library_index() -> int:
 @router.post("/api/settings/maintenance")
 def run_maintenance(body: MaintenanceRequest, http_request: Request):
     """Run an explicitly confirmed, audio-safe maintenance action."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     if not body.confirm:
         raise HTTPException(status_code=400, detail="Confirmation required")
     if body.action == "purge_orphans":

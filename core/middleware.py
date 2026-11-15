@@ -211,19 +211,27 @@ def _check_users_exist() -> bool:
             count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         _users_exist_cache = count >= 2
     except Exception:
-        _users_exist_cache = False
+        # Fail closed: a database having a bad day is no reason to drop the
+        # login screen and make everyone admin. Keep the last answer we had,
+        # and with none at all, assume the accounts are there.
+        if _users_exist_cache is None:
+            _users_exist_cache = True
     _users_exist_cache_time = now
     return _users_exist_cache
 
 
 def invalidate_users_cache():
     """Call this after creating or deleting users so the cache refreshes promptly."""
-    global _users_exist_cache
-    _users_exist_cache = None
+    global _users_exist_cache_time
+    # Expire rather than forget, so a failed re-check still has the last answer.
+    _users_exist_cache_time = 0.0
 
 
 # Public paths that never require auth
 _PUBLIC_PATHS = {"/api/auth/login", "/api/config"}
+
+# All a temporary password buys: who am I, change it, or leave.
+_PASSWORD_CHANGE_PATHS = {"/api/auth/me", "/api/auth/password", "/api/auth/logout"}
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -243,7 +251,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Static files and the page shells are always public; what they
         # load from /api is not.
-        if path in ("/", "/player", "/player2") or path.startswith("/static"):
+        if path in ("/", "/player", "/player2") or path.startswith("/static/"):
             return _apply_security_headers(request, await call_next(request))
 
         # Rate limiting on all API paths
@@ -318,6 +326,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     status_code=401,
                     content={"detail": "Authentication required"},
                     headers={"WWW-Authenticate": "Bearer"}
+                )
+
+            # The browser shows a flagged account the change-password screen;
+            # this is the same rule for anything that skips the browser.
+            if user.get("force_password_change") and path not in _PASSWORD_CHANGE_PATHS:
+                return _secure_json_response(
+                    request,
+                    status_code=403,
+                    content={"detail": "Password change required"},
                 )
         else:
             # Single-user mode: check legacy API key if set, otherwise open access

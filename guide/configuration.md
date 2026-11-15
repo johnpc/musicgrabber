@@ -33,7 +33,7 @@ use the global values. Each standard user can have their own:
   track-number filenames, auto-album routing, years on album folders, and
   playlist compilation tagging
 - **Audio:** output format and bitrates, convert lossless only, loudness
-  normalisation, ReplayGain, and automatic Music import
+  normalisation, and ReplayGain
 - **Player:** Winamp or Native for the headphones button
 - **Media servers:** Navidrome, Jellyfin, Plex and Lidarr connections, and the
   Navidrome duplicate check
@@ -46,7 +46,9 @@ blank, never the admin's. Everything else falls back to the global value wheneve
 user's own is empty, so clearing a field means "use the shared one". That suits the
 media-server connections in particular, since it is one server and one library
 either way. The exceptions are the Playlists folder and the Music import folder,
-where empty means "none". An environment variable still beats everyone.
+where empty means "none". The Music import folder copies outside the library and
+replaces same-named files there, so only an admin can set it. An environment
+variable still beats everyone.
 
 Once there is a second account, Save writes each person's own values, admins
 included. The global values are whatever was saved before then, in single-user

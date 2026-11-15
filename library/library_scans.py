@@ -5,7 +5,7 @@ import threading
 import time
 
 from core.constants import AUDIO_EXTENSIONS, LIBRARY_SCAN_TTL_SECONDS, LIBRARY_SCAN_RETRY_SECONDS
-from core.utils import iter_library_audio_files
+from core.utils import iter_library_audio_files, spawn_daemon_thread
 
 
 class LibrarySnapshots:
@@ -37,7 +37,7 @@ class LibrarySnapshots:
                         with self.lock:
                             entry.update(finished=time.monotonic(), running=False)
 
-                threading.Thread(target=refresh, daemon=True).start()
+                spawn_daemon_thread(refresh)
             state = "refreshing" if entry["running"] else "error" if entry["error"] else "ready"
             return entry["value"], state
 

@@ -21,7 +21,7 @@ from core.utils import (
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
 from library.audio_provenance import prioritise_over_audio_audit
 from library.library_scans import snapshots, scan_storage
-from routes.common import _AUDIO_MIME_TYPES, _is_peon
+from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _require_admin
 from routes.jobs import requeue_job
 
 
@@ -38,8 +38,7 @@ def get_stats(http_request: Request):
     history, not theirs. Peons get no Stats tab, so no Stats either.
     """
     is_admin = bool(http_request.state.is_admin)
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Stats are not available to this account")
+    _forbid_peons(http_request, "Stats are not available to this account")
     # "AND 1" rather than an empty string keeps every query below one shape.
     if is_admin:
         mine, mine_s, params = "1", "1", ()
@@ -182,8 +181,7 @@ def get_stats(http_request: Request):
 @router.delete("/api/stats")
 def reset_stats(http_request: Request, confirm: bool = False):
     """Reset dashboard stats without touching active queue items."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     if not confirm:
         raise HTTPException(status_code=400, detail="Confirmation required (use ?confirm=true)")
 
@@ -249,8 +247,7 @@ def _mismatch_copy(job: dict | None) -> tuple[str | None, Path | None]:
 @router.get("/api/mismatches")
 def get_mismatches(http_request: Request, limit: int = 200):
     """Return recent watched-track match mismatches, and whether each copy can still be heard."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
@@ -282,8 +279,7 @@ def get_mismatches(http_request: Request, limit: int = 200):
 @router.delete("/api/mismatches")
 def clear_mismatches(http_request: Request):
     """Clear the mismatch log."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         deleted = conn.execute("DELETE FROM watched_match_mismatches").rowcount
         conn.commit()
@@ -293,8 +289,7 @@ def clear_mismatches(http_request: Request):
 @router.get("/api/mismatches/{mismatch_id}/stream")
 def stream_mismatch_copy(mismatch_id: int, http_request: Request):
     """Play the copy that failed the name check, from the bin or the library. Ears first."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     _mismatch, job = _mismatch_and_job(mismatch_id)
     _where, copy = _mismatch_copy(job)
     if copy is None:
@@ -311,8 +306,7 @@ def restore_mismatch(mismatch_id: int, http_request: Request):
     playlist told it has the track, M3U and all. The names still disagree;
     you listened, and you are the one who gets to overrule a string comparison.
     """
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     mismatch, job = _mismatch_and_job(mismatch_id)
     where, copy = _mismatch_copy(job)
     if copy is None:
@@ -363,8 +357,7 @@ def retry_mismatch(mismatch_id: int, http_request: Request):
     copy goes to the bin first because the duplicate check would otherwise
     find it, decide the track is already here, and call the job done.
     """
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     mismatch, job = _mismatch_and_job(mismatch_id)
 
     if job:

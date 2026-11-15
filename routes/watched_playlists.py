@@ -37,6 +37,7 @@ from library.audio_provenance import prioritise_over_audio_audit
 import platforms
 from routes.common import (
     bin_library_file, _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
+    _require_admin,
 )
 from search.engine import search_all
 
@@ -1058,8 +1059,7 @@ def refresh_single_playlist(playlist_id: str, http_request: Request):
 @router.post("/api/watched-playlists/check-all")
 def check_all_watched_playlists(http_request: Request):
     """Check all playlists due for refresh (called by cron)"""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
 
@@ -1095,8 +1095,7 @@ def tag_all_playlists_comment(http_request: Request):
     watched track, so an existing library catches up with the macOS Music feature.
     New downloads are tagged automatically at completion; this is for what came before.
     """
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     if not get_setting_bool("playlist_comment_tagging", False):
         raise HTTPException(status_code=400, detail="Enable 'Tag playlist names in COMMENT' in Settings first")
 

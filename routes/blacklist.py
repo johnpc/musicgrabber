@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from core.db import db_conn
 from core.models import BlacklistRequest
 from search.engine import clear_automated_search_cache
+from routes.common import _require_admin
 
 
 router = APIRouter()
@@ -19,8 +20,7 @@ router = APIRouter()
 @router.post("/api/blacklist")
 def add_blacklist_entry(request: BlacklistRequest, http_request: Request):
     """Report a bad track and/or block an uploader."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     if not request.video_id and not request.uploader:
         raise HTTPException(status_code=400, detail="Need at least a video_id or uploader to blacklist")
 
@@ -69,8 +69,7 @@ def add_blacklist_entry(request: BlacklistRequest, http_request: Request):
 @router.get("/api/blacklist")
 def list_blacklist(http_request: Request, limit: int = 100, offset: int = 0):
     """List all blacklist entries for the management UI."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
@@ -88,8 +87,7 @@ def list_blacklist(http_request: Request, limit: int = 100, offset: int = 0):
 @router.delete("/api/blacklist/{entry_id}")
 def remove_blacklist_entry(entry_id: int, http_request: Request):
     """Remove a blacklist entry by ID."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _require_admin(http_request)
     with db_conn() as conn:
         cursor = conn.execute("DELETE FROM blacklist WHERE id = ?", (entry_id,))
         if cursor.rowcount == 0:

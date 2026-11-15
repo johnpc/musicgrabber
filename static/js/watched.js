@@ -406,8 +406,7 @@
 
         function formatTimeAgo(isoString) {
             if (!isoString) return '';
-            const normalized = /Z$|[+-]\d{2}:\d{2}$/.test(isoString) ? isoString : `${String(isoString).replace(' ', 'T')}Z`;
-            const date = new Date(normalized);
+            const date = parseServerDate(isoString);
             if (Number.isNaN(date.getTime())) return '';
             const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
             if (seconds < 60) return 'just now';
@@ -419,8 +418,7 @@
 
         function formatTimeExact(isoString) {
             if (!isoString) return '';
-            const normalized = /Z$|[+-]\d{2}:\d{2}$/.test(isoString) ? isoString : `${String(isoString).replace(' ', 'T')}Z`;
-            const date = new Date(normalized);
+            const date = parseServerDate(isoString);
             return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
         }
 

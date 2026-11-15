@@ -30,7 +30,7 @@ from core.constants import (
     kbps_to_tier,
 )
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration
-from sources.base import Source, declared_kbps, hosts, http_alive, stream_url_preview
+from sources.base import Source, clock_seconds, declared_kbps, hosts, html_text, http_alive, stream_url_preview
 
 _BASE_URL = "https://g2.freemp3cloud.com"
 _HEADERS = {
@@ -46,24 +46,6 @@ _RE_TITLE  = re.compile(r'class="s-title">(.*?)</div>', re.DOTALL)
 _RE_TIME   = re.compile(r'class="s-time">(.*?)</div>', re.DOTALL)
 _RE_HREF   = re.compile(r'class="downl">\s*<a href="(https://[^"]+\.mp3[^"]*)"', re.DOTALL)
 _RE_HQ     = re.compile(r'class="s-hq"')
-_RE_TAGS   = re.compile(r"<[^>]+>")
-
-
-def _clean_text(value: str) -> str:
-    value = _RE_TAGS.sub("", value or "")
-    return html.unescape(value).strip()
-
-
-def _duration_to_secs(dur: str) -> int:
-    try:
-        parts = dur.strip().split(":")
-        if len(parts) == 2:
-            return int(parts[0]) * 60 + int(parts[1])
-        if len(parts) == 3:
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-    except (ValueError, AttributeError):
-        pass
-    return 0
 
 
 def search_freemp3cloud(query: str, limit: int) -> list[dict]:
@@ -115,13 +97,13 @@ def search_freemp3cloud(query: str, limit: int) -> list[dict]:
                 continue
             seen_urls.add(href)
 
-            artist = _clean_text(artist_m.group(1)) if artist_m else ""
-            title  = _clean_text(title_m.group(1))
+            artist = html_text(artist_m.group(1)) if artist_m else ""
+            title  = html_text(title_m.group(1))
             time_m = _RE_TIME.search(block)
-            dur    = _clean_text(time_m.group(1)) if time_m else ""
+            dur    = html_text(time_m.group(1)) if time_m else ""
             is_hq  = bool(_RE_HQ.search(block))
 
-            duration_secs = _duration_to_secs(dur)
+            duration_secs = clock_seconds(dur)
             combined_title = f"{artist} - {title}" if artist else title
             relevance_score, score_breakdown = score_search_result_with_breakdown(
                 combined_title, artist, query,

@@ -213,7 +213,7 @@ def test_stats_releases_database_and_returns_while_storage_is_blocked(tmp_path):
     route = load_route('get_stats', {
         'db_conn': connection, 'sqlite3': sqlite3, 'snapshots': cache,
         'get_singles_dir': lambda: tmp_path, 'get_playlists_dir': lambda: None,
-        'scan_storage': storage, '_is_peon': lambda request: False,
+        'scan_storage': storage, '_forbid_peons': lambda request, detail=None: None,
     })
     request = SimpleNamespace(state=SimpleNamespace(is_admin=True))
     try:
@@ -265,11 +265,15 @@ def test_stats_shows_users_their_own_and_admins_everything():
         scans.append(directories)
         return {'storage_bytes': 0, 'file_count': 0}
 
+    def forbid_peons(request, detail=None):
+        if request.state.role == 'peon':
+            raise Refused(403)
+
     route = load_route('get_stats', {
         'db_conn': connection, 'sqlite3': sqlite3, 'snapshots': library_scans.LibrarySnapshots(),
         'get_singles_dir': lambda: None, 'get_playlists_dir': lambda: None,
         'scan_storage': scan, 'HTTPException': lambda status_code, detail: Refused(status_code),
-        '_is_peon': lambda request: request.state.role == 'peon',
+        '_forbid_peons': forbid_peons,
     })
 
     def stats(user_id, is_admin=False, role='user'):

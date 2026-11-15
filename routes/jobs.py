@@ -51,12 +51,12 @@ def get_score_rationale(job_id: str, http_request: Request):
 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
-        # Verify the job belongs to this user (or they're admin)
-        job = conn.execute("SELECT user_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        scope_frag, scope_params = _user_scope(user_id, is_admin)
+        job = conn.execute(
+            f"SELECT 1 FROM jobs WHERE id = ? AND {scope_frag}", (job_id, *scope_params),
+        ).fetchone()
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        if not is_admin and job["user_id"] and job["user_id"] != user_id:
-            raise HTTPException(status_code=403, detail="Not your job")
 
         row = conn.execute(
             "SELECT query, decision_json, created_at FROM search_decisions WHERE job_id = ? LIMIT 1",

@@ -14,7 +14,7 @@ from library.upgrades import (
     perform_upgrade_all, get_upgrade_all_progress, mark_upgrade_all_starting, list_quarantine,
     restore_from_quarantine, delete_quarantine_entry, delete_orphaned_quarantine_file,
 )
-from routes.common import _is_peon
+from routes.common import _forbid_peons, _require_admin
 
 
 router = APIRouter()
@@ -27,8 +27,7 @@ def list_upgrade_candidates(http_request: Request, page: int = 1, per_page: int 
     Read-only: each row carries any cached search result, but searching is triggered
     per-row by the client (see /search below). Hidden from peons.
     """
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     if not get_setting_bool("enable_track_upgrades", False):
         return {"enabled": False, "items": [], "total": 0, "page": 1, "pages": 0}
     data = get_candidates_page(http_request.state.user_id, page=page, per_page=per_page)
@@ -39,8 +38,7 @@ def list_upgrade_candidates(http_request: Request, page: int = 1, per_page: int 
 @router.post("/api/upgrades/candidates/{candidate_id}/search")
 def search_upgrade_candidate(candidate_id: int, http_request: Request, force: bool = False):
     """Search for a better copy of one candidate (network). Client calls this per row, ~1/s."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     if not get_setting_bool("enable_track_upgrades", False):
         raise HTTPException(status_code=400, detail="Track upgrades are disabled")
     result = search_candidate(http_request.state.user_id, candidate_id, force=force)
@@ -52,8 +50,7 @@ def search_upgrade_candidate(candidate_id: int, http_request: Request, force: bo
 @router.post("/api/upgrades/candidates/{candidate_id}/dismiss")
 def dismiss_upgrade_candidate(candidate_id: int, http_request: Request):
     """Stop suggesting an upgrade for this file (until the file itself changes)."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     if not dismiss_candidate(http_request.state.user_id, candidate_id):
         raise HTTPException(status_code=404, detail="Candidate not found")
     return {"status": "ok"}
@@ -67,8 +64,7 @@ def upgrade_candidate(candidate_id: int, http_request: Request, force: bool = Fa
     file goes to quarantine (manual purge), never deleted. Hidden from peons.
     force=true skips the same-recording gates (still quarantines the old file).
     """
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     if not get_setting_bool("enable_track_upgrades", False):
         raise HTTPException(status_code=400, detail="Track upgrades are disabled")
     result = perform_upgrade(http_request.state.user_id, candidate_id, force=force)
@@ -83,8 +79,7 @@ def upgrade_all(http_request: Request):
 
     Runs in the background (downloads take time); the UI refreshes afterwards.
     """
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     if not get_setting_bool("enable_track_upgrades", False):
         raise HTTPException(status_code=400, detail="Track upgrades are disabled")
     user_id = http_request.state.user_id
@@ -99,16 +94,14 @@ def upgrade_all(http_request: Request):
 def upgrade_all_status(http_request: Request):
     """Progress of this user's background Upgrade All run, so the UI can poll it
     and refresh the list itself instead of asking the user to hit reload."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     return get_upgrade_all_progress(http_request.state.user_id)
 
 
 @router.post("/api/upgrades/rescan")
 def rescan_upgrades(http_request: Request):
     """Kick off an immediate library scan (admin only). Cheap and network-free."""
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin only")
+    _require_admin(http_request)
     if not get_setting_bool("enable_track_upgrades", False):
         raise HTTPException(status_code=400, detail="Track upgrades are disabled")
     return {"status": "ok", "totals": run_scan_all()}
@@ -121,8 +114,7 @@ def get_quarantine(http_request: Request):
     dropped in by hand); those are delete-only since their original library
     location was never recorded.
     """
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     items = list_quarantine(http_request.state.user_id, is_admin=http_request.state.is_admin)
     return {"items": items}
 
@@ -136,8 +128,7 @@ def delete_orphaned_quarantine_entry(filename: str, http_request: Request):
     (if not a numeric) value for {entry_id}, so this has to come first or it's
     unreachable, shadowed by the generic route.
     """
-    if not http_request.state.is_admin:
-        raise HTTPException(status_code=403, detail="Admin only")
+    _require_admin(http_request)
     result = delete_orphaned_quarantine_file(filename)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result.get("reason") or "File not found")
@@ -151,8 +142,7 @@ def restore_quarantine_entry(entry_id: int, http_request: Request):
     Whatever the upgrade put there instead is itself quarantined rather than
     deleted, so this can be undone too if it turns out to be the wrong call.
     """
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     result = restore_from_quarantine(
         http_request.state.user_id, entry_id, is_admin=http_request.state.is_admin
     )
@@ -164,8 +154,7 @@ def restore_quarantine_entry(entry_id: int, http_request: Request):
 @router.delete("/api/upgrades/quarantine/{entry_id}")
 def delete_quarantine_entry_route(entry_id: int, http_request: Request):
     """Permanently discard a quarantined file. No undo past this point."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     result = delete_quarantine_entry(
         http_request.state.user_id, entry_id, is_admin=http_request.state.is_admin
     )

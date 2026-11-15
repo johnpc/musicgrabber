@@ -46,15 +46,19 @@ def _static_cache_bust() -> str:
         return VERSION
 
 
+def page_shell(request: Request, name: str, headers: dict | None = None) -> HTMLResponse:
+    """A page from static/ with its root path and cache-bust stamp filled in,
+    so the browser fetches fresh files after an update."""
+    html = Path("static", name).read_text(encoding="utf-8")
+    html = html.replace("__ROOT_PATH__", _request_root_path(request))
+    html = html.replace("__CACHE_BUST__", _static_cache_bust())
+    return HTMLResponse(content=html, headers=headers)
+
+
 @router.get("/", response_class=HTMLResponse)
 def root(request: Request):
     """Serve the main UI"""
-    html = Path("static/index.html").read_text(encoding="utf-8")
-    root_path = _request_root_path(request)
-    html = html.replace("__ROOT_PATH__", root_path)
-    # Cache-bust static assets so browser fetches fresh files after an update
-    html = html.replace("__CACHE_BUST__", _static_cache_bust())
-    return HTMLResponse(content=html)
+    return page_shell(request, "index.html")
 
 
 def _secure_api_docs(response: HTMLResponse) -> HTMLResponse:

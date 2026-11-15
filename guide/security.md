@@ -53,6 +53,11 @@ Login lockout (`LOGIN_MAX_ATTEMPTS`, default 5 attempts within
 counts per username and client address, so a stranger cannot keep your account
 locked out, and a locked-out login says how long to wait.
 
+An account an admin has flagged with `force-password-change` signs in to the
+change-password screen and nothing else. The server holds it to that too: until the
+password is changed, every request except `/api/auth/me`, `/api/auth/password` and
+`/api/auth/logout` gets a 403.
+
 ### Downloads and playback in the browser
 
 For browser-native file downloads in multi-user mode, the frontend asks
@@ -130,7 +135,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
 
 ## What MusicGrabber does to protect itself
 
-- Download and preview URLs are checked against a per-source hostname allowlist before MusicGrabber fetches them, so a request can't redirect the server into fetching an arbitrary internal address
+- Download and preview URLs are checked against a per-source hostname allowlist before MusicGrabber fetches them, so a request can't redirect the server into fetching an arbitrary internal address. Long-form splitting accepts only a YouTube video link, which it rebuilds from the video ID before yt-dlp sees it
+- Passwords, tokens, cookies, and notification URLs (Telegram, Apprise, webhook) come back from `GET /api/settings` masked; type a new value to replace one
+- The Auto-Import Copy Folder (`auto_import_dir`) sits outside the library and overwrites same-named files, so only an admin can set it
 - The web UI sends an enforced Content-Security-Policy: JavaScript comes from the app itself, inline scripts and HTML event handlers are blocked, and plugins, framing and base-URL changes are blocked. Inline styles remain allowed for the existing layouts; HTTPS artwork and audio previews remain allowed. Font Awesome CSS/fonts use cdnjs. The built-in `/docs` and `/redoc` API viewers separately allow their jsDelivr assets and an exact hash of FastAPI's generated bootstrap script; ReDoc also permits its Blob worker for schema parsing. See [MDN's script-src reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src)
 - Custom playlist/Singles/Playlists/Albums folder paths are rejected if they resolve outside your configured music directory, `..` included. The M3U editor also refuses symlinked files and parent folders, including the configured library root, and leaves them out of its file list
 - The trash bin is per-account on multi-user installs; nobody can browse, restore, or empty another user's bin. Single-user installs and the `X-API-Key` identity use a bin of their own (`/data/.trash/_shared`), so a script emptying the Trash only ever empties that one

@@ -22,7 +22,9 @@ const RELEASE_NOTES = {
             heading: "Small fixes",
             items: [
                 "Check my config now spots a folder left behind by an older install that stopped every download with \"Permission denied\", and tells you how to clear it.",
-                "Retrying a failed album track keeps its title, disc, and year, so it lands named and tagged like the rest of the album."
+                "Retrying a failed album track keeps its title, disc, and year, so it lands named and tagged like the rest of the album.",
+                "Your Apprise and webhook URLs now stay hidden in Settings once saved, like the other passwords and tokens. Type a new one to replace it.",
+                "The Auto-Import Copy Folder is now set by an admin, so it has gone from everyone else's Settings."
             ]
         }]
     },

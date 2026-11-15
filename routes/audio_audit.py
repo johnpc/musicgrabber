@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 from library.audio_provenance import (
     get_audit_export, get_audit_files, get_audit_status, start_audit_scan,
 )
-from routes.common import _is_peon
+from routes.common import _forbid_peons
 
 
 router = APIRouter()
@@ -46,16 +46,14 @@ def _audio_audit_filters(
 @router.get("/api/audio-audit")
 def audio_audit_status(http_request: Request):
     """Current trusted snapshot plus any in-progress read-only scan."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     return get_audit_status(http_request.state.user_id)
 
 
 @router.post("/api/audio-audit/scans")
 def start_audio_audit(http_request: Request):
     """Start a full-library provenance scan without changing any audio files."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     return start_audit_scan(http_request.state.user_id)
 
 
@@ -72,8 +70,7 @@ def audio_audit_files(
     lossless_only: str = "",
 ):
     """Paginated evidence rows from the last complete audit snapshot."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     filters = _audio_audit_filters(
         classification,
         container,
@@ -102,8 +99,7 @@ def export_audio_audit(
     lossless_only: str = "",
 ):
     """Download the filtered snapshot as an explicitly dry-run CSV or JSON report."""
-    if _is_peon(http_request):
-        raise HTTPException(status_code=403, detail="Not available for this account")
+    _forbid_peons(http_request)
     export_format = format.strip().lower()
     if export_format not in ("csv", "json"):
         raise HTTPException(status_code=400, detail="format must be 'csv' or 'json'")

@@ -109,7 +109,8 @@ and `NAVIDROME_DUPE_CHECK=false` leaves Navidrome out of it.
 ## Automatic Music import
 
 Optionally copy each completed download into a mounted macOS Music "Automatically
-Add to Music" folder (`AUTO_IMPORT_DIR`, or **Settings, Library, Folders**).
+Add to Music" folder (`AUTO_IMPORT_DIR`, or **Settings, Library, Folders**). On a
+multi-user install only an admin can set it, since it writes outside the library.
 
 ## Trash and quarantine
 

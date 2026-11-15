@@ -30,7 +30,7 @@ from pathlib import Path
 
 from library import library_index
 import sources
-from library.audio_probe import probe_file
+from library.audio_probe import _digits_to_int, probe_file
 from library.library_mount import library_problem
 from core.constants import (
     LIBRARY_MOUNT_RECHECK_SECONDS,
@@ -84,14 +84,6 @@ def tier_of(codec: str | None, bitrate_kbps: int) -> int:
     if codec and codec.lower() in _LOSSLESS_CODECS:
         return TIER_LOSSLESS
     return _kbps_to_tier(bitrate_kbps or 0)
-
-
-def _digits_to_int(s: str) -> int:
-    """Largest number in a string, else 0. Largest (not first) so codec-name digits
-    don't win: 'FLAC (from MP3 320kbps)' -> 320, not the 3 in 'MP3'."""
-    import re
-    nums = [int(n) for n in re.findall(r"\d+", s or "")]
-    return max(nums) if nums else 0
 
 
 def effective_tier(

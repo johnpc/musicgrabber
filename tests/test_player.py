@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core import middleware
+from core import utils as core_utils
 from library import library_index
 from routes import player
 
@@ -58,10 +59,9 @@ def library(tmp_path, monkeypatch):
     summary = library_index.reconcile(root, probe=Probe())
     assert not summary.get("error"), summary
 
-    monkeypatch.setattr(
-        player, "get_setting",
-        lambda key, default="", user_id=None: str(root) if key == "music_dir" else default,
-    )
+    music_dir = lambda key, default="", user_id=None: str(root) if key == "music_dir" else default
+    monkeypatch.setattr(player, "get_setting", music_dir)
+    monkeypatch.setattr(core_utils, "get_setting", music_dir)
     yield root
     library_index.reset_for_tests()
 
@@ -106,6 +106,14 @@ def test_nothing_but_an_indexed_path_gets_through(library, client, path):
 
 def test_an_indexed_file_since_deleted_is_a_404_not_a_500(library, client):
     (library / SONG_2).unlink()
+    assert client.get("/api/player/stream", params={"path": SONG_2}).status_code == 404
+
+
+def test_an_indexed_file_swapped_for_a_symlink_is_not_followed(library, client, tmp_path):
+    secret = tmp_path / "secret.flac"
+    secret.write_bytes(b"not yours")
+    (library / SONG_2).unlink()
+    (library / SONG_2).symlink_to(secret)
     assert client.get("/api/player/stream", params={"path": SONG_2}).status_code == 404
 
 
@@ -200,7 +208,8 @@ def test_a_playlist_plays_what_the_index_holds_and_counts_the_rest(library, clie
 
 
 def test_peons_get_no_playlists(library, client, monkeypatch):
-    monkeypatch.setattr(player, "_is_peon", lambda request: True)
+    from routes import common
+    monkeypatch.setattr(common, "_is_peon", lambda request: True)
     assert client.get("/api/player/playlists").status_code == 403
     assert client.get("/api/player/playlist", params={"path": "Playlists/Mix.m3u"}).status_code == 403
 

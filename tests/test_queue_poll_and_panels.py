@@ -530,7 +530,7 @@ const expandedJobIds = new Set();
 let queueStatusFilter = '', queueSearchTerm = '';
 const escapeHtml = s => String(s ?? ''), escapeAttr = escapeHtml;
 eval(slice('        function uiAction(', '        function dispatchUiAction('));
-const getSourceLabel = s => s, getSourceBadge = s => s, formatTime = t => t, formatTimeFull = t => t;
+const getSourceLabel = s => s, getSourceBadge = s => s, formatDateYmd = t => t;
 const formatDuration = () => '', formatMetadataSource = s => s, qualityDetailRows = () => '';
 const formatJobStatus = s => s;
 let now = 1000000;

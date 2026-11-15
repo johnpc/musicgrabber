@@ -583,7 +583,7 @@
                             <div class="job-meta">
                                 <span class="job-status-label">${escapeHtml(formatJobStatus(job.status))}</span>
                                 ${isActive ? `<span class="job-progress-stage">${escapeHtml(activeStage)}</span>${elapsedHtml}` : ''}
-                                <span class="job-date">· ${formatTime(job.created_at)}</span>
+                                <span class="job-date">· ${formatDateYmd(job.created_at)}</span>
                             </div>
                             ${alreadyInLibrary ? '<div class="job-error job-note">Already in library</div>' : ''}
                             <span class="source-badge job-source-badge ${job.source || 'youtube'}">${getSourceBadge(job.source || 'youtube')}</span>
@@ -595,14 +595,14 @@
                             ${alreadyInLibrary ? `<div class="job-details-row"><span class="job-details-label">Path:</span> <span class="job-details-url">${escapeHtml(job.error.replace(/^Already exists(?: in [^:]+)?:\s*/, '').replace(/ \(added to playlist\)$/, ''))}</span></div>` : ''}
                             <div class="job-details-row"><span class="job-details-label">Source:</span> ${escapeHtml(sourceLabel)}</div>
                             ${journeyHtml ? `<div class="job-details-row job-journey"><span class="job-details-label">Journey:</span> ${journeyHtml}</div>` : ''}
-                            ${job.acquisition_attempt_count ? `<div class="job-details-row"><span class="job-details-label">Acquisition:</span> ${escapeHtml(String(job.acquisition_cycle_count || 0))} cycle${Number(job.acquisition_cycle_count || 0) === 1 ? '' : 's'} · ${escapeHtml(String(job.acquisition_attempt_count))} source attempt${Number(job.acquisition_attempt_count) === 1 ? '' : 's'}${job.acquisition_last_attempt_at ? ` · last ${formatTime(job.acquisition_last_attempt_at)}` : ''}</div>` : ''}
+                            ${job.acquisition_attempt_count ? `<div class="job-details-row"><span class="job-details-label">Acquisition:</span> ${escapeHtml(String(job.acquisition_cycle_count || 0))} cycle${Number(job.acquisition_cycle_count || 0) === 1 ? '' : 's'} · ${escapeHtml(String(job.acquisition_attempt_count))} source attempt${Number(job.acquisition_attempt_count) === 1 ? '' : 's'}${job.acquisition_last_attempt_at ? ` · last ${formatDateYmd(job.acquisition_last_attempt_at)}` : ''}</div>` : ''}
                             ${attemptHistoryHtml}
                             ${job.acquisition_superseded_by ? `<div class="job-details-row job-superseded-note"><i class="fa-solid fa-circle-check"></i> Later succeeded on retry; <a href="#" ${uiAction('jumpToJobStopped', [job.acquisition_superseded_by])}>jump to completed entry</a></div>` : ''}
                             ${job.metadata_source ? `<div class="job-details-row"><span class="job-details-label">Metadata:</span> ${escapeHtml(formatMetadataSource(job.metadata_source))}</div>` : ''}
                             ${job.requested_video_fallback ? '<div class="job-details-row"><span class="job-details-label">Fallback:</span> Used the video from the original YouTube playlist after no confident alternative succeeded.</div>' : ''}
                             ${sourceUrl ? `<div class="job-details-row"><span class="job-details-label">URL:</span> ${isClickableUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener" data-ui-click="stopPropagation">${escapeHtml(sourceUrl)}</a>` : `<span class="job-details-url">${escapeHtml(sourceUrl)}</span>`}</div>` : ''}
-                            <div class="job-details-row"><span class="job-details-label">Queued:</span> ${formatTimeFull(job.created_at)}</div>
-                            ${job.completed_at ? `<div class="job-details-row"><span class="job-details-label">Completed:</span> ${formatTimeFull(job.completed_at)}</div>` : ''}
+                            <div class="job-details-row"><span class="job-details-label">Queued:</span> ${formatDateYmd(job.created_at)}</div>
+                            ${job.completed_at ? `<div class="job-details-row"><span class="job-details-label">Completed:</span> ${formatDateYmd(job.completed_at)}</div>` : ''}
                             ${job.completed_at && job.created_at ? `<div class="job-details-row"><span class="job-details-label">Took:</span> ${formatDuration(job.created_at, job.completed_at)}</div>` : ''}
                             ${['failed', 'completed_with_errors'].includes(job.status) || (job.error || '').includes('mismatch') ? `
                             <div id="score-rationale-link-${escapeHtml(job.id || '')}" class="job-details-row" style="margin-top:4px;">
@@ -705,7 +705,7 @@
                             <div class="job-title">${escapeHtml(name)}</div>
                             <div class="job-meta">
                                 <span class="job-status-label">unsure</span>
-                                <span class="job-date">· ${formatTime(job.created_at)}</span>
+                                <span class="job-date">· ${formatDateYmd(job.created_at)}</span>
                             </div>
                         </div>
                         <div class="job-error job-note">Your library has ${escapeHtml(has || 'something close')}. Same track?</div>
@@ -716,7 +716,7 @@
                         </div>
                         <div class="job-details" style="display:none;">
                             ${job.library_copy ? `<div class="job-details-row"><span class="job-details-label">Your copy:</span> <span class="job-details-url">${escapeHtml(job.library_copy)}</span></div>` : ''}
-                            <div class="job-details-row"><span class="job-details-label">Asked:</span> ${formatTimeFull(job.created_at)}</div>
+                            <div class="job-details-row"><span class="job-details-label">Asked:</span> ${formatDateYmd(job.created_at)}</div>
                         </div>
                     </div>
                 </div>`;
@@ -764,19 +764,21 @@
             return labels[source] || metadataSource;
         }
 
+        // SQLite's CURRENT_TIMESTAMP is UTC without saying so; left alone, Date()
+        // would read it as local time.
+        function parseServerDate(isoString) {
+            const text = String(isoString);
+            return new Date(/Z$|[+-]\d{2}:\d{2}$/.test(text) ? text : `${text.replace(' ', 'T')}Z`);
+        }
+
         function formatDateYmd(isoString) {
             if (!isoString) return '';
-            const normalized = /Z$|[+-]\d{2}:\d{2}$/.test(isoString) ? isoString : `${isoString.replace(' ', 'T')}Z`;
-            const date = new Date(normalized);
+            const date = parseServerDate(isoString);
             if (Number.isNaN(date.getTime())) return '';
             const y = date.getFullYear();
             const m = String(date.getMonth() + 1).padStart(2, '0');
             const d = String(date.getDate()).padStart(2, '0');
             return `${y}-${m}-${d}`;
-        }
-
-        function formatTime(isoString) {
-            return formatDateYmd(isoString);
         }
 
         function toggleJobDetails(el) {

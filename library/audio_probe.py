@@ -31,6 +31,8 @@ AUDIO_EXTENSIONS = {
 
 
 def _digits_to_int(value: str) -> int:
+    """Largest number in a string, else 0. Largest (not first) so codec-name digits
+    don't win: 'FLAC (from MP3 320kbps)' -> 320, not the 3 in 'MP3'."""
     numbers = [int(number) for number in re.findall(r"\d+", value or "")]
     return max(numbers) if numbers else 0
 

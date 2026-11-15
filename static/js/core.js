@@ -1185,10 +1185,6 @@
                 .forEach(el => el.classList.toggle('mode-hidden', el.dataset.mode !== mode));
         }
 
-        function escapeHtmlText(value) {
-            return escapeHtml(value == null ? '' : String(value));
-        }
-
         let toastHideTimer = null;
 
         function showToast(message, isError = false) {
