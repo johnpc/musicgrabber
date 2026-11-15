@@ -60,6 +60,17 @@ def test_fresh_install_keeps_source_format_by_default():
     assert SETTINGS_SCHEMA["default_convert_audio"]["default"] is False
 
 
+def test_player_choice_is_validated_and_winamp_stays_the_default():
+    from core.models import SettingsUpdate
+    from pydantic import ValidationError
+
+    assert SETTINGS_SCHEMA["player_type"]["default"] == "winamp"
+    for value in ("winamp", "native"):
+        assert SettingsUpdate(player_type=value).player_type == value
+    with pytest.raises(ValidationError):
+        SettingsUpdate(player_type="surprise")
+
+
 def test_search_concurrency_defaults_to_one_and_is_bounded():
     from core.models import SettingsUpdate
     from pydantic import ValidationError
@@ -463,6 +474,17 @@ def test_an_empty_per_user_value_falls_back_to_the_global_one(monkeypatch):
     _settings_db(monkeypatch, [("lidarr_url", "http://lidarr:8686")], [("u1", "lidarr_url", "")])
 
     assert get_setting("lidarr_url", "", user_id="u1") == "http://lidarr:8686"
+
+
+def test_player_preference_is_personal_and_environment_can_lock_it(monkeypatch):
+    from core.settings import get_setting
+
+    monkeypatch.delenv("PLAYER_TYPE", raising=False)
+    _settings_db(monkeypatch, [("player_type", "winamp")], [("u1", "player_type", "native")])
+    assert get_setting("player_type", "winamp", user_id="u1") == "native"
+    assert get_setting("player_type", "winamp", user_id="u2") == "winamp"
+    monkeypatch.setenv("PLAYER_TYPE", "native")
+    assert get_setting("player_type", "winamp", user_id="u2") == "native"
 
 
 def test_a_per_user_value_still_beats_the_global_one(monkeypatch):

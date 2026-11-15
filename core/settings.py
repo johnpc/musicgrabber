@@ -157,6 +157,7 @@ SENSITIVE_SETTINGS = {
 
 # Settings that belong to each user (stored in user_settings table)
 USER_SETTINGS_KEYS = {
+    "player_type",
     "singles_subdir", "playlists_subdir", "albums_subdir", "organise_by_artist", "include_track_number_in_filename", "auto_album_singles", "album_folder_year", "playlist_album_as_name",
     "audio_format", "mp3_bitrate", "opus_bitrate", "alac_bitrate", "convert_lossless_only", "normalise_lossy_audio", "auto_import_dir",
     "enable_replaygain", "replaygain_replace_existing",
@@ -192,6 +193,7 @@ USER_EMPTY_MEANS_OFF = {"playlists_subdir", "auto_import_dir"}
 # Define all configurable settings with their types and defaults
 SETTINGS_SCHEMA = {
     # General
+    "player_type": {"type": "str", "default": "winamp", "env": "PLAYER_TYPE"},
     "music_dir": {"type": "str", "default": "/music", "env": "MUSIC_DIR"},
     "enable_musicbrainz": {"type": "bool", "default": True, "env": "ENABLE_MUSICBRAINZ"},
     "enable_deezer_metadata": {"type": "bool", "default": True, "env": "ENABLE_DEEZER_METADATA"},

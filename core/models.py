@@ -210,6 +210,7 @@ class WatchedPlaylistUpdate(BaseModel):
 class SettingsUpdate(BaseModel):
     """Settings that can be updated via the UI"""
     # General
+    player_type: Optional[Literal["winamp", "native"]] = None
     music_dir: Optional[str] = None
     enable_musicbrainz: Optional[bool] = None
     enable_deezer_metadata: Optional[bool] = None

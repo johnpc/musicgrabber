@@ -241,9 +241,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 content={"detail": "HTTPS is required"},
             )
 
-        # Static files and the two page shells are always public; what they
+        # Static files and the page shells are always public; what they
         # load from /api is not.
-        if path in ("/", "/player") or path.startswith("/static"):
+        if path in ("/", "/player", "/player2") or path.startswith("/static"):
             return _apply_security_headers(request, await call_next(request))
 
         # Rate limiting on all API paths

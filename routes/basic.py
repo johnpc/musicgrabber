@@ -38,7 +38,7 @@ def _static_cache_bust() -> str:
     """
     try:
         static_dir = Path("static")
-        files = [static_dir / "index.html", *static_dir.glob("**/*.js"), *static_dir.glob("**/*.css")]
+        files = [static_dir / "index.html", *static_dir.glob("**/*.js"), *static_dir.glob("**/*.mjs"), *static_dir.glob("**/*.css")]
         mtimes = [f.stat().st_mtime for f in files if f.exists()]
         stamp = int(max(mtimes)) if mtimes else 0
         return f"{VERSION}.{stamp}"
@@ -122,7 +122,10 @@ def _caller_is_authenticated(request: Request, api_key: str) -> bool:
         token = auth_header[7:].strip()
         if token:
             from core.auth import get_session_user
-            if get_session_user(token):
+            user = get_session_user(token)
+            if user:
+                # /api/config is public, so auth middleware has not populated state.
+                request.state.user_id = user["id"]
                 return True
     request_key = request.headers.get("x-api-key", "")
     return bool(api_key and request_key and hmac.compare_digest(request_key, api_key))
@@ -179,6 +182,7 @@ def get_config(request: Request):
     return {
         "version": VERSION,
         "listen_addr": os.getenv("LISTEN_ADDR") or "0.0.0.0",  # nosec B104 (reporting the default, not binding it)
+        "player_type": get_setting("player_type", "winamp", user_id=getattr(request.state, "user_id", None)),
         "listen_port": int(os.getenv("LISTEN_PORT") or "8080"),
         "default_convert_audio": default_convert_audio,
         # Compatibility for pre-v4 browsers and API clients. The stored setting and

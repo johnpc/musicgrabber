@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.5.5": {
         title: "What's New in v4.5.5",
         sections: [{
+            heading: "A little space for your music",
+            items: ["Prefer your player without a magnifying glass? Choose Native in Settings, System, Player, save, and press the headphones button. It has the app's colours, a roomy display, a proper queue, a ten-band equaliser, and audio-driven spectrum, oscilloscope, or Milkdrop visuals. It also prepares the next track for gapless playback, so a live album keeps its train of thought. Large recordings still stream to keep browser memory sensible, and the display says when a gapless join is unavailable. Hide the panes you do not need and let the music breathe. Winamp is still there, and stays the default whilst the new player finds its feet."]
+        }, {
             heading: "Press play, Winamp style",
             items: ["MusicGrabber can now play what it grabbed. Press the new headphones button at the top and Webamp opens in its own window: Winamp 2, rebuilt for the browser, with the equaliser, the playlist window, and the Milkdrop visualiser swirling away beside it. Right-click Milkdrop and pick Desktop Mode to have it swirl behind the whole player instead. Browse your folders, search, or pick one of your playlists, and tap to play. On a phone it opens full screen with your library underneath. It comes dressed in a MusicGrabber skin, green on black, and the classic Winamp look is a right-click away under Skins. It's an early version, so there's a short gap between tracks."]
         }, {

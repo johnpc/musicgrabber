@@ -73,7 +73,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Duplicate checks** against your files, Navidrome and Lidarr before anything downloads
 - **Track upgrades** find better copies of what you have, and a read-only **provenance audit** tells you which "lossless" files really are
 - **ReplayGain**, loudness normalisation, and synced lyrics, all optional
-- **A player built in:** Webamp, Milkdrop and all, for what you have grabbed, in a window of its own or full screen on a phone
+- **A player built in:** choose Winamp or the spacious native player, with gapless playback in Native, an equaliser, and Milkdrop, in a window of its own or a tab on a phone
 
 **Play nicely with others**
 - **Navidrome, Jellyfin and Plex** rescans, and a macOS Music import folder

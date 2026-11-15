@@ -73,8 +73,8 @@ which a phone's lock screen fetches just as headerlessly), and each stream route
 applies its ownership checks; the player's will only serve files the library index
 holds for that account. They do not authorise downloads or other API calls.
 
-The [player](player.md) page (`/player`) is the one page whose Content Security
-Policy differs from the rest: `script-src` adds `'wasm-unsafe-eval'`, which lets
+The [player](player.md) pages (`/player` and `/player2`) have a Content Security
+Policy that differs from the rest: `script-src` adds `'wasm-unsafe-eval'`, which lets
 Milkdrop compile its visualiser presets to WebAssembly and permits nothing else.
 Signing out revokes the browser's current playback cookie; changing a password
 revokes all of that account's playback cookies. `?stream_token=` is no longer

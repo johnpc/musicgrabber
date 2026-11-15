@@ -29,7 +29,7 @@ router = APIRouter()
 
 # Milkdrop compiles its presets to WebAssembly, which the app-wide policy does
 # not allow. 'wasm-unsafe-eval' permits WebAssembly compilation and nothing
-# else: no eval(), no new Function(). Only this page gets it. The middleware
+# else: no eval(), no new Function(). Only the player pages get it. The middleware
 # sets the usual policy with setdefault, so a header set here stands.
 PLAYER_CSP = CONTENT_SECURITY_POLICY.replace(
     "script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';", 1,
@@ -97,6 +97,15 @@ def player_page(request: Request):
     response = HTMLResponse(content=html)
     response.headers["Content-Security-Policy"] = PLAYER_CSP
     return response
+
+
+@router.get("/player2", response_class=HTMLResponse)
+def native_player_page(request: Request):
+    """The native player, sharing the library, stream, and Milkdrop policy."""
+    html = Path("static/player2.html").read_text(encoding="utf-8")
+    html = html.replace("__ROOT_PATH__", _request_root_path(request))
+    html = html.replace("__CACHE_BUST__", _static_cache_bust())
+    return HTMLResponse(content=html, headers={"Content-Security-Policy": PLAYER_CSP})
 
 
 # =============================================================================

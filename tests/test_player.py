@@ -207,8 +207,9 @@ def test_peons_get_no_playlists(library, client, monkeypatch):
 
 # --- the page -------------------------------------------------------------------
 
-def test_the_page_relaxes_the_csp_for_webassembly_and_nothing_else(client):
-    page = client.get("/player")
+@pytest.mark.parametrize("path", ["/player", "/player2"])
+def test_the_page_relaxes_the_csp_for_webassembly_and_nothing_else(client, path):
+    page = client.get(path)
     assert page.status_code == 200
     assert 'type="module"' in page.text and "__ROOT_PATH__" not in page.text
     csp = page.headers["content-security-policy"]
@@ -219,3 +220,10 @@ def test_the_page_relaxes_the_csp_for_webassembly_and_nothing_else(client):
 
 def test_the_main_page_keeps_the_strict_policy(client):
     assert "wasm-unsafe-eval" not in client.get("/").headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("path", ["/player", "/player2"])
+def test_player_shell_is_public_even_when_the_library_requires_a_login(client, monkeypatch, path):
+    monkeypatch.setattr(middleware, "_check_users_exist", lambda: True)
+    assert client.get(path).status_code == 200
+    assert client.get("/api/player/browse").status_code == 401

@@ -1,0 +1,664 @@
+// MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
+import { $, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary } from './player-library.js';
+import { PlayerQueue } from './player-queue.mjs';
+import { GaplessAudio } from './player-audio.mjs';
+
+const queue = new PlayerQueue();
+const audio = new GaplessAudio($('nativeAudio'), { urlFor: streamUrl, authorise: ensurePlaybackCookie, nextTrack: () => queue.peekNext(true), warning: toast });
+const user = currentUser();
+const preferenceKey = `mg_native_player_${user?.id || user?.username || 'default'}`;
+let saved = {};
+try { saved = JSON.parse(storageGet(preferenceKey) || '{}') || {}; } catch { /* fresh settings */ }
+const clamp = (value, min, max, fallback = min) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+let volume = clamp(saved.volume, 0, 1, .8);
+let muted = false;
+let visualEnabled = saved.visualEnabled !== false;
+let visualMode = ['spectrum', 'waveform', 'milkdrop'].includes(saved.visualMode) ? saved.visualMode : 'spectrum';
+let eqEnabled = saved.eqEnabled === true;
+const frequencies = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
+let eqValues = frequencies.map((_, i) => clamp(saved.eq?.[i], -12, 12, 0));
+let preampDb = clamp(saved.preamp, -12, 6, 0);
+let audioContext, preamp, headroom, master, analyser, channelAnalysers;
+let filters = [];
+let trackSerial = 0;
+let seeking = false;
+let frame = 0;
+let lastFrame = 0;
+let milkdrop = null;
+let milkdropLoad = null;
+let presets = [];
+let presetIndex = -1;
+let presetBusy = false;
+let presetChangedAt = 0;
+let visualCanvas = $('nativeVisualiser');
+let drawing = visualCanvas.getContext('2d');
+let frequencyData, waveformData, channelData;
+const peaks = new Float32Array(64);
+const barLevels = new Float32Array(64);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let visualWanted = false;
+let loadingTrack = false;
+let lastLoadFailed = false;
+
+function remember() {
+    storageSet(preferenceKey, JSON.stringify({ volume, visualEnabled, visualMode, eqEnabled, eq: eqValues, preamp: preampDb }));
+}
+
+function clock(seconds) {
+    const value = Math.max(0, Math.floor(seconds || 0));
+    const hours = Math.floor(value / 3600);
+    return `${hours ? `${hours}:` : ''}${hours ? String(Math.floor(value / 60) % 60).padStart(2, '0') : Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+}
+
+function status(message) { $('nativeStatus').textContent = message; }
+
+// Initialised synchronously in the user gesture, before any authenticated fetch.
+function ensureAudio() {
+    if (!audioContext) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) throw new Error('This browser does not support Web Audio. Try the Winamp player or a current browser.');
+        audioContext = new AudioContext();
+        preamp = audioContext.createGain();
+        headroom = audioContext.createGain();
+        master = audioContext.createGain();
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 4096;
+        analyser.smoothingTimeConstant = .78;
+        frequencyData = new Uint8Array(analyser.frequencyBinCount);
+        waveformData = new Uint8Array(analyser.fftSize);
+        filters = frequencies.map(frequency => {
+            const filter = audioContext.createBiquadFilter();
+            filter.type = 'peaking';
+            filter.frequency.value = frequency;
+            filter.Q.value = 1.1;
+            return filter;
+        });
+        audio.connect(audioContext, preamp);
+        let tail = preamp;
+        for (const node of [...filters, headroom, master, analyser]) {
+            tail.connect(node);
+            tail = node;
+        }
+        master.connect(audioContext.destination);
+        const splitter = audioContext.createChannelSplitter(2);
+        master.connect(splitter);
+        channelAnalysers = [0, 1].map(channel => {
+            const node = audioContext.createAnalyser();
+            node.fftSize = 256;
+            splitter.connect(node, channel);
+            return node;
+        });
+        channelData = new Float32Array(256);
+        updateEQ();
+        updateVolume();
+        audioContext.addEventListener('statechange', syncVisuals);
+    }
+    return audioContext.state === 'suspended' ? audioContext.resume() : Promise.resolve();
+}
+
+function setParam(param, value) { param.setTargetAtTime(value, audioContext.currentTime, .015); }
+
+function updateEQ() {
+    // Measure the combined filter response, including overlap between adjacent bands.
+    // Reserve that much headroom rather than clipping a boosted signal.
+    let correctionDb = 0;
+    if (audioContext) {
+        filters.forEach((filter, i) => setParam(filter.gain, eqEnabled ? eqValues[i] : 0));
+        if (eqEnabled) {
+            const sampleFrequencies = Float32Array.from({ length: 256 }, (_, i) => 20 * (Math.min(20000, audioContext.sampleRate * .49) / 20) ** (i / 255));
+            const total = new Float32Array(256);
+            filters.forEach((filter, i) => {
+                // A temporary filter evaluates the target gains without waiting for their ramp.
+                const probe = audioContext.createBiquadFilter();
+                probe.type = filter.type;
+                probe.frequency.value = filter.frequency.value;
+                probe.Q.value = filter.Q.value;
+                probe.gain.value = eqValues[i];
+                const magnitude = new Float32Array(256), phase = new Float32Array(256);
+                probe.getFrequencyResponse(sampleFrequencies, magnitude, phase);
+                magnitude.forEach((value, j) => { total[j] += 20 * Math.log10(Math.max(value, 1e-6)); });
+            });
+            correctionDb = Math.max(0, preampDb + Math.max(...total));
+        }
+        setParam(preamp.gain, eqEnabled ? 10 ** (preampDb / 20) : 1);
+        setParam(headroom.gain, 10 ** (-correctionDb / 20));
+    }
+    $('nativeEqBypass').setAttribute('aria-pressed', String(!eqEnabled));
+    $('nativeEqBypass').textContent = eqEnabled ? 'EQ on' : 'Bypassed';
+    $('nativeEqNote').textContent = !eqEnabled ? 'Bypassed. The equaliser is leaving your music alone.' : correctionDb > .05 ? `${correctionDb.toFixed(1)} dB of automatic headroom to keep boosts from clipping.` : 'Flat response. Headroom adjusts automatically when you boost a band.';
+    remember();
+}
+
+function updateVolume() {
+    if (master) setParam(master.gain, muted ? 0 : volume);
+    $('nativeVolume').value = Math.round(volume * 100);
+    $('nativeVolumeValue').value = muted ? '0' : String(Math.round(volume * 100));
+    $('nativeMute').replaceChildren(icon(muted || volume === 0 ? 'fa-volume-xmark' : volume < .5 ? 'fa-volume-low' : 'fa-volume-high'));
+    $('nativeMute').setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+    $('nativeMute').title = muted ? 'Unmute' : 'Mute';
+    remember();
+}
+
+function trackName(track) { return track.title || fileStem(track.path); }
+
+async function loadCurrent(autoplay = true) {
+    const track = queue.current;
+    const serial = ++trackSerial;
+    audio.reset();
+    lastLoadFailed = false;
+    loadingTrack = !!track;
+    if (!track) {
+        audio.loader?.retain([]);
+        loadingTrack = false;
+        renderCurrent();
+        renderQueue();
+        status('READY TO PLAY');
+        syncTransport();
+        return;
+    }
+    renderCurrent();
+    renderQueue();
+    status('LOADING');
+    syncTransport();
+    try {
+        const resume = ensureAudio();
+        await audio.loadTrack(track);
+        if (serial !== trackSerial) return;
+        loadingTrack = false;
+        // A playlist handed to a fresh window may have no user activation. Some
+        // browsers leave resume() pending indefinitely rather than rejecting it.
+        const resumed = await Promise.race([
+            resume.then(() => true),
+            new Promise(resolve => setTimeout(() => resolve(false), 1200)),
+        ]);
+        if (serial !== trackSerial) return;
+        if (autoplay && !resumed) status('PRESS PLAY TO LISTEN');
+        else if (autoplay) await audio.play();
+        else status('PAUSED');
+    } catch (error) {
+        if (serial !== trackSerial || error.name === 'AbortError') return;
+        loadingTrack = false;
+        if (error.name === 'NotAllowedError') {
+            status('PRESS PLAY TO LISTEN');
+            toast('Your browser needs a tap on Play to start the music.');
+        } else {
+            lastLoadFailed = true;
+            status('COULD NOT PLAY');
+            toast(error.message || 'Could not play this track. Try the next one.');
+        }
+    }
+    syncTransport();
+}
+
+async function playTracks(tracks, startAt = 0) {
+    if (!tracks.length) return;
+    // Unlock the context before loadCurrent reaches its first network wait.
+    try { ensureAudio().catch(() => {}); } catch (error) { toast(error.message); return; }
+    queue.replace(tracks, startAt);
+    await loadCurrent();
+}
+
+function addTracks(tracks) {
+    if (!tracks.length) return;
+    audio.sync();
+    queue.append(tracks);
+    audio.refreshNext();
+    renderQueue();
+    toast(tracks.length === 1 ? 'Added to the queue' : `Added ${tracks.length} tracks to the queue`);
+}
+
+async function togglePlay() {
+    if (loadingTrack) return;
+    if (!queue.current && queue.tracks.length) { queue.select(0); await loadCurrent(); return; }
+    if (!queue.current) { toast('Pick a track from your library first.'); return; }
+    if (!audio.paused) { audio.pause(); return; }
+    try {
+        const resume = ensureAudio();
+        if (lastLoadFailed || !audio.getAttribute('src')) { await loadCurrent(); return; }
+        await ensurePlaybackCookie();
+        await resume;
+        if (audio.ended) audio.currentTime = 0;
+        await audio.play();
+    } catch (error) { toast(error.message || 'Press Play again to start listening.'); }
+}
+
+async function nextTrack(automatic = false) {
+    audio.sync();
+    if (queue.next(automatic)) await loadCurrent();
+    else if (automatic) { audio.pause(); status('QUEUE FINISHED'); syncTransport(); }
+    else toast('You have reached the end of the queue.');
+}
+
+// Past the first three seconds, Previous means "from the top", as every player agrees.
+function previousTrack() {
+    audio.sync();
+    if (audio.currentTime > 3) audio.currentTime = 0;
+    else if (queue.previous()) loadCurrent();
+}
+
+function renderCurrent() {
+    const track = queue.current;
+    $('nativeIdle').hidden = !!track;
+    $('nativeNow').hidden = !track;
+    if (track) {
+        $('nativeTitle').textContent = trackName(track);
+        $('nativeTitle').title = trackName(track);
+        $('nativeArtist').textContent = track.artist || 'Unknown artist';
+        $('nativeAlbum').textContent = track.album || 'NOW PLAYING';
+        $('nativeFormat').textContent = [track.codec?.toUpperCase(), track.bitrate_kbps > 0 ? `${track.bitrate_kbps} KBPS` : ''].filter(Boolean).join(' / ');
+        const art = $('nativeArt');
+        art.hidden = true;
+        art.onload = () => { art.hidden = false; };
+        art.onerror = () => { art.hidden = true; };
+        art.src = artUrl(track);
+    }
+    document.title = track ? `${trackName(track)} · MusicGrabber` : 'MusicGrabber Native Player';
+    updateMediaSession();
+    updateProgress();
+}
+
+function renderQueue() {
+    const list = $('nativeQueue');
+    $('nativeQueueCount').textContent = `${queue.tracks.length} ${queue.tracks.length === 1 ? 'track' : 'tracks'}`;
+    $('nativeQueueClear').disabled = !queue.tracks.length;
+    if (!queue.tracks.length) {
+        list.replaceChildren(el('li', { class: 'player-empty', text: 'An empty queue. A world of questionable musical decisions awaits.' }));
+        return;
+    }
+    const oldScroll = list.scrollTop;
+    list.replaceChildren(...queue.tracks.map((track, index) => {
+        const current = track === queue.current;
+        const button = (label, symbol, action, disabled = false) => el('button', { type: 'button', class: 'player-row-btn', title: label, 'aria-label': label, disabled, onclick: action }, icon(symbol));
+        return el('li', { class: `np-queue-row${current ? ' is-current' : ''}`, 'aria-current': current ? 'true' : undefined },
+            el('span', { class: 'np-queue-number', text: current ? '›' : String(index + 1) }),
+            el('button', { type: 'button', class: 'player-row-main', title: `Play ${trackName(track)}`, onclick: () => { audio.sync(); queue.select(queue.tracks.indexOf(track)); loadCurrent(); } },
+                el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: trackName(track) }), el('span', { class: 'player-row-sub', text: track.artist || 'Unknown artist' }))),
+            el('span', { class: 'player-row-meta', text: clock(track.duration) }),
+            el('span', { class: 'np-queue-move' },
+                button('Move up', 'fa-angle-up', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), -1); audio.refreshNext(); renderQueue(); }, index === 0),
+                button('Move down', 'fa-angle-down', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), 1); audio.refreshNext(); renderQueue(); }, index === queue.tracks.length - 1)),
+            button(`Remove ${trackName(track)}`, 'fa-xmark', () => {
+                audio.sync();
+                const wasPlaying = !audio.paused;
+                const isCurrent = track === queue.current;
+                queue.remove(queue.tracks.indexOf(track));
+                if (isCurrent) loadCurrent(wasPlaying);
+                else { audio.refreshNext(); renderQueue(); }
+            }));
+    }));
+    list.scrollTop = oldScroll;
+}
+
+function updateProgress() {
+    audio.sync();
+    const duration = Number.isFinite(audio.duration) ? audio.duration : (queue.current?.duration || 0);
+    const time = audio.getAttribute('src') ? audio.currentTime : 0;
+    $('nativeElapsed').textContent = clock(time);
+    $('nativeClock').textContent = clock(time).padStart(5, '0');
+    $('nativeDuration').textContent = clock(duration);
+    $('nativeSeek').disabled = loadingTrack || !duration || !audio.getAttribute('src');
+    if (!seeking) $('nativeSeek').value = duration ? Math.round(time / duration * 1000) : 0;
+    if ('mediaSession' in navigator && navigator.mediaSession.setPositionState) {
+        try { navigator.mediaSession.setPositionState(duration > 0 && audio.getAttribute('src') ? { duration, playbackRate: audio.playbackRate, position: Math.min(time, duration) } : undefined); } catch { /* unsupported format */ }
+    }
+}
+
+function syncTransport() {
+    const playing = !audio.paused && !audio.ended;
+    for (const id of ['nativePlay', 'nativeDisplayPlay']) {
+        $(id).replaceChildren(icon(playing ? 'fa-pause' : 'fa-play'));
+        $(id).setAttribute('aria-label', playing ? 'Pause' : 'Play');
+        $(id).title = playing ? 'Pause' : 'Play';
+    }
+    $('nativeSignalDot').classList.toggle('is-playing', playing);
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : queue.current ? 'paused' : 'none';
+    syncVisuals();
+}
+
+function updateMediaSession() {
+    if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
+    const track = queue.current;
+    navigator.mediaSession.metadata = track ? new MediaMetadata({ title: trackName(track), artist: track.artist || '', album: track.album || '', artwork: [{ src: new URL(artUrl(track), location.href).href }] }) : null;
+}
+
+// EQ controls use native range inputs, including keyboard and touch support.
+const eqPresets = { flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], warm: [3, 2, 1, 0, 0, -1, -1, -2, -2, -2], bass: [5, 4, 2, 0, 0, 0, 0, 0, 0, 0], vocal: [-2, -1, 0, 2, 3, 3, 1, 0, -1, -1], bright: [-1, -1, 0, 0, 0, 1, 2, 3, 3, 2] };
+function renderEQ() {
+    const items = [{ label: 'PRE', value: preampDb, max: 6 }, ...frequencies.map((hz, i) => ({ label: hz >= 1000 ? `${hz / 1000}k` : String(hz), value: eqValues[i], max: 12 }))];
+    $('nativeEqBands').replaceChildren(...items.map((item, index) => {
+        const output = el('output', { text: `${item.value > 0 ? '+' : ''}${item.value}` });
+        const input = el('input', { type: 'range', min: '-12', max: String(item.max), step: '1', value: String(item.value), 'aria-label': index === 0 ? 'Preamp in decibels' : `${frequencies[index - 1]} hertz gain in decibels` });
+        input.addEventListener('input', () => {
+            const value = Number(input.value);
+            if (index === 0) preampDb = value; else eqValues[index - 1] = value;
+            output.value = `${value > 0 ? '+' : ''}${value}`;
+            eqEnabled = true;
+            $('nativeEqPreset').value = 'custom';
+            updateEQ();
+        });
+        return el('label', { class: 'np-eq-band' }, output, input, el('span', { text: item.label }));
+    }));
+    $('nativeEqPreset').value = Object.keys(eqPresets).find(key => preampDb === 0 && eqPresets[key].every((value, i) => value === eqValues[i])) || 'custom';
+}
+
+// Visualisers sleep while paused, switched off, or in a background tab.
+function replaceCanvas() {
+    const replacement = visualCanvas.cloneNode(false);
+    visualCanvas.replaceWith(replacement);
+    visualCanvas = replacement;
+    drawing = visualCanvas.getContext('2d');
+    resizeVisualiser();
+}
+
+function resizeVisualiser() {
+    const rect = $('nativeDisplay').getBoundingClientRect();
+    const ratio = Math.min(devicePixelRatio || 1, 2, 1920 / Math.max(1, rect.width), 1080 / Math.max(1, rect.height));
+    const width = Math.max(1, Math.round(rect.width * ratio)), height = Math.max(1, Math.round(rect.height * ratio));
+    if (visualCanvas.width !== width || visualCanvas.height !== height) {
+        visualCanvas.width = width;
+        visualCanvas.height = height;
+        if (milkdrop) milkdrop.setRendererSize(width, height);
+    }
+    drawResting();
+}
+
+// Read once and again when the theme changes, not 30 times a second. The probe
+// canvas normalises any CSS colour to #rrggbb or rgba(), so the faint gradient
+// stop works however --accent happens to be written.
+const colourProbe = document.createElement('canvas').getContext('2d');
+let accent = { solid: '#22c55e', faint: '#22c55e10' };
+function readAccent() {
+    colourProbe.fillStyle = '#22c55e';
+    colourProbe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#22c55e';
+    const solid = colourProbe.fillStyle;
+    accent = { solid, faint: solid.startsWith('#') ? `${solid}10` : solid.replace(/[\d.]+\)$/, '0.06)') };
+}
+readAccent();
+function accentColour() { return accent.solid; }
+
+function drawResting() {
+    if (!drawing || milkdrop && visualMode === 'milkdrop') return;
+    const { width, height } = visualCanvas;
+    drawing.clearRect(0, 0, width, height);
+    drawing.strokeStyle = accentColour();
+    drawing.globalAlpha = .13;
+    drawing.lineWidth = 1;
+    for (let i = 1; i < 6; i++) {
+        const y = height * (.16 + i * .115);
+        drawing.beginPath(); drawing.moveTo(width * .04, y); drawing.lineTo(width * .96, y); drawing.stroke();
+    }
+    drawing.globalAlpha = 1;
+}
+
+async function prepareMilkdrop() {
+    if (milkdrop) return milkdrop;
+    if (milkdropLoad) return milkdropLoad;
+    $('nativeVisualNote').hidden = false;
+    $('nativeVisualNote').textContent = 'Warming up Milkdrop...';
+    milkdropLoad = (async () => {
+        const [{ default: butterchurn }, { default: pack }] = await Promise.all([
+            import('../vendor/butterchurn/butterchurn.min.mjs'), import('../vendor/butterchurn/presets.mjs'),
+        ]);
+        if (!visualEnabled || visualMode !== 'milkdrop') return null;
+        // Butterchurn draws with WebGL internally and copies to this 2D output canvas.
+        milkdrop = butterchurn.createVisualizer(audioContext, visualCanvas, { width: visualCanvas.width, height: visualCanvas.height, pixelRatio: 1, textureRatio: 1, onlyUseWASM: true });
+        milkdrop.connectAudio(master);
+        presets = Object.entries(pack);
+        await nextPreset();
+        $('nativeVisualNote').hidden = true;
+        return milkdrop;
+    })().catch(error => {
+        if (milkdrop) { milkdrop.disconnectAudio(master); milkdrop.loseGLContext(); milkdrop = null; }
+        visualMode = 'spectrum';
+        $('nativeVisualMode').value = visualMode;
+        $('nativeVisualNote').hidden = false;
+        $('nativeVisualNote').textContent = 'Milkdrop is unavailable in this browser. Spectrum is still ready to play.';
+        console.warn('Milkdrop could not start', error);
+        replaceCanvas();
+        updateVisualControls();
+        return null;
+    }).finally(() => { milkdropLoad = null; });
+    return milkdropLoad;
+}
+
+async function nextPreset() {
+    if (!milkdrop || !presets.length || presetBusy) return;
+    presetBusy = true;
+    try {
+        const next = (presetIndex + 1 + Math.floor(Math.random() * Math.max(1, presets.length - 1))) % presets.length;
+        const [name, preset] = presets[next];
+        await milkdrop.loadPreset(preset, presetIndex < 0 ? 0 : 2.5);
+        presetIndex = next;
+        presetChangedAt = performance.now();
+        $('nativeVisualLabel').textContent = `MILKDROP / ${name}`;
+    } finally { presetBusy = false; }
+}
+
+function drawSpectrum(time) {
+    analyser.getByteFrequencyData(frequencyData);
+    const width = visualCanvas.width, height = visualCanvas.height;
+    drawing.clearRect(0, 0, width, height);
+    const colour = accentColour();
+    const gradient = drawing.createLinearGradient(0, height * .2, 0, height * .92);
+    gradient.addColorStop(0, colour); gradient.addColorStop(1, accent.faint);
+    const startX = width * .05, span = width * .9, baseline = height * .79;
+    const count = Math.min(64, Math.max(24, Math.floor(width / 13)));
+    const barWidth = span / count;
+    for (let i = 0; i < count; i++) {
+        const low = Math.max(1, Math.floor(35 * (16000 / 35) ** (i / count) * analyser.fftSize / audioContext.sampleRate));
+        const high = Math.min(frequencyData.length, Math.max(low + 1, Math.ceil(35 * (16000 / 35) ** ((i + 1) / count) * analyser.fftSize / audioContext.sampleRate)));
+        let energy = 0;
+        for (let bin = low; bin < high; bin++) energy = Math.max(energy, frequencyData[bin]);
+        const target = energy / 255;
+        barLevels[i] += (target - barLevels[i]) * .35;
+        peaks[i] = Math.max(barLevels[i], peaks[i] - .004);
+        const h = barLevels[i] * height * .57;
+        const x = startX + i * barWidth;
+        drawing.fillStyle = gradient;
+        drawing.fillRect(x, baseline - h, Math.max(1, barWidth - 3), h);
+        drawing.fillStyle = colour; drawing.globalAlpha = .8;
+        drawing.fillRect(x, baseline - peaks[i] * height * .57 - 3, Math.max(1, barWidth - 3), 2);
+        drawing.globalAlpha = 1;
+    }
+    drawing.strokeStyle = colour; drawing.globalAlpha = .15;
+    drawing.beginPath(); drawing.moveTo(startX, baseline + 3); drawing.lineTo(startX + span, baseline + 3); drawing.stroke();
+    drawing.globalAlpha = 1;
+}
+
+function drawWaveform() {
+    analyser.getByteTimeDomainData(waveformData);
+    const width = visualCanvas.width, height = visualCanvas.height;
+    drawing.clearRect(0, 0, width, height);
+    drawing.strokeStyle = accentColour(); drawing.lineWidth = Math.max(1.5, width / 700);
+    drawing.shadowColor = drawing.strokeStyle; drawing.shadowBlur = 8;
+    drawing.beginPath();
+    const count = Math.min(1600, waveformData.length);
+    for (let i = 0; i < count; i++) {
+        const x = width * (.04 + .92 * i / (count - 1));
+        const y = height * .48 + (waveformData[i] / 128 - 1) * height * .34;
+        if (!i) drawing.moveTo(x, y); else drawing.lineTo(x, y);
+    }
+    drawing.stroke(); drawing.shadowBlur = 0;
+}
+
+function updateMeters() {
+    if (!channelAnalysers) return;
+    channelAnalysers.forEach((node, index) => {
+        node.getFloatTimeDomainData(channelData);
+        let energy = 0;
+        channelData.forEach(value => { energy += value * value; });
+        const db = 20 * Math.log10(Math.max(1e-5, Math.sqrt(energy / channelData.length)));
+        $(index ? 'nativeMeterR' : 'nativeMeterL').style.width = `${Math.max(0, Math.min(100, (db + 60) / 60 * 100))}%`;
+    });
+}
+
+function animate(time) {
+    frame = 0;
+    if (!visualWanted) return;
+    if (time - lastFrame >= 1000 / 30) {
+        lastFrame = time;
+        try {
+            if (visualMode === 'milkdrop' && milkdrop) {
+                milkdrop.render();
+                if (time - presetChangedAt > 25000) nextPreset().catch(() => {});
+            } else if (visualMode === 'waveform') drawWaveform();
+            else drawSpectrum(time);
+            updateMeters();
+        } catch (error) {
+            console.warn('Visualiser stopped', error);
+            visualEnabled = false;
+            $('nativeVisualNote').hidden = false;
+            $('nativeVisualNote').textContent = 'The visualiser stopped. Playback is still running; use Visuals to try again.';
+            updateVisualControls();
+            return;
+        }
+    }
+    frame = requestAnimationFrame(animate);
+}
+
+function syncVisuals() {
+    visualWanted = visualEnabled && !document.hidden && !audio.paused && !audio.ended && audioContext?.state === 'running';
+    if (visualWanted && !frame) frame = requestAnimationFrame(animate);
+    if (!visualWanted) {
+        cancelAnimationFrame(frame); frame = 0;
+        $('nativeMeterL').style.width = '0%'; $('nativeMeterR').style.width = '0%';
+    }
+}
+
+function updateVisualControls() {
+    $('nativeDisplay').classList.toggle('visuals-off', !visualEnabled);
+    $('playerVisualiserToggle').setAttribute('aria-pressed', String(visualEnabled));
+    $('nativeVisualMode').value = visualMode;
+    $('nativePresetNext').hidden = !visualEnabled || visualMode !== 'milkdrop';
+    $('nativeVisualLabel').textContent = !visualEnabled ? 'VISUALISER OFF' : visualMode === 'milkdrop' ? 'MILKDROP' : visualMode === 'waveform' ? 'OSCILLOSCOPE' : 'SPECTRUM ANALYSER';
+    remember(); syncVisuals();
+}
+
+async function changeVisual() {
+    visualMode = $('nativeVisualMode').value;
+    visualEnabled = true;
+    $('nativeVisualNote').hidden = true;
+    if (milkdrop && visualMode !== 'milkdrop') { milkdrop.disconnectAudio(master); milkdrop.loseGLContext(); milkdrop = null; replaceCanvas(); }
+    updateVisualControls();
+    if (visualMode === 'milkdrop') {
+        try { await ensureAudio(); await prepareMilkdrop(); } catch (error) { toast(error.message); }
+    }
+    syncVisuals();
+}
+
+const library = initLibrary({ playTracks, addTracks });
+$('nativePlay').addEventListener('click', togglePlay);
+$('nativeDisplayPlay').addEventListener('click', togglePlay);
+$('nativeDisplayNext').addEventListener('click', () => nextTrack());
+$('nativeDisplayPrevious').addEventListener('click', previousTrack);
+$('nativeNext').addEventListener('click', () => nextTrack());
+$('nativePrevious').addEventListener('click', previousTrack);
+$('nativeShuffle').addEventListener('click', () => {
+    audio.sync();
+    queue.setShuffle(!queue.shuffle);
+    $('nativeShuffle').setAttribute('aria-pressed', String(queue.shuffle));
+    audio.refreshNext();
+});
+$('nativeRepeat').addEventListener('click', () => {
+    audio.sync();
+    queue.repeat = ({ off: 'all', all: 'one', one: 'off' })[queue.repeat];
+    const label = `Repeat ${queue.repeat}`;
+    $('nativeRepeat').title = label;
+    $('nativeRepeat').setAttribute('aria-label', label);
+    $('nativeRepeat').setAttribute('aria-pressed', String(queue.repeat !== 'off'));
+    $('nativeRepeatOne').hidden = queue.repeat !== 'one';
+    audio.refreshNext();
+});
+$('nativeQueueClear').addEventListener('click', () => { queue.replace([]); loadCurrent(false); });
+$('nativeQueueToggle').addEventListener('click', () => {
+    const visible = $('nativeQueuePanel').hidden;
+    $('nativeQueuePanel').hidden = !visible;
+    $('nativeQueueToggle').setAttribute('aria-expanded', String(visible));
+});
+$('nativeSeek').addEventListener('input', () => {
+    seeking = true;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : queue.current?.duration || 0;
+    $('nativeElapsed').textContent = clock(Number($('nativeSeek').value) / 1000 * duration);
+});
+$('nativeSeek').addEventListener('change', () => {
+    if (Number.isFinite(audio.duration)) audio.currentTime = Number($('nativeSeek').value) / 1000 * audio.duration;
+    seeking = false; updateProgress();
+});
+$('nativeVolume').addEventListener('input', () => { volume = Number($('nativeVolume').value) / 100; muted = false; updateVolume(); });
+$('nativeMute').addEventListener('click', () => { muted = !muted; updateVolume(); });
+$('nativeEqToggle').addEventListener('click', () => {
+    const visible = $('nativeEqualiser').hidden;
+    $('nativeEqualiser').hidden = !visible;
+    $('nativeEqToggle').setAttribute('aria-expanded', String(visible));
+});
+$('nativeEqBypass').addEventListener('click', () => { eqEnabled = !eqEnabled; updateEQ(); });
+$('nativeEqPreset').addEventListener('change', () => {
+    const values = eqPresets[$('nativeEqPreset').value];
+    if (!values) return;
+    eqValues = [...values]; preampDb = 0; eqEnabled = true;
+    renderEQ(); updateEQ();
+});
+$('playerVisualiserToggle').addEventListener('click', async () => {
+    visualEnabled = !visualEnabled; updateVisualControls();
+    if (visualEnabled && visualMode === 'milkdrop') {
+        try { await ensureAudio(); await prepareMilkdrop(); } catch (error) { toast(error.message); }
+    }
+});
+$('nativeVisualMode').addEventListener('change', changeVisual);
+$('nativePresetNext').addEventListener('click', () => nextPreset().catch(error => toast(error.message)));
+$('nativeFullscreen').addEventListener('click', async () => {
+    try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if ($('nativeDisplay').requestFullscreen) await $('nativeDisplay').requestFullscreen();
+        else toast('Fullscreen is unavailable in this browser.');
+    } catch { toast('This browser could not open fullscreen.'); }
+});
+audio.addEventListener('trackchange', event => {
+    const track = event.detail.track;
+    const index = queue.tracks.indexOf(track);
+    if (index < 0) { audio.reset(); return; }
+    if (queue.current !== track) queue.select(index);
+    loadingTrack = false; lastLoadFailed = false;
+    renderCurrent(); renderQueue();
+    status('NOW PLAYING'); syncTransport();
+});
+audio.addEventListener('gapless', event => {
+    const mode = event.detail.mode;
+    const labels = { buffered: 'GAPLESS', ready: 'GAPLESS READY', preparing: 'PREPARING NEXT', unavailable: 'JOIN UNAVAILABLE', streaming: 'STREAMING / NO GAPLESS' };
+    $('nativeGapless').textContent = labels[mode] || '';
+});
+audio.addEventListener('playing', () => {
+    status('NOW PLAYING'); syncTransport();
+    if (visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
+});
+audio.addEventListener('pause', () => { if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); });
+audio.addEventListener('waiting', () => { status('BUFFERING'); });
+audio.addEventListener('ended', () => nextTrack(true));
+audio.addEventListener('error', () => {
+    if (!audio.getAttribute('src')) return;
+    lastLoadFailed = true;
+    status('COULD NOT PLAY');
+    toast(audio.error?.code === 4 ? 'This format is not supported by your browser. Try another track or browser.' : 'Could not load this track. Check your connection, then press Play to retry.');
+    syncTransport();
+});
+['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(event => audio.addEventListener(event, updateProgress));
+document.addEventListener('visibilitychange', syncVisuals);
+document.addEventListener('keydown', event => {
+    if (event.code !== 'Space' || event.altKey || event.ctrlKey || event.metaKey || /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(event.target.tagName) || event.target.isContentEditable) return;
+    event.preventDefault(); togglePlay();
+});
+if ('mediaSession' in navigator) {
+    const actions = { play: () => { if (audio.paused) togglePlay(); }, pause: () => audio.pause(), previoustrack: previousTrack, nexttrack: () => nextTrack(), seekto: details => { if (Number.isFinite(details.seekTime)) audio.currentTime = details.seekTime; }, seekbackward: details => { audio.currentTime = Math.max(0, audio.currentTime - (details.seekOffset || 10)); }, seekforward: details => { if (Number.isFinite(audio.duration)) audio.currentTime = Math.min(audio.duration, audio.currentTime + (details.seekOffset || 10)); } };
+    for (const [action, handler] of Object.entries(actions)) { try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* optional browser action */ } }
+}
+new ResizeObserver(resizeVisualiser).observe($('nativeDisplay'));
+const themeChanged = () => { readAccent(); drawResting(); };
+new MutationObserver(themeChanged).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeChanged);
+library.setVisible(storageGet('mg_player_library') !== '0');
+library.showMode('browse');
+library.loadFolder('');
+renderEQ(); updateEQ(); updateVolume(); updateVisualControls(); renderQueue();
+if (saved.visualEnabled === undefined && reducedMotion.matches) { visualEnabled = false; updateVisualControls(); }
+ensurePlaybackCookie().catch(() => {});
+await library.playRequestedPlaylist();

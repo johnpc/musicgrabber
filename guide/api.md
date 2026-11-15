@@ -26,6 +26,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 |--------|----------|-------------|
 | `GET` | `/` | Web UI |
 | `GET` | `/player` | The [player](player.md) page. Public like `/`, since it is a shell; what it loads from `/api` is not |
+| `GET` | `/player2` | The [native player](player.md#native-player) page, with the same authentication and library endpoints as Winamp |
 | `GET` | `/favicon.ico` | Favicon |
 | `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`). On installs that need a login, an unauthenticated caller only gets `version`, `root_path`, `auth_required`, `auth_mode` and `users_exist`; send a Bearer token or `X-API-Key` for the rest |
 | `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
@@ -273,6 +274,13 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 ## Player
 
 What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps}`. `index_ready` is false until the library index has finished its first scan of the music folder.
+
+Both `/player` (Winamp) and `/player2` (Native) use these endpoints. The authenticated
+`GET /api/config` response includes the caller's `player_type`; `GET /api/settings`
+and `PUT /api/settings` expose and save that per-user choice (`winamp` or `native`,
+default `winamp`). An invalid value is rejected with 422. `PLAYER_TYPE` takes
+precedence and locks the field. An unauthenticated config response on a protected
+installation does not expose this preference.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|

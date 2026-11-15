@@ -605,19 +605,24 @@
         // hears about it over the channel.
         function openPlayer(playlistPath = '') {
             const query = playlistPath ? `?playlist=${encodeURIComponent(playlistPath)}` : '';
+            const native = serverConfig?.player_type === 'native';
+            const path = withRootPath(native ? '/player2' : '/player');
             const phone = window.matchMedia('(max-width: 720px), (pointer: coarse)').matches;
-            const win = window.open('', 'musicgrabber-player', phone ? '' : 'popup,width=1100,height=600');
+            const features = phone ? '' : native ? 'popup,width=1280,height=820' : 'popup,width=1100,height=600';
+            const win = window.open('', 'musicgrabber-player', features);
             if (!win) {
                 showToast('The browser blocked the player window. Allow pop-ups for MusicGrabber and try again.', true);
                 return;
             }
             let fresh = true;
-            try { fresh = win.location.href === 'about:blank'; } catch { fresh = true; }
+            try { fresh = win.location.href === 'about:blank' || win.location.pathname !== path; } catch { fresh = true; }
             if (fresh) {
-                win.location.href = withRootPath('/player') + query;
+                win.location.href = path + query;
             } else if (playlistPath) {
                 try {
-                    new BroadcastChannel('musicgrabber-player').postMessage({ type: 'play-playlist', path: playlistPath });
+                    const channel = new BroadcastChannel(native ? 'musicgrabber-player-native' : 'musicgrabber-player');
+                    channel.postMessage({ type: 'play-playlist', path: playlistPath });
+                    channel.close();
                 } catch { /* no BroadcastChannel: it is open, at least */ }
             }
             win.focus();
