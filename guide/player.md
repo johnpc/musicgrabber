@@ -75,6 +75,12 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
   lot. Removing the playing track selects the following track, or the preceding
   one at the end; a paused player stays paused. Adding tracks queues them without
   interrupting playback. The queue lives in this window and resets on reload.
+  In a window at least 1280 px wide (960 px with the library hidden), the queue
+  has a full-height column of its own between the player and the library. The
+  button at the top right of the queue moves it underneath the player and back.
+  Smaller windows always show it underneath. Beside the player, a row's move and
+  remove buttons appear when you point at it or reach it with the keyboard; on a
+  touch screen they always show.
 - **Shuffle** visits every queued entry before repeating; Previous retraces what
   you actually heard. **Repeat** cycles through off, all, and one. The Next button
   still advances when repeat-one is selected.
@@ -90,8 +96,8 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
   Fullscreen keeps previous, play/pause, and next controls above the display.
 - **Library**, **Queue**, and **Equaliser** let you show only the panes you need.
 
-Volume, equaliser values and bypass, and visualiser style and visibility are
-remembered per account in this browser. With reduced motion enabled, visuals start
+Volume, equaliser values and bypass, visualiser style and visibility, and where
+the queue sits are remembered per account in this browser. With reduced motion enabled, visuals start
 off until you choose otherwise. Rendering stops while paused, hidden, or switched
 off; visualisers run at up to 30 fps with a bounded canvas resolution to avoid
 asking an UltraHD monitor to double as a space heater. Milkdrop needs WebGL 2;

@@ -28,7 +28,7 @@
         <button type="button" class="np-toolbar-btn" id="playerLibraryToggle" aria-controls="playerLibrary" aria-pressed="true" title="Show or hide the library"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>Library</span></button>
     </header>
     <div class="player-shell" id="playerShell">
-        <main class="np-main" aria-label="Music player">
+        <main class="np-main" id="nativeMain" aria-label="Music player">
             <section class="np-display" id="nativeDisplay" aria-label="Now playing and visualiser">
                 <canvas id="nativeVisualiser" aria-label="Audio visualiser"></canvas>
                 <div class="np-display-top">
@@ -63,7 +63,7 @@
                 <div class="np-eq-bands" id="nativeEqBands"></div><p class="np-eq-note" id="nativeEqNote">Flat response. Headroom adjusts automatically when you boost a band.</p>
             </section>
             <section class="np-queue" id="nativeQueuePanel" aria-label="Play queue">
-                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><button type="button" class="np-toolbar-btn" id="nativeQueueClear">Clear queue</button></div>
+                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueClear">Clear queue</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
                 <ol class="np-queue-list" id="nativeQueue"><li class="player-empty">An empty queue. A world of questionable musical decisions awaits.</li></ol>
             </section>
         </main>

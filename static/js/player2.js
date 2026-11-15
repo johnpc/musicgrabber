@@ -18,6 +18,7 @@ let eqEnabled = saved.eqEnabled === true;
 const frequencies = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
 let eqValues = frequencies.map((_, i) => clamp(saved.eq?.[i], -12, 12, 0));
 let preampDb = clamp(saved.preamp, -12, 6, 0);
+let queueDock = saved.queueDock === 'below' ? 'below' : 'side';
 let audioContext, preamp, headroom, master, analyser, channelAnalysers;
 let filters = [];
 let trackSerial = 0;
@@ -41,7 +42,7 @@ let loadingTrack = false;
 let lastLoadFailed = false;
 
 function remember() {
-    storageSet(preferenceKey, JSON.stringify({ volume, visualEnabled, visualMode, eqEnabled, eq: eqValues, preamp: preampDb }));
+    storageSet(preferenceKey, JSON.stringify({ volume, visualEnabled, visualMode, eqEnabled, eq: eqValues, preamp: preampDb, queueDock }));
 }
 
 function clock(seconds) {
@@ -546,7 +547,33 @@ async function changeVisual() {
     syncVisuals();
 }
 
-const library = initLibrary({ playTracks, addTracks });
+// The queue is a list, and lists like being tall: when the window has room for
+// a third column it gets one, between the player and the library. Underneath
+// is the only choice on a smaller screen, and the swap button's other choice
+// on a big one, so it only appears where there is a choice to make.
+const queuePanel = $('nativeQueuePanel');
+const queueSideRoom = { library: matchMedia('(min-width: 1280px)'), alone: matchMedia('(min-width: 960px)') };
+
+function placeQueue() {
+    const shell = $('playerShell');
+    const roomy = queueSideRoom[shell.classList.contains('library-hidden') ? 'alone' : 'library'].matches;
+    const side = roomy && queueDock === 'side';
+    const home = side ? shell : $('nativeMain');
+    if (queuePanel.parentElement !== home) home.insertBefore(queuePanel, side ? $('playerLibrary') : null);
+    shell.classList.toggle('queue-side', side && !queuePanel.hidden);
+    const swap = $('nativeQueueDock');
+    const label = side ? 'Move the queue under the player' : 'Move the queue beside the player';
+    swap.hidden = !roomy;
+    swap.title = label;
+    swap.setAttribute('aria-label', label);
+    // A window with its bar where the queue would go: the right, or the bottom.
+    swap.firstElementChild.classList.toggle('fa-rotate-90', !side);
+    swap.firstElementChild.classList.toggle('fa-rotate-180', side);
+}
+
+for (const query of Object.values(queueSideRoom)) query.addEventListener('change', placeQueue);
+
+const library = initLibrary({ playTracks, addTracks, onVisibilityChange: placeQueue });
 $('nativePlay').addEventListener('click', togglePlay);
 $('nativeDisplayPlay').addEventListener('click', togglePlay);
 $('nativeDisplayNext').addEventListener('click', () => nextTrack());
@@ -574,6 +601,14 @@ $('nativeQueueToggle').addEventListener('click', () => {
     const visible = $('nativeQueuePanel').hidden;
     $('nativeQueuePanel').hidden = !visible;
     $('nativeQueueToggle').setAttribute('aria-expanded', String(visible));
+    placeQueue();
+});
+$('nativeQueueDock').addEventListener('click', () => {
+    queueDock = queueDock === 'side' ? 'below' : 'side';
+    remember();
+    placeQueue();
+    // Moving the panel takes the button with it, and a moved element loses focus.
+    $('nativeQueueDock').focus();
 });
 $('nativeSeek').addEventListener('input', () => {
     seeking = true;
