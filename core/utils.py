@@ -522,6 +522,15 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False, skip_
                         # library; the directory-level failure above still is.
                         continue
                     yield LibraryFile(Path(entry.path), st)
+        except FileNotFoundError as exc:
+            # A folder its parent listed a moment ago and that is now gone was
+            # deleted or moved mid-walk (a download tidied away, an organiser
+            # at work): an empty folder, not a failed scan. If the parent has
+            # gone as well, that is the library leaving, which strict callers
+            # still need to hear about.
+            if strict and (current == root or not current.parent.is_dir()):
+                raise exc
+            continue
         except OSError as exc:
             if strict:
                 raise exc

@@ -56,11 +56,18 @@ from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
 # 3: duplicate keys now keep version brackets ("(Instrumental)", "(Live at
 # Wembley)") and drop the rest. Same table shape, new key formula, so version 2
 # is re-keyed in place rather than rebuilt (see _rekey_tag_identities).
-SCHEMA_VERSION = 3
+# 4: track and disc numbers, so the player can put an album in album order.
+# Two new columns, added in place; the rows are then marked stale so the next
+# reconciliation reads every file's tags again while the index stays in use
+# (see _add_track_numbers).
+SCHEMA_VERSION = 4
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
 _REKEYABLE_VERSIONS = {2}
+# Versions that predate the track and disc number columns but are otherwise
+# the right shape.
+_UNNUMBERED_VERSIONS = {2, 3}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS library_roots (
@@ -91,6 +98,8 @@ CREATE TABLE IF NOT EXISTS library_files (
     source_codec        TEXT,
     source_bitrate_kbps INTEGER,
     file_id             TEXT,
+    track_no            INTEGER,
+    disc_no             INTEGER,
     indexed_at          TEXT NOT NULL,
     PRIMARY KEY (root_path, relative_path)
 );
@@ -106,7 +115,7 @@ CREATE INDEX IF NOT EXISTS library_files_file_id
 _PARSED_COLUMNS = (
     "artist", "title", "artist_key", "title_key", "album", "codec",
     "bitrate_kbps", "duration", "source", "source_quality", "source_codec",
-    "source_bitrate_kbps", "file_id",
+    "source_bitrate_kbps", "file_id", "track_no", "disc_no",
 )
 
 _init_lock = threading.Lock()
@@ -128,17 +137,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# How long the player's lookups wait on a busy index. Download-facing reads do
+# not wait at all, because they have a fallback; the player's only fallback is
+# telling someone their track does not exist, which during a long scan's write
+# is simply untrue.
+_PLAYER_WAIT_MS = 3000
+
+
 @contextmanager
-def index_conn(*, read_only: bool = False):
+def index_conn(*, read_only: bool = False, wait_ms: int = 0):
     """A short-lived connection to the index database.
 
     No pool. Index reads are small and infrequent next to the primary database's
     traffic, and opening a SQLite connection costs a fraction of a millisecond;
     a second pool would be a second thing to get subtly wrong for no measurable
     gain. Writers hold one of these for a whole batch, not for a whole scan.
-    Download-facing reads use read_only=True: no database creation or lock wait.
+    Download-facing reads use read_only=True: no database creation or lock wait,
+    unless the caller asks for one with wait_ms.
     """
-    busy_timeout = 0 if read_only else LIBRARY_INDEX_BUSY_TIMEOUT_MS
+    busy_timeout = wait_ms if read_only else LIBRARY_INDEX_BUSY_TIMEOUT_MS
     database = (
         Path(LIBRARY_INDEX_DB_PATH).absolute().as_uri() + "?mode=ro"
         if read_only else str(LIBRARY_INDEX_DB_PATH)
@@ -169,7 +186,13 @@ def init_index() -> bool:
                 found = conn.execute("PRAGMA user_version").fetchone()[0]
                 if found in _REKEYABLE_VERSIONS:
                     changed = _rekey_tag_identities(conn)
-                    print(f"Library index schema {found} re-keyed to {SCHEMA_VERSION} ({changed} rows changed)")
+                    print(f"Library index schema {found} re-keyed ({changed} rows changed)")
+                if found in _UNNUMBERED_VERSIONS:
+                    stale = _add_track_numbers(conn)
+                    print(
+                        f"Library index schema {found} gained track numbers; "
+                        f"{stale} files will have their tags read again on the next scan"
+                    )
                 elif found and found != SCHEMA_VERSION:
                     # A disposable cache does not get migration scripts. If the
                     # shape has moved on, throw the contents away and let the
@@ -229,6 +252,22 @@ def _rekey_tag_identities(conn) -> int:
         updates,
     )
     return len(updates)
+
+
+def _add_track_numbers(conn) -> int:
+    """Add the track and disc number columns to an index that predates them.
+
+    The numbers are in the files, not in the rows, so every file has to be
+    read again. Zeroing the stored mtime makes the next reconciliation see
+    each one as changed and do exactly that, in the background, while the
+    rows stay put: duplicate checks and the player keep working throughout,
+    which a discard-and-rebuild would not allow. Returns how many rows.
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(library_files)")}
+    for column in ("track_no", "disc_no"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE library_files ADD COLUMN {column} INTEGER")
+    return conn.execute("UPDATE library_files SET mtime_ns = 0").rowcount
 
 
 def _tag_keys(artist: str | None, title: str | None) -> tuple[str | None, str | None]:
@@ -777,11 +816,35 @@ def _player_track(row) -> dict:
     }
 
 
+def _in_album_order(rows) -> list:
+    """Rows sorted by path, except that a folder holding one album goes in
+    disc and track order.
+
+    "One album" means every file in the folder names the same album and has a
+    track number. Anything else (a Singles folder, a playlist folder, an album
+    with a stray untagged file) keeps the order its filenames give it, which
+    is what the listener sees on disk and so the least surprising answer.
+    """
+    folders: dict[str, list] = {}
+    for row in rows:
+        folders.setdefault(row["relative_path"].rpartition("/")[0], []).append(row)
+    ordered = []
+    for folder in sorted(folders):
+        files = folders[folder]
+        albums = {(row["album"] or "").casefold() for row in files}
+        if len(files) > 1 and len(albums) == 1 and "" not in albums and all(row["track_no"] for row in files):
+            files.sort(key=lambda row: (row["disc_no"] or 1, row["track_no"], row["relative_path"]))
+        else:
+            files.sort(key=lambda row: row["relative_path"])
+        ordered.extend(files)
+    return ordered
+
+
 def tracks_under(root: Path | str, folder: str = "") -> list[dict] | None:
     """Every indexed file in `folder` (relative to `root`) and below it, or None.
 
-    The player's folder browser reads this. Sorted by path, which for numbered
-    filenames is album order as well. None means no finished scan of this root,
+    The player's folder browser reads this. Sorted by folder, then album order
+    where a folder is one album and path order where it is not. None means no finished scan of this root,
     or no index at all, so the caller can say "still indexing" rather than
     "empty", which would be a fib with consequences for someone's evening.
     """
@@ -791,25 +854,81 @@ def tracks_under(root: Path | str, folder: str = "") -> list[dict] | None:
         target = str(root)
         if target not in _indexed_roots_ready():
             return None
-        with index_conn(read_only=True) as conn:
+        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
             conn.row_factory = sqlite3.Row
             if folder:
                 start, end = _prefix_range(folder)
                 rows = conn.execute(
-                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps "
+                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
                     "FROM library_files WHERE root_path = ? "
-                    "AND relative_path >= ? AND relative_path < ? ORDER BY relative_path",
+                    "AND relative_path >= ? AND relative_path < ?",
                     (target, start, end),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps "
-                    "FROM library_files WHERE root_path = ? ORDER BY relative_path",
+                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
+                    "FROM library_files WHERE root_path = ?",
                     (target,),
                 ).fetchall()
-        return [_player_track(row) for row in rows]
+        return [_player_track(row) for row in _in_album_order(rows)]
     except Exception as exc:
         print(f"Library index folder listing failed: {exc}")
+        return None
+
+
+def artists(root: Path | str) -> list[dict] | None:
+    """Every artist the tags name, with track and album counts, or None.
+
+    Grouped on the normalised artist key the duplicate checks use, so "Blur"
+    and "blur" are one row. `key` is what tracks_by_artist() takes back.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        if target not in _indexed_roots_ready():
+            return None
+        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
+            rows = conn.execute(
+                "SELECT artist_key, MAX(artist), COUNT(*), "
+                "COUNT(DISTINCT CASE WHEN album != '' THEN lower(album) END) "
+                "FROM library_files WHERE root_path = ? AND artist_key IS NOT NULL AND artist_key != '' "
+                "GROUP BY artist_key",
+                (target,),
+            ).fetchall()
+        found = [{"key": key, "name": name or key, "tracks": tracks, "albums": albums}
+                 for key, name, tracks, albums in rows]
+        found.sort(key=lambda a: a["name"].casefold())
+        return found
+    except Exception as exc:
+        print(f"Library index artist listing failed: {exc}")
+        return None
+
+
+def tracks_by_artist(root: Path | str, artist_key: str) -> list[dict] | None:
+    """One artist's tracks: albums by name, each in disc and track order, with
+    loose tracks (no album tag) last, by title."""
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        if target not in _indexed_roots_ready():
+            return None
+        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
+                "FROM library_files WHERE root_path = ? AND artist_key = ?",
+                (target, artist_key),
+            ).fetchall()
+        rows.sort(key=lambda row: (
+            not row["album"], (row["album"] or "").casefold(),
+            row["disc_no"] or 1, row["track_no"] or 10000,
+            (row["title"] or "").casefold(), row["relative_path"],
+        ))
+        return [_player_track(row) for row in rows]
+    except Exception as exc:
+        print(f"Library index artist lookup failed: {exc}")
         return None
 
 
@@ -824,7 +943,7 @@ def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
         if not init_index():
             return found
         target = str(root)
-        with index_conn(read_only=True) as conn:
+        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
             conn.row_factory = sqlite3.Row
             for rel in relative_paths:
                 row = conn.execute(
@@ -907,6 +1026,7 @@ def _row_values(info: dict | None) -> tuple:
         info.get("bitrate_kbps"), info.get("duration"), info.get("source"),
         info.get("source_quality"), info.get("source_codec"),
         info.get("source_bitrate_kbps"), info.get("file_id"),
+        info.get("track_no"), info.get("disc_no"),
     )
 
 

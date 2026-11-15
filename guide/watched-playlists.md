@@ -196,6 +196,9 @@ library or filed into Albums, so the playlist works wherever the library is moun
 Navidrome's real-path mode helps MusicGrabber find a file Navidrome already has; see
 [Navidrome](integrations.md#navidrome).
 
+Once the file exists, **Play** on the playlist's card opens it in the
+[player](player.md); every row under **Watched → M3U Files** has a play button too.
+
 ### Editing M3U files
 
 **Watched → M3U Files** lists every `.m3u` in your Playlists folder (any depth), or

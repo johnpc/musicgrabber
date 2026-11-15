@@ -71,9 +71,12 @@ error: consumers retain their fallback behaviour. A completed index remains usab
 regardless of age or an active refresh. It shares no locks or transactions with the
 database holding your jobs, settings and watch lists, so index work cannot block a
 download, and if it is ever corrupted the recovery procedure is to delete the file
-and let it rebuild. Upgrades that change the index's shape discard its contents and
-rebuild them from disk rather than migrating; a cache has nothing worth migrating,
-and the disk always knows.
+and let it rebuild. Upgrades that change the index's shape usually discard its
+contents and rebuild them from disk rather than migrating; a cache has nothing worth
+migrating, and the disk always knows. The exception is a change that only adds to
+what is read from each file, such as the track and disc numbers the player uses:
+there the rows stay in place and the next scan reads every file's tags again, so
+that one scan takes as long as a first build but nothing goes blind while it runs.
 
 ### Keeping it current
 

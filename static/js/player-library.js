@@ -5,7 +5,25 @@ const ROOT_PATH = !rawRoot || rawRoot === '/' || rawRoot.startsWith('__') ? '' :
 const withRoot = (path) => `${ROOT_PATH}${path}`;
 let signedOut = false;
 const fileStem = (path) => path.split('/').pop().replace(/\.[^.]+$/, '');
-const streamUrl = (track) => withRoot(`/api/player/stream?path=${encodeURIComponent(track.path)}`);
+// What each indexed codec is called when a browser is asked if it can play it.
+// A codec not listed is left to the browser to try as it is.
+const CODEC_TYPES = {
+    flac: 'audio/flac', mp3: 'audio/mpeg', wav: 'audio/wav', aiff: 'audio/aiff',
+    opus: 'audio/ogg; codecs="opus"', vorbis: 'audio/ogg; codecs="vorbis"',
+    aac: 'audio/mp4; codecs="mp4a.40.2"', alac: 'audio/mp4; codecs="alac"',
+    ape: 'audio/x-ape', wavpack: 'audio/x-wavpack',
+};
+const playable = new Map();
+const probeAudio = document.createElement('audio');
+function needsConverting(track) {
+    const type = CODEC_TYPES[(track.codec || '').toLowerCase()];
+    if (!type) return false;
+    if (!playable.has(type)) playable.set(type, probeAudio.canPlayType(type) !== '');
+    return !playable.get(type);
+}
+// The original file, unless this browser cannot play its codec, in which case
+// the server converts a copy (lossless stays lossless).
+const streamUrl = (track) => withRoot(`/api/player/stream?path=${encodeURIComponent(track.path)}${needsConverting(track) ? '&transcode=1' : ''}`);
 const artUrl = (track) => withRoot(`/api/player/art?path=${encodeURIComponent(track.path)}`);
 function storageGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -90,6 +108,18 @@ function formatTime(seconds) {
     return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
+// Server timestamps are UTC without saying so.
+function timeAgo(stamp) {
+    const then = Date.parse(`${String(stamp || '').replace(' ', 'T')}Z`);
+    if (!Number.isFinite(then)) return '';
+    const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+    const days = Math.round(minutes / 1440);
+    return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
 let toastTimer = 0;
 function toast(message) {
     const node = $('playerToast');
@@ -171,7 +201,9 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     async function loadFolder(folder) {
+        showBrowseView('folders');
         currentFolder = folder;
+        actionTracks = () => folderTracks(folder);
         renderCrumbs(folder);
         const list = $('playerBrowseList');
         $('playerFolderActions').hidden = true;
@@ -197,8 +229,130 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         list.scrollTop = 0;
     }
 
-    $('playerPlayFolder').addEventListener('click', () => guarded(async () => playTracks(await folderTracks(currentFolder))));
-    $('playerAddFolder').addEventListener('click', () => guarded(async () => addTracks(await folderTracks(currentFolder))));
+    // What Play all and Add all take: the folder, artist, or album on show.
+    let actionTracks = () => folderTracks(currentFolder);
+    $('playerPlayFolder').addEventListener('click', () => guarded(async () => playTracks(await actionTracks())));
+    $('playerAddFolder').addEventListener('click', () => guarded(async () => addTracks(await actionTracks())));
+
+
+    // =============================================================================
+    // Artists: the same library, by what the tags say rather than where it is filed
+    // =============================================================================
+
+    let browseView = 'folders';
+    let artistSerial = 0;
+
+    function showBrowseView(view) {
+        browseView = view;
+        $('playerBrowseFolders').classList.toggle('btn-primary', view === 'folders');
+        $('playerBrowseArtists').classList.toggle('btn-primary', view === 'artists');
+        $('playerBrowseFolders').setAttribute('aria-pressed', String(view === 'folders'));
+        $('playerBrowseArtists').setAttribute('aria-pressed', String(view === 'artists'));
+    }
+
+    function artistCrumbs(artist, album) {
+        const crumbs = [el('button', { type: 'button', text: 'Artists', onclick: () => loadArtists() })];
+        if (artist) {
+            crumbs.push(el('span', { 'aria-hidden': 'true', text: '/' }));
+            crumbs.push(el('button', { type: 'button', text: artist.name, onclick: () => loadArtist(artist) }));
+        }
+        if (album) {
+            crumbs.push(el('span', { 'aria-hidden': 'true', text: '/' }));
+            crumbs.push(el('button', { type: 'button', text: album.name, onclick: () => showAlbum(artist, album) }));
+        }
+        $('playerCrumbs').replaceChildren(...crumbs);
+    }
+
+    async function loadArtists() {
+        showBrowseView('artists');
+        const serial = ++artistSerial;
+        artistCrumbs();
+        const list = $('playerBrowseList');
+        $('playerFolderActions').hidden = true;
+        list.replaceChildren(empty('Taking the register...'));
+        let data;
+        try {
+            data = await api('/api/player/artists');
+        } catch (error) {
+            if (!signedOut && serial === artistSerial) list.replaceChildren(empty(error.message));
+            return;
+        }
+        if (serial !== artistSerial || browseView !== 'artists') return;
+        if (!data.index_ready) {
+            list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
+            return;
+        }
+        const rows = data.artists.map((artist) => {
+            const tracks = async () => (await api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`)).tracks;
+            const counts = [artist.albums ? `${artist.albums} ${artist.albums === 1 ? 'album' : 'albums'}` : '', `${artist.tracks} ${artist.tracks === 1 ? 'track' : 'tracks'}`].filter(Boolean).join(' · ');
+            return el('li', { class: 'player-row is-folder' },
+                el('button', { type: 'button', class: 'player-row-main', title: `Open ${artist.name}`, onclick: () => loadArtist(artist) },
+                    el('span', { class: 'player-row-icon' }, icon('fa-user')),
+                    el('span', { class: 'player-row-text' },
+                        el('span', { class: 'player-row-title', text: artist.name }),
+                        el('span', { class: 'player-row-sub', text: counts }))),
+                el('button', { type: 'button', class: 'player-row-btn', title: 'Play this artist', 'aria-label': `Play ${artist.name}`,
+                    onclick: () => guarded(async () => playTracks(await tracks())) }, icon('fa-play')),
+                el('button', { type: 'button', class: 'player-row-btn', title: 'Add this artist to the playlist', 'aria-label': `Add ${artist.name} to the playlist`,
+                    onclick: () => guarded(async () => addTracks(await tracks())) }, icon('fa-plus')));
+        });
+        list.replaceChildren(...(rows.length ? rows : [empty('No artist tags in the library yet.')]));
+        list.scrollTop = 0;
+    }
+
+    // An artist opens as albums, with loose tracks (no album tag) listed after them.
+    async function loadArtist(artist) {
+        showBrowseView('artists');
+        const serial = ++artistSerial;
+        artistCrumbs(artist);
+        const list = $('playerBrowseList');
+        $('playerFolderActions').hidden = true;
+        list.replaceChildren(empty('Having a rummage...'));
+        let data;
+        try {
+            data = await api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`);
+        } catch (error) {
+            if (!signedOut && serial === artistSerial) list.replaceChildren(empty(error.message));
+            return;
+        }
+        if (serial !== artistSerial || browseView !== 'artists') return;
+        if (data.truncated) toast(`A big one: the first ${data.tracks.length} tracks will have to do`);
+        const albums = new Map();
+        const loose = [];
+        for (const track of data.tracks) {
+            if (!track.album) { loose.push(track); continue; }
+            const key = track.album.toLowerCase();
+            if (!albums.has(key)) albums.set(key, { name: track.album, tracks: [] });
+            albums.get(key).tracks.push(track);
+        }
+        actionTracks = async () => data.tracks;
+        $('playerFolderActions').hidden = !data.tracks.length;
+        const rows = [
+            ...[...albums.values()].map((album) => el('li', { class: 'player-row is-folder' },
+                el('button', { type: 'button', class: 'player-row-main', title: `Open ${album.name}`, onclick: () => showAlbum(artist, album) },
+                    el('span', { class: 'player-row-icon' }, icon('fa-compact-disc')),
+                    el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: album.name }))),
+                el('span', { class: 'player-row-meta', text: String(album.tracks.length) }),
+                el('button', { type: 'button', class: 'player-row-btn', title: 'Play this album', 'aria-label': `Play ${album.name}`, onclick: () => playTracks(album.tracks) }, icon('fa-play')),
+                el('button', { type: 'button', class: 'player-row-btn', title: 'Add this album to the playlist', 'aria-label': `Add ${album.name} to the playlist`, onclick: () => addTracks(album.tracks) }, icon('fa-plus')))),
+            ...loose.map((track, index) => trackRow(track, index, loose)),
+        ];
+        list.replaceChildren(...(rows.length ? rows : [empty('Nothing by this artist any more.')]));
+        list.scrollTop = 0;
+    }
+
+    function showAlbum(artist, album) {
+        ++artistSerial;
+        artistCrumbs(artist, album);
+        actionTracks = async () => album.tracks;
+        $('playerFolderActions').hidden = false;
+        const list = $('playerBrowseList');
+        list.replaceChildren(...album.tracks.map((track, index) => trackRow(track, index, album.tracks)));
+        list.scrollTop = 0;
+    }
+
+    $('playerBrowseFolders').addEventListener('click', () => loadFolder(currentFolder));
+    $('playerBrowseArtists').addEventListener('click', () => loadArtists());
 
 
     // =============================================================================
@@ -234,8 +388,35 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         searchResults = data.tracks;
         $('playerSearchActions').hidden = !searchResults.length;
         const rows = searchResults.map((track, index) => trackRow(track, index, searchResults));
-        list.replaceChildren(...(rows.length ? rows : [empty('Nothing by that name in the library.')]));
+        if (!rows.length) rows.push(empty('Nothing by that name in the library.'));
+        // Not here, or not the right one: hand the search to the main app, which
+        // knows how to go and fetch things.
+        rows.push(el('li', { class: 'player-row is-web' },
+            el('button', { type: 'button', class: 'player-row-main', title: 'Search the web in MusicGrabber, to download it', onclick: () => searchTheWeb(query) },
+                el('span', { class: 'player-row-icon' }, icon('fa-cloud-arrow-down')),
+                el('span', { class: 'player-row-text' },
+                    el('span', { class: 'player-row-title', text: `Find "${query}" to download` }),
+                    el('span', { class: 'player-row-sub', text: 'Searches the web in MusicGrabber' })))));
+        list.replaceChildren(...rows);
         list.scrollTop = 0;
+    }
+
+    // An open MusicGrabber tab takes the search and says so; if none answers,
+    // a new one is opened with the search in its address.
+    function searchTheWeb(query) {
+        const fallback = () => window.open(withRoot(`/?search=${encodeURIComponent(query)}`), '_blank', 'noopener');
+        let channel;
+        try { channel = new BroadcastChannel('musicgrabber-app'); } catch { fallback(); return; }
+        const id = `${Date.now()}-${Math.random()}`;
+        const timer = setTimeout(() => { channel.close(); fallback(); }, 400);
+        channel.addEventListener('message', (event) => {
+            if (event.data?.type !== 'search-ack' || event.data.id !== id) return;
+            clearTimeout(timer);
+            channel.close();
+            toast('Searching in MusicGrabber. Switch to its tab to pick a result.');
+            try { window.opener?.focus(); } catch { /* not ours to raise */ }
+        });
+        channel.postMessage({ type: 'search', id, query });
     }
 
     $('playerSearch').addEventListener('input', () => {
@@ -292,6 +473,72 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         list.replaceChildren(...(rows.length ? rows : [empty('No M3U playlists yet.')]));
     }
 
+    // =============================================================================
+    // Played: what this account has listened to (the native player keeps count)
+    // =============================================================================
+
+    let historyView = 'recent';
+
+    function historyRow(entry, index, playable) {
+        const title = entry.title || fileStem(entry.path);
+        const when = entry.plays ? `${entry.plays} ${entry.plays === 1 ? 'play' : 'plays'}` : timeAgo(entry.played_at);
+        const sub = [entry.artist, when].filter(Boolean).join(' · ');
+        const text = el('span', { class: 'player-row-text' },
+            el('span', { class: 'player-row-title', text: title }),
+            el('span', { class: 'player-row-sub', text: sub }));
+        if (!entry.track) {
+            return el('li', { class: 'player-row is-gone', title: 'No longer at this path in the library' },
+                el('span', { class: 'player-row-main' }, el('span', { class: 'player-row-icon' }, icon('fa-ghost')), text));
+        }
+        return el('li', { class: 'player-row' },
+            el('button', { type: 'button', class: 'player-row-main', title: 'Play from here', onclick: () => playTracks(playable, playable.indexOf(entry.track)) },
+                el('span', { class: 'player-row-icon' }, icon('fa-music')), text),
+            el('span', { class: 'player-row-meta', text: formatTime(entry.duration) }),
+            el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the queue', 'aria-label': `Add ${title} to the queue`, onclick: () => addTracks([entry.track]) },
+                icon('fa-plus')));
+    }
+
+    async function loadHistory(view = historyView) {
+        const list = $('playerHistoryList');
+        if (!list) return;
+        historyView = view;
+        $('playerHistoryRecent').classList.toggle('btn-primary', view === 'recent');
+        $('playerHistoryTop').classList.toggle('btn-primary', view === 'top');
+        $('playerHistoryRecent').setAttribute('aria-pressed', String(view === 'recent'));
+        $('playerHistoryTop').setAttribute('aria-pressed', String(view === 'top'));
+        let rows;
+        try {
+            rows = view === 'top' ? (await api('/api/player/most-played?limit=200')).tracks : (await api('/api/player/history?limit=200')).plays;
+        } catch (error) {
+            if (!signedOut) list.replaceChildren(empty(error.message));
+            return;
+        }
+        if (view !== historyView) return;
+        $('playerHistoryClear').hidden = !rows.length;
+        const playable = rows.filter((row) => row.track).map((row) => row.track);
+        list.replaceChildren(...(rows.length ? rows.map((row, index) => historyRow(row, index, playable))
+            : [empty('Nothing played yet. A track counts once you have heard half of it, or four minutes.')]));
+    }
+
+    if ($('playerHistoryList')) {
+        $('playerHistoryRecent').addEventListener('click', () => loadHistory('recent'));
+        $('playerHistoryTop').addEventListener('click', () => loadHistory('top'));
+        $('playerHistoryClear').addEventListener('click', () => guarded(async () => {
+            // Two presses, not a dialog: the first arms it, the second means it.
+            const button = $('playerHistoryClear');
+            if (button.dataset.armed !== '1') {
+                button.dataset.armed = '1';
+                button.textContent = 'Really clear?';
+                setTimeout(() => { button.dataset.armed = ''; button.textContent = 'Clear'; }, 4000);
+                return;
+            }
+            button.dataset.armed = ''; button.textContent = 'Clear';
+            await api('/api/player/history', { method: 'DELETE' });
+            toast('Play history cleared');
+            await loadHistory();
+        }));
+    }
+
     // A playlist named in the address (/player?playlist=Playlists/Foo.m3u) plays
     // on arrival: how the main app hands one over when no player is open yet.
     async function playRequestedPlaylist() {
@@ -339,6 +586,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         moveIndicator();
         if (mode === 'search' && !window.matchMedia('(pointer: coarse)').matches) $('playerSearch').focus();
         if (mode === 'playlists' && !playlistsLoaded) loadPlaylists();
+        if (mode === 'history') loadHistory();
     }
 
     for (const pill of pillGroup.querySelectorAll('.pill')) {
@@ -362,7 +610,11 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     });
 
 
-    return { setVisible: setLibraryVisible, showMode, loadFolder, playRequestedPlaylist };
+    return {
+        setVisible: setLibraryVisible, showMode, loadFolder, playRequestedPlaylist,
+        refreshPlaylists: () => { playlistsLoaded = false; if (!$('playerPlaylistList').closest('.player-mode').hidden) loadPlaylists(); },
+        refreshHistory: () => { if ($('playerHistoryList') && !$('playerHistoryList').closest('.player-mode').hidden) loadHistory(); },
+    };
 }
 
 export { $, withRoot, storageGet, storageSet, currentUser, api, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, formatTime, toast };

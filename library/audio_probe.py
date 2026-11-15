@@ -72,6 +72,23 @@ def _read_tag(tags, vorbis_key: str, mp4_key: str, id3: str | None = None):
     return None
 
 
+def _read_number(tags, vorbis_key: str, mp4_key: str, id3: str) -> int | None:
+    """A track or disc number: "3", "3/12", or MP4's (3, 12). None if absent or silly."""
+    try:
+        value = tags.get(mp4_key)
+        if value and isinstance(value[0], tuple):
+            number = int(value[0][0])
+            return number if 0 < number < 10000 else None
+    except Exception:
+        pass
+    text = _read_tag(tags, vorbis_key, mp4_key, id3=id3)
+    digits = (text or "").strip().split("/")[0].strip()
+    if not digits.isdigit():
+        return None
+    number = int(digits)
+    return number if 0 < number < 10000 else None
+
+
 def _container_for_path(path: Path) -> str:
     suffix = path.suffix.lower().lstrip(".")
     return {
@@ -126,7 +143,10 @@ def probe_file(path: Path) -> dict | None:
         codec = cls or None
 
     source = source_quality = title = artist = album = album_artist = file_id = source_codec = source_bitrate = None
+    track_no = disc_no = None
     if tags is not None:
+        track_no = _read_number(tags, "TRACKNUMBER", "trkn", "TRCK")
+        disc_no = _read_number(tags, "DISCNUMBER", "disk", "TPOS")
         source = _read_tag(tags, "SOURCE", "----:com.musicgrabber:SOURCE")
         source_quality = _read_tag(
             tags, "SOURCE_QUALITY", "----:com.musicgrabber:SOURCE_QUALITY"
@@ -165,6 +185,8 @@ def probe_file(path: Path) -> dict | None:
         "title": title,
         "album": album,
         "album_artist": album_artist,
+        "track_no": track_no,
+        "disc_no": disc_no,
         "file_id": file_id,
         "source_codec": source_codec,
         "source_bitrate_kbps": _digits_to_int(source_bitrate or ""),

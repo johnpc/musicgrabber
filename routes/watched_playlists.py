@@ -8,16 +8,17 @@ tracks, orphaned files, and the playlist comment tag.
 import os
 import sqlite3
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
-from core.constants import WATCHED_PLAYLIST_CHECK_HOURS, SEARCH_SLOT_WAIT_INTERACTIVE
+from core.constants import MUSIC_DIR, WATCHED_PLAYLIST_CHECK_HOURS, SEARCH_SLOT_WAIT_INTERACTIVE
 from core.db import db_conn
 from core.models import (
     WatchedPlaylistRequest, WatchedPlaylistUpdate, RetryMissingTrackRequest,
     QueueMissingTrackCandidateRequest, OrphanMoveRequest, LibraryMatchRequest,
 )
-from core.settings import get_setting_bool
+from core.settings import get_setting, get_setting_bool
 from core.utils import (
     authoritative_audio_file, hash_track, sanitize_filename, sanitize_playlist_name, spawn_daemon_thread,
 )
@@ -29,6 +30,7 @@ from ingest.acquisition import (
     attach_job_to_acquisition, begin_acquisition_cycle, ensure_acquisition_target,
 )
 from ingest.bulk_import import start_bulk_import_for_tracks, request_bulk_import_cancellation
+from library import playlist_files
 from ingest.watched_playlists import (
     detect_playlist_platform, fetch_playlist_tracks, refresh_watched_playlist,
     fetch_listenbrainz_createdfor, wake_scheduler,
@@ -271,8 +273,34 @@ def list_watched_playlists(http_request: Request):
         # from the same rows the Missing panel lists, so relinking the last
         # track takes the warning away without waiting for a refresh.
         p["unresolved_tracks"] = p.pop("files_gone_count")
+        p["m3u_file"] = _playable_m3u(p, user_id)
         result.append(_expose_conversion_intent(p))
     return {"playlists": result}
+
+
+def _playable_m3u(playlist: dict, viewer_id: str | None) -> str | None:
+    """The playlist's M3U beneath the music folder, if there is one to play.
+
+    The player takes the same relative path the M3U editor lists. No file yet
+    (M3U off, or nothing downloaded) means no Play button, not a broken one.
+    Nor does an admin looking at somebody else's playlist get one: the player
+    only reaches the viewer's own library.
+    """
+    if not playlist.get("make_m3u") or playlist.get("user_id") not in (None, viewer_id):
+        return None
+    try:
+        path = watched_playlist_m3u_path(
+            playlist["id"], playlist["name"], playlist.get("custom_name"),
+            bool(playlist.get("use_playlists_dir")), playlist.get("custom_subdir"),
+            user_id=playlist.get("user_id"),
+        )
+        root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=viewer_id))
+        rel = path.relative_to(root).as_posix()
+        # The same test the player applies when asked to open it.
+        playlist_files.resolve_m3u(viewer_id, rel)
+        return rel
+    except (OSError, ValueError, playlist_files.PlaylistFileError):
+        return None
 
 
 @router.get("/api/watched-playlists/schedule")

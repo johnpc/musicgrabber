@@ -236,3 +236,256 @@ def test_player_shell_is_public_even_when_the_library_requires_a_login(client, m
     monkeypatch.setattr(middleware, "_check_users_exist", lambda: True)
     assert client.get(path).status_code == 200
     assert client.get("/api/player/browse").status_code == 401
+
+
+# --- album order ----------------------------------------------------------------
+
+class NumberedProbe(Probe):
+    """Track numbers that disagree with the filenames, as tags sometimes do."""
+    numbers = {"01 - Right Here": (2, 1), "02 - Praise You": (1, 1)}
+
+    def __call__(self, path):
+        info = super().__call__(path)
+        info["track_no"], info["disc_no"] = self.numbers.get(Path(path).stem, (None, None))
+        return info
+
+
+def test_an_album_folder_plays_in_track_order_not_filename_order(library, client):
+    library_index.reconcile(library, probe=NumberedProbe())
+    for rel in (RIGHT_HERE, PRAISE_YOU):
+        (library / rel).write_bytes(b"changed:" + rel.encode())
+    library_index.reconcile(library, probe=NumberedProbe())
+
+    tracks = client.get("/api/player/browse", params={"folder": ALBUM}).json()["tracks"]
+    assert [t["path"] for t in tracks] == [PRAISE_YOU, RIGHT_HERE]
+
+
+def test_a_folder_that_is_not_one_album_keeps_filename_order():
+    rows = [
+        {"relative_path": "Singles/B.flac", "album": "Two", "track_no": 1, "disc_no": None},
+        {"relative_path": "Singles/A.flac", "album": "One", "track_no": 9, "disc_no": None},
+        {"relative_path": "Album/02.flac", "album": "LP", "track_no": 1, "disc_no": 2},
+        {"relative_path": "Album/01.flac", "album": "LP", "track_no": 1, "disc_no": 1},
+        {"relative_path": "Album/00.flac", "album": "LP", "track_no": 2, "disc_no": 1},
+        {"relative_path": "Mixed/02.flac", "album": "LP", "track_no": 1, "disc_no": None},
+        {"relative_path": "Mixed/01.flac", "album": "LP", "track_no": None, "disc_no": None},
+    ]
+    assert [r["relative_path"] for r in library_index._in_album_order(rows)] == [
+        "Album/01.flac", "Album/00.flac", "Album/02.flac",
+        "Mixed/01.flac", "Mixed/02.flac", "Singles/A.flac", "Singles/B.flac",
+    ]
+
+
+def test_an_older_index_gains_track_numbers_without_losing_its_rows(library):
+    with library_index.index_conn() as conn:
+        conn.executescript(
+            "ALTER TABLE library_files DROP COLUMN track_no;"
+            "ALTER TABLE library_files DROP COLUMN disc_no;"
+            "PRAGMA user_version = 3;"
+        )
+        conn.commit()
+    library_index.reset_for_tests()
+    assert library_index.init_index()
+
+    assert library_index.file_count(library) == 3
+    summary = library_index.reconcile(library, probe=NumberedProbe())
+    assert summary["probed"] == 3  # every file read again, for its numbers
+    tracks = library_index.tracks_under(library, ALBUM)
+    assert [t["path"] for t in tracks] == [PRAISE_YOU, RIGHT_HERE]
+
+
+# --- play history ---------------------------------------------------------------
+
+@pytest.fixture
+def plays(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+    from library import play_history
+
+    db = tmp_path / "plays.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("""CREATE TABLE plays (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, relative_path TEXT NOT NULL,
+            artist TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+            album TEXT NOT NULL DEFAULT '', duration REAL NOT NULL DEFAULT 0,
+            listened_seconds REAL NOT NULL DEFAULT 0, player TEXT NOT NULL DEFAULT 'native',
+            played_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+
+    @contextmanager
+    def conn():
+        connection = sqlite3.connect(db)
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(play_history, "db_conn", conn)
+    return conn
+
+
+def _age_plays(plays, seconds=60):
+    """Push every recorded play into the past, out of the double-report window."""
+    with plays() as conn:
+        conn.execute("UPDATE plays SET played_at = datetime(played_at, ?)", (f"-{seconds} seconds",))
+        conn.commit()
+
+
+def test_a_play_counts_at_half_the_track_or_four_minutes():
+    from library.play_history import counts_as_played
+    assert counts_as_played(200, 100) and not counts_as_played(200, 99)
+    assert counts_as_played(3600, 240) and not counts_as_played(3600, 239)
+    assert not counts_as_played(30, 30)  # jingles do not count, however loved
+    assert not counts_as_played(0, 500)
+
+
+def test_reporting_a_play_records_it_once(library, client, plays):
+    body = {"path": SONG_2, "listened_seconds": 150}
+    assert client.post("/api/player/played", json=body).json() == {"recorded": True}
+    # A retry straight afterwards is the same listen, not a second one.
+    assert client.post("/api/player/played", json=body).json() == {"recorded": False}
+
+    recent = client.get("/api/player/history").json()["plays"]
+    assert [(p["path"], p["artist"], p["title"]) for p in recent] == [(SONG_2, "Blur", "Song 2")]
+    assert recent[0]["track"]["path"] == SONG_2
+
+
+def test_a_skipped_track_is_not_a_play(library, client, plays):
+    assert client.post("/api/player/played", json={"path": SONG_2, "listened_seconds": 20}).json() == {"recorded": False}
+    assert client.get("/api/player/history").json()["plays"] == []
+
+
+def test_only_library_tracks_can_be_reported(library, client, plays):
+    assert client.post("/api/player/played", json={"path": "notes.txt", "listened_seconds": 500}).status_code == 404
+    assert client.post("/api/player/played", json={"path": "../etc/passwd", "listened_seconds": 500}).status_code == 400
+
+
+def test_most_played_counts_by_artist_and_title_and_survives_a_missing_file(library, client, plays):
+    for rel in (SONG_2, RIGHT_HERE, SONG_2):
+        assert client.post("/api/player/played", json={"path": rel, "listened_seconds": 200}).json()["recorded"]
+        _age_plays(plays)
+    (library / RIGHT_HERE).unlink()
+    library_index.remove_file(library / RIGHT_HERE)
+
+    top = client.get("/api/player/most-played").json()["tracks"]
+    assert [(t["title"], t["plays"]) for t in top] == [("Song 2", 2), ("Right Here", 1)]
+    assert top[0]["track"] and top[1]["track"] is None  # history outlives the file
+
+    artists = client.get("/api/player/top-artists").json()["artists"]
+    assert [(a["artist"], a["plays"]) for a in artists] == [("Blur", 2), ("Fatboy Slim", 1)]
+
+
+def test_history_is_per_account_and_can_be_cleared(library, client, plays):
+    from library import play_history
+    play_history.record("someone-else", {"path": SONG_2, "artist": "Blur", "title": "Song 2", "duration": 300}, 200)
+    assert client.get("/api/player/history").json()["plays"] == []
+
+    client.post("/api/player/played", json={"path": SONG_2, "listened_seconds": 200})
+    assert client.delete("/api/player/history").json() == {"deleted": 1}
+    assert client.get("/api/player/history").json()["plays"] == []
+    assert len(play_history.recent("someone-else")) == 1
+
+
+# --- saving the queue -----------------------------------------------------------
+
+def test_the_queue_saves_as_a_playlist_of_what_the_library_holds(library, client, monkeypatch):
+    made = {}
+
+    def fake_create(user_id, name, entries=None, **_):
+        made.update(name=name, entries=entries)
+        return {"path": f"Playlists/{name}.m3u", "name": name, "mtime_ns": "1", "entries": len(entries)}
+
+    monkeypatch.setattr(player.playlist_files, "create_playlist", fake_create)
+    data = client.post("/api/player/queue-playlist", json={
+        "name": "Friday", "paths": [SONG_2, "Singles/Gone.flac", RIGHT_HERE]}).json()
+
+    assert made["entries"] == [{"file": str(library / SONG_2)}, {"file": str(library / RIGHT_HERE)}]
+    assert (data["entries"], data["skipped"]) == (2, 1)
+    assert client.post("/api/player/queue-playlist", json={"name": "Empty", "paths": ["Singles/Gone.flac"]}).status_code == 400
+
+
+# --- converted copies -----------------------------------------------------------
+
+@pytest.fixture
+def ffmpeg(tmp_path, monkeypatch):
+    """A stand-in ffmpeg that writes what it was asked to, and counts the asking."""
+    import subprocess
+    from library import player_transcode
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        Path(cmd[-1]).write_bytes(b"converted:" + cmd[cmd.index("-c:a") + 1].encode())
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(player_transcode.subprocess, "run", run)
+    monkeypatch.setattr(player_transcode, "cache_dir", lambda: tmp_path / "copies")
+    return calls
+
+
+def test_a_lossless_file_is_converted_to_flac_once_and_served_with_ranges(library, client, ffmpeg):
+    first = client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1})
+    assert first.status_code == 200
+    assert first.headers["content-type"] == "audio/flac"
+    assert first.content == b"converted:flac"
+    part = client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1}, headers={"Range": "bytes=0-8"})
+    assert part.status_code == 206 and part.content == b"converted"
+    assert len(ffmpeg) == 1  # the second request came from the cache
+
+
+def test_lossy_originals_become_mp3_and_lossless_ones_stay_lossless():
+    from library.player_transcode import target_for
+    assert [target_for(c) for c in ("alac", "aiff", "wav")] == ["flac"] * 3
+    assert [target_for(c) for c in ("opus", "vorbis", "aac", None)] == ["mp3"] * 4
+
+
+def test_a_changed_original_gets_a_fresh_copy(library, client, ffmpeg):
+    client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1})
+    (library / SONG_2).write_bytes(b"an upgraded file, somewhat longer")
+    library_index.reconcile(library, probe=Probe())
+    client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1})
+    assert len(ffmpeg) == 2
+
+
+def test_only_the_newest_copies_are_kept(library, ffmpeg, monkeypatch):
+    from library import player_transcode
+    monkeypatch.setattr(player_transcode, "PLAYER_TRANSCODE_CACHE_FILES", 2)
+    for rel in (SONG_2, RIGHT_HERE, PRAISE_YOU):
+        player_transcode.converted_copy(library / rel, "flac")
+    assert len(list(player_transcode.cache_dir().iterdir())) == 2
+
+
+def test_conversion_is_held_to_the_same_index_rule_as_the_stream(library, client, ffmpeg):
+    assert client.get("/api/player/stream", params={"path": "notes.txt", "transcode": 1}).status_code == 404
+    assert ffmpeg == []
+
+
+def test_a_failed_conversion_says_so_and_leaves_nothing_behind(library, client, monkeypatch, tmp_path):
+    import subprocess
+    from library import player_transcode
+    monkeypatch.setattr(player_transcode, "cache_dir", lambda: tmp_path / "copies")
+    monkeypatch.setattr(player_transcode.subprocess, "run",
+                        lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, b"", b"Invalid data found\n"))
+    reply = client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1})
+    assert reply.status_code == 500 and "Invalid data found" in reply.json()["detail"]
+    assert list((tmp_path / "copies").iterdir()) == []
+
+
+# --- browsing by artist ---------------------------------------------------------
+
+def test_artists_are_listed_with_their_counts(library, client):
+    data = client.get("/api/player/artists").json()
+    assert data["index_ready"] is True
+    assert [(a["name"], a["tracks"], a["albums"]) for a in data["artists"]] == [
+        ("Blur", 1, 1), ("Fatboy Slim", 2, 1)]
+
+
+def test_an_artists_tracks_come_album_by_album_in_track_order(library, client):
+    for rel in (RIGHT_HERE, PRAISE_YOU):
+        (library / rel).write_bytes(b"changed:" + rel.encode())
+    library_index.reconcile(library, probe=NumberedProbe())
+    key = next(a["key"] for a in client.get("/api/player/artists").json()["artists"] if a["name"] == "Fatboy Slim")
+
+    tracks = client.get("/api/player/artist", params={"key": key}).json()["tracks"]
+    assert [t["path"] for t in tracks] == [PRAISE_YOU, RIGHT_HERE]
+    assert client.get("/api/player/artist", params={"key": "nobody at all"}).json()["tracks"] == []
+    assert client.get("/api/player/artist").status_code == 400

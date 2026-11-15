@@ -259,6 +259,14 @@ body.player-page > .webamp-desktop canvas {
     color: var(--text-secondary);
 }
 
+.player-row.is-gone {
+    opacity: 0.55;
+}
+
+.player-row.is-web .player-row-icon {
+    color: var(--accent);
+}
+
 .player-row.is-folder .player-row-icon {
     color: var(--accent);
 }

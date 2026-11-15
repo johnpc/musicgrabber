@@ -6556,11 +6556,35 @@ h1 {
     gap: var(--space-2);
 }
 
+.m3u-file-item {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
+.m3u-file-play {
+    flex: none;
+    padding: 0 var(--space-4);
+    font-family: inherit;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--accent);
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s;
+}
+
+.m3u-file-play:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+}
+
 .m3u-file-row {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     padding: var(--space-3) var(--space-4);
     font-family: inherit;
     text-align: left;

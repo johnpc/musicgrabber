@@ -359,6 +359,10 @@ DOWNLOAD_TOKEN_TTL_SECONDS = int(os.getenv("DOWNLOAD_TOKEN_TTL_SECONDS", "60"))
 # Playback credentials live in an HttpOnly cookie, never in an audio URL.
 # The UI renews it while playing so long tracks can still seek after five minutes.
 STREAM_COOKIE_NAME = "musicgrabber_playback"
+# The player's converted copies (library/player_transcode.py): how many to
+# keep in the temp folder, and how long one conversion may take.
+PLAYER_TRANSCODE_CACHE_FILES = 24
+PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
 STREAM_TOKEN_TTL_SECONDS = max(5, min(300, int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "300"))))
 # How long an HLS preview's server-side address stays playable. The browser keeps
 # a resolved preview for two minutes; SoundCloud's signed links last about two hours.

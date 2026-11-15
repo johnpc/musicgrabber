@@ -25,6 +25,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/` | Web UI |
+| `GET` | `/?search=...` | The main page, with a Tracks search for those words started on arrival (how the player hands over a search) |
 | `GET` | `/player` | The [player](player.md) page. Public like `/`, since it is a shell; what it loads from `/api` is not |
 | `GET` | `/player2` | The [native player](player.md#native-player) page, with the same authentication and library endpoints as Winamp |
 | `GET` | `/favicon.ico` | Favicon |
@@ -269,7 +270,7 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 
 ## Player
 
-What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps}`. `index_ready` is false until the library index has finished its first scan of the music folder.
+What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps}`, a folder that is one album in disc and track order and any other in path order. `index_ready` is false until the library index has finished its first scan of the music folder.
 
 Both `/player` (Winamp) and `/player2` (Native) use these endpoints. The authenticated
 `GET /api/config` response includes the caller's `player_type`; `GET /api/settings`
@@ -280,11 +281,19 @@ installation does not expose this preference.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/player/browse?folder=...` | One folder: its subfolders (`name`, `path`, `tracks` beneath it) and the tracks directly in it, sorted by path. Leave `folder` out for the top. With `all=1`, every track in it and below instead, up to 2,000, with `truncated` saying whether it stopped short |
+| `GET` | `/api/player/browse?folder=...` | One folder: its subfolders (`name`, `path`, `tracks` beneath it) and the tracks directly in it. Leave `folder` out for the top. With `all=1`, every track in it and below instead, up to 2,000, with `truncated` saying whether it stopped short |
+| `GET` | `/api/player/artists` | Every artist the tags name: `key`, `name`, `tracks`, `albums`, sorted by name |
+| `GET` | `/api/player/artist?key=...` | One artist's tracks (the `key` from the list above): albums by name, each in disc and track order, then tracks with no album. Up to 2,000, with `truncated` |
 | `GET` | `/api/player/search?q=...` | Tracks whose artist, title, album or path contain every word (`limit` up to 200) |
 | `GET` | `/api/player/playlists` | The M3U files the player can load: `path`, `name`, `folder`, `entries`, `missing`. Not available to peons |
 | `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped`. Not available to peons |
-| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it |
+| `POST` | `/api/player/queue-playlist` | Save a queue as a new M3U in the playlists folder: `{name, paths}`. Paths the index does not hold are left out and counted in `skipped`. 409 if the name is taken. Not available to peons |
+| `POST` | `/api/player/played` | Report a listen: `{path, listened_seconds}`. Recorded once the time is half the track or 240 seconds, for tracks over 30 seconds; returns `{recorded}`. A repeat within 30 seconds is ignored |
+| `GET` | `/api/player/history` | The caller's plays, newest first (`limit` up to 200): `path`, `artist`, `title`, `album`, `duration`, `played_at`, and `track`, the playable track or `null` if the file has gone |
+| `GET` | `/api/player/most-played` | Tracks by play count, grouped by artist and title: adds `plays` and `last_played`. `days` limits it to recent plays; 0, the default, is all time |
+| `GET` | `/api/player/top-artists` | Artists by play count: `artist`, `plays`, `tracks`, `last_played`. Takes `days` and `limit` |
+| `DELETE` | `/api/player/history` | Forget the caller's play history. Returns `{deleted}` |
+| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it. With `transcode=1`, a converted copy for a browser that cannot play the original: FLAC from a lossless file, MP3 from a lossy one |
 | `GET` | `/api/player/art?path=...` | Cover art: the file's embedded picture, else a `cover`, `folder`, `front` or `album` image beside it. Accepts the playback cookie |
 
 ## Trash Bin

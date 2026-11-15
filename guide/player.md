@@ -32,21 +32,43 @@ switches the player window to your choice, stopping the old player and its queue
 If nothing appears, your browser has probably blocked the pop-up: allow pop-ups for
 MusicGrabber and press the button again.
 
+A **Play** button also sits on each watched playlist that writes an M3U (on the
+[Watched](watched-playlists.md) tab) and on every row under **Watched, M3U Files**.
+It opens the player on that playlist; if the player is already open, the playlist
+is handed over without reloading the window. An admin viewing another account's
+playlist gets no button, because the player only reaches your own library.
+
 ## Finding something to play
 
-The library panel beside either player (underneath it on a phone) has three views.
+The library panel beside either player (underneath it on a phone) has three views,
+and Native adds a fourth.
 
-- **Folders** walks your music folder as it is filed: Albums, Singles, your playlist
-  folders, and so on. Tap a track to play its folder from that track; **+** adds just
-  that one to the end of the playlist. **Play folder** and **Add folder** take
-  everything in the folder you are looking at and below it, up to 2,000 tracks.
+- **Browse** has two ways in, chosen at the top. **Folders** walks your music
+  folder as it is filed: Albums, Singles, your playlist folders, and so on. Tap a
+  track to play its folder from that track; **+** adds just that one to the end of
+  the playlist. **Artists** lists everyone your tags name; an artist opens into
+  their albums, in track order, with tracks that have no album listed after them.
+  Either way, **Play all** and **Add all** take everything you are looking at and
+  below it, up to 2,000 tracks.
 - **Search** finds tracks whose artist, title, album or path contain every word you
-  type. **Play all** and **Add all** take the results.
+  type. **Play all** and **Add all** take the results. The last row, **Find "..."
+  to download**, is for when the library does not have it: it sends your words to
+  the Tracks search in the main app, in a MusicGrabber tab you already have open
+  or a new one, where you pick a result to download as usual.
 - **Playlists** lists your M3U files, the same ones the
   [M3U editor](watched-playlists.md) knows. Tap one to play it, or **+** to add it.
   Entries that are not in your library (missing files, or paths from another
   machine) are left out, and the player says how many. Not shown to peons, for the
   same reason the M3U editor is not.
+- **Played** (Native only) is your listening history: **Recent**, newest first, and
+  **Most played**. Tap a track to play from there. See
+  [Play history](#play-history) below.
+
+A folder that holds one album (every file names the same album and has a track
+number) is listed and played in disc and track order, whatever the filenames say.
+Any other folder keeps filename order. Track numbers arrive with the first
+[library index](library-index.md) scan after upgrading, so an album may sit in
+filename order until that scan has passed.
 
 In Winamp, Webamp's own menus know about MusicGrabber too: right-click the main window and
 **Play, MusicGrabber library...** opens the Folders view, and the playlist window's
@@ -74,7 +96,10 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
 - **Queue**: tracks play in order. Move them up or down, remove one, or clear the
   lot. Removing the playing track selects the following track, or the preceding
   one at the end; a paused player stays paused. Adding tracks queues them without
-  interrupting playback. The queue lives in this window and resets on reload.
+  interrupting playback. The queue, the playing track, and your place in it are
+  remembered per account in this browser: after a reload the player comes back
+  paused where it was, and Play carries on. **Save** writes the queue out as a new
+  M3U in your playlists folder (not available to peons); **Clear** empties it.
   In a window at least 1280 px wide (960 px with the library hidden), the queue
   has a full-height column of its own between the player and the library. The
   button at the top right of the queue moves it underneath the player and back.
@@ -105,6 +130,22 @@ if it cannot start, the player falls back to Spectrum and keeps playing.
 If a playlist opens in a fresh window and the browser blocks automatic playback,
 the display asks you to press Play. One tap starts the queued music.
 
+### Play history
+
+Native keeps a record of what you have listened to, per account, on your own
+server. Nothing is sent to ListenBrainz, Last.fm, or anyone else.
+
+A track counts as played once it has been playing for half its length or four
+minutes, whichever comes first, and only if it is longer than 30 seconds. The
+time is counted while the track plays, so seeking to the end does not count, and
+a track skipped early leaves no trace. Repeating a track counts each listen.
+
+The **Played** view shows it. Counts go by artist and title, so renaming a file,
+or upgrading it to a better copy, keeps its count. A track whose file is no
+longer where it was stays in the list, greyed, without a play button. **Clear**
+(press twice) forgets your whole history; it cannot be undone. Removing an
+account removes its history. Winamp does not record plays.
+
 ### Gapless limits
 
 **GAPLESS READY** means the following track has been decoded and scheduled.
@@ -133,11 +174,14 @@ Only files in the [library index](library-index.md). Downloads join it the momen
 they land, and anything else turns up after the next index scan. Until the index has
 finished its first scan the panel says it is still being built.
 
-Your browser does the decoding, so a few formats depend on which browser you use:
-
-- **ALAC** (Apple Lossless in an `.m4a`) plays in Safari only.
-- **Opus** plays in Chrome, Edge and Firefox; in Safari it depends on the version.
-- FLAC, MP3 and AAC play everywhere.
+Your browser does the decoding, and not every browser decodes everything: ALAC
+(Apple Lossless in an `.m4a`) is Safari only, and Opus on Safari depends on the
+version. The player asks your browser whether it can play each track's format,
+and when it cannot, MusicGrabber converts a copy on the way out: FLAC from a
+lossless original, so nothing is lost, and MP3 from a lossy one. The first play
+of such a track takes a moment longer while the copy is made. Formats your
+browser can play are sent exactly as they are, and your files are never changed.
+The copies are temporary: the newest 24 are kept in the container's temp folder.
 
 ## Winamp skins
 
@@ -154,9 +198,12 @@ lasts until the page reloads, which puts the MusicGrabber skin back.
 - **A Winamp skins folder**: there is nowhere yet to drop your own `.wsz` files so the
   player offers them every time. That is on the way.
 - **Guaranteed phone background playback**: the browser and OS have the last
-  word, especially on an iPhone, where Web Audio may be suspended when the screen
-  locks. Media controls are provided where supported; Native has not yet been
-  verified on a physical phone.
+  word. On touch devices Native sends its sound out through a media element,
+  which is what phones allow to keep playing behind a lock screen, and if the
+  system stops it anyway the track waits where it was and carries on when you
+  return, instead of starting again. Android is the tested case for the resume;
+  playing on through a lock has not yet been confirmed on a physical phone, and
+  an iPhone is untested altogether.
 
 ## For the curious
 
@@ -168,8 +215,9 @@ MusicGrabber (`static/vendor/webamp/`); Native loads standalone Butterchurn and
 presets from `static/vendor/butterchurn/`. Neither fetches player code from a CDN.
 Native uses Web Audio's decoded buffers and scheduled sources for gapless playback,
 with the browser's audio element as its bounded-memory streaming fallback. Both
-feed the same EQ, volume, and signal analysis. There is no server-side transcoding,
-and the original files are unchanged.
+feed the same EQ, volume, and signal analysis. The only server-side conversion is
+the copy made for a format your browser cannot play, and the original files are
+unchanged.
 
 The audio and cover art requests use the same short-lived playback cookie as the
 Queue's play buttons, and the player renews it while it plays. The stream only

@@ -585,6 +585,20 @@ class M3uCreateRequest(BaseModel):
     entries: Optional[list[M3uEntryPick]] = None
 
 
+class PlayedRequest(BaseModel):
+    """The native player saying a track was heard: its path and for how long."""
+    path: str
+    listened_seconds: float = Field(ge=0, le=86400)
+    # Only used when the index has no duration for the file.
+    duration: float = Field(default=0, ge=0, le=86400)
+
+
+class QueuePlaylistRequest(BaseModel):
+    """The player's queue, to be saved as an M3U of this name."""
+    name: str
+    paths: list[str]
+
+
 class LibraryMatchRequest(BaseModel):
     """Absolute path of a library file chosen to stand in for a missing watched track."""
     path: str

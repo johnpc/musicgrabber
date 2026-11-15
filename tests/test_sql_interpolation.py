@@ -44,6 +44,8 @@ REVIEWED = {
     ('library/library_index.py', 'placeholders'),
     ('library/library_index.py', "' AND '.join(clauses)"),
     ('library/library_index.py', "', '.join(_PARSED_COLUMNS)"),  # fixed column tuple (2026-11-15)
+    ('library/library_index.py', 'column'),  # "track_no" or "disc_no", a literal tuple (2026-11-15)
+    ('library/play_history.py', 'clause'),  # fixed "AND played_at >= ..." fragment; the days are bound (2026-11-15)
     ('library/upgrades.py', 'where'),
     ('library/upgrades.py', 'table'),
     ('routes/auth.py', '_scope_frag'),

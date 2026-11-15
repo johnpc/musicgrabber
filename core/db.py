@@ -1130,6 +1130,24 @@ def init_db():
             "ON album_track_locks (release_mbid, track_title)"
         )
 
+        # What the native player has played, per account (library/play_history.py).
+        # Tags are copied in, so the history survives a rename or an upgrade.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS plays (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id          TEXT,
+            relative_path    TEXT NOT NULL,
+            artist           TEXT NOT NULL DEFAULT '',
+            title            TEXT NOT NULL DEFAULT '',
+            album            TEXT NOT NULL DEFAULT '',
+            duration         REAL NOT NULL DEFAULT 0,
+            listened_seconds REAL NOT NULL DEFAULT 0,
+            player           TEXT NOT NULL DEFAULT 'native',
+            played_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_user_time ON plays (user_id, played_at)")
+
         # One live import per album folder, enforced by SQLite rather than by
         # hopeful timing. queue_album_download() checks for an in-flight import
         # and then creates one, and two impatient clicks can both pass the check

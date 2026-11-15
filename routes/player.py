@@ -21,7 +21,8 @@ from core.constants import MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
-from library import library_index, playlist_files
+from core.models import PlayedRequest, QueuePlaylistRequest
+from library import library_index, play_history, player_transcode, playlist_files
 from routes.basic import page_shell
 from routes.common import _AUDIO_MIME_TYPES, _forbid_peons
 
@@ -139,6 +140,26 @@ def browse(http_request: Request, folder: str = "", all: bool = False):
     return {"index_ready": True, "folder": rel, "folders": folders, "tracks": here}
 
 
+@router.get("/api/player/artists")
+def artists(http_request: Request):
+    """Every artist in the tags, with track and album counts."""
+    found = library_index.artists(_music_root(http_request.state.user_id))
+    if found is None:
+        return {"index_ready": False, "artists": []}
+    return {"index_ready": True, "artists": found}
+
+
+@router.get("/api/player/artist")
+def artist(http_request: Request, key: str = ""):
+    """One artist's tracks, album by album; loose tracks come last."""
+    if not key.strip():
+        raise HTTPException(status_code=400, detail="No artist given")
+    tracks = library_index.tracks_by_artist(_music_root(http_request.state.user_id), key)
+    if tracks is None:
+        return {"index_ready": False, "tracks": []}
+    return {"index_ready": True, "tracks": tracks[:FOLDER_TRACK_LIMIT], "truncated": len(tracks) > FOLDER_TRACK_LIMIT}
+
+
 @router.get("/api/player/search")
 def search(http_request: Request, q: str = "", limit: int = 100):
     """Tracks whose tags or path contain every word of q."""
@@ -195,14 +216,103 @@ def playlist(http_request: Request, path: str = ""):
     }
 
 
+@router.post("/api/player/queue-playlist")
+def save_queue_as_playlist(body: QueuePlaylistRequest, http_request: Request):
+    """The player's queue, written out as a new M3U in the playlists folder.
+
+    Only tracks the index holds go in; the rest are counted, not guessed at."""
+    _forbid_peons(http_request, _NO_PLAYLISTS)
+    user_id = http_request.state.user_id
+    root = _music_root(user_id)
+    rels = [_clean_rel(path) for path in body.paths[:FOLDER_TRACK_LIMIT]]
+    indexed = library_index.tracks_by_path(root, set(rels))
+    entries = [{"file": str(root / rel)} for rel in rels if rel in indexed]
+    if not entries:
+        raise HTTPException(status_code=400, detail="Nothing in the queue is in the library")
+    try:
+        made = playlist_files.create_playlist(user_id, body.name, entries=entries)
+    except playlist_files.PlaylistFileError as e:
+        raise HTTPException(status_code=e.status, detail=e.detail)
+    return {**made, "skipped": len(body.paths) - len(entries)}
+
+
+# =============================================================================
+# Play history: our own scrobbles
+# =============================================================================
+
+def _with_playable(root: Path, rows: list[dict]) -> list[dict]:
+    """History rows, each with the indexed track if the file is still there.
+
+    A row whose file has gone (renamed, upgraded to another format, binned)
+    keeps its tags and loses its play button."""
+    indexed = library_index.tracks_by_path(root, {row["path"] for row in rows})
+    return [{**row, "track": indexed.get(row["path"])} for row in rows]
+
+
+@router.post("/api/player/played")
+def played(body: PlayedRequest, http_request: Request):
+    """The native player reporting that a track was listened to, not just started."""
+    user_id = http_request.state.user_id
+    rel = _clean_rel(body.path)
+    track = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel)
+    if not track:
+        raise HTTPException(status_code=404, detail="Not in the library index")
+    duration = track["duration"] or body.duration
+    if not play_history.counts_as_played(duration, body.listened_seconds):
+        return {"recorded": False}
+    return {"recorded": play_history.record(user_id, {**track, "duration": duration}, body.listened_seconds)}
+
+
+@router.get("/api/player/history")
+def history(http_request: Request, limit: int = 100):
+    """What this account played lately, newest first."""
+    user_id = http_request.state.user_id
+    rows = play_history.recent(user_id, max(1, min(limit, SEARCH_LIMIT)))
+    return {"plays": _with_playable(_music_root(user_id), rows)}
+
+
+@router.get("/api/player/most-played")
+def most_played(http_request: Request, days: int = 0, limit: int = 100):
+    """Tracks by play count. days=0 is all time."""
+    user_id = http_request.state.user_id
+    rows = play_history.top_tracks(user_id, max(0, days), max(1, min(limit, SEARCH_LIMIT)))
+    return {"tracks": _with_playable(_music_root(user_id), rows)}
+
+
+@router.get("/api/player/top-artists")
+def top_artists(http_request: Request, days: int = 0, limit: int = 50):
+    """Artists by play count. days=0 is all time."""
+    return {"artists": play_history.top_artists(
+        http_request.state.user_id, max(0, days), max(1, min(limit, SEARCH_LIMIT)))}
+
+
+@router.delete("/api/player/history")
+def clear_history(http_request: Request):
+    """Forget this account's play history."""
+    return {"deleted": play_history.clear(http_request.state.user_id)}
+
+
 # =============================================================================
 # What the <audio> element and the lock screen fetch (playback cookie)
 # =============================================================================
 
 @router.get("/api/player/stream")
-def stream(http_request: Request, path: str = ""):
-    """One indexed library file, with range requests so seeking works."""
-    full = _indexed_file(http_request.state.user_id, path)
+def stream(http_request: Request, path: str = "", transcode: bool = False):
+    """One indexed library file, with range requests so seeking works.
+
+    With transcode=1, a converted copy instead, for a browser that has said it
+    cannot play the original: FLAC from a lossless file, MP3 from a lossy one.
+    """
+    user_id = http_request.state.user_id
+    full = _indexed_file(user_id, path)
+    if transcode:
+        rel = _clean_rel(path)
+        codec = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel, {}).get("codec")
+        try:
+            copy, mime = player_transcode.converted_copy(full, codec)
+        except player_transcode.TranscodeError as e:
+            raise HTTPException(status_code=500, detail=f"Could not convert this file: {e}")
+        return FileResponse(path=str(copy), media_type=mime)
     mime = (
         _AUDIO_MIME_TYPES.get(full.suffix.lower())
         or mimetypes.guess_type(full.name)[0]

@@ -65,6 +65,11 @@
                 return;
             }
 
+            if (action === 'play-watched-playlist') {
+                openPlayer(btn.dataset.path || '');
+                return;
+            }
+
             if (action === 'refresh-watched-playlist') {
                 refreshWatchedPlaylist(btn.dataset.playlistId || '');
                 return;
@@ -323,6 +328,10 @@
                             <span><strong>${p.stale_navidrome_paths} track${p.stale_navidrome_paths === 1 ? '' : 's'}</strong> in the M3U point to files that no longer exist on disk but are still in Navidrome's database. To fix: open Navidrome, go to <strong>Settings &gt; Missing Files</strong>, select all, and click <strong>Remove from Database</strong>. Then trigger a library scan and refresh this playlist.</span>
                         </div>` : ''}
                         <div class="watched-card-actions">
+                            ${p.m3u_file && !isPeon() ? `<button type="button"
+                                data-action="play-watched-playlist"
+                                data-path="${escapeAttr(p.m3u_file)}"
+                                class="watched-action-btn watched-action-play" title="Play this playlist in the player"><i class="fa-solid fa-play"></i> Play</button>` : ''}
                             <button type="button"
                                 data-action="refresh-watched-playlist"
                                 data-playlist-id="${escapeAttr(p.id)}"
@@ -2285,6 +2294,7 @@
                 return;
             }
             list.innerHTML = m3uFiles.map((f, i) => `
+                <div class="m3u-file-item">
                 <button type="button" class="m3u-file-row" data-index="${i}">
                     <span class="m3u-file-icon"><i class="fa-solid fa-list-ol"></i></span>
                     <span class="m3u-file-info">
@@ -2292,10 +2302,18 @@
                         <span class="m3u-file-meta">${escapeHtml(f.folder)} &middot; ${f.entries} track${f.entries === 1 ? '' : 's'}${f.missing ? ` &middot; <span class="m3u-missing-count">${f.missing} missing</span>` : ''}</span>
                     </span>
                     <span class="m3u-file-open">${f.watched ? 'View' : 'Edit'}</span>
-                </button>`).join('');
+                </button>
+                ${f.entries > f.missing ? `<button type="button" class="m3u-file-play" data-play="${i}" title="Play this playlist in the player" aria-label="Play ${escapeAttr(f.name)}"><i class="fa-solid fa-play"></i></button>` : ''}
+                </div>`).join('');
         }
 
         document.getElementById('m3uFilesList')?.addEventListener('click', (e) => {
+            const play = e.target.closest('.m3u-file-play');
+            if (play) {
+                const wanted = m3uFiles[Number(play.dataset.play)];
+                if (wanted) openPlayer(wanted.path);
+                return;
+            }
             const row = e.target.closest('.m3u-file-row');
             const file = row && m3uFiles[Number(row.dataset.index)];
             if (file) openM3uEditor(file.path);

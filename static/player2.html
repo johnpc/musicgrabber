@@ -63,7 +63,7 @@
                 <div class="np-eq-bands" id="nativeEqBands"></div><p class="np-eq-note" id="nativeEqNote">Flat response. Headroom adjusts automatically when you boost a band.</p>
             </section>
             <section class="np-queue" id="nativeQueuePanel" aria-label="Play queue">
-                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueClear">Clear queue</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
+                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueSave" title="Save the queue as an M3U playlist">Save</button><button type="button" class="np-toolbar-btn" id="nativeQueueClear" title="Empty the queue">Clear</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
                 <ol class="np-queue-list" id="nativeQueue"><li class="player-empty">An empty queue. A world of questionable musical decisions awaits.</li></ol>
             </section>
         </main>
@@ -71,18 +71,23 @@
             <div class="player-library-head">
                 <div class="np-library-title"><span class="np-eyebrow">YOUR COLLECTION</span><span class="np-live-dot" aria-hidden="true"></span></div>
                 <div class="pill-group" id="playerModePills">
-                    <button type="button" class="pill active" data-value="browse">Folders</button>
+                    <button type="button" class="pill active" data-value="browse">Browse</button>
                     <button type="button" class="pill" data-value="search">Search</button>
                     <button type="button" class="pill" data-value="playlists" id="playerPlaylistsPill">Playlists</button>
+                    <button type="button" class="pill" data-value="history">Played</button>
                     <span class="pill-indicator"></span>
                 </div>
             </div>
 
             <div class="player-mode" data-mode="browse">
-                <nav class="player-crumbs" id="playerCrumbs" aria-label="Folder"></nav>
+                <div class="player-actions" id="playerBrowseSwitch">
+                    <button type="button" class="btn btn-sm btn-primary" id="playerBrowseFolders" aria-pressed="true">Folders</button>
+                    <button type="button" class="btn btn-sm" id="playerBrowseArtists" aria-pressed="false">Artists</button>
+                </div>
+                <nav class="player-crumbs" id="playerCrumbs" aria-label="Where you are"></nav>
                 <div class="player-actions" id="playerFolderActions" hidden>
-                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play folder</button>
-                    <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add folder</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play all</button>
+                    <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add all</button>
                 </div>
                 <ul class="player-list" id="playerBrowseList"></ul>
             </div>
@@ -98,6 +103,16 @@
 
             <div class="player-mode" data-mode="playlists" hidden>
                 <ul class="player-list" id="playerPlaylistList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="history" hidden>
+                <div class="player-actions">
+                    <button type="button" class="btn btn-sm btn-primary" id="playerHistoryRecent" aria-pressed="true">Recent</button>
+                    <button type="button" class="btn btn-sm" id="playerHistoryTop" aria-pressed="false">Most played</button>
+                    <span class="player-bar-spacer"></span>
+                    <button type="button" class="btn btn-sm" id="playerHistoryClear" title="Forget everything this account has played">Clear</button>
+                </div>
+                <ul class="player-list" id="playerHistoryList"></ul>
             </div>
         </aside>
     </div>

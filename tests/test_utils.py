@@ -330,6 +330,39 @@ def test_iter_library_audio_files_steps_over_an_unreadable_directory(tmp_path):
         os.chmod(locked, 0o755)
 
 
+def test_a_folder_that_vanishes_mid_walk_is_empty_not_a_failed_scan(tmp_path):
+    """A download tidied away while the index walks is not the library leaving."""
+    from core import utils
+    import shutil
+    root = tmp_path / "music"
+    (root / "Singles" / "Doomed").mkdir(parents=True)
+    (root / "Singles" / "Doomed" / "Gone.flac").write_bytes(b"audio")
+    (root / "Singles" / "Kept").mkdir()
+    (root / "Singles" / "Kept" / "Here.flac").write_bytes(b"audio")
+    (root / "Singles" / "First.flac").write_bytes(b"audio")
+
+    found = []
+    for entry in utils.iter_library_audio_files(root, strict=True):
+        found.append(entry.path.name)
+        # Singles has been listed, so Doomed is queued; it goes before its turn.
+        shutil.rmtree(root / "Singles" / "Doomed", ignore_errors=True)
+    assert sorted(found) == ["First.flac", "Here.flac"]
+
+
+def test_a_library_that_leaves_mid_walk_still_fails_a_strict_scan(tmp_path):
+    from core import utils
+    import pytest
+    import shutil
+    root = tmp_path / "music"
+    (root / "Singles" / "Artist").mkdir(parents=True)
+    (root / "Singles" / "Artist" / "Song.flac").write_bytes(b"audio")
+    (root / "Singles" / "First.flac").write_bytes(b"audio")
+
+    with pytest.raises(OSError):
+        for _entry in utils.iter_library_audio_files(root, strict=True):
+            shutil.rmtree(root / "Singles", ignore_errors=True)  # parent and all
+
+
 def test_path_has_excluded_scan_dir_respects_root(tmp_path):
     from core import utils
     from pathlib import Path

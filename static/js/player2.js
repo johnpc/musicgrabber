@@ -1,5 +1,5 @@
 // MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
-import { $, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary } from './player-library.js';
+import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary } from './player-library.js';
 import { PlayerQueue } from './player-queue.mjs';
 import { GaplessAudio } from './player-audio.mjs';
 
@@ -40,9 +40,92 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let visualWanted = false;
 let loadingTrack = false;
 let lastLoadFailed = false;
+// Where a restored or interrupted track should pick up, for the entry it names.
+let resumePoint = null;
+// Set when the phone, not the listener, stopped the music (lock screen, a call).
+let interrupted = false;
+let sinkElement = null;
+const queueKey = `${preferenceKey}_queue`;
+const placeKey = `${preferenceKey}_queue_place`;
+let queueSaveTimer = 0;
 
 function remember() {
     storageSet(preferenceKey, JSON.stringify({ volume, visualEnabled, visualMode, eqEnabled, eq: eqValues, preamp: preampDb, queueDock }));
+}
+
+// The queue outlives a reload: an accidental refresh, or a phone throwing the
+// tab away behind a lock screen, comes back paused where it was.
+// The place is kept apart from the list: it is saved every few seconds, and
+// rewriting two thousand tracks each time to move one number would be rude.
+function rememberPlace() {
+    if (!queue.tracks.length) return;
+    const position = resumePoint?.track === queue.current ? resumePoint.position : audio.track && audio.track === queue.current ? audio.currentTime : 0;
+    storageSet(placeKey, JSON.stringify({ index: queue.index, position }));
+}
+
+function rememberQueue() {
+    clearTimeout(queueSaveTimer); queueSaveTimer = 0;
+    if (!queue.tracks.length) { storageSet(queueKey, ''); storageSet(placeKey, ''); return; }
+    storageSet(queueKey, JSON.stringify({ tracks: queue.tracks, shuffle: queue.shuffle, repeat: queue.repeat }));
+    rememberPlace();
+}
+
+function rememberQueueSoon() {
+    if (!queueSaveTimer) queueSaveTimer = setTimeout(rememberQueue, 400);
+}
+
+function restoreQueue() {
+    let stored, place;
+    try { stored = JSON.parse(storageGet(queueKey) || 'null'); place = JSON.parse(storageGet(placeKey) || 'null') || {}; } catch { return; }
+    const tracks = Array.isArray(stored?.tracks) ? stored.tracks.filter(track => track && typeof track.path === 'string') : [];
+    if (!tracks.length) return;
+    queue.replace(tracks, clamp(place.index, 0, tracks.length - 1, 0));
+    if (stored.shuffle === true) queue.setShuffle(true);
+    if (['all', 'one'].includes(stored.repeat)) queue.repeat = stored.repeat;
+    const position = Number(place.position);
+    if (position > 0) resumePoint = { track: queue.current, position };
+    showQueueModes();
+    renderCurrent(); renderQueue();
+    status('PRESS PLAY TO CARRY ON');
+}
+
+function showQueueModes() {
+    $('nativeShuffle').setAttribute('aria-pressed', String(queue.shuffle));
+    const label = `Repeat ${queue.repeat}`;
+    $('nativeRepeat').title = label;
+    $('nativeRepeat').setAttribute('aria-label', label);
+    $('nativeRepeat').setAttribute('aria-pressed', String(queue.repeat !== 'off'));
+    $('nativeRepeatOne').hidden = queue.repeat !== 'one';
+}
+
+// Our own scrobbling. A track counts once it has been heard for half its
+// length or four minutes (and is over thirty seconds long), which is the rule
+// everybody else settled on. Time is counted while it plays, so skipping to
+// the last ten seconds does not make a listen of it.
+let listen = { track: null, seconds: 0, reported: false };
+
+function beginListen(track) { listen = { track, seconds: 0, reported: false }; }
+
+setInterval(() => {
+    if (!listen.track || listen.reported || listen.track !== queue.current || audio.paused || loadingTrack) return;
+    listen.seconds += 1;
+    const duration = listen.track.duration || (Number.isFinite(audio.duration) ? audio.duration : 0);
+    if (duration <= 30 || listen.seconds < Math.min(240, duration / 2)) return;
+    listen.reported = true;
+    api('/api/player/played', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: listen.track.path, listened_seconds: listen.seconds, duration }) })
+        .then(() => library.refreshHistory())
+        .catch(() => { /* a missed scrobble is not worth interrupting the music for */ });
+}, 1000);
+
+async function saveQueueAsPlaylist() {
+    if (!queue.tracks.length) return;
+    const name = (prompt('Name for the new playlist') || '').trim();
+    if (!name) return;
+    try {
+        const made = await api('/api/player/queue-playlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, paths: queue.tracks.map(track => track.path) }) });
+        toast(`Saved ${made.name} with ${made.entries} ${made.entries === 1 ? 'track' : 'tracks'}${made.skipped ? `; ${made.skipped} no longer in the library` : ''}`);
+        library.refreshPlaylists();
+    } catch (error) { toast(error.message || 'Could not save the playlist'); }
 }
 
 function clock(seconds) {
@@ -80,7 +163,15 @@ function ensureAudio() {
             tail.connect(node);
             tail = node;
         }
-        master.connect(audioContext.destination);
+        // A phone suspends Web Audio the moment the screen locks, but lets a
+        // playing media element carry on. So on touch devices the mix leaves
+        // through an <audio> element, which keeps the gapless path alive too.
+        if (matchMedia('(pointer: coarse)').matches && audioContext.createMediaStreamDestination) {
+            const sink = audioContext.createMediaStreamDestination();
+            master.connect(sink);
+            sinkElement = new Audio();
+            sinkElement.srcObject = sink.stream;
+        } else master.connect(audioContext.destination);
         const splitter = audioContext.createChannelSplitter(2);
         master.connect(splitter);
         channelAnalysers = [0, 1].map(channel => {
@@ -92,9 +183,30 @@ function ensureAudio() {
         channelData = new Float32Array(256);
         updateEQ();
         updateVolume();
-        audioContext.addEventListener('statechange', syncVisuals);
+        audioContext.addEventListener('statechange', () => { handleInterruption(); syncVisuals(); });
     }
+    if (sinkElement?.paused) sinkElement.play().catch(() => {});
     return audioContext.state === 'suspended' ? audioContext.resume() : Promise.resolve();
+}
+
+// If the system stops the audio clock under a playing track, park the track
+// where it was, and carry on from there when the listener is back. Without
+// this the clock and the schedule disagree, and the song starts again.
+function handleInterruption() {
+    if (audioContext.state === 'running') { resumeInterrupted(); return; }
+    if (audioContext.state === 'closed' || audio.paused || loadingTrack) return;
+    interrupted = true;
+    audio.pause();
+}
+
+async function resumeInterrupted() {
+    if (!interrupted || document.hidden) return;
+    interrupted = false;
+    try {
+        await ensureAudio();
+        await ensurePlaybackCookie();
+        if (audio.paused && queue.current) await audio.play();
+    } catch { status('PRESS PLAY TO CARRY ON'); }
 }
 
 function setParam(param, value) { param.setTargetAtTime(value, audioContext.currentTime, .015); }
@@ -148,6 +260,9 @@ async function loadCurrent(autoplay = true) {
     audio.reset();
     lastLoadFailed = false;
     loadingTrack = !!track;
+    interrupted = false;
+    if (resumePoint && resumePoint.track !== track) resumePoint = null;
+    rememberQueueSoon();
     if (!track) {
         audio.loader?.retain([]);
         loadingTrack = false;
@@ -157,6 +272,7 @@ async function loadCurrent(autoplay = true) {
         syncTransport();
         return;
     }
+    beginListen(track);
     renderCurrent();
     renderQueue();
     status('LOADING');
@@ -166,6 +282,8 @@ async function loadCurrent(autoplay = true) {
         await audio.loadTrack(track);
         if (serial !== trackSerial) return;
         loadingTrack = false;
+        if (resumePoint?.track === track) audio.currentTime = resumePoint.position;
+        resumePoint = null;
         // A playlist handed to a fresh window may have no user activation. Some
         // browsers leave resume() pending indefinitely rather than rejecting it.
         const resumed = await Promise.race([
@@ -205,6 +323,7 @@ function addTracks(tracks) {
     queue.append(tracks);
     audio.refreshNext();
     renderQueue();
+    rememberQueueSoon();
     toast(tracks.length === 1 ? 'Added to the queue' : `Added ${tracks.length} tracks to the queue`);
 }
 
@@ -212,7 +331,8 @@ async function togglePlay() {
     if (loadingTrack) return;
     if (!queue.current && queue.tracks.length) { queue.select(0); await loadCurrent(); return; }
     if (!queue.current) { toast('Pick a track from your library first.'); return; }
-    if (!audio.paused) { audio.pause(); return; }
+    if (!audio.paused) { interrupted = false; audio.pause(); return; }
+    interrupted = false;
     try {
         const resume = ensureAudio();
         if (lastLoadFailed || !audio.getAttribute('src')) { await loadCurrent(); return; }
@@ -262,6 +382,7 @@ function renderQueue() {
     const list = $('nativeQueue');
     $('nativeQueueCount').textContent = `${queue.tracks.length} ${queue.tracks.length === 1 ? 'track' : 'tracks'}`;
     $('nativeQueueClear').disabled = !queue.tracks.length;
+    if ($('nativeQueueSave')) $('nativeQueueSave').disabled = !queue.tracks.length;
     if (!queue.tracks.length) {
         list.replaceChildren(el('li', { class: 'player-empty', text: 'An empty queue. A world of questionable musical decisions awaits.' }));
         return;
@@ -276,15 +397,15 @@ function renderQueue() {
                 el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: trackName(track) }), el('span', { class: 'player-row-sub', text: track.artist || 'Unknown artist' }))),
             el('span', { class: 'player-row-meta', text: clock(track.duration) }),
             el('span', { class: 'np-queue-move' },
-                button('Move up', 'fa-angle-up', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), -1); audio.refreshNext(); renderQueue(); }, index === 0),
-                button('Move down', 'fa-angle-down', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), 1); audio.refreshNext(); renderQueue(); }, index === queue.tracks.length - 1)),
+                button('Move up', 'fa-angle-up', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), -1); audio.refreshNext(); renderQueue(); rememberQueueSoon(); }, index === 0),
+                button('Move down', 'fa-angle-down', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), 1); audio.refreshNext(); renderQueue(); rememberQueueSoon(); }, index === queue.tracks.length - 1)),
             button(`Remove ${trackName(track)}`, 'fa-xmark', () => {
                 audio.sync();
                 const wasPlaying = !audio.paused;
                 const isCurrent = track === queue.current;
                 queue.remove(queue.tracks.indexOf(track));
                 if (isCurrent) loadCurrent(wasPlaying);
-                else { audio.refreshNext(); renderQueue(); }
+                else { audio.refreshNext(); renderQueue(); rememberQueueSoon(); }
             }));
     }));
     list.scrollTop = oldScroll;
@@ -293,7 +414,7 @@ function renderQueue() {
 function updateProgress() {
     audio.sync();
     const duration = Number.isFinite(audio.duration) ? audio.duration : (queue.current?.duration || 0);
-    const time = audio.getAttribute('src') ? audio.currentTime : 0;
+    const time = audio.getAttribute('src') ? audio.currentTime : resumePoint?.track === queue.current ? resumePoint.position : 0;
     $('nativeElapsed').textContent = clock(time);
     $('nativeClock').textContent = clock(time).padStart(5, '0');
     $('nativeDuration').textContent = clock(duration);
@@ -583,19 +704,19 @@ $('nativePrevious').addEventListener('click', previousTrack);
 $('nativeShuffle').addEventListener('click', () => {
     audio.sync();
     queue.setShuffle(!queue.shuffle);
-    $('nativeShuffle').setAttribute('aria-pressed', String(queue.shuffle));
+    showQueueModes();
     audio.refreshNext();
+    rememberQueueSoon();
 });
 $('nativeRepeat').addEventListener('click', () => {
     audio.sync();
     queue.repeat = ({ off: 'all', all: 'one', one: 'off' })[queue.repeat];
-    const label = `Repeat ${queue.repeat}`;
-    $('nativeRepeat').title = label;
-    $('nativeRepeat').setAttribute('aria-label', label);
-    $('nativeRepeat').setAttribute('aria-pressed', String(queue.repeat !== 'off'));
-    $('nativeRepeatOne').hidden = queue.repeat !== 'one';
+    showQueueModes();
     audio.refreshNext();
+    rememberQueueSoon();
 });
+$('nativeQueueSave').addEventListener('click', saveQueueAsPlaylist);
+if (user?.role === 'peon') $('nativeQueueSave').remove();
 $('nativeQueueClear').addEventListener('click', () => { queue.replace([]); loadCurrent(false); });
 $('nativeQueueToggle').addEventListener('click', () => {
     const visible = $('nativeQueuePanel').hidden;
@@ -653,9 +774,11 @@ audio.addEventListener('trackchange', event => {
     const index = queue.tracks.indexOf(track);
     if (index < 0) { audio.reset(); return; }
     if (queue.current !== track) queue.select(index);
+    beginListen(track);
     loadingTrack = false; lastLoadFailed = false;
     renderCurrent(); renderQueue();
     status('NOW PLAYING'); syncTransport();
+    rememberQueueSoon();
 });
 audio.addEventListener('gapless', event => {
     const mode = event.detail.mode;
@@ -666,7 +789,7 @@ audio.addEventListener('playing', () => {
     status('NOW PLAYING'); syncTransport();
     if (visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
 });
-audio.addEventListener('pause', () => { if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); });
+audio.addEventListener('pause', () => { if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); rememberPlace(); });
 audio.addEventListener('waiting', () => { status('BUFFERING'); });
 audio.addEventListener('ended', () => nextTrack(true));
 audio.addEventListener('error', () => {
@@ -677,7 +800,14 @@ audio.addEventListener('error', () => {
     syncTransport();
 });
 ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(event => audio.addEventListener(event, updateProgress));
-document.addEventListener('visibilitychange', syncVisuals);
+document.addEventListener('visibilitychange', () => {
+    syncVisuals();
+    if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); }
+    else if (interrupted) ensureAudio().then(resumeInterrupted).catch(() => {});
+});
+addEventListener('pagehide', () => { if (queueSaveTimer) rememberQueue(); else rememberPlace(); });
+// Often enough that a tab killed without warning loses a few seconds, no more.
+setInterval(() => { if (!audio.paused) rememberPlace(); }, 5000);
 document.addEventListener('keydown', event => {
     if (event.code !== 'Space' || event.altKey || event.ctrlKey || event.metaKey || /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(event.target.tagName) || event.target.isContentEditable) return;
     event.preventDefault(); togglePlay();
@@ -696,4 +826,5 @@ library.loadFolder('');
 renderEQ(); updateEQ(); updateVolume(); updateVisualControls(); renderQueue();
 if (saved.visualEnabled === undefined && reducedMotion.matches) { visualEnabled = false; updateVisualControls(); }
 ensurePlaybackCookie().catch(() => {});
+if (!new URLSearchParams(location.search).get('playlist')) restoreQueue();
 await library.playRequestedPlaylist();

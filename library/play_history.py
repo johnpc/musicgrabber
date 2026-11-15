@@ -1,0 +1,109 @@
+"""
+MusicGrabber - Play history
+
+What the native player has actually played, per account: our own scrobbles,
+kept here so "what do I listen to" has an answer that does not depend on
+ListenBrainz feeling well that week.
+
+A play is recorded once, when the listener has heard enough of the track to
+have meant it: the Last.fm rule, half the track or four minutes, and nothing
+under thirty seconds long. The tags are copied in at the time, so the history
+still reads properly after a file is renamed, upgraded, or binned.
+"""
+
+import sqlite3
+
+from core.db import db_conn
+
+MIN_TRACK_SECONDS = 30.0
+ENOUGH_SECONDS = 240.0
+# A second report of the same file this soon is a retry or a double click.
+_REPEAT_WINDOW_SECONDS = 30
+
+
+def counts_as_played(duration: float, listened: float) -> bool:
+    """Whether hearing `listened` seconds of a `duration`-second track is a play."""
+    if duration <= MIN_TRACK_SECONDS:
+        return False
+    return listened >= min(ENOUGH_SECONDS, duration / 2)
+
+
+def record(user_id: str | None, track: dict, listened: float, player: str = "native") -> bool:
+    """Write one play. False when it was already written a moment ago."""
+    with db_conn() as conn:
+        recent = conn.execute(
+            """SELECT 1 FROM plays WHERE user_id IS ? AND relative_path = ?
+               AND played_at >= datetime('now', ?) LIMIT 1""",
+            (user_id, track["path"], f"-{_REPEAT_WINDOW_SECONDS} seconds"),
+        ).fetchone()
+        if recent:
+            return False
+        conn.execute(
+            """INSERT INTO plays (user_id, relative_path, artist, title, album,
+                                  duration, listened_seconds, player)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (user_id, track["path"], track.get("artist") or "", track.get("title") or "",
+             track.get("album") or "", float(track.get("duration") or 0.0),
+             float(listened), player),
+        )
+        conn.commit()
+    return True
+
+
+def recent(user_id: str | None, limit: int = 100) -> list[dict]:
+    """The latest plays, newest first."""
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """SELECT relative_path AS path, artist, title, album, duration, played_at
+               FROM plays WHERE user_id IS ? ORDER BY played_at DESC, id DESC LIMIT ?""",
+            (user_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _since(days: int) -> tuple[str, tuple]:
+    if days > 0:
+        return "AND played_at >= datetime('now', ?)", (f"-{int(days)} days",)
+    return "", ()
+
+
+def top_tracks(user_id: str | None, days: int = 0, limit: int = 100) -> list[dict]:
+    """Most-played tracks, by artist and title so a moved or upgraded file keeps
+    its count. `path` is wherever it was last played from. days=0 is all time."""
+    clause, params = _since(days)
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            f"""SELECT relative_path AS path, artist, title, album, duration,
+                       COUNT(*) AS plays, MAX(played_at) AS last_played
+                FROM (SELECT * FROM plays WHERE user_id IS ? {clause} ORDER BY played_at)
+                GROUP BY CASE WHEN artist != '' AND title != ''
+                              THEN lower(artist) || char(31) || lower(title)
+                              ELSE relative_path END
+                ORDER BY plays DESC, last_played DESC LIMIT ?""",
+            (user_id, *params, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def top_artists(user_id: str | None, days: int = 0, limit: int = 50) -> list[dict]:
+    """Most-played artists: the raw material for suggesting more of the same."""
+    clause, params = _since(days)
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            f"""SELECT MAX(artist) AS artist, COUNT(*) AS plays,
+                       COUNT(DISTINCT lower(title)) AS tracks, MAX(played_at) AS last_played
+                FROM plays WHERE user_id IS ? AND artist != '' {clause}
+                GROUP BY lower(artist) ORDER BY plays DESC, last_played DESC LIMIT ?""",
+            (user_id, *params, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def clear(user_id: str | None) -> int:
+    with db_conn() as conn:
+        deleted = conn.execute("DELETE FROM plays WHERE user_id IS ?", (user_id,)).rowcount
+        conn.commit()
+    return deleted

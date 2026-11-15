@@ -1478,6 +1478,38 @@
             }
         }
 
+        // The player hands over a search it could not answer from the library:
+        // over this channel when the app is already open, or as ?search= in
+        // the address when it had to open one.
+        function searchFor(query) {
+            const wanted = String(query || '').trim().slice(0, 200);
+            if (!wanted) return;
+            document.querySelector('.tabs .tab[data-tab="results"]')?.click();
+            setSearchValue(wanted);
+            search();
+        }
+
+        try {
+            const appChannel = new BroadcastChannel('musicgrabber-app');
+            appChannel.addEventListener('message', (event) => {
+                const message = event.data || {};
+                if (message.type !== 'search' || !message.query) return;
+                // A tab still on the login screen cannot search, so it stays quiet
+                // and lets one that can (or a new one) answer.
+                if (document.getElementById('app').style.display === 'none') return;
+                appChannel.postMessage({ type: 'search-ack', id: message.id });
+                searchFor(message.query);
+                window.focus();
+            });
+        } catch { /* no BroadcastChannel: the address route still works */ }
+
+        function searchFromAddress() {
+            const wanted = new URLSearchParams(String(location.search)).get('search');
+            if (!wanted) return;
+            history.replaceState(null, '', location.pathname);
+            searchFor(wanted);
+        }
+
         // Event listeners
         searchBtn.addEventListener('click', search);
         searchInput.addEventListener('keypress', (e) => {

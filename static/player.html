@@ -37,7 +37,7 @@
         <aside class="player-library" id="playerLibrary" aria-label="Library">
             <div class="player-library-head">
                 <div class="pill-group" id="playerModePills">
-                    <button type="button" class="pill active" data-value="browse">Folders</button>
+                    <button type="button" class="pill active" data-value="browse">Browse</button>
                     <button type="button" class="pill" data-value="search">Search</button>
                     <button type="button" class="pill" data-value="playlists" id="playerPlaylistsPill">Playlists</button>
                     <span class="pill-indicator"></span>
@@ -45,10 +45,14 @@
             </div>
 
             <div class="player-mode" data-mode="browse">
-                <nav class="player-crumbs" id="playerCrumbs" aria-label="Folder"></nav>
+                <div class="player-actions" id="playerBrowseSwitch">
+                    <button type="button" class="btn btn-sm btn-primary" id="playerBrowseFolders" aria-pressed="true">Folders</button>
+                    <button type="button" class="btn btn-sm" id="playerBrowseArtists" aria-pressed="false">Artists</button>
+                </div>
+                <nav class="player-crumbs" id="playerCrumbs" aria-label="Where you are"></nav>
                 <div class="player-actions" id="playerFolderActions" hidden>
-                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play folder</button>
-                    <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add folder</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play all</button>
+                    <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add all</button>
                 </div>
                 <ul class="player-list" id="playerBrowseList"></ul>
             </div>

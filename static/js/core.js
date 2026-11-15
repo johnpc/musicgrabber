@@ -978,6 +978,7 @@
             if (config) checkForUpdate();
             if (config) loadPlaylists();
             reattachBulkImportIfActive();
+            searchFromAddress();
           } finally {
             dismissBootPanel();
           }
