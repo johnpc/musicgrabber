@@ -28,6 +28,7 @@ const RELEASE_NOTES = {
                 "Retrying a failed album track keeps its title, disc, and year, so it lands named and tagged like the rest of the album.",
                 "Your Apprise and webhook URLs now stay hidden in Settings once saved, like the other passwords and tokens. Type a new one to replace it.",
                 "The Auto-Import Copy Folder is now set by an admin, so it has gone from everyone else's Settings.",
+                "Amazon Music playlists import reliably again. Amazon has been quietly trying out a new website on some visits, and the importer could only read the old one, so every so often a playlist came back empty.",
                 "zvu4no finds things again. The site moved its download links somewhere new without telling anyone, so every search had been coming back empty."
             ]
         }]

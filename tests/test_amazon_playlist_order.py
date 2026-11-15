@@ -214,3 +214,111 @@ def test_describing_a_page_that_has_gone_away_does_not_raise():
     saw = amazonpl._describe_page(Page(), [])
 
     assert "address unknown" in saw and "playlist data request: never made" in saw
+
+
+# --- The 2026 layout: playlistDetail over GraphQL -----------------------------
+
+def _artist(name, role="PRIMARY"):
+    return {"role": role, "node": {"name": name}}
+
+
+def _edge(position, title, artists, short=None):
+    return {
+        "cursor": f"{position}:0a1b2c3d",
+        "node": {
+            "title": title,
+            "shortTitle": short or title,
+            "contributingArtists": {"edges": artists},
+        },
+    }
+
+
+def _detail(edges, has_next=False, end_cursor=None, name="Chilled Hits"):
+    return {
+        # Signed-out visitors always get these; the tracks arrive regardless.
+        "errors": [{"message": "Anonymous access denied", "path": ["playlist", "collaborators"]}],
+        "data": {"playlist": {"title": name, "trackCount": 230, "tracks": {
+            "edges": edges,
+            "pageInfo": {"hasNextPage": has_next, "endCursor": end_cursor},
+        }}},
+    }
+
+
+def test_gql_credit_words_artists_as_the_old_layout_did():
+    assert amazonpl._gql_credit([_artist("Hozier")]) == "Hozier"
+    assert amazonpl._gql_credit([_artist("Zach Bryan"), _artist("Lana Del Rey")]) == "Zach Bryan & Lana Del Rey"
+    assert amazonpl._gql_credit(
+        [_artist("KAROL G"), _artist("Judeline"), _artist("rusowsky")]
+    ) == "KAROL G, Judeline & rusowsky"
+    assert amazonpl._gql_credit(
+        [_artist("PinkPantheress"), _artist("Zara Larsson", "FEATURED")]
+    ) == "PinkPantheress feat. Zara Larsson"
+    assert amazonpl._gql_credit([_artist("Doechii", "FEATURED")]) == "Doechii"
+    assert amazonpl._gql_credit([]) == ""
+    assert amazonpl._gql_credit(None) == ""
+
+
+def test_gql_page_reads_tracks_name_and_where_to_carry_on():
+    rows, names = {}, []
+    more, cursor = amazonpl._extract_gql_page(_detail([
+        _edge(0, "Babydoll", [_artist("Jamie Miller")]),
+        _edge(1, "Genesis. [Explicit]", [_artist("RAYE")], short="Genesis."),
+        _edge(2, "So Good [feat. Kendrick Lamar]",
+              [_artist("Jhené Aiko"), _artist("Kendrick Lamar", "FEATURED")], short="So Good"),
+    ], has_next=True, end_cursor="2:0a1b2c3d"), rows, names)
+
+    assert (more, cursor) == (True, "2:0a1b2c3d")
+    assert names == ["Chilled Hits"]
+    assert amazonpl._ordered_network_tracks(rows) == [
+        "Jamie Miller - Babydoll",
+        "RAYE - Genesis.",
+        "Jhené Aiko feat. Kendrick Lamar - So Good [feat. Kendrick Lamar]",
+    ]
+
+
+def test_gql_page_keeps_the_full_title_so_both_layouts_agree():
+    rows = {}
+    amazonpl._extract_gql_page(_detail([
+        _edge(0, "What if I miss you? (Live in the Studio)", [_artist("Janine Berdin")],
+              short="What if I miss you? (Live)"),
+    ]), rows)
+
+    assert rows == {0: "Janine Berdin - What if I miss you? (Live in the Studio)"}
+
+
+def test_gql_pages_are_placed_by_cursor_whatever_order_they_arrive_in():
+    rows = {}
+    amazonpl._extract_gql_page(_detail([_edge(100, "Mayday", [_artist("Three Days Grace")])]), rows)
+    more, cursor = amazonpl._extract_gql_page(
+        _detail([_edge(0, "Lose Control", [_artist("Teddy Swims")])]), rows
+    )
+
+    assert (more, cursor) == (False, None)
+    assert amazonpl._ordered_network_tracks(rows) == [
+        "Teddy Swims - Lose Control", "Three Days Grace - Mayday",
+    ]
+
+
+def test_gql_page_shrugs_at_anything_that_is_not_a_playlist():
+    for payload in ({}, {"data": None}, {"data": {"playlist": None}}, {"data": {"playlist": {"tracks": {"edges": None}}}}, [], None):
+        rows = {}
+        assert amazonpl._extract_gql_page(payload, rows) == (False, None)
+        assert rows == {}
+
+
+def test_gql_page_skips_a_track_with_no_artist_or_no_position():
+    rows = {}
+    amazonpl._extract_gql_page(_detail([
+        _edge(0, "Nameless", []),
+        {"cursor": "nonsense", "node": {"title": "Lost", "contributingArtists": {"edges": [_artist("Someone")]}}},
+        _edge(1, "Found", [_artist("Someone")]),
+    ]), rows)
+
+    assert rows == {1: "Someone - Found"}
+
+
+def test_the_gql_address_is_amazons_and_nobody_elses():
+    assert amazonpl.GQL_URL.match("https://gql.music.amazon.com/")
+    assert amazonpl.GQL_URL.match("https://gql.music.amazon.co.uk/")
+    assert not amazonpl.GQL_URL.match("https://gql.music.amazon.com.example.org/")
+    assert not amazonpl.GQL_URL.match("https://example.org/?u=https://gql.music.amazon.com/")

@@ -3,7 +3,12 @@ MusicGrabber - Amazon Music Headless Playlist Script
 
 Standalone script for scraping public Amazon Music playlist pages.
 Receives URL via environment and prints JSON to stdout:
-{success, tracks, playlist_name, count} or {success, error}.
+{success, tracks, playlist_name, count, saw} or {success, error}.
+
+Amazon serves one of two web players per visit (November 2026). The older one
+hands the whole playlist over in a `showHome` response; the newer one pages it
+through a GraphQL `playlistDetail`. Both are read, with the rendered rows of
+the older one as a last resort.
 """
 
 import json
@@ -38,6 +43,10 @@ def _wait_for_rows(page, timeout: float = ROW_RENDER_WAIT) -> int:
   for (const row of document.querySelectorAll('music-image-row')) {
     const c = row.querySelector('.col1');
     if (c && (c.innerText || '').trim()) n++;
+  }
+  // The 2026 layout: one button per track, text and all.
+  for (const item of document.querySelectorAll('button[data-testid="ListItem"]')) {
+    if ((item.innerText || '').trim()) n++;
   }
   return n;
 }
@@ -155,6 +164,93 @@ def _extract_from_payload(
     elif isinstance(payload, list):
         for item in payload:
             _extract_from_payload(item, rows, playlist_names)
+
+
+# Amazon's 2026 web player ("web-hornet") is served to some visits and the old
+# one to others, so both are read. The new one never calls showHome and has no
+# <music-image-row>; it asks a GraphQL endpoint for `playlistDetail`, a hundred
+# tracks at a time, and renders one <button data-testid="ListItem"> per track.
+# amazon.com, amazon.co.uk, amazon.de and friends; not amazon.com.example.org.
+GQL_URL = re.compile(r"^https://gql\.music\.amazon\.[a-z]{2,3}(?:\.[a-z]{2})?/")
+GQL_PAGE_SIZE = 100
+# 100 pages is a 10,000 track playlist; past that something is looping.
+GQL_MAX_PAGES = 100
+
+
+def _gql_credit(artist_edges: Any) -> str:
+    """Artist credit from contributingArtists, as the old layout words it.
+
+    "A", "A & B", "A, B & C", then " feat. X & Y" for the featured ones, which
+    is what `secondaryText1` said and what the search downstream is used to.
+    """
+    def joined(names: list[str]) -> str:
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " & " + names[-1]
+
+    primary: list[str] = []
+    featured: list[str] = []
+    for edge in artist_edges if isinstance(artist_edges, list) else []:
+        node = edge.get("node") if isinstance(edge, dict) else None
+        name = node.get("name") if isinstance(node, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            continue
+        (featured if edge.get("role") == "FEATURED" else primary).append(name.strip())
+    if not primary:
+        primary, featured = featured, []
+    if not primary:
+        return ""
+    return joined(primary) + (f" feat. {joined(featured)}" if featured else "")
+
+
+def _extract_gql_page(
+    payload: Any,
+    rows: dict[int, str],
+    playlist_names: list[str] | None = None,
+) -> tuple[bool, str | None]:
+    """Read one `playlistDetail` page into rows. Returns (has more, next cursor).
+
+    Each edge's cursor is "<position>:<uuid>", which places it in the playlist
+    whichever page it came on. The title is the full one less a trailing
+    "[Explicit]", because that is what the old layout shows: `shortTitle` is
+    tidier but turns "(Live in the Studio)" into "(Live)", and a track whose
+    name depends on which layout Amazon served is a track a watched playlist
+    meets twice.
+    The response always comes with "Anonymous access denied" errors for fields
+    a signed-out visitor may not see; the tracks are there regardless.
+    """
+    try:
+        playlist = payload["data"]["playlist"]
+        tracks = playlist["tracks"]
+        edges = tracks["edges"]
+    except (KeyError, TypeError):
+        return False, None
+    if not isinstance(edges, list):
+        return False, None
+
+    name = playlist.get("title")
+    if playlist_names is not None and isinstance(name, str) and name.strip():
+        playlist_names.append(name.strip())
+
+    for edge in edges:
+        node = edge.get("node") if isinstance(edge, dict) else None
+        if not isinstance(node, dict):
+            continue
+        try:
+            position = int(str(edge.get("cursor", "")).split(":", 1)[0])
+        except ValueError:
+            continue
+        title = node.get("title") or node.get("shortTitle")
+        if not isinstance(title, str):
+            continue
+        title = re.sub(r"\s*\[Explicit\]\s*$", "", title, flags=re.IGNORECASE).strip()
+        contributing = node.get("contributingArtists")
+        artist = _gql_credit(contributing.get("edges") if isinstance(contributing, dict) else None)
+        title = _strip_featured_suffix(title, artist)
+        if position >= 0 and title and artist and title.lower() != artist.lower():
+            rows.setdefault(position, _normalise_track(artist, title))
+
+    info = tracks.get("pageInfo") if isinstance(tracks.get("pageInfo"), dict) else {}
+    cursor = info.get("endCursor")
+    return bool(info.get("hasNextPage")), cursor if isinstance(cursor, str) and cursor else None
 
 
 def _ordered_network_tracks(rows: dict[int, str]) -> list[str]:
@@ -377,6 +473,13 @@ def main() -> None:
     # "the page structure may have changed".
     show_home_seen: list[str] = []
     saw = ""
+    # The 2026 layout's pages all land in one dict, so it is offered as a
+    # candidate once and fills up as later pages arrive.
+    gql_rows: dict[int, str] = {}
+    gql_names: list[str] = []
+    # The page's own first request (address, headers, body) and where its
+    # last page left off, for asking for the rest.
+    gql_state: dict[str, Any] = {}
 
     try:
         with sync_playwright() as p:
@@ -424,6 +527,43 @@ def main() -> None:
                 route.fulfill(response=response)
 
             page.route("**/api/showHome", capture_show_home)
+
+            def capture_playlist_detail(route) -> None:
+                """Read and forward the 2026 layout's playlistDetail pages."""
+                request = route.request
+                try:
+                    body = json.loads(request.post_data or "{}")
+                except ValueError:
+                    body = {}
+                if not isinstance(body, dict) or body.get("operationName") != "playlistDetail":
+                    route.continue_()
+                    return
+                try:
+                    response = route.fetch()
+                except Exception as exc:
+                    print(f"Amazon playlistDetail capture failed: {exc}", file=sys.stderr)
+                    show_home_seen.append("playlistDetail request failed")
+                    route.continue_()
+                    return
+                try:
+                    before = len(gql_rows)
+                    more, cursor = _extract_gql_page(response.json(), gql_rows, gql_names)
+                    show_home_seen.append(
+                        f"playlistDetail {response.status}, {len(gql_rows) - before} rows"
+                    )
+                    if gql_rows:
+                        if not gql_state:
+                            network_candidates.append((gql_rows, gql_names))
+                        gql_state.update(
+                            url=request.url, headers=dict(request.headers), body=body,
+                            more=more, cursor=cursor,
+                        )
+                except Exception as exc:
+                    print(f"Amazon playlistDetail parse failed: {exc}", file=sys.stderr)
+                    show_home_seen.append(f"playlistDetail {response.status}, unreadable")
+                route.fulfill(response=response)
+
+            page.route(GQL_URL, capture_playlist_detail)
 
             page.goto(amazon_url, timeout=90000, wait_until="domcontentloaded")
             time.sleep(3)
@@ -528,6 +668,34 @@ def main() -> None:
                         stale = 0
                         previous = new_total
 
+            # The 2026 layout hands over a hundred tracks and fetches more only
+            # as the list is scrolled, and then only once. Ask for the rest the
+            # way the page does: the same request, from where the last stopped.
+            pages = 0
+            while gql_state.get("more") and gql_state.get("cursor") and pages < GQL_MAX_PAGES:
+                pages += 1
+                variables = dict(gql_state["body"].get("variables") or {})
+                variables.update(afterCursor=gql_state["cursor"], firstLimit=GQL_PAGE_SIZE)
+                headers = {
+                    k: v for k, v in gql_state["headers"].items()
+                    if not k.startswith(":") and k not in ("content-length", "host")
+                }
+                try:
+                    reply = context.request.post(
+                        gql_state["url"],
+                        data=json.dumps({**gql_state["body"], "variables": variables}),
+                        headers=headers,
+                        timeout=30000,
+                    )
+                    before = len(gql_rows)
+                    more, cursor = _extract_gql_page(reply.json(), gql_rows)
+                except Exception as exc:
+                    print(f"Amazon playlistDetail page {pages + 1} failed: {exc}", file=sys.stderr)
+                    break
+                if len(gql_rows) == before:
+                    break  # Nothing new: stop rather than ask for it again.
+                gql_state.update(more=more, cursor=cursor)
+
             if not network_rows and not dom_tracks:
                 saw = _describe_page(page, show_home_seen)
 
@@ -536,8 +704,8 @@ def main() -> None:
         if network_rows:
             tracks = _ordered_network_tracks(network_rows)
             print(
-                f"Amazon extract: json-rows={len(network_rows)} "
-                f"unique={len(tracks)}",
+                f"Amazon extract: {'playlistDetail' if network_rows is gql_rows else 'showHome'} "
+                f"json-rows={len(network_rows)} unique={len(tracks)}",
                 file=sys.stderr,
             )
         else:
