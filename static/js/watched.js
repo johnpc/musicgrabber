@@ -1988,7 +1988,7 @@
                 const scanned = Number(running.scanned_files || 0).toLocaleString();
                 const total = Number(running.total_files || 0).toLocaleString();
                 if (!running.total_files) {
-                    element.innerHTML = '<strong>Scanning:</strong> bringing the library index up to date and ranking upgrade candidates. Seconds, usually; longer the very first time.';
+                    element.innerHTML = '<strong>Scanning:</strong> bringing the library index up to date (and ranking upgrade candidates, if Track Upgrades is on). Seconds, usually; longer the very first time.';
                     return;
                 }
                 const progress = running.total_files ? ` (${running.progress_percent || 0}%)` : '';
