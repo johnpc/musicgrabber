@@ -19,7 +19,6 @@ import shutil
 
 from core.constants import (
     AUDIO_EXTENSIONS, MAX_FILENAME_LENGTH, MUSIC_DIR,
-    LIBRARY_SCAN_TTL_SECONDS, LIBRARY_SCAN_RETRY_SECONDS,
     MAX_FILENAME_BYTES, FILENAME_STEM_RESERVE_BYTES,
     EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES, EXCLUDED_SCAN_DIR_ROOT_ONLY,
 )
@@ -600,137 +599,27 @@ def authoritative_audio_file(raw_path: str | None, user_id: str | None = None) -
     return candidate
 
 
-_TAG_INDEX_TTL_SECONDS = LIBRARY_SCAN_TTL_SECONDS
-_tag_index_lock = threading.Lock()
-_tag_index_running = {}
-_tag_index_errors = {}
-
-_tag_index_cache: dict[tuple[str, str], tuple[float, dict[tuple[str, str], Path]]] = {}
-
-
-def library_tag_index_in_progress(user_id: str | None = None) -> bool:
-    """Whether this user's duplicate-safety tag index is currently rebuilding."""
-    root = str(Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)))
-    cache_key = (user_id or "", root)
-    with _tag_index_lock:
-        return cache_key in _tag_index_running
-
-
 def _tag_identity(artist: str, title: str) -> tuple[str, str]:
     """Return a stable Artist/Title key for library metadata lookups."""
     return (_normalise_duplicate_stem(artist), _normalise_duplicate_stem(title))
 
 
-def build_library_tag_index(user_id: str | None = None) -> dict[tuple[str, str], Path]:
-    """Index audio by the Artist and Title tags it carries through renames.
-
-    Filename checks remain the cheap first pass. This full-library fallback is
-    what lets MusicGrabber recognise a file after MusicBee, beets, or another
-    organiser has renamed and moved it somewhere unexpected inside music_dir.
-    """
-    from metadata.tags import read_artist_title
-
-    music_root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
-    index: dict[tuple[str, str], Path] = {}
-    for audio_file, _st in iter_library_audio_files(music_root, strict=True):
-        artist, title = read_artist_title(audio_file)
-        if not artist or not title:
-            continue
-        key = _tag_identity(artist, title)
-        if all(key):
-            # The walker is deterministic enough for this purpose, and retaining
-            # the first copy avoids an arbitrary later duplicate taking over.
-            index.setdefault(key, audio_file)
-    return index
-
-
 def _tagged_duplicate(artist: str, title: str, user_id: str | None = None) -> Optional[Path]:
-    """Query persistent tags first; retain the background fallback if unavailable."""
-    from library.library_index import find_by_tags, reconcile_in_progress
+    """A library file carrying these Artist and Title tags, wherever it is filed.
 
-    root = str(Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)))
+    This is what recognises a track after MusicBee, beets or another organiser
+    has renamed and moved it. Only the persistent library index is asked: until
+    its first scan of this root completes it answers None, and the filename
+    checks before this are the whole answer in the meantime.
+    """
+    from library.library_index import find_by_tags
+
+    root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
     variants = artist_credit_lookup_variants(artist) or [artist]
-    candidates = find_by_tags(root, variants, title)
-    if candidates is not None:
-        for candidate in candidates:
-            if path_has_excluded_scan_dir(candidate, root=Path(root)):
-                continue
-            safe_hit = authoritative_audio_file(str(candidate), user_id=user_id)
-            if safe_hit:
-                return safe_hit
-        # A completed index's miss must not start another whole-library crawl.
-        return None
-
-    cache_key = (user_id or "", root)
-    now = time.monotonic()
-    with _tag_index_lock:
-        cached = _tag_index_cache.get(cache_key)
-        cached_at, index = cached if cached is not None else (0.0, {})
-
-    wanted = [_tag_identity(a, title) for a in variants]
-    for key in wanted:
-        hit = index.get(key)
-        safe_hit = authoritative_audio_file(str(hit), user_id=user_id) if hit else None
-        if safe_hit:
-            return safe_hit
-
-    # A vanished cached hit proves an organiser has moved things since the last
-    # scan, so refresh immediately. Ordinary misses are bounded to one scan every
-    # five minutes, which keeps bulk imports from reading every tag per track.
-    stale_hit = any(key in index for key in wanted)
-    if cached is None or stale_hit or now - cached_at >= _TAG_INDEX_TTL_SECONDS:
-        refreshed_snapshot = None
-        with _tag_index_lock:
-            # A different caller may have finished while we checked the old snapshot.
-            current = _tag_index_cache.get(cache_key)
-            if current is not cached:
-                refreshed_snapshot = current
-            else:
-                failure = _tag_index_errors.get(cache_key)
-                ready = _tag_index_running.get(cache_key)
-                # The persistent index's own reconciliation already owns the disk
-                # for this root; starting our full-library crawl alongside it just
-                # makes both slower, and on a big enough library stops the first
-                # one ever finishing. Decline and serve whatever snapshot (however
-                # stale) is already cached, per #93.
-                if (
-                    ready is None
-                    and not (failure and now - failure < LIBRARY_SCAN_RETRY_SECONDS)
-                    and not reconcile_in_progress(root)
-                ):
-                    ready = threading.Event()
-                    _tag_index_running[cache_key] = ready
-
-                    def refresh():
-                        try:
-                            fresh = build_library_tag_index(user_id=user_id)
-                            with _tag_index_lock:
-                                _tag_index_cache[cache_key] = (time.monotonic(), fresh)
-                                _tag_index_errors.pop(cache_key, None)
-                        except Exception as exc:
-                            print(f"Library tag scan failed: {exc}")
-                            with _tag_index_lock:
-                                _tag_index_errors[cache_key] = time.monotonic()
-                        finally:
-                            with _tag_index_lock:
-                                _tag_index_running.pop(cache_key, None)
-                                ready.set()
-
-                    spawn_daemon_thread(refresh)
-        if refreshed_snapshot is not None:
-            return _tagged_duplicate_after_refresh(
-                refreshed_snapshot, wanted, user_id
-            )
-
-    return None
-
-
-def _tagged_duplicate_after_refresh(snapshot, wanted, user_id):
-    if snapshot is None:
-        return None
-    for key in wanted:
-        hit = snapshot[1].get(key)
-        safe_hit = authoritative_audio_file(str(hit), user_id=user_id) if hit else None
+    for candidate in find_by_tags(str(root), variants, title) or []:
+        if path_has_excluded_scan_dir(candidate, root=root):
+            continue
+        safe_hit = authoritative_audio_file(str(candidate), user_id=user_id)
         if safe_hit:
             return safe_hit
     return None

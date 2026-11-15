@@ -187,9 +187,8 @@ def test_cyrillic_titles_are_not_all_the_same_song():
 
 
 def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeypatch):
-    from package_view import metadata
-    import time
     from core import utils
+    from library import library_index
 
     music = tmp_path / "Music"
     renamed = music / "Filed Elsewhere" / "001 completely renamed.flac"
@@ -201,57 +200,15 @@ def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeyp
     monkeypatch.setattr(utils, "get_singles_dir", lambda *a, **kw: music / "Singles")
     monkeypatch.setattr(utils, "get_albums_dir", lambda *a, **kw: music / "Albums")
     monkeypatch.setattr(utils, "get_playlists_dir", lambda *a, **kw: music / "Playlists")
-    monkeypatch.setattr(
-        metadata, "read_artist_title",
-        lambda path: ("Blur", "Song 2") if path == renamed else (None, None),
-    )
-    utils._tag_index_cache.clear()
-    utils._tag_index_errors.clear()
-
-    assert utils.check_duplicate("Blur", "Song 2", user_id="alice") is None
-    deadline = time.monotonic() + 2
-    while utils.library_tag_index_in_progress("alice"):
-        assert time.monotonic() < deadline
-        time.sleep(.005)
-    assert utils.check_duplicate("Blur", "Song 2", user_id="alice") == renamed
-
-
-def test_a_stale_tag_index_never_fails_a_lookup(tmp_path, monkeypatch):
-    """Index age alone must never become a failed download.
-
-    A snapshot past its TTL is still the best answer anyone has. The refresh
-    belongs in the background; the caller gets the old answer now and a better
-    one next time. Michael Strong's persistent-library-index branch made the
-    same argument from the other direction, and it is worth a test so nobody
-    reintroduces a raise here in a tidy-up.
-    """
-    import time
-    from core import utils
-
-    music = tmp_path / "Music"
-    filed = music / "Filed Elsewhere" / "001 renamed.flac"
-    filed.parent.mkdir(parents=True)
-    filed.write_bytes(b"tagged audio")
-
-    monkeypatch.setattr(utils, "get_setting", lambda *a, **kw: str(music))
-    key = ("alice", str(music))
-    stale = time.monotonic() - utils._TAG_INDEX_TTL_SECONDS - 1000
-    monkeypatch.setattr(
-        utils, "_tag_index_cache",
-        {key: (stale, {utils._tag_identity("Blur", "Song 2"): filed})},
-    )
-    monkeypatch.setattr(utils, "_tag_index_running", {})
-    # A scan that failed moments ago, so the retry cooldown is active too.
-    monkeypatch.setattr(utils, "_tag_index_errors", {key: time.monotonic()})
-
-    def never_called(**kwargs):
-        raise AssertionError("a stale lookup must not rebuild in the foreground")
-
-    monkeypatch.setattr(utils, "build_library_tag_index", never_called)
-
-    # An expired hit still answers, and an expired miss is still just a miss.
-    assert utils._tagged_duplicate("Blur", "Song 2", "alice") == filed
-    assert utils._tagged_duplicate("Missing", "Recording", "alice") is None
+    monkeypatch.setattr(library_index, "LIBRARY_INDEX_DB_PATH", tmp_path / "index.db")
+    library_index.reset_for_tests()
+    try:
+        # Not indexed yet: the filename checks are all there is.
+        assert utils.check_duplicate("Blur", "Song 2", user_id="alice") is None
+        library_index.reconcile(music, probe=lambda path: {"artist": "Blur", "title": "Song 2"})
+        assert utils.check_duplicate("Blur", "Song 2", user_id="alice") == renamed
+    finally:
+        library_index.reset_for_tests()
 
 
 # ---------------------------------------------------------------------------

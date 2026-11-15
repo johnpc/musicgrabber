@@ -17,15 +17,15 @@ def test_list_watched_artists(api, base_url):
 @pytest.mark.slow
 def test_mb_artist_search(api, base_url):
     r = api.get(
-        f"{base_url}/api/watched-artists/search",
+        f"{base_url}/api/albums/search-artist",
         params={"q": _RADIOHEAD_NAME},
         timeout=20,
     )
     assert r.status_code == 200
     d = r.json()
-    assert "results" in d
-    assert len(d["results"]) >= 1
-    first = d["results"][0]
+    assert "artists" in d
+    assert len(d["artists"]) >= 1
+    first = d["artists"][0]
     for key in ("mbid", "name"):
         assert key in first, f"artist search result missing key: {key}"
 

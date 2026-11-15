@@ -197,7 +197,8 @@ Queue an album with `POST /api/albums/download`:
 
 It wants `album_title`, not `album`, and a concrete release MBID. An album-name
 search (`/api/albums/search-release`) returns release groups, so resolve the chosen
-one through `POST /api/albums/resolve-release-group` first. A repair starts with
+one through `POST /api/albums/resolve` with its `release_group_mbid` first, and use
+the `release_mbid` from the `match` it returns. A repair starts with
 `POST /api/albums/repair-track`, and the `selection` it returns is passed as
 `album_repair` to `POST /api/download`. The full list is in
 [API Reference](api.md#album-downloads).

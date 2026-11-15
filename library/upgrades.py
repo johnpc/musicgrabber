@@ -64,7 +64,6 @@ from core.settings import (
 from core.utils import (
     spawn_daemon_thread,
     iter_library_audio_files,
-    library_tag_index_in_progress,
 )
 
 _LOSSLESS_CODECS = {"flac", "aiff", "alac", "wav", "wave", "pcm", "ape", "wavpack", "tak"}
@@ -271,19 +270,10 @@ def _iter_audio_files(directory: Path):
     yield from iter_library_audio_files(directory, _AUDIO_EXTS)
 
 
-def _wait_for_duplicate_scan_priority(user_id: str | None = None) -> bool:
-    """Yield upgrade scanning to duplicate checks and honour its off switch.
-
-    The upgrade pass is optional background housekeeping. A download deciding
-    whether a track already exists is not, so there is no merit in making both
-    trawl the same NAS at once. Returning False tells the caller that upgrades
-    were switched off while it waited.
-    """
-    while get_setting_bool("enable_track_upgrades", False, user_id=user_id):
-        if not library_tag_index_in_progress(user_id):
-            return True
-        time.sleep(0.25)
-    return False
+def _upgrades_still_on(user_id: str | None = None) -> bool:
+    """Whether Track Upgrades is still switched on, asked once per file so
+    switching it off stops a scan part-way rather than at the end."""
+    return get_setting_bool("enable_track_upgrades", False, user_id=user_id)
 
 
 def scan_user_library(user_id: str | None = None) -> dict:
@@ -354,7 +344,7 @@ def scan_user_library(user_id: str | None = None) -> dict:
     with library_index.probe_hints() as indexed:
         for d in dirs:
             for path, st in _iter_audio_files(d):
-                if not _wait_for_duplicate_scan_priority(user_id):
+                if not _upgrades_still_on(user_id):
                     print("Upgrade scan stopped because Track Upgrades was switched off")
                     flush_pending()
                     return {
@@ -1447,12 +1437,12 @@ def delete_orphaned_quarantine_file(filename: str) -> dict:
 
 
 def _eligible_user_ids() -> list[str | None]:
-    """Active non-peon users to scan, plus the global/single-user pass (None)."""
+    """Non-peon users to scan, plus the global/single-user pass (None)."""
     try:
         with db_conn() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                "SELECT id FROM users WHERE is_active = 1 AND role != 'peon'"
+                "SELECT id FROM users WHERE role != 'peon'"
             ).fetchall()
         ids = [r["id"] for r in rows]
     except Exception:

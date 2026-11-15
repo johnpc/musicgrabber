@@ -124,7 +124,7 @@ def flagged_client(monkeypatch):
     import app
     import core.auth
 
-    user = {"id": "u1", "username": "temp", "role": "user", "force_password_change": 1, "is_active": 1}
+    user = {"id": "u1", "username": "temp", "role": "user", "force_password_change": 1}
     monkeypatch.setattr(middleware, "_check_users_exist", lambda: True)
     monkeypatch.setattr(middleware, "_check_rate_limit", lambda ip: (True, 1))
     monkeypatch.setattr(core.auth, "get_session_user", lambda token: dict(user))

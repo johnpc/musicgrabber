@@ -481,9 +481,10 @@ class AlbumDownloadRequest(BaseModel):
     _validate_source_ref = field_validator("source_id", "source_album_id")(_validate_source_ref)
 
 
-class ReleaseGroupResolveRequest(BaseModel):
-    """Turn a chosen release-group into a concrete release, ready to download."""
-    release_group_mbid: str
+class AlbumResolveRequest(BaseModel):
+    """An album to identify: a pasted URL, or a release group already picked."""
+    url: Optional[str] = None
+    release_group_mbid: Optional[str] = None
     _validate_release_group_mbid = field_validator("release_group_mbid")(_validate_mbid)
 
 

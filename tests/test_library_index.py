@@ -45,9 +45,6 @@ def duplicate_library(index, library, monkeypatch):
     monkeypatch.setattr(utils, "get_singles_dir", lambda *a, **kw: library / "Singles")
     monkeypatch.setattr(utils, "get_albums_dir", lambda *a, **kw: library / "Albums")
     monkeypatch.setattr(utils, "get_playlists_dir", lambda *a, **kw: None)
-    monkeypatch.setattr(utils, "_tag_index_cache", {})
-    monkeypatch.setattr(utils, "_tag_index_running", {})
-    monkeypatch.setattr(utils, "_tag_index_errors", {})
     return library
 
 
@@ -55,13 +52,8 @@ def test_duplicate_reads_persisted_tags_after_restart_without_scanning(index, du
     track = _track(duplicate_library, "001 renamed.flac")
     index.reconcile(duplicate_library, probe=Probe(returns={"artist": "Fatboy Slim", "title": "Praise You"}))
     index.reset_for_tests()
-    scans = []
-    monkeypatch.setattr(utils, "build_library_tag_index", lambda **kw: scans.append(1) or {})
     assert utils.check_duplicate("Fatboy Slim", "Praise You", "alice") == track
     assert utils.check_duplicate("Fatboy Slim", "Missing", "alice") is None
-    assert scans == []
-    assert utils._tag_index_cache == {}
-    assert utils._tag_index_running == {}
 
 
 def test_artist_variants_use_one_query_and_keep_credit_preference(index, duplicate_library, monkeypatch):
@@ -99,23 +91,6 @@ def test_stale_persistent_index_answers_during_refresh(index, duplicate_library,
     index._scans_running.add(str(duplicate_library))
     assert utils._tagged_duplicate("Fatboy Slim", "Praise You", "alice") == track
     assert utils._tagged_duplicate("Missing", "Recording", "alice") is None
-    assert utils._tag_index_running == {}
-
-
-def test_first_build_in_progress_declines_the_legacy_fallback_walk(index, duplicate_library, monkeypatch):
-    """Regression for #93: on a not-yet-indexed root, the legacy tag crawl used
-    to start right alongside the persistent index's own first walk, and the two
-    starved each other over disk I/O badly enough that the first build never
-    completed. While a reconciliation owns the root, the fallback must decline
-    rather than pile on."""
-    scans = []
-    monkeypatch.setattr(utils, "build_library_tag_index", lambda **kw: scans.append(1) or {})
-    assert index.reconcile_in_progress(duplicate_library) is False
-    index._scans_running.add(str(duplicate_library))
-    assert index.reconcile_in_progress(duplicate_library) is True
-    assert utils._tagged_duplicate("Fatboy Slim", "Praise You", "alice") is None
-    assert scans == []
-    assert utils._tag_index_running == {}
 
 
 @pytest.mark.parametrize("invalid", ["missing", "symlink", "outside", "excluded"])
@@ -153,7 +128,14 @@ def test_duplicate_scopes_candidates_to_user_root(index, duplicate_library, tmp_
 
 
 @pytest.mark.parametrize("state", ["cold", "partial", "corrupt", "locked"])
-def test_unavailable_tag_index_uses_existing_nonblocking_fallback(index, duplicate_library, monkeypatch, state):
+def test_an_unavailable_index_is_a_miss_not_a_library_crawl(index, duplicate_library, monkeypatch, state):
+    """Until the index can answer, the filename checks are the whole answer.
+
+    There used to be an in-memory crawl of every tag in the library for this
+    window, and on a big library it fought the index's own first walk for the
+    disk until neither finished (#93). A miss here costs, at worst, a download
+    that turns out to be a second copy.
+    """
     index.init_index()
     held = None
     if state == "partial":
@@ -169,15 +151,12 @@ def test_unavailable_tag_index_uses_existing_nonblocking_fallback(index, duplica
         held = sqlite3.connect(index.LIBRARY_INDEX_DB_PATH)
         held.execute("PRAGMA journal_mode=DELETE")
         held.execute("BEGIN EXCLUSIVE")
-    # A previous complete fallback snapshot may still answer immediately.
-    fallback = _track(duplicate_library, "fallback.flac")
-    import time
-    utils._tag_index_cache[("alice", str(duplicate_library))] = (
-        time.monotonic(), {utils._tag_identity("Blur", "Song 2"): fallback},
-    )
+    walked = []
+    monkeypatch.setattr(utils, "iter_library_audio_files", lambda *a, **kw: walked.append(1) or iter(()))
     try:
-        assert index.find_by_tags(duplicate_library, ["Blur"], "Song 2") is None
-        assert utils._tagged_duplicate("Blur", "Song 2", "alice") == fallback
+        assert index.find_by_tags(duplicate_library, ["Fatboy Slim"], "Praise You") is None
+        assert utils._tagged_duplicate("Fatboy Slim", "Praise You", "alice") is None
+        assert walked == []
     finally:
         if held:
             held.close()

@@ -207,7 +207,6 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/watched-artists/search` | Search MusicBrainz for an artist (`?q=Artist+Name`); returns up to 5 candidates |
 | `GET` | `/api/watched-artists` | List all watched artists with track counts |
 | `POST` | `/api/watched-artists` | Add an artist to watch (`{mbid, name, from_date, refresh_interval_hours, convert_audio, watch_singles, auto_add_albums}`); `watch_singles` defaults to `true` |
 | `PUT` | `/api/watched-artists/{id}` | Update artist settings (`enabled`, `refresh_interval_hours`, `convert_audio`, `from_date`, `watch_singles`, `auto_add_albums`) |
@@ -253,7 +252,7 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/albums/search-artist` | Search MusicBrainz for an artist by name (`?q=Artist+Name`) |
+| `GET` | `/api/albums/search-artist` | Search MusicBrainz for an artist by name (`?q=Artist+Name`); returns `{artists}`, up to 5 candidates. Watched Artists uses it too |
 | `GET` | `/api/albums/artist/{mbid}/albums` | Fetch studio albums for a MusicBrainz artist MBID |
 | `GET` | `/api/albums/release/{release_mbid}/tracks` | Fetch tracklist for a MusicBrainz release |
 | `GET` | `/api/albums/source/{source_id}/{album_id}/tracks` | The tracklist of an album a source lists itself (JioSaavn: a search result's `album_id`), for music MusicBrainz lacks. Returns `{title, artist, year, thumbnail, tracks}`; 404 if the source does not know it |
@@ -265,10 +264,8 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 | `GET` | `/api/albums/dirs` | List artist folders under the Albums directory |
 | `GET` | `/api/albums/dirs/{artist}` | List album folders within an artist directory |
 | `GET` | `/api/albums/dirs/{artist}/{album}/info` | Read `.albuminfo` sidecar and return MB tracklist |
-| `POST` | `/api/albums/resolve-url` | Resolve a MusicBrainz release or release-group URL to artist/title/MBID for the album pipeline |
 | `GET` | `/api/albums/search-release` | Search MusicBrainz for an album by name (`?q=Album+Name`, optional `&artist=`). No artist required, so soundtracks and various-artists releases work. `release_mbid` comes back null; resolve the chosen one below |
-| `POST` | `/api/albums/resolve-release-group` | Turn a chosen `release_group_mbid` into concrete album download fields |
-| `POST` | `/api/albums/resolve-album-url` | Identify a Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal, Monochrome or Qobuz album URL and fuzzy-match it to MusicBrainz, with a confidence gate (`confident: false` means ask the user which candidate they meant) |
+| `POST` | `/api/albums/resolve` | Work out which album is meant, from `{"url": ...}` (MusicBrainz, Spotify, Apple Music, YouTube Music, Amazon Music, Beatport, Tidal, Monochrome or Qobuz) or `{"release_group_mbid": ...}` (one picked from a search). Returns `{recognised, service, artist, album, match, confidence, confident, candidates}`; `match.release_mbid` is what `/api/albums/download` wants. MusicBrainz answers are always confident; anything else is fuzzy-matched, and `confident: false` means ask which candidate they meant. `recognised: false` means not an album link. Replaces `resolve-url`, `resolve-release-group` and `resolve-album-url` |
 | `POST` | `/api/albums/download` | Queue a full album for download with MusicBrainz routing, or (`"source_id"` and `"source_album_id"` in place of `release_mbid`) from a source's own album. `"atmos": true` also queues its Dolby Atmos release from Usenet or torrents into `Album (Dolby Atmos)/`, answering with `atmos_import_id` and `atmos_dir`, or `atmos_warning` when there is nothing to do. `"track_indexes": [0, 4]` (places in the tracklist, from 0) queues only those tracks among the missing ones; left out, every missing track |
 
 ## Player

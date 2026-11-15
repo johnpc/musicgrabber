@@ -3,7 +3,6 @@
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -93,75 +92,6 @@ def test_storage_uses_the_walkers_stat_and_never_touches_the_disk(tmp_path, monk
     assert library_scans.scan_storage((tmp_path,)) == {
         'storage_bytes': 3500, 'file_count': 2,
     }
-
-
-@pytest.fixture
-def tag_cache(monkeypatch, tmp_path):
-    monkeypatch.setattr(utils, '_tag_index_cache', {})
-    monkeypatch.setattr(utils, '_tag_index_running', {})
-    monkeypatch.setattr(utils, '_tag_index_errors', {})
-    monkeypatch.setattr(utils, 'get_setting', lambda *a, **kw: str(tmp_path))
-    return tmp_path
-
-
-def test_duplicate_scan_never_blocks_and_worker_is_shared(tag_cache, monkeypatch):
-    release = threading.Event()
-    calls = []
-    song = tag_cache / 'renamed.flac'
-    song.write_bytes(b'123')
-
-    def scan(**kwargs):
-        calls.append(1)
-        assert release.wait(2)
-        return {utils._tag_identity('Blur', 'Song 2'): song}
-
-    monkeypatch.setattr(utils, 'build_library_tag_index', scan)
-    try:
-        started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            futures = [pool.submit(utils._tagged_duplicate, 'Blur', 'Song 2', 'alice') for _ in range(4)]
-            for future in futures:
-                assert future.result(timeout=1) is None
-        assert time.monotonic() - started < .5
-        assert len(calls) == 1
-        finished_after = time.monotonic()
-    finally:
-        release.set()
-    wait_until(lambda: not utils._tag_index_running)
-    snapshot = next(iter(utils._tag_index_cache.values()))
-    assert snapshot[0] >= finished_after
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') == song
-    assert utils._tagged_duplicate('Missing', 'Track', 'alice') is None
-    assert len(calls) == 1
-
-
-def test_declines_fallback_walk_while_reconciliation_owns_the_root(tag_cache, monkeypatch):
-    """The legacy tag crawl must not fight the persistent index's own walk for
-    the same disk, or a big library's first build never finishes (#93)."""
-    from library import library_index
-
-    calls = []
-
-    def scan(**kwargs):
-        calls.append(1)
-        return {}
-
-    monkeypatch.setattr(utils, 'build_library_tag_index', scan)
-    monkeypatch.setattr(library_index, 'reconcile_in_progress', lambda root: True)
-
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') is None
-    assert not calls
-    assert not utils._tag_index_running
-
-
-def test_failed_tag_scan_does_not_publish_empty_index(tag_cache, monkeypatch):
-    def fail(**kwargs):
-        raise OSError('NAS unavailable')
-    monkeypatch.setattr(utils, 'build_library_tag_index', fail)
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') is None
-    wait_until(lambda: not utils._tag_index_running)
-    assert not utils._tag_index_cache
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') is None
 
 
 def load_route(name, namespace):
@@ -374,12 +304,6 @@ def test_a_renamed_watch_is_listed_once_by_its_new_name(tmp_path):
         ('Weekly Mix', 'DJ Shadow picks', True),   # routed by the name its folder has
         ('Road Trip', None, False),
     ]
-
-
-def test_strict_tag_scan_rejects_unavailable_root(tag_cache):
-    tag_cache.rmdir()
-    with pytest.raises(FileNotFoundError):
-        utils.build_library_tag_index(user_id='alice')
 
 
 def test_new_library_without_optional_folders_has_zero_storage(tmp_path):

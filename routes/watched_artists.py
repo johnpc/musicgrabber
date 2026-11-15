@@ -17,24 +17,11 @@ from core.utils import spawn_daemon_thread
 from ingest.albums import album_audio_file_count, watched_album_display_state
 from ingest.bulk_import import start_bulk_import_for_tracks
 from ingest.watched_artists import refresh_watched_artist, wake_artist_scheduler, seed_artist_albums
-from metadata.artists import search_artist_mbid
 from metadata.musicbrainz import MusicBrainzUnavailable
 from routes.common import _enforce_peon_format, _expose_conversion_intent, _is_peon, _user_scope, _require_admin
 
 
 router = APIRouter()
-
-
-@router.get("/api/watched-artists/search")
-def search_watched_artist(q: str):
-    """Search MusicBrainz for an artist by name. Returns up to 5 candidates."""
-    if not q or not q.strip():
-        return {"results": []}
-    try:
-        results = search_artist_mbid(q.strip())
-    except MusicBrainzUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"MusicBrainz unreachable: {exc}. Try again in a moment.")
-    return {"results": results}
 
 
 @router.post("/api/watched-artists")

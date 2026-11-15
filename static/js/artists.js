@@ -639,7 +639,7 @@
             selectedArtistMbid = null;
             selectedArtistName = null;
             try {
-                const res = await apiFetch(`/api/watched-artists/search?q=${encodeURIComponent(q)}`);
+                const res = await apiFetch(`/api/albums/search-artist?q=${encodeURIComponent(q)}`);
                 // A 503 means MusicBrainz is down, not that the artist does not exist.
                 // Without this it parsed happily, found no results, and said so.
                 if (!res.ok) {
@@ -649,7 +649,7 @@
                     return;
                 }
                 const data = await res.json();
-                if (!data.results || data.results.length === 0) {
+                if (!data.artists || data.artists.length === 0) {
                     resultsEl.innerHTML = '<div style="font-size:12px;color:var(--text-secondary);">No artists found on MusicBrainz.</div>';
                     return;
                 }
@@ -660,10 +660,10 @@
                 // meant. When the name is contested, show the field and let the
                 // disambiguation text do its job.
                 const qLower = q.toLowerCase();
-                const exactMatches = data.results.filter(a => (a.name || '').toLowerCase() === qLower);
+                const exactMatches = data.artists.filter(a => (a.name || '').toLowerCase() === qLower);
                 const candidates = exactMatches.length === 1
                     ? exactMatches
-                    : data.results.slice(0, 5);
+                    : data.artists.slice(0, 5);
                 resultsEl.innerHTML = candidates.map(a => `
                     <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-bottom:4px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:8px;">
                         <div style="flex:1;">
@@ -900,14 +900,14 @@
                         // The list only carries a release-group id now; resolve the
                         // actual pressing here, one album at a time, same pacing
                         // this loop already uses for MusicBrainz.
-                        const resolveRes = await apiFetch('/api/albums/resolve-release-group', {
+                        const resolveRes = await apiFetch('/api/albums/resolve', {
                             method: 'POST',
                             headers: {'Content-Type': 'application/json'},
                             body: JSON.stringify({ release_group_mbid: album.release_group_mbid }),
                         });
                         const resolveData = await resolveRes.json().catch(() => ({}));
                         if (!resolveRes.ok) throw new Error(resolveData.detail || 'Could not resolve a release for this album');
-                        releaseMbid = resolveData.release_mbid;
+                        releaseMbid = resolveData.match.release_mbid;
                     }
                     const res = await apiFetch('/api/albums/download', {
                         method: 'POST',

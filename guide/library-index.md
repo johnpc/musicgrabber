@@ -25,11 +25,12 @@ does not hide another valid match. No whole-library tag crawl runs for hits or
 misses while that root has a usable completed index.
 
 If the index is missing, inaccessible, corrupt or has never completed a scan, the
-existing background tag scan remains the fallback. Its last complete in-memory
-snapshot is usable immediately; downloads never wait for a build. During a first
-build, renamed files may escape duplicate detection until tags are available. Track
-Upgrades remains separate and yields to this fallback tag scan. Switching Track
-Upgrades off stops its active pass shortly.
+filename checks are the whole answer until it can help; downloads never wait for a
+build. During a first build, a file another program has renamed may escape duplicate
+detection and be downloaded again. There used to be a second, in-memory crawl of
+every tag in the library to cover that window, and on a large library it fought the
+index's own first walk for the disk until neither finished, so it has gone.
+Switching Track Upgrades off stops its active pass shortly.
 
 The upgrade scan also stopped reading files it has already seen. It used to
 re-probe and re-hash every eligible file on every pass, which meant pulling the
@@ -45,7 +46,7 @@ the file.
 Every full-library scan shares one walker, and that walker now reads directory
 entries directly rather than asking the filesystem the same questions repeatedly. A
 pass over 1,675 files went from 16,475 metadata operations to 2,547, which is 9.84
-per file down to 1.52. The scans that benefit are the duplicate tag index, Track
+per file down to 1.52. The scans that benefit are the persistent index, Track
 Upgrades, the Stats storage totals, the admin library rebuild and the provenance
 audit. Nothing about what they find changes; symlinked files and directories are
 still skipped and NAS bins are still excluded, so nothing a scan returns can have

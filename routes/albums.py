@@ -13,8 +13,8 @@ from fastapi import APIRouter, HTTPException, Request
 from core.constants import MUSIC_DIR
 from core.db import db_conn
 from core.models import (
-    PlaylistFetchRequest, AlbumTrackRepairRequest, AlbumDownloadRequest,
-    ReleaseGroupResolveRequest,
+    AlbumTrackRepairRequest, AlbumDownloadRequest,
+    AlbumResolveRequest,
 )
 from core.settings import get_setting, get_albums_dir
 from core.utils import sanitize_filename
@@ -465,32 +465,6 @@ def albums_dir_info(artist: str, album: str, request: Request):
         return {"found": False}
 
 
-@router.post("/api/albums/resolve-url")
-def albums_resolve_url(body: PlaylistFetchRequest, http_request: Request):
-    """Turn a MusicBrainz release or release-group URL into album download fields.
-
-    The MBID is right there in the URL, so there is nothing to scrape and nothing
-    to guess: we resolve it to artist/title and hand back exactly what
-    /api/albums/download wants. Release-group URLs (the ones MusicBrainz shows
-    you when you search) are resolved to a representative official release.
-    """
-    url = (body.url or "").strip()
-    parsed = parse_musicbrainz_release_url(url)
-    if not parsed:
-        raise HTTPException(
-            status_code=400,
-            detail="Not a MusicBrainz release URL. Expected musicbrainz.org/release/<mbid> or /release-group/<mbid>.",
-        )
-    kind, mbid = parsed
-    try:
-        summary = fetch_release_summary(kind, mbid)
-    except MusicBrainzUnavailable as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    if not summary:
-        raise HTTPException(status_code=404, detail="MusicBrainz has no release at that URL")
-    return summary
-
-
 @router.get("/api/albums/search-release")
 def albums_search_release(q: str, artist: str | None = None):
     """Search MusicBrainz for an album by name, with or without an artist.
@@ -503,7 +477,7 @@ def albums_search_release(q: str, artist: str | None = None):
     release_mbid comes back null on purpose. Resolving a representative
     release costs one rate-limited MusicBrainz request per candidate, and
     nobody needs that for the nine albums they are about to ignore; call
-    /api/albums/resolve-release-group once the user has actually picked one.
+    /api/albums/resolve with its release_group_mbid once the user has picked one.
     """
     if not q or not q.strip():
         raise HTTPException(status_code=400, detail="Query parameter 'q' is required")
@@ -515,46 +489,47 @@ def albums_search_release(q: str, artist: str | None = None):
     return {"releases": releases}
 
 
-@router.post("/api/albums/resolve-release-group")
-def albums_resolve_release_group(body: ReleaseGroupResolveRequest):
-    """Turn a chosen release-group into concrete album download fields.
+@router.post("/api/albums/resolve")
+def albums_resolve(body: AlbumResolveRequest):
+    """Work out which album a pasted URL, or a picked release group, means.
 
-    The other half of the lazy search above: one request, for the one album
-    the user actually wants, handing back exactly what /api/albums/download
-    expects.
+    Always answers in one shape: `recognised`, `service`, the scraped `artist`
+    and `album`, the MusicBrainz `match` (with the `release_mbid` that
+    /api/albums/download wants), `confidence`, `confident` and `candidates`.
+
+    A MusicBrainz release or release-group link, or a `release_group_mbid`
+    somebody picked from a list, has the answer in it, so it comes back
+    confident. Any other service's album link is fuzzy-matched, and `confident`
+    false means ask which candidate they meant: guessing wrong does not cost one
+    duff track, it costs a whole duff album. A URL that is not an album at all,
+    playlists and tracks from the same services included, comes back
+    `recognised: false` so the caller can treat it as a playlist without a fuss.
     """
-    rg_mbid = (body.release_group_mbid or "").strip()
-    if not rg_mbid:
-        raise HTTPException(status_code=400, detail="release_group_mbid is required")
+    url = (body.url or "").strip()
+    group_mbid = (body.release_group_mbid or "").strip()
+    if not url and not group_mbid:
+        raise HTTPException(status_code=400, detail="url or release_group_mbid is required")
+    musicbrainz = ("release-group", group_mbid) if group_mbid else parse_musicbrainz_release_url(url)
     try:
-        summary = fetch_release_summary("release-group", rg_mbid)
+        if not musicbrainz:
+            return resolve_album_url(url)
+        summary = fetch_release_summary(*musicbrainz)
     except MusicBrainzUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"MusicBrainz unreachable: {exc}. Try again in a moment.")
     if not summary:
-        raise HTTPException(status_code=404, detail="MusicBrainz has no usable release in that release group")
-    return summary
-
-
-@router.post("/api/albums/resolve-album-url")
-def albums_resolve_album_url(body: PlaylistFetchRequest):
-    """Work out whether a pasted URL is an ALBUM on a supported service, and what it is.
-
-    Spotify, Apple Music, YouTube Music, Beatport, Tidal, Monochrome and Qobuz.
-    Returns recognised=False for anything else, including playlist and track
-    URLs from those same services, so the caller can fall through to the
-    ordinary playlist path without a fuss.
-
-    The confidence gate matters here: `confident` false means the caller must
-    ask the user which candidate they meant. Guessing wrong does not cost one
-    duff track, it costs a whole duff album.
-    """
-    url = (body.url or "").strip()
-    if not url:
-        raise HTTPException(status_code=400, detail="url is required")
-    try:
-        return resolve_album_url(url)
-    except MusicBrainzUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"MusicBrainz unreachable: {exc}. Try again in a moment.")
+        raise HTTPException(status_code=404, detail="MusicBrainz has no usable release there")
+    kind, mbid = musicbrainz
+    return {
+        "recognised": True, "service": "musicbrainz",
+        "artist": summary["artist"], "album": summary["album_title"],
+        "match": {
+            "artist": summary["artist"], "title": summary["album_title"],
+            "release_mbid": summary["release_mbid"],
+            "release_group_mbid": mbid if kind == "release-group" else "",
+            "year": summary["year"], "track_count": summary["track_count"],
+        },
+        "confidence": 1.0, "confident": True, "candidates": [],
+    }
 
 
 @router.post("/api/albums/download")

@@ -416,7 +416,7 @@
         // =============================================================
         // Album name / URL routing (Bulk Import as the general acquisition
         // input). Three album-shaped things share one confirmation panel:
-        //   - Spotify/Apple album URLs, via resolve-album-url (confidence gate)
+        //   - Spotify/Apple album URLs, via /api/albums/resolve (confidence gate)
         //   - MusicBrainz search-release results (artist optional; soundtracks,
         //     compilations etc. are first-class, see "Trainspotting" test case)
         //   - The candidate a user picks from either of the above needs its
@@ -432,11 +432,11 @@
             albumMatchPanel.innerHTML = '';
         }
 
-        // A search-release / resolve-album-url candidate: {title, artist, year,
+        // A search-release / resolve candidate: {title, artist, year,
         // release_group_mbid, release_mbid, primary_type, secondary_types, score}.
         // release_mbid is null by design for search-release results (resolving
         // one costs a rate-limited MusicBrainz request per candidate); it's
-        // usually present for resolve-album-url's single best match.
+        // usually present for an album link's single best match.
         function _albumCandidateTypeLabel(c) {
             const parts = [c.primary_type, ...(Array.isArray(c.secondary_types) ? c.secondary_types : [])].filter(Boolean);
             return parts.join(' · ');
@@ -527,8 +527,8 @@
         }
 
         // A candidate from search-release (release_mbid always null) or from
-        // resolve-album-url's `candidates` list (usually null too, same reason).
-        // Either way, resolve-release-group is the bridge to a real release_mbid
+        // an album link's `candidates` list (usually null too, same reason).
+        // Either way, resolving the release group is the bridge to a real release_mbid
         // before /api/albums/download will take it.
         async function resolveAndQueueCandidate(candidate, btnEl) {
             if (candidate.release_mbid) {
@@ -544,16 +544,17 @@
             }
             if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Resolving…'; }
             try {
-                const resp = await apiFetch('/api/albums/resolve-release-group', {
+                const resp = await apiFetch('/api/albums/resolve', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ release_group_mbid: candidate.release_group_mbid }),
                 });
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok) throw new Error(data.detail || 'Could not resolve that release');
+                const match = data.match;
                 renderAlbumConfirmCard(
-                    { artist: data.artist || candidate.artist, album: data.album_title || candidate.title, release_mbid: data.release_mbid },
-                    `Queue: ${data.artist || candidate.artist} – ${data.album_title || candidate.title}?`
+                    { artist: match.artist || candidate.artist, album: match.title || candidate.title, release_mbid: match.release_mbid },
+                    `Queue: ${match.artist || candidate.artist} – ${match.title || candidate.title}?`
                 );
             } catch (e) {
                 showToast(e.message, true);
@@ -598,7 +599,7 @@
             }
         }
 
-        // ALBUM url -> resolve-album-url -> confidence gate. Handles Spotify,
+        // ALBUM url -> /api/albums/resolve -> confidence gate. Handles Spotify,
         // Apple Music, YouTube Music, Beatport, Tidal, Monochrome and Qobuz.
         // recognised:false falls through to the ordinary playlist path silently
         // (it means "not actually an album url", not an error).
@@ -609,16 +610,11 @@
             fetchSpotifyBtn.disabled = true;
             fetchSpotifyBtn.textContent = 'Looking up album…';
             try {
-                const resp = await apiFetch('/api/albums/resolve-album-url', {
+                const resp = await apiFetch('/api/albums/resolve', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ url }),
                 });
-                if (resp.status === 404) {
-                    spotifyError.textContent = 'Album URL matching is not available on this server yet.';
-                    spotifyError.style.display = 'block';
-                    return;
-                }
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok) throw new Error(data.detail || 'Could not resolve that album URL');
 
@@ -711,15 +707,16 @@
             fetchSpotifyBtn.disabled = true;
             fetchSpotifyBtn.textContent = 'Looking up release…';
             try {
-                const resolveResp = await apiFetch('/api/albums/resolve-url', {
+                const resolveResp = await apiFetch('/api/albums/resolve', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ url }),
                 });
-                const album = await resolveResp.json().catch(() => ({}));
+                const resolved = await resolveResp.json().catch(() => ({}));
                 if (!resolveResp.ok) {
-                    throw new Error(album.detail || 'Could not resolve that MusicBrainz URL');
+                    throw new Error(resolved.detail || 'Could not resolve that MusicBrainz URL');
                 }
+                const album = resolved.match;
 
                 fetchSpotifyBtn.textContent = 'Queuing album…';
                 const makeM3u = createPlaylistCheckbox.checked;
@@ -728,7 +725,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         artist: album.artist,
-                        album_title: album.album_title,
+                        album_title: album.title,
                         release_mbid: album.release_mbid,
                         make_m3u: makeM3u,
                         m3u_name: makeM3u ? (playlistNameInput.value.trim() || null) : null,
@@ -740,7 +737,7 @@
                     throw new Error(data.detail || 'Failed to queue album');
                 }
 
-                const label = `${album.artist} - ${album.album_title}`;
+                const label = `${album.artist} - ${album.title}`;
                 if (!data.import_id) {
                     showToast(`"${label}" is already complete, nothing to fetch`);
                 } else {
@@ -1321,7 +1318,7 @@
                 await fetchMusicBrainzRelease(url);
                 return;
             }
-            // ALBUM url on any supported service: resolve-album-url first
+            // ALBUM url on any supported service: /api/albums/resolve first
             // (confidence gate), NOT the ordinary playlist scrape, or the whole
             // album flattens into a track list and loses its
             // folder/artwork/.albuminfo/track numbers.

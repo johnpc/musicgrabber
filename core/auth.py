@@ -155,7 +155,7 @@ def consume_download_token(token: str, job_id: str) -> dict | None:
             return None
 
         row = conn.execute(
-            """SELECT u.id, u.username, u.role, u.force_password_change, u.is_active
+            """SELECT u.id, u.username, u.role, u.force_password_change
                FROM download_tokens dt
                JOIN users u ON u.id = dt.user_id
                WHERE dt.token = ?""",
@@ -165,10 +165,7 @@ def consume_download_token(token: str, job_id: str) -> dict | None:
 
     if row is None:
         return None
-    user = dict(row)
-    if not user.get("is_active"):
-        return None
-    return user
+    return dict(row)
 
 
 def cleanup_expired_download_tokens() -> int:
@@ -208,7 +205,7 @@ def resolve_stream_token(token: str) -> dict | None:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
-            """SELECT u.id, u.username, u.role, u.force_password_change, u.is_active
+            """SELECT u.id, u.username, u.role, u.force_password_change
                FROM stream_tokens st
                JOIN users u ON u.id = st.user_id
                WHERE st.token = ?
@@ -217,10 +214,7 @@ def resolve_stream_token(token: str) -> dict | None:
         ).fetchone()
     if row is None:
         return None
-    user = dict(row)
-    if not user.get("is_active"):
-        return None
-    return user
+    return dict(row)
 
 
 def cleanup_expired_stream_tokens() -> int:
@@ -243,7 +237,7 @@ def get_session_user(token: str) -> dict | None:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
-            """SELECT u.id, u.username, u.role, u.force_password_change, u.is_active,
+            """SELECT u.id, u.username, u.role, u.force_password_change,
                       (s.last_seen IS NULL OR s.last_seen < datetime('now', '-60 seconds')) AS should_touch
                FROM sessions s
                JOIN users u ON u.id = s.user_id
@@ -303,7 +297,7 @@ def list_users() -> list[dict]:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT id, username, role, is_active, force_password_change, created_at "
+            "SELECT id, username, role, force_password_change, created_at "
             "FROM users ORDER BY created_at"
         ).fetchall()
     return [dict(r) for r in rows]

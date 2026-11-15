@@ -318,7 +318,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                         request_key = request.query_params.get("api_key", "")
                     if request_key and hmac.compare_digest(request_key, api_key):
                         user = {"id": None, "username": "api_key", "role": "admin",
-                                "force_password_change": False, "is_active": 1}
+                                "force_password_change": False}
 
             if user is None:
                 return _secure_json_response(
@@ -352,7 +352,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     )
             # Everyone is admin in single-user mode; no password shenanigans
             user = {"id": None, "username": "single_user", "role": "admin",
-                    "force_password_change": False, "is_active": 1}
+                    "force_password_change": False}
 
         # Attach user context to request state for route handlers
         request.state.user = user

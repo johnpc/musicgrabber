@@ -169,7 +169,7 @@ _AMAZON_ALBUM_URL = "https://music.amazon.co.uk/albums/B0FBGRYDM9"  # Olivia Dea
 @pytest.mark.slow
 def test_amazon_album_names_itself(api, base_url):
     r = api.post(
-        f"{base_url}/api/albums/resolve-album-url",
+        f"{base_url}/api/albums/resolve",
         json={"url": _AMAZON_ALBUM_URL},
         timeout=150,
     )

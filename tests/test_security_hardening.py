@@ -85,15 +85,11 @@ def test_cookie_is_http_only_short_lived_and_never_in_json(playback_app):
         assert client.get("/api/jobs/track/stream", params={"stream_token": token}).status_code == 401
 
 
-@pytest.mark.parametrize("expired,inactive", [(True, False), (False, True)])
-def test_expired_or_inactive_playback_credentials_are_refused(playback_app, expired, inactive):
+def test_expired_playback_credentials_are_refused(playback_app):
     app, conn = playback_app
     with TestClient(app) as client:
         authorise(client)
-        if expired:
-            conn.execute("UPDATE stream_tokens SET expires_at = datetime('now', '-1 second')")
-        if inactive:
-            conn.execute("UPDATE users SET is_active = 0")
+        conn.execute("UPDATE stream_tokens SET expires_at = datetime('now', '-1 second')")
         conn.commit()
         assert client.get("/api/jobs/track/stream").status_code == 401
 

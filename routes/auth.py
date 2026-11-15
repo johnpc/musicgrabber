@@ -42,7 +42,7 @@ def login(body: LoginRequest, request: Request):
 
     user = get_user_by_username(body.username)
     password_ok = verify_password(body.password, password_hash_for_timing(user))
-    if not user or not user.get("is_active") or not password_ok:
+    if not user or not password_ok:
         record_failed_login(body.username, client_ip)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 

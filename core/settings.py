@@ -572,11 +572,11 @@ def migrate_trash_to_per_user() -> None:
     """
     try:
         with db_conn() as conn:
-            # Every account, active or not, deliberately: middleware decides
-            # single-user mode on a plain COUNT(*), and if the two disagree we
-            # would tidy the bin into a shape the request path cannot find.
+            # Every account, deliberately: middleware decides single-user mode
+            # on a plain COUNT(*), and if the two disagree we would tidy the bin
+            # into a shape the request path cannot find.
             users = conn.execute(
-                "SELECT id, role, is_active FROM users ORDER BY created_at"
+                "SELECT id, role FROM users ORDER BY created_at"
             ).fetchall()
     except Exception as e:
         print(f"[trash] Skipping migration, could not read users: {e}")
@@ -612,9 +612,8 @@ def migrate_trash_to_per_user() -> None:
             marker.touch()
         return
 
-    # Prefer an admin who can actually log in to come and collect them.
-    admin_id = next((str(row[0]) for row in users if row[1] == "admin" and row[2]), None)
-    admin_id = admin_id or next((str(row[0]) for row in users if row[1] == "admin"), None)
+    # The first admin comes and collects them.
+    admin_id = next((str(row[0]) for row in users if row[1] == "admin"), None)
     if not admin_id:
         return
     admin_dir = TRASH_ROOT / admin_id
