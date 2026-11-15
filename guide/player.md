@@ -201,9 +201,8 @@ lasts until the page reloads, which puts the MusicGrabber skin back.
   word. On touch devices Native sends its sound out through a media element,
   which is what phones allow to keep playing behind a lock screen, and if the
   system stops it anyway the track waits where it was and carries on when you
-  return, instead of starting again. Android is the tested case for the resume;
-  playing on through a lock has not yet been confirmed on a physical phone, and
-  an iPhone is untested altogether.
+  return, instead of starting again. Native keeps playing through a lock on
+  Android (Chrome); an iPhone is untested.
 
 ## For the curious
 
