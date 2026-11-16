@@ -559,12 +559,13 @@ def _v31_decode_watched_track_names(conn):
     from core.utils import hash_track
 
     rows = conn.execute(
-        """SELECT rowid, playlist_id, track_hash, artist, title
+        """SELECT rowid, playlist_id, track_hash, artist, title, removed_at
            FROM watched_playlist_tracks
            WHERE artist LIKE '%&%;%' OR title LIKE '%&%;%'"""
     ).fetchall()
     renamed = dropped = 0
-    for rowid, playlist_id, old_hash, artist, title in rows:
+    touched: set[str] = set()
+    for rowid, playlist_id, old_hash, artist, title, twin_removed_at in rows:
         new_artist = html.unescape(artist) if artist else artist
         new_title = html.unescape(title) if title else title
         if (new_artist, new_title) == (artist, title):
@@ -576,6 +577,13 @@ def _v31_decode_watched_track_names(conn):
         ).fetchone()
         if twin:
             conn.execute("DELETE FROM watched_playlist_tracks WHERE rowid = ?", (rowid,))
+            # The refresh that made the twin also marked the real row as gone
+            # upstream, which in mirror mode drops it from the M3U.
+            if twin_removed_at is None:
+                conn.execute(
+                    "UPDATE watched_playlist_tracks SET removed_at = NULL WHERE playlist_id = ? AND track_hash = ?",
+                    (playlist_id, new_hash),
+                )
             dropped += 1
         else:
             conn.execute(
@@ -583,10 +591,14 @@ def _v31_decode_watched_track_names(conn):
                 (new_artist, new_title, new_hash, rowid),
             )
             renamed += 1
+        touched.add(playlist_id)
     for playlist_id, name in conn.execute(
         "SELECT id, name FROM watched_playlists WHERE name LIKE '%&%;%'"
     ).fetchall():
         conn.execute("UPDATE watched_playlists SET name = ? WHERE id = ?", (html.unescape(name), playlist_id))
+    # Due at once, so the scheduler rebuilds their M3Us seconds after start-up.
+    for playlist_id in touched:
+        conn.execute("UPDATE watched_playlists SET last_checked = NULL WHERE id = ? AND enabled = 1", (playlist_id,))
     return (f"watched track names decoded: {renamed} renamed, {dropped} undecoded twin(s) dropped"
             if renamed or dropped else "watched track names were already clean")
 
