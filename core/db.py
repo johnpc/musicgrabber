@@ -889,7 +889,7 @@ def init_db():
         _add_columns(conn, "watched_playlist_tracks", "library_checked_at TIMESTAMP")
 
         # Multi-user support tables
-        # is_active has been unread since v4.5.5: nothing ever set it, and dropping
+        # is_active has been unread since v4.6.0: nothing ever set it, and dropping
         # a column is not worth a migration.
         conn.execute("""
         CREATE TABLE IF NOT EXISTS users (

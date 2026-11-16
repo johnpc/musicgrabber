@@ -1,4 +1,4 @@
-"""Fixes from the v4.5.5 code review that are about who may do what.
+"""Fixes from the v4.6.0 code review that are about who may do what.
 
 - Long-form splitting handed whatever was pasted to yt-dlp, so "--version" was
   an option and any http:// address a fetch. Only a YouTube video gets through.

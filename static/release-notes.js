@@ -7,8 +7,8 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
-    "4.5.5": {
-        title: "What's New in v4.5.5",
+    "4.6.0": {
+        title: "What's New in v4.6.0",
         sections: [{
             heading: "A little space for your music",
             items: ["MusicGrabber can now play what it grabbed. Press the new headphones button at the top and the MusicGrabber player opens in a window of its own. It has the app's colours, a roomy display, a proper queue, a ten-band equaliser, and audio-driven spectrum, oscilloscope, or Milkdrop visuals. It also prepares the next track for gapless playback, so a live album keeps its train of thought. Large recordings still stream to keep browser memory sensible, and the display says when a gapless join is unavailable. On a big screen the queue gets a tall column of its own beside the player, so you can see what's coming without scrolling a letterbox; the little button at its top puts it underneath if you'd rather. Hide the panes you do not need and let the music breathe."]
