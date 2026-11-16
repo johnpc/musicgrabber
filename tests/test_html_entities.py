@@ -75,23 +75,31 @@ def fresh_db(monkeypatch, tmp_path):
 def test_upgrading_folds_undecoded_twins_into_the_real_rows(fresh_db):
     with fresh_db() as conn:
         conn.execute(
-            """INSERT INTO watched_playlists (id, url, name, platform)
-               VALUES ('pl', 'https://tidal.com/playlist/x', 'Rock &amp; Roll', 'tidal')"""
+            """INSERT INTO watched_playlists (id, url, name, platform, sync_mode, last_checked, enabled)
+               VALUES ('pl', 'https://tidal.com/playlist/x', 'Rock &amp; Roll', 'tidal', 'mirror',
+                       '2026-11-16 21:52:48', 1)"""
+        )
+        conn.execute(
+            """INSERT INTO watched_playlists (id, url, name, platform, last_checked, enabled)
+               VALUES ('clean', 'https://tidal.com/playlist/y', 'Clean', 'tidal', '2026-11-16 21:52:48', 1)"""
         )
         rows = [
-            # The real row since May, and the twin the embed fallback added today.
-            ("Spoon", "Guess I'm Fallin In Love", "2026-05-17 19:00:18"),
-            ("Spoon", "Guess I&#39;m Fallin In Love", None),
+            # The real row since May, which the same refresh then marked as gone
+            # upstream, and the twin the embed fallback added in its place.
+            ("pl", "Spoon", "Guess I'm Fallin In Love", "2026-05-17 19:00:18", "2026-11-16 21:52:48"),
+            ("pl", "Spoon", "Guess I&#39;m Fallin In Love", None, None),
             # No real row to fold into: this one just gets its name fixed.
-            ("Mumford &amp; Sons", "Rushmere", "2026-05-17 18:59:09"),
+            ("pl", "Mumford &amp; Sons", "Rushmere", "2026-05-17 18:59:09", None),
             # Nothing to decode; left exactly as it was.
-            ("Blur", "Song 2", None),
+            ("pl", "Blur", "Song 2", None, None),
+            ("clean", "Pulp", "Common People", None, None),
         ]
-        for artist, title, downloaded in rows:
+        for playlist_id, artist, title, downloaded, removed in rows:
             conn.execute(
-                """INSERT INTO watched_playlist_tracks (playlist_id, track_hash, artist, title, downloaded_at)
-                   VALUES ('pl', ?, ?, ?, ?)""",
-                (hash_track(artist, title), artist, title, downloaded),
+                """INSERT INTO watched_playlist_tracks
+                   (playlist_id, track_hash, artist, title, downloaded_at, removed_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (playlist_id, hash_track(artist, title), artist, title, downloaded, removed),
             )
         conn.execute("UPDATE settings SET value = '30' WHERE key = 'db_version'")
         conn.commit()
@@ -100,12 +108,14 @@ def test_upgrading_folds_undecoded_twins_into_the_real_rows(fresh_db):
 
     with fresh_db() as conn:
         left = sorted(conn.execute(
-            "SELECT track_hash, artist, title, downloaded_at FROM watched_playlist_tracks"
+            "SELECT track_hash, artist, title, downloaded_at, removed_at FROM watched_playlist_tracks WHERE playlist_id = 'pl'"
         ).fetchall())
-        name = conn.execute("SELECT name FROM watched_playlists").fetchone()[0]
+        playlists = {row[0]: row[1:] for row in conn.execute("SELECT id, name, last_checked FROM watched_playlists")}
     assert left == sorted([
-        (hash_track("Spoon", "Guess I'm Fallin In Love"), "Spoon", "Guess I'm Fallin In Love", "2026-05-17 19:00:18"),
-        (hash_track("Mumford & Sons", "Rushmere"), "Mumford & Sons", "Rushmere", "2026-05-17 18:59:09"),
-        (hash_track("Blur", "Song 2"), "Blur", "Song 2", None),
+        # Back in the playlist, so back in the mirror's M3U.
+        (hash_track("Spoon", "Guess I'm Fallin In Love"), "Spoon", "Guess I'm Fallin In Love", "2026-05-17 19:00:18", None),
+        (hash_track("Mumford & Sons", "Rushmere"), "Mumford & Sons", "Rushmere", "2026-05-17 18:59:09", None),
+        (hash_track("Blur", "Song 2"), "Blur", "Song 2", None, None),
     ])
-    assert name == "Rock & Roll"
+    # The playlist it touched is due at once, to rebuild its M3U; the other is left be.
+    assert playlists == {"pl": ("Rock & Roll", None), "clean": ("Clean", "2026-11-16 21:52:48")}
