@@ -9,7 +9,10 @@
 const RELEASE_NOTES = {
     "4.6.1": {
         title: "What's New in v4.6.1",
-        sections: []
+        sections: [{
+            heading: "Is that FLAC really lossless?",
+            items: ["A FLAC can be an MP3 in a nice coat: convert an MP3 to FLAC and it looks lossless to everything but your ears. The new Lossless Check, in Settings under Track Upgrades, reads the audio itself for the marks a lossy encoder leaves behind, using FraysKosher's FLAC Verifier (thank you!). It works through your library in the background, and Watched, Audit then shows which FLACs are the real thing and which are not. With Track Upgrades on, the fakes in Singles and your playlists are offered an upgrade, and new FLAC downloads are checked as they arrive. It's off to start with, because it takes a few seconds per file and a big library takes an evening the first time."]
+        }]
     },
     "4.6.0": {
         title: "What's New in v4.6.0",

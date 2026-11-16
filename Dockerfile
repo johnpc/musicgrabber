@@ -132,6 +132,23 @@ RUN python3 -m venv /opt/soundcloud-drm && \
     /opt/soundcloud-drm/bin/pip uninstall -y pip && \
     rm /tmp/soundcloud-plugin.tar.gz
 
+# The lossless check: the FLAC Verifier by FraysKosher (MIT), which reads a
+# FLAC's audio to say whether it was ever lossy. Its own runtime too, so numpy
+# and scipy stay out of ours; only the engine's six files are kept, LICENSE
+# among them, and Pillow is left out because we never ask for its pictures.
+# Moving the pin means a new commit and checksum here, and
+# LOSSLESS_CHECK_ENGINE_VERSION in core/constants.py to match.
+RUN python3 -m venv /opt/flac-verifier && \
+    /opt/flac-verifier/bin/pip install --no-cache-dir \
+      'numpy==2.2.6' 'scipy==1.15.3' 'soundfile==0.13.1' 'mutagen==1.47.0' && \
+    curl -fSL https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/9e17f9f787fca58803f753fd9be06179efd4096e -o /tmp/flac-verifier.tar.gz && \
+    echo "e145a98c5a7170ba8237eb7ce6aa76e8a20f51c15bf1366c106ba8e838df1f67  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
+    mkdir -p /opt/flac-verifier/engine && \
+    tar -xzf /tmp/flac-verifier.tar.gz -C /opt/flac-verifier/engine --strip-components=1 \
+      --wildcards '*/motor_flac.py' '*/_motor_*.py' '*/LICENSE' && \
+    /opt/flac-verifier/bin/pip uninstall -y pip && \
+    rm /tmp/flac-verifier.tar.gz
+
 # Nothing past this point installs anything, and the server runs unprivileged
 # with no write access to site-packages, so pip could not install at runtime
 # either. What it can do is carry its own vendored urllib3, msgpack and

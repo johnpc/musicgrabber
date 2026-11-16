@@ -1588,6 +1588,17 @@ h1 {
     color: var(--warning);
 }
 
+/* The lossless check's verdict, in the classification badges' colours. */
+.audio-audit-check.check-transcode { color: #ef4444; }
+.audio-audit-check.check-suspicious,
+.audio-audit-check.check-padded { color: #f59e0b; }
+.audio-audit-check.check-genuine,
+.audio-audit-check.check-probably_genuine { color: #14b8a6; }
+
+.audio-audit-check-detail {
+    margin: 0 0 var(--space-1);
+}
+
 @media (max-width: 720px) {
     .audio-audit-header-actions {
         justify-content: flex-end;

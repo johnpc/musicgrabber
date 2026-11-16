@@ -232,6 +232,7 @@ class SettingsUpdate(BaseModel):
     playlist_comment_tagging: Optional[bool] = None
     redownload_missing_files: Optional[bool] = None
     enable_track_upgrades: Optional[bool] = None
+    lossless_check_enabled: Optional[bool] = None
     upgrade_scan_interval_hours: Optional[int] = None
     singles_subdir: Optional[str] = None
     playlists_subdir: Optional[str] = None

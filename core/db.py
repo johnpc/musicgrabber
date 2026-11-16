@@ -743,6 +743,11 @@ def init_db():
         """)
         # What the health scan did about empty files on this run, in a sentence.
         _add_columns(conn, "audio_audit_runs", "empty_note TEXT")
+        # The lossless check's verdict on a FLAC, filled in as the check gets to it.
+        _add_columns(
+            conn, "audio_audit_files",
+            "lossless_check TEXT", "lossless_check_label TEXT", "lossless_check_detail TEXT",
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_audio_audit_current "
             "ON audio_audit_runs(user_id, is_current, status)"

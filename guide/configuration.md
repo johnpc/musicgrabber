@@ -201,6 +201,8 @@ enjoy finding out why they were set that way.
 | `NAVIDROME_DUPE_CHECK` | `true` | Use Navidrome/Subsonic as part of duplicate detection when Navidrome is configured |
 | `ENABLE_TRACK_UPGRADES` | `false` | Enable scanning for library files below the configured output quality tier |
 | `UPGRADE_SCAN_INTERVAL_HOURS` | `24` | Hours between library health scans for each account: upgrade candidates, the Audit report, and empty files. The name predates the health scan |
+| `LOSSLESS_CHECK_ENABLED` | `false` | Read every FLAC's audio, and each FLAC download's, for signs it was once lossy ([Lossless check](audio-quality-and-metadata.md#lossless-check)). About three seconds of CPU per file |
+| `LOSSLESS_CHECK_WORKERS` | `2` | FLACs the lossless check reads at once in its background pass over the library. Each is one CPU core while it works; `1` suits a small NAS |
 
 ### Sources and search
 

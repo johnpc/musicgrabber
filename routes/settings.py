@@ -20,6 +20,7 @@ from core.settings import (
 )
 from core.utils import iter_library_audio_files
 from library import library_index
+from library.health import start_lossless_checks
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
 )
@@ -194,6 +195,10 @@ def update_settings(updates: SettingsUpdate, request: Request):
     # Clear the expired flag when fresh Spotify cookies are saved
     if "spotify_cookies" in updated_keys:
         _clear_spotify_cookies_expired(user_id)
+
+    # Switched on: start checking now, not at the next hourly look.
+    if "lossless_check_enabled" in updated_keys:
+        start_lossless_checks()
 
     return {
         "updated": updated_keys,

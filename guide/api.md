@@ -238,12 +238,17 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 ## Audio Provenance Audit
 
 These endpoints are unavailable to peon accounts. All filters are optional:
-`classification`, `container`, `codec`, `source`, `effective_quality`, and
-`lossless_only=stored|recorded`.
+`classification`, `container`, `codec`, `source`, `effective_quality`,
+`lossless_only=stored|recorded`, and `lossless_check`, the
+[lossless check](audio-quality-and-metadata.md#lossless-check)'s verdict:
+`genuine`, `probably_genuine`, `suspicious`, `transcode`, `padded`,
+`unreadable`, or `unchecked` for FLACs it has not reached. Each file row, and the
+CSV, carries `lossless_check`, `lossless_check_label` and
+`lossless_check_detail` (empty until checked).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/audio-audit` | Get the current complete report, summary/filter options, what the last scan did about empty files (`current.empty_note`), and any running scan's progress |
+| `GET` | `/api/audio-audit` | Get the current complete report, summary/filter options, what the last scan did about empty files (`current.empty_note`), and any running scan's progress. `lossless_check` says whether the check is on and installed, whether it is running, how many FLACs it has checked of how many, and its verdict counts; `summary.lossless_checks` counts the report's FLACs by verdict |
 | `POST` | `/api/audio-audit/scans` | Start a library health scan for your library in the background: index refresh, upgrade candidates, empty files, and a fresh report. Returns `started` or `already_running` |
 | `GET` | `/api/audio-audit/files` | List evidence rows (`?page=1&per_page=25` plus optional filters) |
 | `GET` | `/api/audio-audit/export` | Download the filtered report (`?format=csv|json`) |

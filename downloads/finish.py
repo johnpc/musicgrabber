@@ -56,6 +56,7 @@ from downloads.naming import (
 )
 from downloads.staging import place_in_library, plan_final_path
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
+from library import lossless_check
 from metadata.lookup import lookup_metadata
 from metadata.lyrics import fetch_lyrics, save_lyrics_file
 from metadata.musicbrainz import lookup_musicbrainz_by_isrc
@@ -440,6 +441,13 @@ def _finish_track(
         )
         raise Exception(manual_reason)
 
+    # Before conversion, which replaces the original: is the FLAC we were given
+    # really lossless? Nothing is rejected on the answer; it is written down.
+    check = None
+    if audio_file.suffix.lower() == ".flac" and lossless_check.enabled():
+        job.stage("Checking it is really lossless")
+        check = lossless_check.check_download(audio_file)
+
     job.stage("Converting audio")
     served = audio_file
     # Validated before it replaces the original, so a bad encode keeps the source.
@@ -456,6 +464,10 @@ def _finish_track(
         source_info=source_format_info,
         encoded_bitrate_kbps=_encode_hint(job, audio_file, audio_file != served or encoded_upstream),
     )
+    if check and check["verdict"] != "unreadable":
+        # The label never says "from": the tag reader takes the word after it
+        # for the origin codec, and the check's own finding goes in below.
+        audio_quality = f"{audio_quality}, checked: {lossless_check.label(check).lower()}"
     min_bitrate = get_setting_int("min_audio_bitrate", 0, user_id=user_id)
     if min_bitrate and bitrate_kbps and bitrate_kbps < min_bitrate:
         audio_file.unlink(missing_ok=True)
@@ -559,6 +571,9 @@ def _finish_track(
         album_artist=job.pl_album_artist or tag_album_artist or routed_album_artist,
         source=source,
         source_quality=audio_quality,
+        # A probable transcode is recorded as what the audio says it came from,
+        # not what the source said it was.
+        source_codec=check["codec"] if lossless_check.is_transcode(check) else None,
         compilation=job.pl_compilation,
     )
 

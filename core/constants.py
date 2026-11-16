@@ -369,6 +369,19 @@ STREAM_COOKIE_NAME = "musicgrabber_playback"
 # keep in the temp folder, and how long one conversion may take.
 PLAYER_TRANSCODE_CACHE_FILES = 24
 PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
+
+# The lossless check (library/lossless_check.py): the FLAC Verifier by
+# FraysKosher, MIT licence, installed by the Dockerfile in its own Python
+# environment and pinned to one commit. Moving the pin means moving the
+# Dockerfile's commit and checksum together, and this version with them.
+LOSSLESS_CHECK_PYTHON = "/opt/flac-verifier/bin/python"
+LOSSLESS_CHECK_ENGINE = "/opt/flac-verifier/engine/motor_flac.py"
+LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 9e17f9f"
+# A file usually takes about three seconds; a long live recording, longer.
+LOSSLESS_CHECK_TIMEOUT_SECONDS = 300
+# Files checked at once by the background library pass. Each is one CPU core
+# for its three seconds, so a small NAS may want 1.
+LOSSLESS_CHECK_WORKERS = int(os.getenv("LOSSLESS_CHECK_WORKERS", "2"))
 STREAM_TOKEN_TTL_SECONDS = max(5, min(300, int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "300"))))
 # How long an HLS preview's server-side address stays playable. The browser keeps
 # a resolved preview for two minutes; SoundCloud's signed links last about two hours.

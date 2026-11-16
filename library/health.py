@@ -42,7 +42,7 @@ from core.constants import (
 from core.db import db_conn
 from core.settings import get_setting, get_setting_int, get_trash_dir
 from core.utils import move_to_trash, spawn_daemon_thread
-from library import audio_provenance, library_index, upgrades
+from library import audio_provenance, library_index, lossless_check, upgrades
 from library.library_mount import library_problem
 
 SCHEDULER_START_DELAY_SECONDS = 45
@@ -52,7 +52,7 @@ _scheduler_running = False
 _scheduler_lock = threading.Lock()
 
 
-def _music_root(user_id: str | None) -> Path:
+def music_root(user_id: str | None) -> Path:
     """The library root, spelt exactly as the index keys it, so its rows are ours."""
     return Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
 
@@ -181,7 +181,7 @@ def tidy_empty_files(user_id: str | None, root: Path, rows: list[dict]) -> tuple
 
 def run_health_scan(user_id: str | None, run_id: str) -> dict:
     """One full health scan for one user, under a run claimed beforehand."""
-    root = _music_root(user_id)
+    root = music_root(user_id)
     try:
         rows = _fresh_index_rows(root)
         prefixes = _own_folders_inside(user_id, root)
@@ -203,7 +203,11 @@ def run_health_scan(user_id: str | None, run_id: str) -> dict:
             outcomes=outcomes,
             excluded_paths=sum(1 for prefix in prefixes if (root / prefix).is_dir()),
             empty_note=empty_note,
+            checks=lossless_check.current(root),
         )
+        # Anything new since the last pass, checked in the background. No-op
+        # when the check is off, already going, or has nothing left to do.
+        lossless_check.start_pass(root)
         below = f", {ranked['below_target']} below upgrade target" if ranked and ranked.get("eligible") else ""
         print(
             f"Library health: {user_id or 'default user'}: {len(rows)} files{below}"
@@ -219,7 +223,7 @@ def run_health_scan(user_id: str | None, run_id: str) -> dict:
 
 def start_health_scan(user_id: str | None) -> dict:
     """Start a scan in the background, unless this user already has one going."""
-    run_id = audio_provenance.claim_scan(user_id, str(_music_root(user_id)))
+    run_id = audio_provenance.claim_scan(user_id, str(music_root(user_id)))
     if run_id is None:
         return {
             "status": "already_running",
@@ -271,12 +275,24 @@ def run_due_health_scans() -> int:
     for user_id in _eligible_user_ids():
         if _scanned_within(user_id, interval):
             continue
-        run_id = audio_provenance.claim_scan(user_id, str(_music_root(user_id)))
+        run_id = audio_provenance.claim_scan(user_id, str(music_root(user_id)))
         if run_id is None:
             continue  # They pressed the button first; theirs will do.
         run_health_scan(user_id, run_id)
         ran += 1
+    start_lossless_checks()
     return ran
+
+
+def start_lossless_checks() -> None:
+    """Start the lossless check on every library that has FLACs waiting for one.
+
+    It is switched on in Settings rather than by a scan, and a restart stops a
+    pass part-way, so the settings save and the hourly look both call this.
+    Does nothing when the check is off or has nothing left to do.
+    """
+    for root in {str(music_root(user_id)) for user_id in _eligible_user_ids()}:
+        lossless_check.start_pass(root)
 
 
 def health_scan_scheduler():
