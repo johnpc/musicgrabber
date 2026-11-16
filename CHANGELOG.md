@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.6.1 (DEV)
+
+The music is playing. Nobody touch anything.
+
 ## v4.6.0 (2026-11-16)
 
 MusicGrabber learns to play what it grabbed, and every source now has to prove it still delivers before anything ships.
