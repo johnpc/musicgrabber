@@ -8,6 +8,7 @@ playlist's track is the one it asked for, and the blacklist entry written when
 a result fails one of them.
 """
 
+import html
 import json
 import re
 import subprocess
@@ -477,7 +478,8 @@ def _reject_if_unwanted_version(
 
 def _normalise_watched_match_text(text: str) -> str:
     """Normalise artist/title text for strict watched-track match checks."""
-    raw = (text or "")
+    # Decoded first: rows stored before importers were decoded still say "I&#39;m".
+    raw = html.unescape(text or "")
     # Strip mixtape/album prefixes like "STONEHENGE - GEEKED UP" → "GEEKED UP".
     # Some streaming services namespace track titles under a project name in ALL CAPS.
     # Only strip when: prefix is 3+ chars, contains NO lowercase letters, and is

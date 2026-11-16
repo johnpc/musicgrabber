@@ -550,6 +550,47 @@ def _v30_watched_track_file_missing(conn):
     return f"{note}; {nudged} playlist(s) refresh to find theirs" if nudged else note
 
 
+def _v31_decode_watched_track_names(conn):
+    # When Tidal's API sulked, its embed fallback stored "Guess I&#39;m Fallin In
+    # Love" as it came. That hashes differently from the real name, so a playlist
+    # that already had the track grew an undecoded twin and tried to download it
+    # again. Importers decode now; this tidies up what they left behind.
+    import html
+    from core.utils import hash_track
+
+    rows = conn.execute(
+        """SELECT rowid, playlist_id, track_hash, artist, title
+           FROM watched_playlist_tracks
+           WHERE artist LIKE '%&%;%' OR title LIKE '%&%;%'"""
+    ).fetchall()
+    renamed = dropped = 0
+    for rowid, playlist_id, old_hash, artist, title in rows:
+        new_artist = html.unescape(artist) if artist else artist
+        new_title = html.unescape(title) if title else title
+        if (new_artist, new_title) == (artist, title):
+            continue
+        new_hash = hash_track(new_artist or "", new_title or "")
+        twin = new_hash != old_hash and conn.execute(
+            "SELECT 1 FROM watched_playlist_tracks WHERE playlist_id = ? AND track_hash = ?",
+            (playlist_id, new_hash),
+        ).fetchone()
+        if twin:
+            conn.execute("DELETE FROM watched_playlist_tracks WHERE rowid = ?", (rowid,))
+            dropped += 1
+        else:
+            conn.execute(
+                "UPDATE watched_playlist_tracks SET artist = ?, title = ?, track_hash = ? WHERE rowid = ?",
+                (new_artist, new_title, new_hash, rowid),
+            )
+            renamed += 1
+    for playlist_id, name in conn.execute(
+        "SELECT id, name FROM watched_playlists WHERE name LIKE '%&%;%'"
+    ).fetchall():
+        conn.execute("UPDATE watched_playlists SET name = ? WHERE id = ?", (html.unescape(name), playlist_id))
+    return (f"watched track names decoded: {renamed} renamed, {dropped} undecoded twin(s) dropped"
+            if renamed or dropped else "watched track names were already clean")
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -578,4 +619,5 @@ MIGRATIONS = (
     (28, _v28_bulk_import_atmos),
     (29, _v29_watched_playlist_custom_name),
     (30, _v30_watched_track_file_missing),
+    (31, _v31_decode_watched_track_names),
 )

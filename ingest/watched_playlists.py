@@ -5,6 +5,7 @@ Playlist refresh and the background scheduler. Recognising and reading a
 playlist link is the importers' job (platforms/), reached through their registry.
 """
 
+import html
 import pathlib
 import re
 import shutil
@@ -603,7 +604,15 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -
     reader = platforms.require(platform).read_playlist
     if reader is None:
         raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform}")
-    return reader(url, user_id)
+    tracks, name, warning, video_ids = reader(url, user_id)
+    # Some importers read names straight out of HTML and forget to decode it.
+    # Tidal's embed fallback handed over "Guess I&#39;m Fallin In Love", which
+    # then failed its own match check against the very file it asked for.
+    # Decoding here, once, covers every importer, present and future.
+    def decode(text):
+        return html.unescape(text) if text else text
+
+    return [(decode(artist), decode(title)) for artist, title in tracks], decode(name), warning, video_ids
 
 
 def refresh_watched_playlist(playlist_id: str) -> dict:
