@@ -13,6 +13,7 @@ Watched playlists still carrying its id then report it unavailable on refresh,
 which is the truth.
 """
 
+import html
 import importlib
 
 from fastapi import HTTPException
@@ -95,5 +96,9 @@ def parse_album(url: str) -> dict | None:
         if platform.parse_album:
             parsed = platform.parse_album(url)
             if parsed is not None:
+                # Album names scraped from HTML can arrive as "Mumford &amp; Sons".
+                for key in ("artist", "album"):
+                    if isinstance(parsed.get(key), str):
+                        parsed[key] = html.unescape(parsed[key])
                 return {"service": platform.id, **parsed}
     return None
