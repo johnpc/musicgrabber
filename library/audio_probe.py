@@ -11,25 +11,6 @@ from pathlib import Path
 import mutagen
 
 
-AUDIO_EXTENSIONS = {
-    ".aac",
-    ".aif",
-    ".aiff",
-    ".ape",
-    ".flac",
-    ".m4a",
-    ".mp3",
-    ".mp4",
-    ".oga",
-    ".ogg",
-    ".opus",
-    ".wav",
-    ".wave",
-    ".wma",
-    ".wv",
-}
-
-
 def _digits_to_int(value: str) -> int:
     """Largest number in a string, else 0. Largest (not first) so codec-name digits
     don't win: 'FLAC (from MP3 320kbps)' -> 320, not the 3 in 'MP3'."""

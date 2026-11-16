@@ -20,7 +20,7 @@ from core.constants import (
     TIMEOUT_ZVU4NO_DOWNLOAD, TIMEOUT_ZVU4NO_SEARCH,
 )
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration
-from sources.base import Source, clock_seconds, hosts, html_text, http_alive, stream_url_preview
+from sources.base import Source, clock_seconds, finds_something, hosts, html_text, http_alive, stream_url_preview
 
 _BASE_URL = "https://zvu4it.org"
 _HEADERS = {
@@ -154,7 +154,7 @@ SOURCE = Source(
     colour="#7a6aee",
     pipeline="direct",
     search=search_zvu4no,
-    health=lambda: http_alive(_BASE_URL),
+    health=finds_something(search_zvu4no, lambda: http_alive(_BASE_URL)),
     owns_url=is_zvu4no_url,
     expected_hosts="zvu4it.org",
     # It says "MP3" and nothing about the bitrate, so this is a guess.

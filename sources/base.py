@@ -237,6 +237,33 @@ def http_alive(url: str, method: str = "GET") -> tuple[bool, str]:
         return False, f"unreachable ({exc})"
 
 
+# Something every catalogue has, so an empty answer is the source's fault.
+HEALTH_SEARCH_QUERY = "Queen Bohemian Rhapsody"
+
+
+def finds_something(search: Callable[[str, int], list], alive: Callable[[], tuple[bool, str]]):
+    """A health check that proves the search still finds things.
+
+    A site can answer its front door perfectly while its search page has been
+    rearranged underneath the scraper, which is how zvu4no spent days returning
+    nothing while reporting healthy. So: check the door (which names the fault
+    when the host is down, where a search would only say "nothing"), then run a
+    real, small search. One empty answer is asked again before it counts.
+    """
+    def check() -> tuple[bool, str]:
+        healthy, reason = alive()
+        if not healthy:
+            return healthy, reason
+        for _attempt in range(2):
+            try:
+                if search(HEALTH_SEARCH_QUERY, 3):
+                    return True, ""
+            except Exception as exc:
+                return False, f"search failed ({exc})"
+        return False, "site is up, but a test search found nothing"
+    return check
+
+
 def declared_kbps(quality: str) -> int | None:
     """The bitrate a quality label states, such as "320kbps", "AAC 160kbps" or a
     bare "192", if any. The digits in a format's name are not one: "MP3" and

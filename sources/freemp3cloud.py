@@ -30,7 +30,7 @@ from core.constants import (
     kbps_to_tier,
 )
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration
-from sources.base import Source, clock_seconds, declared_kbps, hosts, html_text, http_alive, stream_url_preview
+from sources.base import Source, clock_seconds, declared_kbps, finds_something, hosts, html_text, http_alive, stream_url_preview
 
 _BASE_URL = "https://g2.freemp3cloud.com"
 _HEADERS = {
@@ -49,7 +49,21 @@ _RE_HQ     = re.compile(r'class="s-hq"')
 
 
 def search_freemp3cloud(query: str, limit: int) -> list[dict]:
-    """Search FreeMp3Cloud and return normalised result dicts.
+    """Search FreeMp3Cloud, asking a second time if the first page is empty.
+
+    The site load-balances across subdomains and now and then one of them
+    serves a results page with nothing on it, for a query that has nine results
+    a moment before and after (seen three times on 2026-11-16). A fresh session
+    is a fresh roll of that dice, and one retry costs a second.
+    """
+    results = _search_once(query, limit)
+    if not results:
+        results = _search_once(query, limit)
+    return results
+
+
+def _search_once(query: str, limit: int) -> list[dict]:
+    """One search of FreeMp3Cloud, as normalised result dicts.
 
     On any error returns [] rather than raising  -  a flaky source should
     degrade gracefully, not sink the whole multi-source search.
@@ -142,6 +156,12 @@ def search_freemp3cloud(query: str, limit: int) -> list[dict]:
                 "slskd_size": None,
             })
 
+        if not results:
+            # Say what came back, so an empty search can be told from a changed page.
+            print(
+                f"freemp3cloud: no results from {resp.url.host} for {query!r} "
+                f"({len(resp.text)} bytes, {resp.text.count('play-item')} result blocks)"
+            )
         results.sort(key=lambda x: x["relevance_score"], reverse=True)
         return results
 
@@ -198,7 +218,7 @@ SOURCE = Source(
     colour="#3a2fd6",
     pipeline="direct",
     search=search_freemp3cloud,
-    health=lambda: http_alive(_BASE_URL),
+    health=finds_something(search_freemp3cloud, lambda: http_alive(_BASE_URL)),
     # Search runs on freemp3cloud.com, the actual MP3s come off meln.top.
     owns_url=hosts("freemp3cloud.com", "meln.top"),
     expected_hosts="freemp3cloud.com, meln.top",

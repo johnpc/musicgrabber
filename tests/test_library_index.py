@@ -263,6 +263,21 @@ def test_cold_scan_opens_every_file_once(index, library):
     assert index.is_ready(library)
 
 
+@pytest.mark.parametrize("name", [
+    "Praise You.wav", "Praise You.wma", "Praise You.ape", "Praise You.wv",
+    "Praise You.aac", "Praise You.mp4", "Praise You.oga",
+])
+def test_formats_musicgrabber_never_writes_are_indexed_too(index, library, name):
+    # A library also holds what its owner put there by hand.
+    _track(library, name)
+    _track(library, "cover.jpg")
+
+    summary = index.reconcile(library, probe=Probe())
+
+    assert summary["walked"] == 1
+    assert index.file_count(library) == 1
+
+
 def test_unchanged_files_are_never_opened_again(index, library):
     _track(library, "Praise You.flac")
     probe = Probe()

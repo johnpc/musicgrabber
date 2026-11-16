@@ -217,7 +217,11 @@ clears it, and a failed download re-checks its source before benching it, so one
 missing track never parks a whole provider. The **Sources** strip under the search
 bar shows every enabled source with a dot for its health, refreshed every 30
 seconds; hover one to see why it is benched and when it is next tried. Admins also
-get **Re-check**, which asks them all again there and then. yt-dlp searches and metadata lookups
+get **Re-check**, which asks them all again there and then. For YouTube, zvu4no,
+and FreeMp3Cloud a healthy dot means a small test search actually found
+something, not merely that the website answered: a site can be up while its
+search page has changed shape underneath MusicGrabber, and that now shows as
+"site is up, but a test search found nothing". yt-dlp searches and metadata lookups
 share a bounded retry policy for throttling, timeouts, gateway failures, and reduced
 format manifests, while genuinely private or deleted media fails immediately.
 

@@ -278,6 +278,12 @@ AUDIO_EXTENSIONS = ['.flac', '.opus', '.m4a', '.webm', '.mp3', '.ogg', '.aif', '
 # in the ".wv.wvp" disguise vinyl rips on Usenet like to wear.
 LOSSLESS_TO_FLAC_EXTENSIONS = ['.wav', '.aif', '.aiff', '.ape', '.wv', '.wvp']
 INCOMING_AUDIO_EXTENSIONS = list(dict.fromkeys(AUDIO_EXTENSIONS + LOSSLESS_TO_FLAC_EXTENSIONS))
+# What the library index reads. Wider than AUDIO_EXTENSIONS, which is what
+# MusicGrabber itself writes: a library also holds what its owner put there by
+# hand, and the audit, the player and the duplicate checks should all see it.
+LIBRARY_AUDIO_EXTENSIONS = list(dict.fromkeys(
+    AUDIO_EXTENSIONS + ['.wav', '.wave', '.wma', '.ape', '.wv', '.aac', '.mp4', '.oga']
+))
 
 # Directory names that library scans must never walk into. NAS and desktop
 # operating systems love to drop a hidden bin inside the very share you asked

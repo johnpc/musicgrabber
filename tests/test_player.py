@@ -294,6 +294,23 @@ def test_an_older_index_gains_track_numbers_without_losing_its_rows(library):
     assert [t["path"] for t in tracks] == [PRAISE_YOU, RIGHT_HERE]
 
 
+def test_files_dated_to_the_epoch_are_read_again_too(library):
+    """Version 4 marked rows stale with mtime 0, which a file really dated 0 matched."""
+    import os
+    for path in library.rglob("*.flac"):
+        os.utime(path, ns=(0, 0))
+    with library_index.index_conn() as conn:
+        conn.executescript("UPDATE library_files SET mtime_ns = 0; PRAGMA user_version = 4;")
+        conn.commit()
+    library_index.reset_for_tests()
+    assert library_index.init_index()
+
+    assert library_index.file_count(library) == 3
+    assert library_index.reconcile(library, probe=NumberedProbe())["probed"] == 3
+    # And having been read, they are left alone like any other file.
+    assert library_index.reconcile(library, probe=NumberedProbe())["probed"] == 0
+
+
 # --- play history ---------------------------------------------------------------
 
 @pytest.fixture

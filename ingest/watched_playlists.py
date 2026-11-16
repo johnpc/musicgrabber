@@ -41,6 +41,55 @@ from downloads.media_servers import check_navidrome_duplicate, check_lidarr_dupl
 from toolkit.matching import words_only
 
 
+# What may follow the lead artist in a longer credit: "Lady Gaga & Bruno Mars",
+# "A, B", "A and B", "A x B".
+_CREDIT_JOINER = re.compile(r"^\s*(?:[,&;/+]|and\b|x\b|with\b)", re.IGNORECASE)
+
+
+def _title_key(title: str) -> str:
+    return " ".join((title or "").lower().split())
+
+
+def _same_credit_bar_guests(one: str, other: str) -> bool:
+    """True when one artist credit is the other with more names on the end."""
+    short, long = sorted(((one or "").strip().lower(), (other or "").strip().lower()), key=len)
+    return bool(short) and long.startswith(short) and bool(_CREDIT_JOINER.match(long[len(short):]))
+
+
+def keep_known_credits(tracks: list[tuple[str, str]], tracked: dict) -> list[tuple[str, str]]:
+    """Give a track the artist wording this playlist already knows it by.
+
+    A service can credit one track two ways from one visit to the next (Amazon's
+    two page layouts: "Lady Gaga" on one, "Lady Gaga & Bruno Mars" on the other).
+    Tracks are identified by artist and title, so the reworded credit would read
+    as one track removed and another added, and in mirror mode the file would
+    go with it. When an incoming track is unknown, and exactly one known track
+    with the same title has just vanished and differs only by guests on the end
+    of the credit, it is the same track: carry on under the stored wording.
+    """
+    incoming = {hash_track(artist, title) for artist, title in tracks}
+    vanished: dict[str, list] = {}
+    for track_hash, row in tracked.items():
+        if track_hash not in incoming and row["artist"] and row["title"]:
+            vanished.setdefault(_title_key(row["title"]), []).append(row)
+    if not vanished:
+        return tracks
+
+    kept = []
+    for artist, title in tracks:
+        if hash_track(artist, title) not in tracked:
+            matches = [
+                row for row in vanished.get(_title_key(title), [])
+                if _same_credit_bar_guests(artist, row["artist"])
+            ]
+            if len(matches) == 1:
+                row = matches[0]
+                vanished[_title_key(title)].remove(row)
+                artist, title = row["artist"], row["title"]
+        kept.append((artist, title))
+    return kept
+
+
 def _normalise_match_text(text: str) -> str:
     """Normalise text for loose track/file matching, in any script."""
     t = re.sub(r"\s*[\(\[].*?[\)\]]", "", (text or "").lower())
@@ -771,6 +820,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 (playlist_id,)
             ).fetchall()
             tracked = {row["track_hash"]: row for row in track_rows}
+            tracks = keep_known_credits(tracks, tracked)
+            current_hashes = {hash_track(artist, title) for artist, title in tracks}
 
             new_tracks = []
             missing_tracks = []

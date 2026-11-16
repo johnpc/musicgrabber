@@ -207,7 +207,7 @@ filtered CSV/JSON reports. Peons cannot use it.
 Open **Watched → Audit**; press **Scan Library** for a fresh one. The report covers
 every file the library index holds beneath the configured music directory, including
 Singles, Playlists, Albums, and older files MusicGrabber did not download: FLAC,
-Opus, M4A, WebM, MP3, Ogg, and AIFF. Symlinks and known trash, upgrade-quarantine,
+Opus, M4A, MP4, WebM, MP3, Ogg, Oga, AIFF, WAV, WMA, APE, WavPack, and AAC. Symlinks and known trash, upgrade-quarantine,
 and acquisition-staging directories are excluded, as are NAS-generated bins
 (`@Recycle`, `#recycle`, `.Trash-1000`, `$RECYCLE.BIN`) and metadata folders
 (`@eaDir`, `System Volume Information`, `lost+found`, the macOS Spotlight caches).

@@ -32,6 +32,7 @@ const RELEASE_NOTES = {
                 "Your Apprise and webhook URLs now stay hidden in Settings once saved, like the other passwords and tokens. Type a new one to replace it.",
                 "The Auto-Import Copy Folder is now set by an admin, so it has gone from everyone else's Settings.",
                 "Amazon Music playlists import reliably again. Amazon has been quietly trying out a new website on some visits, and the importer could only read the old one, so every so often a playlist came back empty.",
+                "Music you filed by hand as WAV, WMA, APE, WavPack, or AAC now shows up in the Audit report and the player, and counts when MusicGrabber checks whether you already have a track.",
                 "zvu4no finds things again. The site moved its download links somewhere new without telling anyone, so every search had been coming back empty."
             ]
         }]

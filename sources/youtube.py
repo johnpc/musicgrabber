@@ -12,7 +12,7 @@ from core.constants import (
     YOUTUBE_SEARCH_MULTIPLIER, YOUTUBE_SEARCH_MIN_FETCH,
 )
 from toolkit.scoring import parse_duration, score_search_result_with_breakdown
-from sources.base import Source, hosts, http_alive
+from sources.base import Source, finds_something, hosts, http_alive
 from core.utils import is_valid_youtube_id
 from toolkit.ytdlp import _is_ytdlp_403, _ytdlp_base_args, classify_ytdlp_failure, run_ytdlp_with_retries, stream_url
 
@@ -142,7 +142,7 @@ SOURCE = Source(
     pipeline="ytdlp",
     search=search_youtube,
     # If YouTube responds, yt-dlp can work; no need to run a real search.
-    health=lambda: http_alive("https://www.youtube.com", method="HEAD"),
+    health=finds_something(search_youtube, lambda: http_alive("https://www.youtube.com", method="HEAD")),
     # Identified by video ID at the API, but search results carry a webpage_url
     # that reaches the download worker, so it needs hosts like the rest.
     owns_url=hosts("youtube.com", "youtu.be", "youtube-nocookie.com"),

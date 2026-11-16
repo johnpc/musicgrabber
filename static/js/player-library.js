@@ -11,7 +11,7 @@ const CODEC_TYPES = {
     flac: 'audio/flac', mp3: 'audio/mpeg', wav: 'audio/wav', aiff: 'audio/aiff',
     opus: 'audio/ogg; codecs="opus"', vorbis: 'audio/ogg; codecs="vorbis"',
     aac: 'audio/mp4; codecs="mp4a.40.2"', alac: 'audio/mp4; codecs="alac"',
-    ape: 'audio/x-ape', wavpack: 'audio/x-wavpack',
+    ape: 'audio/x-ape', wavpack: 'audio/x-wavpack', asf: 'audio/x-ms-wma',
 };
 const playable = new Map();
 const probeAudio = document.createElement('audio');

@@ -29,6 +29,7 @@ Design rules, in descending order of how cross you should be if one is broken:
    scan, forever, to rediscover it.
 """
 
+import functools
 import os
 import sqlite3
 import threading
@@ -40,7 +41,7 @@ from pathlib import Path
 from library.audio_probe import probe_file
 from library.library_mount import library_problem
 from core.constants import (
-    AUDIO_EXTENSIONS,
+    LIBRARY_AUDIO_EXTENSIONS,
     LIBRARY_INDEX_BUSY_TIMEOUT_MS,
     LIBRARY_INDEX_DB_PATH,
     LIBRARY_INDEX_DELETE_FLOOR,
@@ -60,7 +61,7 @@ from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
 # Two new columns, added in place; the rows are then marked stale so the next
 # reconciliation reads every file's tags again while the index stays in use
 # (see _add_track_numbers).
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
@@ -68,6 +69,12 @@ _REKEYABLE_VERSIONS = {2}
 # Versions that predate the track and disc number columns but are otherwise
 # the right shape.
 _UNNUMBERED_VERSIONS = {2, 3}
+# Version 4 marked a row "read me again" with an mtime of 0, which a file whose
+# real mtime is 0 (the epoch: some rippers and archives leave them that way)
+# matches exactly, so those were never read again and never got their track
+# numbers. Version 5 uses a value no file has.
+_ZERO_MARKED_VERSIONS = {4}
+_STALE_MTIME = -1
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS library_roots (
@@ -193,6 +200,11 @@ def init_index() -> bool:
                         f"Library index schema {found} gained track numbers; "
                         f"{stale} files will have their tags read again on the next scan"
                     )
+                elif found in _ZERO_MARKED_VERSIONS:
+                    stale = conn.execute(
+                        "UPDATE library_files SET mtime_ns = ? WHERE mtime_ns = 0", (_STALE_MTIME,)
+                    ).rowcount
+                    print(f"Library index schema {found}: {stale} files still to have their tags read again")
                 elif found and found != SCHEMA_VERSION:
                     # A disposable cache does not get migration scripts. If the
                     # shape has moved on, throw the contents away and let the
@@ -258,7 +270,7 @@ def _add_track_numbers(conn) -> int:
     """Add the track and disc number columns to an index that predates them.
 
     The numbers are in the files, not in the rows, so every file has to be
-    read again. Zeroing the stored mtime makes the next reconciliation see
+    read again. An impossible stored mtime makes the next reconciliation see
     each one as changed and do exactly that, in the background, while the
     rows stay put: duplicate checks and the player keep working throughout,
     which a discard-and-rebuild would not allow. Returns how many rows.
@@ -267,7 +279,7 @@ def _add_track_numbers(conn) -> int:
     for column in ("track_no", "disc_no"):
         if column not in columns:
             conn.execute(f"ALTER TABLE library_files ADD COLUMN {column} INTEGER")
-    return conn.execute("UPDATE library_files SET mtime_ns = 0").rowcount
+    return conn.execute("UPDATE library_files SET mtime_ns = ?", (_STALE_MTIME,)).rowcount
 
 
 def _tag_keys(artist: str | None, title: str | None) -> tuple[str | None, str | None]:
@@ -1091,7 +1103,7 @@ def reconcile(root: Path | str, *, walker=None, probe=None) -> dict:
 
 
 def _reconcile_locked(root: str, summary: dict, *, walker=None, probe=None) -> dict:
-    walk = walker or iter_library_audio_files
+    walk = walker or functools.partial(iter_library_audio_files, extensions=LIBRARY_AUDIO_EXTENSIONS)
     probe_fn = probe or probe_file
     started = _now()
 
@@ -1286,7 +1298,7 @@ def _indexable(rel: str) -> bool:
     something like /mnt/@recycle is nobody's business but the mount's.
     """
     path = Path(rel)
-    if path.suffix.lower() not in AUDIO_EXTENSIONS:
+    if path.suffix.lower() not in LIBRARY_AUDIO_EXTENSIONS:
         return False
     return not path_has_excluded_scan_dir(path)
 

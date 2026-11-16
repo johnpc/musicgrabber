@@ -4,6 +4,16 @@ How MusicGrabber keeps track of a library of any size, including one on a slow
 network share, without reading every file every day. Nothing here needs setting up;
 it is here for the curious, and for anyone whose NAS has started making noises.
 
+## What the index reads
+
+Every FLAC, Opus, M4A, MP4, WebM, MP3, Ogg, Oga, AIFF, WAV, WMA, APE, WavPack, and
+AAC file under your music folder, whoever put it there. That is wider than what
+MusicGrabber writes, on purpose: the [audit](audio-quality-and-metadata.md), the
+[player](player.md), and duplicate detection all read the index, so a WAV you
+filed by hand is reported, playable, and counts as already having the track.
+An `.mp4` is read for its audio like any other file, so a folder of music videos
+kept inside the music folder will be indexed too.
+
 ## Library scans and slow network shares
 
 The playlist destination selector and Stats storage totals refresh in the

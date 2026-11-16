@@ -92,6 +92,13 @@ only nearly has ("Song (Live)" for "Song") waits in the Queue as
 different, and counts as pending meanwhile; later refreshes leave it alone rather
 than queue it again.
 
+A service that rewords a credit between refreshes does not unsettle the playlist
+either. Amazon serves one of two page layouts per visit, and one says "Lady Gaga"
+where the other says "Lady Gaga & Bruno Mars". When a track seems to leave just as
+one with the same title and the same artist plus or minus guests arrives, it is
+treated as the same track and keeps the wording the playlist first knew it by, so
+nothing is downloaded again and mirror mode removes nothing.
+
 Artist guest lists are not required to agree word-for-word across Spotify,
 Navidrome, Lidarr, and the file on disk. MusicGrabber tries the complete credit
 first, then falls back to the primary artist when a service has written

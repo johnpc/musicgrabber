@@ -180,7 +180,7 @@ finished its first scan the panel says it is still being built.
 
 Your browser does the decoding, and not every browser decodes everything: ALAC
 (Apple Lossless in an `.m4a`) is Safari only, and Opus on Safari depends on the
-version. The player asks your browser whether it can play each track's format,
+version; APE, WavPack, and WMA play nowhere. The player asks your browser whether it can play each track's format,
 and when it cannot, MusicGrabber converts a copy on the way out: FLAC from a
 lossless original, so nothing is lost, and MP3 from a lossy one. The first play
 of such a track takes a moment longer while the copy is made. Formats your
