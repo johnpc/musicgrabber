@@ -12,6 +12,7 @@
 .np-edition { border-left: 1px solid var(--border); padding-left: var(--space-3); }
 .np-toolbar-btn, .np-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; transition: color .15s, background .15s; }
 .np-toolbar-btn { min-height: 36px; padding: var(--space-2) var(--space-3); font-size: 12px; }
+.np-quality { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: 12px; }
 .np-icon-btn { position: relative; width: 40px; height: 40px; flex-shrink: 0; font-size: 16px; }
 .np-toolbar-btn:hover, .np-icon-btn:hover { color: var(--text-primary); background: var(--bg-tertiary); }
 .np-toolbar-btn[aria-pressed="true"], .np-toolbar-btn[aria-expanded="true"], .np-icon-btn[aria-pressed="true"] { color: var(--accent); }

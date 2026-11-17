@@ -149,3 +149,116 @@ player.reset();
         cwd=ROOT, capture_output=True, text=True, timeout=10,
     )
     assert result.returncode == 0, result.stderr
+
+
+def _run_node(script):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for native player audio checks")
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        cwd=ROOT, capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_quality_change_refetches_the_next_track_and_leaves_the_playing_one_alone():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { GaplessAudio } from './static/js/player-audio.mjs';
+const settle = () => new Promise(resolve => setImmediate(resolve));
+class Media extends EventTarget { paused = true; pause() {} load() {} removeAttribute() {} getAttribute() { return null; } }
+const context = {
+    sampleRate: 48000, currentTime: 10,
+    createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {} }; },
+    decodeAudioData: async () => ({ duration: 2, length: 96000, sampleRate: 48000, numberOfChannels: 2 }),
+};
+let quality = '';
+const fetched = [];
+const tracks = [{ path: 'a', duration: 2 }, { path: 'b', duration: 2 }];
+const player = new GaplessAudio(new Media(), {
+    urlFor: track => `/stream?path=${track.path}${quality}`, authorise: async () => {}, nextTrack: () => tracks[1],
+});
+player.connect(context, {});
+player.loader.fetchFile = async url => { fetched.push(url); return { ok: true, headers: new Map([['content-length', '4']]), arrayBuffer: async () => new ArrayBuffer(4) }; };
+await player.loadTrack(tracks[0]);
+await player.play(); await settle();
+assert.equal(player.playingSrc, '/stream?path=a');
+assert.deepEqual(fetched, ['/stream?path=a', '/stream?path=b']);
+quality = '&quality=medium';
+player.forgetNext(); await settle(); await settle();
+assert.equal(fetched.at(-1), '/stream?path=b&quality=medium');
+assert.equal(player.playingSrc, '/stream?path=a', 'what is playing was fetched before the change');
+assert.ok(player.upcoming?.slot, 'the refetched next track is scheduled again');
+player.reset();
+""")
+
+
+def test_the_stream_address_follows_this_devices_quality_and_never_goes_upwards():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+const store = new Map();
+globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+globalThis.location = { href: 'http://box/player2', search: '', pathname: '/player2' };
+let opus = true;
+globalThis.document = {
+    querySelector: () => null, getElementById: () => null, addEventListener() {},
+    createElement: () => ({ canPlayType: type => (type.includes('opus') ? (opus ? 'probably' : '') : 'probably') }),
+};
+globalThis.window = globalThis;
+const lib = await import('./static/js/player-library.js');
+const flac = { path: 'A/b.flac', codec: 'flac', bitrate_kbps: 900 };
+const smallOpus = { path: 'A/c.opus', codec: 'opus', bitrate_kbps: 128 };
+assert.equal(lib.streamUrl(flac), '/api/player/stream?path=A%2Fb.flac');
+lib.setStreamQuality('medium');
+assert.equal(store.get('mg_player_stream_quality'), 'medium');
+assert.equal(lib.streamUrl(flac), '/api/player/stream?path=A%2Fb.flac&quality=medium');
+assert.equal(lib.streamUrl(smallOpus), '/api/player/stream?path=A%2Fc.opus', '128 kbps is already under 160');
+lib.setStreamQuality('low');
+assert.equal(lib.streamUrl(smallOpus), '/api/player/stream?path=A%2Fc.opus&quality=low');
+assert.deepEqual(lib.streamedFormatOf(lib.streamUrl(flac)), { codec: 'opus', kbps: 96 });
+lib.setStreamQuality('nonsense');
+assert.equal(lib.getStreamQuality(), 'original');
+assert.equal(lib.streamedFormatOf(lib.streamUrl(flac)), null);
+process.exit(0); // the module's own timers would otherwise keep Node waiting
+""")
+
+
+def test_a_browser_without_opus_gets_mp3_at_the_same_size():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+globalThis.localStorage = { getItem: () => 'high', setItem() {}, removeItem() {} };
+globalThis.location = { href: 'http://box/player2', search: '', pathname: '/player2' };
+globalThis.document = {
+    querySelector: () => null, getElementById: () => null, addEventListener() {},
+    createElement: () => ({ canPlayType: type => (type.includes('opus') ? '' : 'probably') }),
+};
+globalThis.window = globalThis;
+const lib = await import('./static/js/player-library.js');
+const url = lib.streamUrl({ path: 'x.flac', codec: 'flac', bitrate_kbps: 900 });
+assert.equal(url, '/api/player/stream?path=x.flac&quality=high&target=mp3');
+assert.deepEqual(lib.streamedFormatOf(url), { codec: 'mp3', kbps: 256 });
+process.exit(0);
+""")
+
+
+def test_every_player_module_import_is_versioned_by_the_import_map():
+    # Without a map entry, a module imported by another keeps last release's
+    # copy in the browser cache, and a page importing a new export dies on load.
+    import json
+    import re
+    pages = {"static/player.html": "static/js/player.js", "static/player2.html": "static/js/player2.js"}
+    for page, entry in pages.items():
+        html = (ROOT / page).read_text()
+        mapped = json.loads(re.search(r'<script type="importmap">(.*?)</script>', html, re.S).group(1))["imports"]
+        assert html.index('type="importmap"') < html.index('type="module"'), "the map must come first"
+        seen, todo = set(), [ROOT / entry]
+        while todo:
+            module = todo.pop()
+            for name in re.findall(r"""^import .* from '\./([^']+)'""", module.read_text(), re.M):
+                if name not in seen:
+                    seen.add(name)
+                    todo.append(module.parent / name)
+        for name in seen:
+            key = f"__ROOT_PATH__/static/js/{name}"
+            assert mapped.get(key) == f"{key}?v=__CACHE_BUST__", f"{page} does not version {name}"

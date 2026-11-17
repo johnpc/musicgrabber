@@ -299,7 +299,7 @@ installation does not expose this preference.
 | `GET` | `/api/player/most-played` | Tracks by play count, grouped by artist and title: adds `plays` and `last_played`. `days` limits it to recent plays; 0, the default, is all time |
 | `GET` | `/api/player/top-artists` | Artists by play count: `artist`, `plays`, `tracks`, `last_played`. Takes `days` and `limit` |
 | `DELETE` | `/api/player/history` | Forget the caller's play history. Returns `{deleted}` |
-| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it. With `transcode=1`, a converted copy for a browser that cannot play the original: FLAC from a lossless file, MP3 from a lossy one |
+| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it. With `transcode=1`, a converted copy for a browser that cannot play the original: FLAC from a lossless file, MP3 from a lossy one. With `quality=high`, `medium`, or `low`, a smaller copy for a slow connection: Opus at 256, 160, or 96 kbps (`target=mp3` for MP3 at the same bitrate), unless the file is already lossy and no bigger, in which case `transcode` or the original applies; 400 for any other value |
 | `GET` | `/api/player/art?path=...` | Cover art: the file's embedded picture, else a `cover`, `folder`, `front` or `album` image beside it. Accepts the playback cookie |
 
 ## Trash Bin

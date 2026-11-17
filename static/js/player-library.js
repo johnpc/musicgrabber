@@ -15,15 +15,59 @@ const CODEC_TYPES = {
 };
 const playable = new Map();
 const probeAudio = document.createElement('audio');
+function canPlay(type) {
+    if (!playable.has(type)) playable.set(type, probeAudio.canPlayType(type) !== '');
+    return playable.get(type);
+}
 function needsConverting(track) {
     const type = CODEC_TYPES[(track.codec || '').toLowerCase()];
-    if (!type) return false;
-    if (!playable.has(type)) playable.set(type, probeAudio.canPlayType(type) !== '');
-    return !playable.get(type);
+    return Boolean(type) && !canPlay(type);
+}
+
+// How this device streams: the files as they are, or a smaller copy for a
+// slow connection. Kept per device rather than per account, because the
+// desktop at home and the phone on the train want different answers.
+const QUALITY_KEY = 'mg_player_stream_quality';
+const QUALITY_KBPS = { high: 256, medium: 160, low: 96 };
+const LOSSLESS_CODECS = new Set(['flac', 'alac', 'wav', 'aiff', 'ape', 'wavpack']);
+let streamQuality = 'original';
+try { if (QUALITY_KBPS[localStorage.getItem(QUALITY_KEY)]) streamQuality = localStorage.getItem(QUALITY_KEY); } catch { /* private window */ }
+const getStreamQuality = () => streamQuality;
+function setStreamQuality(value) {
+    streamQuality = QUALITY_KBPS[value] ? value : 'original';
+    storageSet(QUALITY_KEY, streamQuality === 'original' ? '' : streamQuality);
+}
+// What the server will send in place of the original, or null for the original
+// itself. Never upwards: a lossy file already this small goes as it is. The
+// server applies the same rule, so the two cannot disagree for long.
+function reducedFormat(track) {
+    const kbps = QUALITY_KBPS[streamQuality];
+    if (!kbps) return null;
+    const codec = (track.codec || '').toLowerCase();
+    if (!LOSSLESS_CODECS.has(codec) && track.bitrate_kbps > 0 && track.bitrate_kbps <= kbps) return null;
+    return { codec: canPlay(CODEC_TYPES.opus) ? 'opus' : 'mp3', kbps };
+}
+// The smaller copy a stream address asked for, or null for the original.
+function streamedFormatOf(url) {
+    try {
+        const params = new URL(url, location.href).searchParams;
+        const kbps = QUALITY_KBPS[params.get('quality')];
+        return kbps ? { codec: params.get('target') === 'mp3' ? 'mp3' : 'opus', kbps } : null;
+    } catch { return null; }
 }
 // The original file, unless this browser cannot play its codec, in which case
-// the server converts a copy (lossless stays lossless).
-const streamUrl = (track) => withRoot(`/api/player/stream?path=${encodeURIComponent(track.path)}${needsConverting(track) ? '&transcode=1' : ''}`);
+// the server converts a copy (lossless stays lossless), or this device asked
+// for a smaller copy. transcode=1 rides along so a file the server decides is
+// already small enough still arrives in a codec this browser plays.
+const streamUrl = (track) => {
+    const reduced = reducedFormat(track);
+    const query = [
+        reduced ? `quality=${streamQuality}` : '',
+        reduced?.codec === 'mp3' ? 'target=mp3' : '',
+        needsConverting(track) ? 'transcode=1' : '',
+    ].filter(Boolean).map(part => `&${part}`).join('');
+    return withRoot(`/api/player/stream?path=${encodeURIComponent(track.path)}${query}`);
+};
 const artUrl = (track) => withRoot(`/api/player/art?path=${encodeURIComponent(track.path)}`);
 function storageGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -638,4 +682,4 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     };
 }
 
-export { $, withRoot, storageGet, storageSet, currentUser, api, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, formatTime, toast };
+export { $, withRoot, storageGet, storageSet, currentUser, api, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, formatTime, toast, getStreamQuality, setStreamQuality, streamedFormatOf };

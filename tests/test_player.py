@@ -13,6 +13,8 @@ middleware in open single-user mode.
 import sys
 from pathlib import Path
 
+import shutil
+
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -222,9 +224,15 @@ def test_the_page_relaxes_the_csp_for_webassembly_and_nothing_else(client, path)
     assert page.status_code == 200
     assert 'type="module"' in page.text and "__ROOT_PATH__" not in page.text
     csp = page.headers["content-security-policy"]
-    assert "script-src 'self' 'wasm-unsafe-eval';" in csp
-    assert csp.replace(" 'wasm-unsafe-eval'", "") == middleware.CONTENT_SECURITY_POLICY
-    assert "unsafe-eval'" not in csp.replace("'wasm-unsafe-eval'", "")
+    # The one inline script allowed is the import map, by the hash of exactly
+    # what was sent: not 'unsafe-inline', and nothing a page edit could widen.
+    import base64, hashlib, re
+    inline = re.findall(r'<script type="importmap">(.*?)</script>', page.text, re.S)
+    assert len(inline) == 1 and "?v=" in inline[0] and "__CACHE_BUST__" not in inline[0]
+    allowed = f" 'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'"
+    assert f"script-src 'self'{allowed} 'wasm-unsafe-eval';" in csp
+    assert csp.replace(allowed, "").replace(" 'wasm-unsafe-eval'", "") == middleware.CONTENT_SECURITY_POLICY
+    assert "unsafe-eval'" not in csp.replace("'wasm-unsafe-eval'", "") and "unsafe-inline" not in csp.split("script-src")[1].split(";")[0]
 
 
 def test_the_main_page_keeps_the_strict_policy(client):
@@ -485,6 +493,72 @@ def test_a_failed_conversion_says_so_and_leaves_nothing_behind(library, client, 
     reply = client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1})
     assert reply.status_code == 500 and "Invalid data found" in reply.json()["detail"]
     assert list((tmp_path / "copies").iterdir()) == []
+
+
+# --- smaller copies for a slow connection -----------------------------------------
+
+def test_a_device_on_a_slow_line_gets_a_smaller_opus_copy(library, client, ffmpeg):
+    reply = client.get("/api/player/stream", params={"path": SONG_2, "quality": "medium"})
+    assert reply.status_code == 200
+    assert reply.headers["content-type"] == "audio/ogg"
+    assert reply.content == b"converted:libopus"
+    assert ffmpeg[0][ffmpeg[0].index("-b:a") + 1] == "160k"
+
+
+def test_a_browser_without_opus_gets_mp3_at_the_same_bitrate(library, client, ffmpeg):
+    reply = client.get("/api/player/stream", params={"path": SONG_2, "quality": "low", "target": "mp3"})
+    assert reply.headers["content-type"] == "audio/mpeg"
+    assert ffmpeg[0][ffmpeg[0].index("-b:a") + 1] == "96k"
+
+
+def test_each_quality_has_its_own_copy_and_reuses_it(library, client, ffmpeg):
+    for quality in ("medium", "medium", "high"):
+        client.get("/api/player/stream", params={"path": SONG_2, "quality": quality})
+    assert [cmd[cmd.index("-b:a") + 1] for cmd in ffmpeg] == ["160k", "256k"]
+    client.get("/api/player/stream", params={"path": SONG_2, "transcode": 1})
+    assert len(ffmpeg) == 3, "a compatibility copy is not a reduced one"
+
+
+def test_a_lossy_file_already_that_small_goes_as_it_is(library, client, ffmpeg, monkeypatch):
+    from routes import player as player_routes
+    monkeypatch.setattr(player_routes.library_index, "tracks_by_path",
+                        lambda root, rels: {rel: {"codec": "opus", "bitrate_kbps": 128} for rel in rels})
+    reply = client.get("/api/player/stream", params={"path": SONG_2, "quality": "high"})
+    assert reply.status_code == 200 and ffmpeg == []
+    assert reply.content == (library / SONG_2).read_bytes()
+    client.get("/api/player/stream", params={"path": SONG_2, "quality": "low"})
+    assert len(ffmpeg) == 1, "but 128 kbps is worth shrinking to 96"
+
+
+def test_quality_and_target_are_checked(library, client, ffmpeg):
+    assert client.get("/api/player/stream", params={"path": SONG_2, "quality": "ultra"}).status_code == 400
+    assert client.get("/api/player/stream", params={"path": SONG_2, "quality": "low", "target": "wav"}).status_code == 400
+    assert client.get("/api/player/stream", params={"path": "notes.txt", "quality": "low"}).status_code == 404
+    assert ffmpeg == []
+
+
+def test_what_is_worth_reducing():
+    from library.player_transcode import worth_reducing
+    assert worth_reducing("flac", 900, "high") and worth_reducing("alac", 0, "low")
+    assert worth_reducing("mp3", 320, "medium") and worth_reducing("aac", 0, "medium")
+    assert not worth_reducing("opus", 160, "medium") and not worth_reducing("mp3", 96, "low")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs ffmpeg")
+def test_a_real_flac_becomes_a_real_opus_at_48khz(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    from library import player_transcode
+    monkeypatch.setattr(player_transcode, "cache_dir", lambda: tmp_path / "copies")
+    source = tmp_path / "tone.flac"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=440:sample_rate=44100:duration=3", "-ac", "2", str(source)], check=True)
+    copy, mime = player_transcode.reduced_copy(source, "low")
+    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(copy)],
+                                      capture_output=True, check=True).stdout)["streams"][0]
+    assert mime == "audio/ogg" and copy.suffix == ".opus"
+    assert probe["codec_name"] == "opus" and probe["sample_rate"] == "48000"
+    assert copy.stat().st_size < source.stat().st_size
 
 
 # --- browsing by artist ---------------------------------------------------------

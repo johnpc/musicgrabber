@@ -22,6 +22,7 @@
         </a>
         <span class="np-edition">NATIVE PLAYER</span>
         <span class="player-bar-spacer"></span>
+        <label class="np-quality" title="Streaming quality on this device. Original sends your files as they are; High (256 kbps), Medium (160 kbps) and Low (96 kbps) send a smaller Opus copy, for a slow connection."><i class="fa-solid fa-signal" aria-hidden="true"></i><span class="np-sr-only">Streaming quality</span><select id="playerQuality"><option value="original">Original</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
         <button type="button" class="np-toolbar-btn" id="nativeEqToggle" aria-controls="nativeEqualiser" aria-expanded="false" title="Show or hide the equaliser"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Equaliser</span></button>
         <button type="button" class="np-toolbar-btn" id="playerVisualiserToggle" aria-pressed="true" title="Turn the visualiser on or off"><i class="fa-solid fa-wave-square" aria-hidden="true"></i><span>Visuals</span></button>
         <button type="button" class="np-toolbar-btn" id="nativeQueueToggle" aria-controls="nativeQueuePanel" aria-expanded="true" title="Show or hide the queue"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Queue</span></button>
@@ -119,6 +120,17 @@
 
     <div class="player-toast" id="playerToast" role="status" aria-live="polite"></div>
     <audio id="nativeAudio" preload="metadata"></audio>
+    <!-- A module's own imports ('./player-library.js') cannot carry ?v= the way
+         the page's script tags do, so the browser kept last release's copy and
+         the page failed on a missing export. This map gives them this build's
+         address. tests/test_native_player.py checks every import is listed. -->
+    <script type="importmap">
+    {"imports": {
+        "__ROOT_PATH__/static/js/player-library.js": "__ROOT_PATH__/static/js/player-library.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-queue.mjs": "__ROOT_PATH__/static/js/player-queue.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-audio.mjs": "__ROOT_PATH__/static/js/player-audio.mjs?v=__CACHE_BUST__"
+    }}
+    </script>
     <script type="module" src="__ROOT_PATH__/static/js/player2.js?v=__CACHE_BUST__"></script>
 </body>
 </html>

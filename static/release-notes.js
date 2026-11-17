@@ -16,6 +16,12 @@ const RELEASE_NOTES = {
             heading: "Zarz digs deeper, and takes Tidal links",
             items: ["Searching Zarz for a song now looks through the artist's albums as well, so the version on the original album turns up even when Tidal's own search forgets it exists. Got a Tidal track link? Paste it into the Tracks search and you get exactly that track, ready to download."]
         }, {
+            heading: "Listening away from home",
+            items: ["Streaming lossless over a slow connection used to mean stutters. The player now has a signal menu at the top: leave it on Original at home, or pick High, Medium or Low on your phone and MusicGrabber sends a much smaller copy, about a tenth of the size at Medium, while your files stay exactly as they are. Each device remembers its own choice."]
+        }, {
+            heading: "A short list keeps its long memory",
+            items: ["If Tidal cannot send its full playlist, the backup only shows the first 50 tracks. A watched playlist now keeps the rest in your M3U and waits for a complete check before deciding anything has left. Other playlist services get the same protection whenever a fetch comes back with a warning."]
+        }, {
             heading: "Quieter pauses on an iPad",
             items: ["Pausing the player on an iPad made a noise like a pneumatic drill until you pressed play again. It now pauses like a gentleman: silently."]
         }]

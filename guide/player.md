@@ -195,6 +195,32 @@ of such a track takes a moment longer while the copy is made. Formats your
 browser can play are sent exactly as they are, and your files are never changed.
 The copies are temporary: the newest 24 are kept in the container's temp folder.
 
+### Streaming quality
+
+Listening away from home, over a connection slower than your files? The
+**signal** menu in either player's header picks how this device streams:
+
+| Choice | Sends |
+|--------|-------|
+| **Original** (the default) | Your files exactly as they are, FLAC and all |
+| **High** | Opus at 256 kbps |
+| **Medium** | Opus at 160 kbps, which most ears cannot tell from lossless |
+| **Low** | Opus at 96 kbps, for a poor mobile signal |
+
+A 43 MB FLAC becomes about 4 MB at Medium, made in a couple of seconds the first
+time it is played and reused after that. A file that is already lossy and no
+bigger than the choice is sent as it is: conversion only ever goes downwards. A
+browser that cannot play Opus (older Safari) gets MP3 at the same bitrate instead.
+
+The choice belongs to the device, not your account: the desktop at home can stay
+on Original while the phone on the train uses Medium. In Native it applies from
+the next track, and the format line under the title shows what is actually being
+sent, such as `FLAC → OPUS / 160 KBPS`. In Winamp it applies to tracks you add
+afterwards, since Webamp holds an address for everything already in its playlist.
+Gapless joins between reduced tracks depend on the browser honouring the Opus
+or MP3 padding information, so a faint tick at a join is possible; Original is
+unaffected.
+
 ## Winamp skins
 
 Winamp wears the MusicGrabber skin: green on black, Milkdrop's window included,

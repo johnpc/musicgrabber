@@ -1,5 +1,5 @@
 // MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
-import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary } from './player-library.js';
+import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf } from './player-library.js';
 import { PlayerQueue } from './player-queue.mjs';
 import { GaplessAudio } from './player-audio.mjs';
 
@@ -364,6 +364,20 @@ function previousTrack() {
     else if (queue.previous()) loadCurrent();
 }
 
+// The file's own format, and what it was sent as when this device streams a
+// smaller copy: "FLAC → OPUS / 160 KBPS", or "OPUS / 309 → 160 KBPS".
+function showFormat() {
+    const track = queue.current;
+    if (!track) return;
+    const codec = track.codec?.toUpperCase() || '';
+    const original = [codec, track.bitrate_kbps > 0 ? `${track.bitrate_kbps} KBPS` : ''].filter(Boolean).join(' / ');
+    const sent = audio.track === track ? streamedFormatOf(audio.playingSrc) : null;
+    let shown = original;
+    if (sent && codec === sent.codec.toUpperCase() && track.bitrate_kbps > 0) shown = `${codec} / ${track.bitrate_kbps} → ${sent.kbps} KBPS`;
+    else if (sent) shown = `${codec || 'ORIGINAL'} → ${sent.codec.toUpperCase()} / ${sent.kbps} KBPS`;
+    $('nativeFormat').textContent = shown;
+}
+
 function renderCurrent() {
     const track = queue.current;
     $('nativeIdle').hidden = !!track;
@@ -373,7 +387,7 @@ function renderCurrent() {
         $('nativeTitle').title = trackName(track);
         $('nativeArtist').textContent = track.artist || 'Unknown artist';
         $('nativeAlbum').textContent = track.album || 'NOW PLAYING';
-        $('nativeFormat').textContent = [track.codec?.toUpperCase(), track.bitrate_kbps > 0 ? `${track.bitrate_kbps} KBPS` : ''].filter(Boolean).join(' / ');
+        showFormat();
         const art = $('nativeArt');
         art.hidden = true;
         art.onload = () => { art.hidden = false; };
@@ -811,6 +825,13 @@ audio.addEventListener('error', () => {
     syncTransport();
 });
 ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(event => audio.addEventListener(event, updateProgress));
+audio.addEventListener('loadedmetadata', showFormat);
+$('playerQuality').value = getStreamQuality();
+$('playerQuality').addEventListener('change', event => {
+    setStreamQuality(event.target.value);
+    audio.forgetNext();
+    toast(getStreamQuality() === 'original' ? 'Streaming your files as they are, from the next track.' : 'Streaming a smaller copy from the next track.');
+});
 document.addEventListener('visibilitychange', () => {
     syncVisuals();
     if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); }
