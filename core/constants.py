@@ -244,6 +244,17 @@ ZARZ_AUTH_BACKOFF = 300
 ZARZ_REFRESH_SKEW = 3600
 ZARZ_MAX_SEGMENTS = 2000
 ZARZ_SEGMENT_CONCURRENCY = 4
+# A search typed into the Tracks box also opens the searched artist's albums,
+# since Tidal's track search leaves some releases out. These are Tidal catalogue
+# requests (api.tidal.com), never the Zarz gateway, and they cost on top of the
+# one search request, so they are rationed: this many albums at most, one after
+# another, each album's track list kept for the life of the process, and a 429
+# switches the extra requests off for the cool-down. Automated searches (bulk,
+# fallback, upgrades) never make them.
+ZARZ_SEARCH_ALBUMS_MAX = 3
+ZARZ_SEARCH_ALBUMS_COOLDOWN = 600
+ZARZ_SEARCH_ALBUMS_TIMEOUT = 8   # Per album; a slow one ends the lookups, so the search never risks a timeout strike
+ZARZ_ALBUM_TRACKS_CACHE = 512
 AUTOMATED_SEARCH_CACHE_TTL_SECONDS = 900  # Reuse identical bulk/watch searches briefly without keeping direct links stale for long
 AUTOMATED_SEARCH_CACHE_MAX_ENTRIES = 500 # Bound the in-memory cache on large libraries
 SLSKD_MIN_QUALITY_SCORE = 50     # Minimum quality score to include result

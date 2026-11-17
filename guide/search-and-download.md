@@ -141,6 +141,23 @@ A session that expires whilst idle is verified again on the next download.
 Verification failures wait at least five minutes before another attempt;
 gateway rate limits honour the returned waiting period.
 
+Tidal's own track search returns only some releases of a song, so a search typed
+into **Tracks** also opens up to three of the searched artist's albums (any album
+your words name first, then the oldest, since that is usually the original the
+track search left out) and adds the song from those. "Sade - Is It A Crime"
+finds the version on *Promise* that the track search never mentions. These are
+requests to Tidal's public catalogue, never the Zarz gateway; each album's
+track list is kept until the container restarts, and if Tidal ever says "slow
+down", the album lookups stop for ten minutes and the ordinary search carries
+on. Automated searches (Bulk Import, fallbacks, upgrades, watched lists) and
+clients searching as their user types never open albums.
+
+Paste a Tidal track link (`tidal.com/track/<id>`, `tidal.com/browse/track/<id>`,
+or `listen.tidal.com/track/<id>`) into **Tracks** and you get exactly that track
+from Zarz, and nothing else. Pasted into Bulk Import, it is handed over to
+Tracks. Album and playlist links still belong to Bulk Import. Zarz must be
+enabled for the link to be answered.
+
 Results declare FLAC from the catalogue; availability and actual quality are
 confirmed during download. Short previews, lossy replies, encrypted streams,
 and audio whose length differs from the catalogue recording are refused. DASH

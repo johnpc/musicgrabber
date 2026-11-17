@@ -50,6 +50,8 @@ class Source:
     colour: str
     pipeline: str
     # (query, limit) -> list of result dicts, newest-shape as project_search_result expects.
+    # Every caller uses it, automated flows (bulk, fallback, upgrades) included,
+    # so it must stay cheap: see search_deep for the person at the search box.
     search: Callable[[str, int], list[dict]]
     # () -> (healthy, reason). The cheapest check that proves it can deliver.
     health: Callable[[], tuple[bool, str]]
@@ -92,6 +94,16 @@ class Source:
     # Raises ValueError for a bad request, LookupError for "nothing to play".
     preview: Callable | None = None
     # Optional capabilities, each None when the source cannot do it.
+    # (query, limit) -> results, like search, but for somebody typing into the
+    # Tracks box, so it may spend a few extra requests finding what search
+    # misses. Never used by automated flows or by a caller searching as its
+    # user types (timeout_secs), which would multiply those requests.
+    search_deep: Callable[[str, int], list[dict]] | None = None
+    # (text) -> [result] when the text pasted into the search box is a link to
+    # one of its tracks, [] when it is its link but there is nothing usable
+    # there, None when it is not its link at all. No network before the text
+    # matches. A claimed link is answered by this source alone.
+    resolve_link: Callable[[str], list[dict] | None] | None = None
     # (source_url) -> the ISRC baked into it, for exact MusicBrainz lookups.
     isrc_of: Callable[[str], str] | None = None
     # (result id) -> {"album", "year", "album_artist"} as the source itself files

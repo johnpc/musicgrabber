@@ -292,3 +292,198 @@ def test_zarz_source_toggle_saves_and_restores(api, base_url):
         assert current["source_zarz_enabled"] is not original
     finally:
         api.put(f"{base_url}/api/settings", json={"source_zarz_enabled": original}, timeout=10).raise_for_status()
+
+
+# --- Deep search and pasted links (GitLab #112) ---------------------------------
+# Tidal's track search returns Sade's "Is It a Crime" from compilations and live
+# sets, never from Promise; its album search finds Promise straight away.
+
+def _track_on(track_id, title, album_id, album_title, artist="Sade", quality="LOSSLESS"):
+    return {"id": track_id, "title": title, "duration": 381, "audioQuality": quality,
+            "artists": [{"name": artist}], "album": {"id": album_id, "title": album_title, "cover": None}}
+
+
+def _album(album_id, title, artist="Sade"):
+    return {"id": album_id, "title": title, "artists": [{"name": artist}]}
+
+
+ALBUM_TRACKS = {
+    149574907: [_track_on(1, "No Ordinary Love", 149574907, "Love Deluxe")],
+    149575764: [_track_on(2, "Is It a Crime", 149575764, "The Best of Sade")],
+    149575174: [_track_on(149575175, "Is It a Crime", 149575174, "Promise"),
+                _track_on(4, "Crime", 149575174, "Promise"),
+                _track_on(5, "The Sweetest Taboo", 149575174, "Promise")],
+    149575150: [_track_on(6, "Is It a Crime", 149575150, "Lovers Rock")],
+}
+
+
+@pytest.fixture
+def tidal(monkeypatch):
+    """A Tidal catalogue in miniature, noting every request it is sent."""
+    calls = []
+    monkeypatch.setattr(source, "_albums_paused_until", 0.0)
+    source._album_tracks.cache_clear()
+    source._track.cache_clear()
+    answer = {
+        "tracks": {"items": [_track_on(6317385, "Is It a Crime (Remastered)", 6316995, "The Ultimate Collection")]},
+        "albums": {"items": [
+            _album(6316995, "The Ultimate Collection"),
+            _album(149574907, "Love Deluxe"),
+            _album(444479789, "Is it a Crime - Instrumental Beat", artist="Bobby Chulo"),
+            _album(149575764, "The Best of Sade"),
+            _album(149575174, "Promise"),
+            _album(149575150, "Lovers Rock"),
+        ]},
+    }
+    def catalogue(path, timeout=None, **params):
+        calls.append(path)
+        if path == "/search":
+            return answer
+        if path == "/search/tracks":
+            return {"items": answer["tracks"]["items"]}
+        if path.startswith("/albums/"):
+            return {"items": ALBUM_TRACKS.get(int(path.split("/")[2]), [])}
+        raise AssertionError(f"unexpected request {path}")
+    monkeypatch.setattr(source, "_get", catalogue)
+    yield SimpleNamespace(calls=calls, answer=answer)
+    source._album_tracks.cache_clear()
+    source._track.cache_clear()
+
+
+def test_deep_search_finds_the_album_release_the_track_search_leaves_out(tidal):
+    results = source.search_deep("Sade - Is It A Crime", 30)
+    ids = [item["video_id"] for item in results]
+    assert "zarz_149575175" in ids, "the Promise release is the whole point"
+    assert "zarz_6317385" in ids
+    promise = next(item for item in results if item["video_id"] == "zarz_149575175")
+    assert promise["album"] == "Promise" and promise["source_url"] == "zarz://tidal/149575175"
+
+
+def test_deep_search_is_rationed(tidal):
+    source.search_deep("Sade - Is It A Crime", 30)
+    opened = [path for path in tidal.calls if path.startswith("/albums/")]
+    # One search request for tracks and albums together, then at most three albums.
+    assert tidal.calls[0] == "/search" and tidal.calls.count("/search") == 1
+    assert len(opened) <= source.ZARZ_SEARCH_ALBUMS_MAX == 3
+    # Never the album that already answered, nor another artist's.
+    assert "/albums/6316995/tracks" not in opened
+    assert "/albums/444479789/tracks" not in opened
+
+
+def test_an_album_the_query_names_is_opened_first(tidal):
+    source.search_deep("Sade Promise Is It A Crime", 30)
+    assert [path for path in tidal.calls if path.startswith("/albums/")][0] == "/albums/149575174/tracks"
+
+
+def test_a_word_of_the_query_is_not_the_song(tidal):
+    titles = [item["title"] for item in source.search_deep("Sade Promise Is It A Crime", 30)]
+    assert "Crime" not in titles and "The Sweetest Taboo" not in titles
+
+
+def test_no_artist_named_means_no_albums_opened(tidal):
+    source.search_deep("Is It A Crime", 30)
+    assert tidal.calls == ["/search"]
+
+
+def test_album_track_lists_are_asked_for_once(tidal):
+    source.search_deep("Sade - Is It A Crime", 30)
+    first = len(tidal.calls)
+    source.search_deep("Sade - Is It A Crime", 30)
+    assert tidal.calls[first:] == ["/search"]
+
+
+def test_a_429_switches_album_lookups_off_for_the_cool_down(tidal, monkeypatch):
+    def limited(path, timeout=None, **params):
+        tidal.calls.append(path)
+        if path == "/search":
+            return tidal.answer
+        response = httpx.Response(429, request=httpx.Request("GET", "https://api.tidal.com" + path))
+        raise httpx.HTTPStatusError("429", request=response.request, response=response)
+    monkeypatch.setattr(source, "_get", limited)
+    results = source.search_deep("Sade - Is It A Crime", 30)
+    assert [item["video_id"] for item in results] == ["zarz_6317385"], "the track search still answers"
+    assert len([path for path in tidal.calls if path.startswith("/albums/")]) == 1
+    tidal.calls.clear()
+    source.search_deep("Sade - Is It A Crime", 30)
+    assert tidal.calls == ["/search"]
+
+
+def test_a_slow_album_ends_the_lookups(tidal, monkeypatch):
+    def slow(path, timeout=None, **params):
+        tidal.calls.append(path)
+        if path == "/search":
+            return tidal.answer
+        raise httpx.ReadTimeout("slow")
+    monkeypatch.setattr(source, "_get", slow)
+    assert source.search_deep("Sade - Is It A Crime", 30)
+    assert len([path for path in tidal.calls if path.startswith("/albums/")]) == 1
+
+
+def test_plain_search_stays_one_request(tidal):
+    # Bulk imports call this once per track; it must never open albums.
+    source.search("Sade - Is It A Crime", 30)
+    assert tidal.calls == ["/search/tracks"]
+
+
+@pytest.mark.parametrize("link", [
+    "https://tidal.com/browse/track/149575175",
+    "https://tidal.com/track/149575175",
+    "https://tidal.com/track/149575175/u",
+    "https://listen.tidal.com/track/149575175",
+    "https://www.tidal.com/browse/track/149575175?u",
+    "  https://tidal.com/browse/track/149575175  ",
+])
+def test_a_pasted_tidal_track_link_is_that_track(tidal, monkeypatch, link):
+    monkeypatch.setattr(source, "_get", lambda path, timeout=None, **params:
+                        _track_on(149575175, "Is It a Crime", 149575174, "Promise"))
+    results = source.resolve_link(link)
+    assert [item["video_id"] for item in results] == ["zarz_149575175"]
+    assert results[0]["relevance_score"] > 0
+
+
+@pytest.mark.parametrize("text", [
+    "Sade - Is It A Crime", "https://tidal.com/browse/album/149575174",
+    "https://evil.example/tidal.com/track/1", "https://tidal.com.evil.example/track/1",
+    "zarz://tidal/149575175", "https://tidal.com/track/１２３",
+    "https://tidal.com/track/149575175 and something else",
+])
+def test_anything_else_is_not_claimed_and_asks_nothing(tidal, text):
+    assert source.resolve_link(text) is None
+    assert tidal.calls == []
+
+
+def test_a_link_to_nothing_usable_is_claimed_but_empty(tidal, monkeypatch):
+    monkeypatch.setattr(source, "_get", lambda path, timeout=None, **params:
+                        _track_on(7, "Lossy", 8, "Album", quality="HIGH"))
+    assert source.resolve_link("https://tidal.com/track/7") == []
+    def missing(path, timeout=None, **params):
+        response = httpx.Response(404, request=httpx.Request("GET", "https://api.tidal.com" + path))
+        raise httpx.HTTPStatusError("404", request=response.request, response=response)
+    monkeypatch.setattr(source, "_get", missing)
+    assert source.resolve_link("https://tidal.com/track/9") == []
+
+
+@pytest.mark.slow
+def test_live_zarz_finds_promise_and_answers_a_track_link(api, base_url):
+    searched = api.post(f"{base_url}/api/search", json={
+        "query": "Sade - Is It A Crime", "source": "zarz", "limit": 30}, timeout=60)
+    assert searched.status_code == 200, searched.text
+    assert "zarz_149575175" in [item["video_id"] for item in searched.json()["results"]]
+    linked = api.post(f"{base_url}/api/search", json={
+        "query": "https://tidal.com/browse/track/149575175", "source": "all", "limit": 15}, timeout=60)
+    assert linked.status_code == 200, linked.text
+    assert [item["video_id"] for item in linked.json()["results"]] == ["zarz_149575175"]
+
+
+def test_the_oldest_albums_are_opened_first_whatever_order_tidal_chose(tidal):
+    # Tidal once put Diamond Life, Love Deluxe and The Best of Sade ahead of
+    # Promise, and a budget of three in its order never reached the original.
+    tidal.answer["albums"]["items"] = [
+        {**_album(149574907, "Love Deluxe"), "releaseDate": "1992-11-02"},
+        {**_album(149575764, "The Best of Sade"), "releaseDate": "1994-10-31"},
+        {**_album(149575150, "Lovers Rock"), "releaseDate": "2000-11-13"},
+        {**_album(149575174, "Promise"), "releaseDate": "1985-11-04"},
+    ]
+    results = source.search_deep("Sade - Is It A Crime", 30)
+    assert [path for path in tidal.calls if path.startswith("/albums/")][0] == "/albums/149575174/tracks"
+    assert "zarz_149575175" in [item["video_id"] for item in results]

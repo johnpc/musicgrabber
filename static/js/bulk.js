@@ -1314,6 +1314,14 @@
             const isMusicBrainz = url.match(/^https?:\/\/(?:beta\.)?musicbrainz\.org\/(release|release-group)\/[0-9a-f-]{36}/i);
             const looksLikeUrl = /^https?:\/\//i.test(url);
 
+            // One track, not a list of them: the Tracks search answers it.
+            if (isSearchableTrackLink(url)) {
+                spotifyUrlInput.value = '';
+                document.querySelector('.tabs .tab[data-tab="results"]')?.click();
+                setSearchValue(url);
+                await search();
+                return;
+            }
             if (isMusicBrainz) {
                 await fetchMusicBrainzRelease(url);
                 return;
