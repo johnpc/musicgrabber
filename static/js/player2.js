@@ -346,7 +346,7 @@ async function togglePlay() {
 async function nextTrack(automatic = false) {
     audio.sync();
     if (queue.next(automatic)) await loadCurrent();
-    else if (automatic) { audio.pause(); status('QUEUE FINISHED'); syncTransport(); }
+    else if (automatic) { audio.pause(); quietSink(); status('QUEUE FINISHED'); syncTransport(); }
     else toast('You have reached the end of the queue.');
 }
 
@@ -789,7 +789,11 @@ audio.addEventListener('playing', () => {
     status('NOW PLAYING'); syncTransport();
     if (visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
 });
-audio.addEventListener('pause', () => { if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); rememberPlace(); });
+// Left playing over silence, Safari's sink loops its last few milliseconds like
+// a jackhammer. A track ending on its own is not a pause: the next one follows
+// with no tap to restart the sink, perhaps behind a lock screen.
+function quietSink() { sinkElement?.pause(); }
+audio.addEventListener('pause', () => { if (!audio.ended) quietSink(); if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); rememberPlace(); });
 audio.addEventListener('waiting', () => { status('BUFFERING'); });
 audio.addEventListener('ended', () => nextTrack(true));
 audio.addEventListener('error', () => {
