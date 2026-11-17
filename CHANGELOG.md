@@ -10,6 +10,7 @@ The music is playing. Nobody touch anything.
 
 ### Fixed
 - **Pausing on an iPad no longer sounds like roadworks**: on touch devices the native player sends its sound out through a hidden audio element, so the music keeps going behind a lock screen. Pause stopped the music but left that element playing, and on an iPad (Safari and Edge alike, both WebKit underneath) it filled the silence by looping its last few milliseconds like a jackhammer. It now pauses along with the music, and starts again with it. A track ending on its own leaves it alone, so the next one still follows behind a locked screen. Desktops never used that path and never heard a thing.
+- **A switch for the phone that stutters**: one Android phone in Chrome cuts out for about a second every five seconds, whilst others play perfectly; the hidden audio element that keeps phones playing behind a lock screen is the prime suspect, since Chrome on Android plays it through its WebRTC call audio. `/player2?sink=direct` skips it and `?sink=element` forces it, even on a desktop, so the suspect can be tested on the very device that misbehaves. A diagnostic switch, not a setting; the default is unchanged.
 
 ## v4.6.0 (2026-11-16)
 

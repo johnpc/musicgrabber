@@ -45,6 +45,8 @@ let resumePoint = null;
 // Set when the phone, not the listener, stopped the music (lock screen, a call).
 let interrupted = false;
 let sinkElement = null;
+// Read on arrival: a ?playlist= hand-over clears the address before the first tap builds the audio.
+const sinkChoice = new URLSearchParams(location.search).get('sink');
 const queueKey = `${preferenceKey}_queue`;
 const placeKey = `${preferenceKey}_queue_place`;
 let queueSaveTimer = 0;
@@ -166,7 +168,12 @@ function ensureAudio() {
         // A phone suspends Web Audio the moment the screen locks, but lets a
         // playing media element carry on. So on touch devices the mix leaves
         // through an <audio> element, which keeps the gapless path alive too.
-        if (matchMedia('(pointer: coarse)').matches && audioContext.createMediaStreamDestination) {
+        // That route is the one most likely to stutter on a given phone (Chrome
+        // on Android plays it through its WebRTC call audio), so ?sink=direct
+        // skips it and ?sink=element forces it, to tell the two apart on the
+        // device that misbehaves, or to hear the phone route on a desktop.
+        const useSink = sinkChoice === 'element' || (sinkChoice !== 'direct' && matchMedia('(pointer: coarse)').matches);
+        if (useSink && audioContext.createMediaStreamDestination) {
             const sink = audioContext.createMediaStreamDestination();
             master.connect(sink);
             sinkElement = new Audio();

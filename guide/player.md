@@ -134,6 +134,14 @@ if it cannot start, the player falls back to Spectrum and keeps playing.
 If a playlist opens in a fresh window and the browser blocks automatic playback,
 the display asks you to press Play. One tap starts the queued music.
 
+On a phone or tablet, Native sends its sound out through a hidden audio element,
+because that keeps the music going when the screen locks. If playback stutters
+or cuts out on your device, add `?sink=direct` to the player's address
+(`/player2?sink=direct`) to skip that route: if the stutter stops, that was the
+cause, but the music may now stop when the screen locks. `?sink=element` does the
+opposite and forces the phone route on a computer. Either way, tell us what you
+found in an issue, since this is a diagnostic switch rather than a setting.
+
 ### Play history
 
 Native keeps a record of what you have listened to, per account, on your own
