@@ -104,6 +104,11 @@ SPOTIFY_EMBED_RETRY_BACKOFF = 1.5  # Seconds, multiplied by attempt number for a
 # embed's own JS bundle; if Tidal ever rotates it we re-scrape it on a 401.
 TIDAL_API_BASE = "https://api.tidal.com/v1"
 TIDAL_API_TOKEN = "TPIsV0A9lyiqKl9u"   # Public embed-player token, not a credential
+# Tidal closes endpoints to its public web tokens one token at a time: on 2026-11-18
+# search began answering 401 "A user is required" for this one, whilst a different
+# public token still searched. The Zarz source tries these in order, a 401 passes to
+# the next, and whichever answers is kept. Put the newest working token first.
+TIDAL_API_TOKENS = ("CzET4vdadNUFQ5JU", TIDAL_API_TOKEN, "49YxDN9a2aFV6RTG")
 TIDAL_API_PAGE_SIZE = 100              # Tidal 400s on anything larger; it is not negotiable
 TIDAL_API_COUNTRY = "GB"               # Required param; totals are the same whichever you pick
 TIMEOUT_SLSKD_SEARCH = 12        # Soulseek search polling

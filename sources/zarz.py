@@ -9,7 +9,7 @@ import httpx
 
 from core.constants import (
     SEARCH_MAX_PER_SOURCE_ZARZ, SERVICECHECK_TIMEOUT, TIDAL_API_BASE,
-    TIDAL_API_COUNTRY, TIDAL_API_PAGE_SIZE, TIDAL_API_TOKEN, TIER_LOSSLESS,
+    TIDAL_API_COUNTRY, TIDAL_API_PAGE_SIZE, TIDAL_API_TOKENS, TIER_LOSSLESS,
     TIMEOUT_ZARZ_HTTP, ZARZ_ALBUM_TRACKS_CACHE, ZARZ_SEARCH_ALBUMS_COOLDOWN,
     ZARZ_SEARCH_ALBUMS_MAX, ZARZ_SEARCH_ALBUMS_TIMEOUT,
 )
@@ -29,11 +29,22 @@ _TIDAL_TRACK_LINK = re.compile(
 _albums_paused_until = 0.0
 
 
+# The public token Tidal last answered for; asked first from then on.
+_token = TIDAL_API_TOKENS[0]
+
+
 def _get(path, timeout=TIMEOUT_ZARZ_HTTP, **params):
-    response = httpx.get(TIDAL_API_BASE + path,
-        params={"countryCode": TIDAL_API_COUNTRY, **params},
-        headers={"X-Tidal-Token": TIDAL_API_TOKEN, "Accept": "application/json"},
-        timeout=timeout)
+    """A catalogue read. A 401 means Tidal has closed this route to that token, so try the next."""
+    global _token
+    for token in (_token, *(other for other in TIDAL_API_TOKENS if other != _token)):
+        response = httpx.get(TIDAL_API_BASE + path,
+            params={"countryCode": TIDAL_API_COUNTRY, **params},
+            headers={"X-Tidal-Token": token, "Accept": "application/json"},
+            timeout=timeout)
+        if response.status_code != 401:
+            break
+    if response.is_success:
+        _token = token
     response.raise_for_status()
     return response.json()
 
@@ -247,6 +258,10 @@ def health():
             return False, "Zarz reports its Tidal provider unavailable"
         if not _get("/tracks/20115564").get("id"):
             return False, "Tidal catalogue is unavailable"
+        # Tidal closed search to a token once whilst lookups carried on, and a canary
+        # that only looked tracks up waved it through (B1). Search is the point.
+        if not _get("/search/tracks", query="nirvana lithium", limit=1).get("items"):
+            return False, "Tidal catalogue search is unavailable"
         return True, ""
     except Exception:
         return False, "Zarz gateway or Tidal catalogue is unreachable"

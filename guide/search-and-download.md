@@ -163,6 +163,13 @@ down", the album lookups stop for ten minutes and the ordinary search carries
 on. Automated searches (Bulk Import, fallbacks, upgrades, watched lists) and
 clients searching as their user types never open albums.
 
+Catalogue requests use one of Tidal's public web tokens, the kind its own web
+player carries, not an account or a key of yours. Tidal sometimes closes a route
+to one token (search did, on 2026-11-18, answering 401 "A user is required")
+whilst the rest keep working, so MusicGrabber knows a short list: a 401 passes
+to the next token, and the one that answers is asked first from then on. The
+Zarz health check runs a real search for this reason.
+
 Paste a Tidal track link (`tidal.com/track/<id>`, `tidal.com/browse/track/<id>`,
 or `listen.tidal.com/track/<id>`) into **Tracks** and you get exactly that track
 from Zarz, and nothing else. Pasted into Bulk Import, it is handed over to

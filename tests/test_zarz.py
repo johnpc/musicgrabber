@@ -215,6 +215,61 @@ def test_search_keeps_recording_versions_and_declares_quality_unverified(monkeyp
     assert source.SOURCE.owns_url(results[0]["source_url"])
 
 
+def _tidal_closed_to(monkeypatch, closed):
+    """Tidal answering 401 "A user is required" to the named tokens; the tokens asked, in order."""
+    monkeypatch.setattr(source, "_token", source.TIDAL_API_TOKENS[0])
+    asked = []
+    def get(url, headers=None, **kwargs):
+        token = headers["X-Tidal-Token"]
+        asked.append(token)
+        request = httpx.Request("GET", url)
+        if token in closed:
+            return httpx.Response(401, json={"subStatus": 6007}, request=request)
+        return httpx.Response(200, json={"items": []}, request=request)
+    monkeypatch.setattr(source.httpx, "get", get)
+    return asked
+
+
+def test_a_token_tidal_closes_gives_way_to_the_next_and_the_winner_is_kept(monkeypatch):
+    first, second, third = source.TIDAL_API_TOKENS
+    asked = _tidal_closed_to(monkeypatch, {first, second})
+    assert source._get("/search/tracks", query="x") == {"items": []}
+    assert asked == [first, second, third]
+    source._get("/search/tracks", query="y")
+    assert asked[3:] == [third]   # not the two closed ones, again, for every search
+
+
+def test_every_token_closed_still_reports_the_401(monkeypatch):
+    asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        source._get("/search/tracks", query="x")
+    assert raised.value.response.status_code == 401
+    assert asked == list(source.TIDAL_API_TOKENS)
+
+
+def test_an_answer_other_than_401_is_not_asked_again_with_another_token(monkeypatch):
+    calls = []
+    def get(url, headers=None, **kwargs):
+        calls.append(headers["X-Tidal-Token"])
+        return httpx.Response(404, json={}, request=httpx.Request("GET", url))
+    monkeypatch.setattr(source, "_token", source.TIDAL_API_TOKENS[0])
+    monkeypatch.setattr(source.httpx, "get", get)
+    with pytest.raises(httpx.HTTPStatusError):
+        source._get("/tracks/1")
+    assert calls == [source.TIDAL_API_TOKENS[0]]
+
+
+def test_the_canary_fails_when_search_is_closed_even_though_lookups_live(monkeypatch):
+    monkeypatch.setattr(source.httpx, "get", lambda *a, **k: httpx.Response(
+        200, json={"services": {"tidal": {"ok": True}}}, request=httpx.Request("GET", "https://x")))
+    def catalogue(path, **params):
+        return {"id": 1} if path.startswith("/tracks/") else {"items": []}
+    monkeypatch.setattr(source, "_get", catalogue)
+    assert source.health() == (False, "Tidal catalogue search is unavailable")
+    monkeypatch.setattr(source, "_get", lambda path, **p: {"id": 1, "items": [{"id": 1}]})
+    assert source.health() == (True, "")
+
+
 CLIP = "https://amz-pr-fa.audio.tidal.com/clip_12.mp3?token=1~abc"
 
 
