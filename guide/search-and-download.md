@@ -137,9 +137,20 @@ When a download needs a new session, the bundled SeleniumBase browser completes
 the gateway's Cloudflare verification automatically. That first download can
 take longer. The installation's session is saved privately in
 `/data/zarz/tidal-session.json` beside the database, and refreshed before expiry.
-A session that expires whilst idle is verified again on the next download.
-Verification failures wait at least five minutes before another attempt;
-gateway rate limits honour the returned waiting period.
+A running MusicGrabber refreshes a live session in the background as expiry
+nears, so a quiet night costs no verification; one that has expired anyway is
+verified again on the next download. Verification failures wait at least five
+minutes before another attempt; gateway rate limits honour the returned
+waiting period.
+
+Some servers never pass Cloudflare's check automatically, whatever the browser
+does, usually because of the network they sit on. For those, an admin can
+verify by hand under **Settings, Connections, Zarz**: **Verify in Your Browser**
+opens the gateway's verification page in a new tab, you tick the box yourself,
+and the page hands the result straight back and closes. Opened the link on
+another device instead? Its **Copy link** button gives you a `grant=...` line
+to paste into the box under the button. The link works for five minutes, and
+the saved session is replaced only once the new one has been issued.
 
 Tidal's own track search returns only some releases of a song, so a search typed
 into **Tracks** also opens up to three of the searched artist's albums (any album

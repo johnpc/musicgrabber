@@ -242,6 +242,7 @@ TIMEOUT_ZARZ_AUTH = 75
 TIMEOUT_ZARZ_DOWNLOAD = 180
 ZARZ_AUTH_BACKOFF = 300
 ZARZ_REFRESH_SKEW = 3600
+SOURCE_KEEPALIVE_INTERVAL = 900   # How often a verified session (Zarz) is offered a refresh; it refreshes only near expiry
 ZARZ_MAX_SEGMENTS = 2000
 ZARZ_SEGMENT_CONCURRENCY = 4
 # A search typed into the Tracks box also opens the searched artist's albums,

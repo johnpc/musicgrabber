@@ -14,8 +14,9 @@ from core.constants import (
     ZARZ_SEARCH_ALBUMS_MAX, ZARZ_SEARCH_ALBUMS_TIMEOUT,
 )
 from toolkit.scoring import parse_duration, score_search_result_with_breakdown
+from toolkit import zarz_session
 from toolkit.zarz import download_tidal
-from sources.base import Source, hosts
+from sources.base import Source, Verification, hosts
 
 _tidal_audio = hosts("audio.tidal.com")
 _LOSSLESS = ("LOSSLESS", "HI_RES", "HI_RES_LOSSLESS")
@@ -296,4 +297,7 @@ SOURCE = Source(
     download=download, download_ext=".flac", preview=preview,
     isrc_of=isrc_of, tags_of=tags_of,
     expected_hosts="zarz://tidal/<track id>",
+    verification=Verification(
+        status=zarz_session.verification_status, start=zarz_session.start_verification,
+        finish=zarz_session.finish_verification, keep_alive=zarz_session.keep_alive),
 )

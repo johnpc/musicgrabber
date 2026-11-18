@@ -206,8 +206,12 @@ far it got (for example, that the Turnstile checkbox never ticked) and what
 the browser last complained about. A container run as a user with no account
 (`--user`, or rootless Podman) gets a writable home in `/tmp` automatically,
 since Chrome will not start without one. If Cloudflare refuses the browser
-from your network every time, set `SOURCE_ZARZ_ENABLED=false` (or switch Zarz
-off under Settings, Downloads, Search) and let the other sources carry on.
+from your network every time, verify by hand under **Settings, Connections,
+Zarz**, ticking the box in your own browser (see
+[Zarz](search-and-download.md#zarz)); the session is refreshed in the
+background after that, so it is rarely needed twice. Or set
+`SOURCE_ZARZ_ENABLED=false` (or switch Zarz off under Settings, Downloads,
+Search) and let the other sources carry on.
 
 Keep the data mount writable by the configured runtime user so sessions can be
 saved beside the database under `zarz/`. A green source badge checks catalogue

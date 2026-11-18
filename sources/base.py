@@ -43,6 +43,21 @@ IDENTITIES = ("url", "video_id", "slskd")
 
 
 @dataclass(frozen=True)
+class Verification:
+    """A source whose sessions need a person now and then (a captcha its own
+    automation could not pass). status() -> {"verified", "expires_at", ...};
+    start() -> the same plus "url", a page for the person to open, unless a
+    session came at once; finish(text) -> status, from whatever that page gave
+    them to paste back, raising ValueError for text it cannot use; keep_alive()
+    refreshes a live session so they are asked as seldom as possible, and never
+    starts a verification itself."""
+    status: Callable[[], dict]
+    start: Callable[[], dict]
+    finish: Callable[[str], dict]
+    keep_alive: Callable[[], None] | None = None
+
+
+@dataclass(frozen=True)
 class Source:
     id: str
     label: str
@@ -164,6 +179,8 @@ class Source:
     albums_only: bool = False
     # () -> the Settings "does this actually download" report.
     diagnostic: Callable[..., dict] | None = None
+    # Verification by hand, offered in Settings (see Verification above).
+    verification: Verification | None = None
     # The Settings connections it cannot work without, by their Test name
     # (slskd, prowlarr, sabnzbd, qbittorrent), so Check my config can say when
     # it is switched on with them not set up, or set up with it switched off.

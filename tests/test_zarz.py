@@ -541,3 +541,90 @@ def test_the_oldest_albums_are_opened_first_whatever_order_tidal_chose(tidal):
     results = source.search_deep("Sade - Is It A Crime", 30)
     assert [path for path in tidal.calls if path.startswith("/albums/")][0] == "/albums/149575174/tracks"
     assert "zarz_149575175" in [item["video_id"] for item in results]
+
+
+# ---------------------------------------------------------------------------
+# Verification by hand (GitLab #113)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def by_hand(state, monkeypatch):
+    """A gateway that issues one challenge and swaps the right grant for a session."""
+    calls = []
+    monkeypatch.setattr(session, "_manual", {})
+    def bootstrap(install_id):
+        calls.append(("bootstrap", install_id))
+        return {"challenge_id": "test-challenge"}
+    def exchange(install_id, grant):
+        calls.append(("exchange", install_id, grant))
+        if grant != "good-grant-123":
+            raise RuntimeError("Zarz refused the request (HTTP 400)")
+        return {**state, "session_id": "fresh-session"}
+    monkeypatch.setattr(session, "_bootstrap", bootstrap)
+    monkeypatch.setattr(session, "_exchange", exchange)
+    monkeypatch.setattr(session, "_browser_grant", lambda *a: pytest.fail("no browser for a person's verification"))
+    return calls
+
+
+def test_verification_by_hand_hands_out_the_challenge_link_and_keeps_the_old_session(state, by_hand):
+    session._save({**state, "expires_at": "2000-01-01T00:00:00+00:00"})
+    started = session.start_verification()
+    assert started["url"] == f"{session.ZARZ_API_URL}/challenge?id=test-challenge"
+    assert started["verified"] is False
+    assert session._load()["session_id"] == "test-session"
+
+
+@pytest.mark.parametrize("pasted", [
+    "grant=good-grant-123",
+    "https://example.invalid/callback?grant=good-grant-123&state=abc",
+    "  good-grant-123\n",
+    "grant%3Dgood-grant-123",
+])
+def test_whatever_the_page_gave_is_exchanged_for_the_same_installation(state, by_hand, monkeypatch, pasted):
+    session._save({"install_id": "test-install"})
+    monkeypatch.setattr(session, "_retry_at", time.time() + 300)
+    session.start_verification()
+    finished = session.finish_verification(pasted)
+    assert finished["verified"] is True and finished["cooling_down"] is False
+    assert by_hand[-1] == ("exchange", "test-install", "good-grant-123")
+    assert session._load()["session_id"] == "fresh-session"
+
+
+def test_verification_by_hand_refuses_junk_and_an_unstarted_challenge(state, by_hand):
+    with pytest.raises(ValueError, match="Start a verification first"):
+        session.finish_verification("grant=good-grant-123")
+    session.start_verification()
+    with pytest.raises(ValueError, match="does not look like"):
+        session.finish_verification("<script>alert(1)</script>")
+    with pytest.raises(RuntimeError, match="refused"):
+        session.finish_verification("grant=wrong-grant-456")
+    assert not any(call[0] == "exchange" and call[2] == "<script>alert(1)</script>" for call in by_hand)
+
+
+def test_keep_alive_refreshes_a_live_session_near_expiry_and_never_verifies(state, monkeypatch):
+    refreshed = []
+    monkeypatch.setattr(session, "_post", lambda st, path, data, *a: refreshed.append(path) or {"expires_at": st["expires_at"]})
+    monkeypatch.setattr(session, "_bootstrap", lambda *a: pytest.fail("keep_alive must never start a verification"))
+    session._save(state)
+    session.keep_alive()
+    assert refreshed == []
+    session._save({**state, "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()})
+    session.keep_alive()
+    assert refreshed == ["/session/refresh"]
+    session._save({**state, "expires_at": "2000-01-01T00:00:00+00:00"})
+    session.keep_alive()
+    assert refreshed == ["/session/refresh"]
+
+
+def test_verification_routes_are_for_admins_and_sources_that_have_one():
+    from fastapi import HTTPException
+    from routes import sources as routes
+    admin = SimpleNamespace(state=SimpleNamespace(is_admin=True, user_id=None))
+    peon = SimpleNamespace(state=SimpleNamespace(is_admin=False, user_id="someone"))
+    with pytest.raises(HTTPException) as refused:
+        routes.verification_status("zarz", peon)
+    assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as missing:
+        routes.finish_verification("youtube", routes.VerificationAnswer(grant="grant=x"), admin)
+    assert missing.value.status_code == 404
+    assert source.SOURCE.verification is not None

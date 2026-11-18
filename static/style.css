@@ -2979,6 +2979,8 @@ h1 {
     gap: var(--space-1);
 }
 
+.settings-row[hidden] { display: none; }
+
 .settings-row label {
     font-size: 13px;
     color: var(--text-secondary);

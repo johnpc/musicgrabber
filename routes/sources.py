@@ -6,6 +6,7 @@ source's own download diagnostic.
 """
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from core.utils import spawn_daemon_thread
 from downloads.checks import verify_downloaded_audio
@@ -36,6 +37,48 @@ def run_source_diagnostic(source_id: str, http_request: Request):
     if registered is None or registered.diagnostic is None:
         raise HTTPException(status_code=404, detail=f"No download diagnostic for {source_id}")
     return registered.diagnostic(verify_downloaded_audio)
+
+
+def _verification_of(source_id: str):
+    registered = sources.get(source_id)
+    if registered is None or registered.verification is None:
+        raise HTTPException(status_code=404, detail=f"{source_id} has no verification to do by hand")
+    return registered.verification
+
+
+@router.get("/api/sources/{source_id}/verification")
+def verification_status(source_id: str, http_request: Request):
+    """Whether the source holds a verified session, and until when."""
+    _require_admin(http_request)
+    return _verification_of(source_id).status()
+
+
+@router.post("/api/sources/{source_id}/verification/start")
+def start_verification(source_id: str, http_request: Request):
+    """A challenge for a person to answer in their own browser: its link."""
+    _require_admin(http_request)
+    verification = _verification_of(source_id)
+    try:
+        return verification.start()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not start a verification: {exc}") from None
+
+
+class VerificationAnswer(BaseModel):
+    grant: str = Field(max_length=4096)
+
+
+@router.post("/api/sources/{source_id}/verification/finish")
+def finish_verification(source_id: str, answer: VerificationAnswer, http_request: Request):
+    """What the challenge page gave the person, exchanged for a session."""
+    _require_admin(http_request)
+    verification = _verification_of(source_id)
+    try:
+        return verification.finish(answer.grant)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"The verification was not accepted: {exc}") from None
 
 
 @router.get("/api/sources")

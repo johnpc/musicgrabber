@@ -13,6 +13,9 @@ SOURCE carries.
 """
 
 import importlib
+import time
+
+from core.constants import SOURCE_KEEPALIVE_INTERVAL
 
 from sources.base import Source
 
@@ -83,6 +86,20 @@ def single_fetchers(allowed: set[str] | list[str] | None = None) -> list:
         if source.find_single and source.fetch_single and source.enabled()
         and (allowed is None or source.id in allowed)
     ]
+
+
+def keep_sessions_alive() -> None:
+    """Forever, in its own thread: let each switched-on source that keeps a
+    verified session refresh it before it lapses. One quiet request per
+    session every few hours, and never a new verification."""
+    while True:
+        time.sleep(SOURCE_KEEPALIVE_INTERVAL)
+        for source in list(SOURCES.values()):
+            if source.verification and source.verification.keep_alive and source.enabled():
+                try:
+                    source.verification.keep_alive()
+                except Exception as exc:
+                    print(f"[sources] {source.id} could not refresh its session: {type(exc).__name__}")
 
 
 def pipeline_of(source_id: str | None) -> str | None:

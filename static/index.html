@@ -1680,6 +1680,24 @@
                     <div id="monochromeTestSteps" class="diag-steps" hidden></div>
                 </div>
             </div>
+
+            <!-- Zarz: verification by hand, for a server Cloudflare will not wave through -->
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Zarz</h3>
+                <div class="settings-form">
+                    <div id="zarzVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="zarzVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">Zarz asks for Cloudflare's "Verify you are human" now and then, and MusicGrabber normally ticks it itself. If that keeps failing on your server, tick it yourself: the verification page opens in a new tab, and closes itself once done. Opened on another device instead? Paste what its <strong>Copy link</strong> button gives you below. A verified session is refreshed in the background, so this is rarely needed twice.</span>
+                    <div id="zarzVerifyPaste" class="settings-row" hidden>
+                        <label for="zarzVerifyGrant">From the verification page</label>
+                        <div class="setting-input-group">
+                            <input type="text" id="zarzVerifyGrant" placeholder="grant=..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn test-btn" id="zarzVerifyFinishBtn">Use It</button>
+                        </div>
+                        <span class="settings-hint">The link is <a id="zarzVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
+                    </div>
+                </div>
+            </div>
             </div>
 
             <div class="mode-panel mode-hidden" data-mode="notifications">
