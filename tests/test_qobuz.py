@@ -163,6 +163,17 @@ def test_qobuz_failing_part_way_keeps_what_came_and_says_so(qobuz_site):
     assert "after 50 tracks" in warning
 
 
+def test_partial_tracks_stay_partial_even_without_a_playlist_name(qobuz_site):
+    qobuz_site["pages"] = {"00": _rows(50), "50": _Resp(status=500)}
+
+    result = qobuz._read_playlist("https://open.qobuz.com/playlist/3477630", None)
+
+    assert result.partial is True
+    assert len(result.tracks) == 50
+    assert "after 50 tracks" in result.warning
+    assert "Qobuz playlist 3477630" in result.warning
+
+
 # ---------------------------------------------------------------------------
 # Names
 # ---------------------------------------------------------------------------
@@ -170,28 +181,31 @@ def test_qobuz_failing_part_way_keeps_what_came_and_says_so(qobuz_site):
 def test_a_featured_playlist_is_named_by_its_store_page_without_a_browser(qobuz_site):
     qobuz_site["pages"] = {"00": _rows(3)}
     qobuz_site["store"] = {"/gb-en/playlists/2519871": FEATURED_PAGE}
-    tracks, name, warning, ids = qobuz._read_playlist("https://open.qobuz.com/playlist/2519871", None)
+    tracks, name, warning, ids, partial = qobuz._read_playlist("https://open.qobuz.com/playlist/2519871", None)
     assert name == "Indie Newcomers" and warning is None
     assert qobuz_site["browser_asked"] == []
     assert len(tracks) == 3 and ids == [None, None, None]
+    assert partial is False
 
 
 def test_a_listeners_playlist_is_named_by_its_share_page(qobuz_site):
     qobuz_site["pages"] = {"00": _rows(3)}
     qobuz_site["browser"] = "Senna1a - Top 50 Reference"
-    _, name, warning, _ = qobuz._read_playlist("https://open.qobuz.com/playlist/3477630", None)
+    _, name, warning, _, partial = qobuz._read_playlist("https://open.qobuz.com/playlist/3477630", None)
     assert name == "Senna1a - Top 50 Reference" and warning is None
     assert qobuz_site["browser_asked"] == ["3477630"]
+    assert partial is False
 
 
 @pytest.mark.parametrize("browser", [None, RuntimeError("no Chromium")])
 def test_without_a_name_the_tracks_still_come_in_under_the_id(qobuz_site, browser):
     qobuz_site["pages"] = {"00": _rows(3)}
     qobuz_site["browser"] = browser
-    tracks, name, warning, _ = qobuz._read_playlist("https://open.qobuz.com/playlist/3477630", None)
+    tracks, name, warning, _, partial = qobuz._read_playlist("https://open.qobuz.com/playlist/3477630", None)
     assert name == "Qobuz playlist 3477630"
     assert "Qobuz playlist 3477630" in warning
     assert len(tracks) == 3
+    assert partial is False
 
 
 def test_a_dead_link_fails_before_the_browser_is_started(qobuz_site):

@@ -46,10 +46,11 @@ def test_every_playlist_importer_comes_out_decoded(monkeypatch):
                 "Indie &amp; Party Hits", None, [None, None])
 
     monkeypatch.setitem(platforms.PLATFORMS, "scrapey", Platform("scrapey", read_playlist=reader))
-    tracks, name, warning, video_ids = wp.fetch_playlist_tracks("https://example.test/pl", "scrapey")
+    tracks, name, warning, video_ids, partial = wp.fetch_playlist_tracks("https://example.test/pl", "scrapey")
     assert tracks == [("Mumford & Sons", "Rushmere"), ("Spoon", "Guess I'm Fallin In Love")]
     assert name == "Indie & Party Hits"
     assert video_ids == [None, None]
+    assert partial is False
 
 
 def test_album_names_come_out_decoded(monkeypatch):

@@ -150,7 +150,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     if not tracks:
         raise HTTPException(status_code=422, detail="No tracks found in YouTube playlist")
 
-    return tracks, playlist_name, None, original_video_ids
+    return PlaylistRead(tracks, playlist_name, None, original_video_ids)
 
 
 def _name_album(playlist_id: str) -> dict:

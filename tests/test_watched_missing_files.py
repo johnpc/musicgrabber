@@ -76,11 +76,13 @@ def _seed(db_conn, sync_mode="append", make_m3u=0):
         conn.commit()
 
 
-def _refresh(monkeypatch, found, upstream=None):
+def _refresh(monkeypatch, found, upstream=None, warning=None):
     from ingest import watched_playlists as wp
 
     upstream = list(UPSTREAM if upstream is None else upstream)
-    monkeypatch.setattr(wp, "fetch_playlist_tracks", lambda *a, **kw: (upstream, "Britpop Chart", None))
+    monkeypatch.setattr(wp, "fetch_playlist_tracks", lambda *a, **kw: (
+        upstream, "Britpop Chart", warning, [None] * len(upstream), bool(warning),
+    ))
     monkeypatch.setattr(wp, "start_bulk_import_for_tracks", lambda *a, **kw: "import01")
     monkeypatch.setattr(wp, "_locate_local_track_file", lambda *a, **kw: (found, None))
     monkeypatch.setattr(wp, "_resolve_unresolved_watched_track",
@@ -130,6 +132,34 @@ def test_a_refresh_that_finds_them_again_takes_the_warning_away(fresh_db, monkey
 
     _refresh(monkeypatch, found=True)
 
+    assert _flagged(fresh_db) == []
+    assert _card()["unresolved_tracks"] == 0
+
+
+def test_a_partial_mirror_read_keeps_omitted_missing_file_warnings(fresh_db, monkeypatch):
+    _seed(fresh_db, sync_mode="mirror")
+    _refresh(monkeypatch, found=False)
+    assert _flagged(fresh_db) == ["Common People", "Song 2"]
+
+    result = _refresh(monkeypatch, found=True, upstream=UPSTREAM[:1], warning="Partial playlist.")
+
+    assert result["removed_tracks"] == 0
+    assert result["unresolved_tracks"] == 1
+    assert _flagged(fresh_db) == ["Common People"]
+    assert _card()["unresolved_tracks"] == 1
+
+
+def test_partial_mirror_read_does_not_count_departed_append_history(fresh_db, monkeypatch):
+    _seed(fresh_db, sync_mode="append")
+    _refresh(monkeypatch, found=False, upstream=UPSTREAM[:1])
+    assert _flagged(fresh_db) == ["Common People", "Song 2"]
+    with fresh_db() as conn:
+        conn.execute("UPDATE watched_playlists SET sync_mode = 'mirror' WHERE id = 'pl1'")
+        conn.commit()
+
+    result = _refresh(monkeypatch, found=True, upstream=UPSTREAM[:1], warning="Partial playlist.")
+
+    assert result["unresolved_tracks"] == 0
     assert _flagged(fresh_db) == []
     assert _card()["unresolved_tracks"] == 0
 

@@ -207,6 +207,7 @@ def fetch_spotify_playlist_via_browser(
     # handing back a partial list.
     detected_total = data.get("expected_total")
     if detected_total and len(tracks) < detected_total:
+        result["partial"] = True
         result["warning"] = (
             f"Spotify reports {detected_total} tracks but only {len(tracks)} were extracted. "
             "Very large playlists may need a higher spotify_browser_timeout_seconds."
@@ -436,6 +437,7 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                 print(f"Headless browser returned {browser_result['count']} tracks (embed had {len(tracks)})")
                 if expected_total and browser_result["count"] < expected_total:
                     browser_result = dict(browser_result)
+                    browser_result["partial"] = True
                     browser_result["warning"] = (
                         f"Spotify reports {expected_total} items, browser extracted {browser_result['count']}. "
                         "Some tracks may still be missing."
@@ -456,6 +458,7 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                 "tracks": tracks,
                 "playlist_name": playlist_name,
                 "count": len(tracks),
+                "partial": True,
                 "warning": (
                     f"Only the first {len(tracks)} tracks were fetched{expected_note}. "
                     f"Headless browser failed: {browser_error}. "

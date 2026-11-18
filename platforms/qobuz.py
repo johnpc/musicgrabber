@@ -193,13 +193,14 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     print(f"[Qobuz] Fetching playlist {playlist_id} from the {store} store")
     # Tracks first: a dead link should fail before the browser is started.
     tracks, warning = fetch_playlist_tracks(playlist_id, store)
+    partial = bool(warning)
     name = playlist_name(playlist_id, store)
     if not name:
         name = f"Qobuz playlist {playlist_id}"
         missing_name = f"Qobuz would not say what this playlist is called, so it is filed as '{name}'."
         warning = f"{warning} {missing_name}" if warning else missing_name
     print(f"[Qobuz] Found {len(tracks)} tracks in '{name}'")
-    return tracks, name, warning, [None] * len(tracks)
+    return PlaylistRead(tracks, name, warning, [None] * len(tracks), partial=partial)
 
 
 def _parse_album(url: str) -> dict | None:

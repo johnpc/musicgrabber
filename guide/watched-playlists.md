@@ -61,6 +61,15 @@ upstream drops out of the M3U on the next rebuild, and comes back if it reappear
 The audio file itself is never deleted, only its M3U entry. Audio left behind this
 way can be swept into Singles; see [Playlist housekeeping](#playlist-housekeeping).
 
+If an importer reports a partial tracklist, MusicGrabber keeps existing tracks in
+both modes and still queues additions it can see. Tracks missing from that list
+are only marked as removed after a complete refresh. For example,
+when Tidal's API is unavailable, its embed fallback exposes at most 50 tracks;
+track 51 onwards stays in a mirror M3U until a complete refresh can confirm what
+has actually left. Refreshing a single playlist shows the warning, and scheduled
+checks log it. An informational warning, such as Qobuz being unable to read a
+playlist's name, does not prevent confirmed departures from being recorded.
+
 ## How checking works
 
 1. Add a playlist URL in the "Watched" tab

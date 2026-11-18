@@ -698,6 +698,8 @@
                     showToast('Refresh already in progress');
                 } else if (data.error) {
                     showToast(`Error: ${data.error}`, true);
+                } else if (data.warning) {
+                    showToast(data.warning, true);
                 } else {
                     const newCount = data.new_tracks || 0;
                     const missingCount = data.missing_tracks || 0;

@@ -505,12 +505,13 @@ def test_monochrome_playlist_fetch_uses_tidal_embed_not_hifi_api(monkeypatch):
 
     monkeypatch.setattr(tidal, "fetch_tidal_playlist", fake_fetch_tidal_playlist)
 
-    tracks, name, warning, original_ids = watched_playlists.fetch_playlist_tracks(
+    tracks, name, warning, original_ids, partial = watched_playlists.fetch_playlist_tracks(
         "https://monochrome.tf/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c", "monochrome",
     )
 
     assert tracks == [("Kylie Cantrall", "Carrie Bradshaw")]
     assert name == "Chill Pop"
+    assert partial is False
 
 
 @pytest.mark.parametrize("version", ["Acapella", "A Cappella", "Vocals Only"])

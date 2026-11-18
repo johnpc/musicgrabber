@@ -144,7 +144,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     if not found:
         raise HTTPException(status_code=400, detail="Invalid ListenBrainz playlist URL: no UUID found")
     tracks, name = _fetch_listenbrainz_playlist(found.group(1))
-    return tracks, name, None, [None] * len(tracks)
+    return PlaylistRead(tracks, name, None, [None] * len(tracks))
 
 
 def _match_user(url: str) -> str | None:

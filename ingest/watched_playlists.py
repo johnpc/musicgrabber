@@ -28,6 +28,7 @@ from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
 from library.library_mount import library_problem
 import platforms
+from platforms.base import PlaylistRead
 from downloads.m3u import rebuild_watched_playlist_m3u
 from core.settings import (
     get_playlists_dir, get_setting_bool, get_download_dir,
@@ -595,16 +596,19 @@ def fetch_listenbrainz_createdfor(username: str) -> list[dict]:
     return platforms.require("listenbrainz_user").expand(username)
 
 
-def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -> tuple[list[tuple[str, str]], str, str | None, list[str | None]]:
+def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -> PlaylistRead:
     """Fetch tracks from a playlist URL
 
-    Returns tracks, playlist name, warning, and aligned original YouTube IDs.
+    Returns tracks, playlist name, warning, aligned original YouTube IDs,
+    and whether the tracklist is partial.
     An importer that would not load is a 503 for its playlists alone.
     """
     reader = platforms.require(platform).read_playlist
     if reader is None:
         raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform}")
-    tracks, name, warning, video_ids = reader(url, user_id)
+    result = reader(url, user_id)
+    tracks, name, warning, video_ids = result[:4]
+    partial = result[4] if len(result) > 4 else False
     # Some importers read names straight out of HTML and forget to decode it.
     # Tidal's embed fallback handed over "Guess I&#39;m Fallin In Love", which
     # then failed its own match check against the very file it asked for.
@@ -612,7 +616,10 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -
     def decode(text):
         return html.unescape(text) if text else text
 
-    return [(decode(artist), decode(title)) for artist, title in tracks], decode(name), warning, video_ids
+    return PlaylistRead(
+        [(decode(artist), decode(title)) for artist, title in tracks],
+        decode(name), warning, video_ids, partial=partial,
+    )
 
 
 def refresh_watched_playlist(playlist_id: str) -> dict:
@@ -724,6 +731,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         try:
             # Fetch current tracks
             set_refresh_stage("fetching")
+            fetch_warning = None
+            partial = False
             # ListenBrainz "Created for You" playlists rotate every Monday; check the date stamp in
             # the playlist name ("week of YYYY-MM-DD") and proactively re-resolve if it's ≥6 days old.
             # Also re-resolves reactively on 404 in case the name date wasn't parseable.
@@ -802,6 +811,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                     try:
                         fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
                         tracks = fetched[0]
+                        fetch_warning = fetched[2]
+                        partial = fetched[4] if len(fetched) > 4 else False
                         original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
                     except HTTPException as e:
                         if e.status_code != 404:
@@ -811,7 +822,18 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             else:
                 fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
                 tracks = fetched[0]
+                fetch_warning = fetched[2]
+                partial = fetched[4] if len(fetched) > 4 else False
                 original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
+
+            if partial:
+                fetch_warning = (
+                    f"{fetch_warning or 'Only part of the playlist could be read.'} "
+                    "Existing tracks have been kept; "
+                    "upstream removals will be checked on a complete refresh."
+                )
+            if fetch_warning:
+                print(f"Watched playlist '{playlist['name']}': {fetch_warning}")
 
             # Build a set of hashes for what the upstream playlist currently contains
             current_hashes = {hash_track(artist, title) for artist, title in tracks}
@@ -961,7 +983,9 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             # it still differs. Mirror drops them from the M3U, append keeps them
             # (see rebuild_watched_playlist_m3u), and neither ever deletes audio.
             for track_hash, row in tracked.items():
-                if track_hash not in current_hashes and not row["removed_at"]:
+                # A partial fetch is truncated. Absence from that list is
+                # not evidence that a track has left the upstream playlist.
+                if not partial and track_hash not in current_hashes and not row["removed_at"]:
                     conn.execute(
                         "UPDATE watched_playlist_tracks SET removed_at = datetime('now') WHERE playlist_id = ? AND track_hash = ?",
                         (playlist_id, track_hash)
@@ -1012,14 +1036,31 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 
             # Update playlist metadata
             set_refresh_stage("finalizing")
+            if partial and sync_mode == "mirror":
+                # Omitted tracks were not checked on this pass. Keep their
+                # missing-file warnings until a fetch actually sees them.
+                files_gone.update(
+                    row["track_hash"] for row in conn.execute(
+                        """SELECT track_hash FROM watched_playlist_tracks
+                           WHERE playlist_id = ? AND file_missing_at IS NOT NULL
+                             AND removed_at IS NULL AND downloaded_at IS NOT NULL""",
+                        (playlist_id,),
+                    ).fetchall()
+                    if row["track_hash"] not in current_hashes
+                )
             _record_missing_files(conn, playlist_id, files_gone)
             unresolved_count = len(files_gone)
+            known_track_count = conn.execute(
+                """SELECT COUNT(*) FROM watched_playlist_tracks
+                   WHERE playlist_id = ? AND removed_at IS NULL""",
+                (playlist_id,),
+            ).fetchone()[0] if partial else len(tracks)
             conn.execute("""
                 UPDATE watched_playlists
                 SET last_checked = datetime('now'), last_track_count = ?,
                     unresolved_tracks = ?
                 WHERE id = ?
-            """, (len(tracks), unresolved_count, playlist_id))
+            """, (known_track_count, unresolved_count, playlist_id))
 
             conn.commit()
 
@@ -1062,6 +1103,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 "import_id": import_id,
                 "refresh_state": "idle",
                 "refresh_stage": "done",
+                **({"warning": fetch_warning} if fetch_warning else {}),
                 "jobs": []
             }
 

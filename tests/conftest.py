@@ -25,6 +25,22 @@ MG_PASSWORD = os.environ.get("MG_PASSWORD", "")
 ALLOW_HISTORY_DELETION = os.environ.get("MG_ALLOW_HISTORY_DELETION") == "1"
 
 
+def pytest_collection_modifyitems(items):
+    """Give the live Monochrome checks as much time apart as the suite allows."""
+
+    def live_check_order(item):
+        if (
+            item.path.name == "test_monochrome_tracks.py"
+            and item.name == "test_monochrome_downloads_a_complete_real_flac"
+        ):
+            return 0
+        if item.path.name == "test_source_canary.py":
+            return 2
+        return 1
+
+    items.sort(key=live_check_order)
+
+
 class QueueHistorySafeSession(requests.Session):
     """Block whole-history deletion unless a disposable target was explicit."""
 

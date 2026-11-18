@@ -141,7 +141,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts) |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts). An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting
@@ -180,7 +180,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/api/watched-playlists/{id}` | Get watched playlist details |
 | `PUT` | `/api/watched-playlists/{id}` | Update watched playlist settings. `custom_name` (up to 200 characters) gives it a name of its own, which its M3U takes too, while its folder keeps the source's; `""` goes back to the source's name. A rename that would land its M3U on a different existing file is refused with 409 |
 | `DELETE` | `/api/watched-playlists/{id}` | Remove a watched playlist and atomically cancel its active refresh/import; up to two active files may finish, untouched jobs are cancelled, and Queue history remains |
-| `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks |
+| `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks. A fetch `warning` is returned when present. If the importer reports a partial tracklist, additions are queued, but existing tracks are kept until a complete refresh confirms departures. `total_tracks` counts fetched tracks; stored `last_track_count` includes retained active tracks during a partial refresh. Informational warnings do not block removals |
 | `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download, plus downloaded tracks whose file the last refresh could not find (those carry `file_missing_at`) |
 | `GET` | `/api/watched-playlists/{id}/tracks` | List all tracks with per-track status |
 | `DELETE` | `/api/watched-playlists/{id}/tracks/{track_hash}/file` | Move a watched track's file to trash and mark it missing, independently of disposable Queue history |

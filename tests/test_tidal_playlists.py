@@ -56,6 +56,7 @@ def test_playlist_pages_past_the_old_fifty_track_ceiling(monkeypatch):
     assert result["tracks"][50] == "Artist 50 - Title 50"   # the ones the embed hid
     assert result["tracks"][-1] == "Artist 203 - Title 203"
     assert result["playlist_name"] == "Modern Rock Classics"
+    assert not result.get("warning")
 
 
 def test_playlist_asks_for_the_largest_page_tidal_allows(monkeypatch):
@@ -84,7 +85,10 @@ def test_playlist_stops_rather_than_looping_on_a_dishonest_total(monkeypatch):
     tracks = [_track("A", "T") for _ in range(10)]
     monkeypatch.setattr(tidal, "_api_get", _fake_api(9999, tracks))
 
-    assert tidal.fetch_tidal_playlist("uuid")["count"] == 10
+    result = tidal.fetch_tidal_playlist("uuid")
+    assert result["count"] == 10
+    assert result["partial"] is True
+    assert "9999 tracks" in result["warning"]
 
 
 # ---------------------------------------------------------------------------
@@ -155,6 +159,29 @@ def test_embed_scrape_catches_us_when_the_api_falls_over(monkeypatch):
     result = tidal.fetch_tidal_playlist("uuid")
     assert result["tracks"] == ["Snow Patrol - In My Arms"]
     assert result["playlist_name"] == "Modern Rock Classics"
+    assert "first 50 tracks" in result["warning"]
+
+
+def test_embed_warning_reaches_the_watched_playlist_reader(monkeypatch):
+    """The fallback warning must survive the registry and the scraper adapter."""
+    tidal = _import_or_skip("platforms.tidal")
+    wp = _import_or_skip("ingest.watched_playlists")
+
+    def _dead(uuid):
+        raise tidal._ApiUnavailable("simulated outage")
+
+    monkeypatch.setattr(tidal, "_fetch_playlist_via_api", _dead)
+    monkeypatch.setattr(tidal, "_fetch_html", lambda url: _EMBED_HTML)
+
+    tracks, name, warning, video_ids, partial = wp.fetch_playlist_tracks(
+        "https://tidal.com/playlist/425691bb-476f-44a8-bcbd-a932f4f65082", "tidal",
+    )
+
+    assert tracks == [("Snow Patrol", "In My Arms")]
+    assert name == "Modern Rock Classics"
+    assert "first 50 tracks" in warning
+    assert video_ids == [None]
+    assert partial is True
 
 
 def test_empty_playlist_still_raises_rather_than_pretending(monkeypatch):

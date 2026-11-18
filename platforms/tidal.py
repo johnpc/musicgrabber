@@ -93,11 +93,13 @@ def _extract_album_artist(html: str) -> str | None:
 def fetch_tidal_playlist(uuid: str) -> dict:
     """Fetch tracks from a Tidal playlist: API first, embed scrape as backup.
 
-    Returns dict with: tracks (list of "Artist - Title"), playlist_name, count.
+    Returns tracks (list of "Artist - Title"), playlist_name, count, and a
+    warning when the returned tracklist may be incomplete.
     """
+    warning = None
     try:
         print(f"[Tidal] Fetching playlist {uuid} from the API")
-        tracks, playlist_name = _fetch_playlist_via_api(uuid)
+        tracks, playlist_name, warning = _fetch_playlist_via_api(uuid)
     except _ApiUnavailable as exc:
         print(
             f"[Tidal] API unavailable ({exc}); falling back to the embed scrape, "
@@ -106,6 +108,10 @@ def fetch_tidal_playlist(uuid: str) -> dict:
         html = _fetch_html(_EMBED_URL.format(uuid=uuid))
         playlist_name = _extract_playlist_name(html)
         tracks = _extract_tracks(html)
+        warning = (
+            "Tidal's API is unavailable. Its embed page only shows the first 50 tracks, "
+            "so this playlist may be incomplete. Try again later for the full list."
+        )
 
     if not tracks:
         raise HTTPException(
@@ -117,10 +123,14 @@ def fetch_tidal_playlist(uuid: str) -> dict:
         )
 
     print(f"[Tidal] Found {len(tracks)} tracks from '{playlist_name}'")
-    return {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks)}
+    result = {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks)}
+    if warning:
+        result["warning"] = warning
+        result["partial"] = True
+    return result
 
 
-def _fetch_playlist_via_api(uuid: str) -> tuple[list[str], str]:
+def _fetch_playlist_via_api(uuid: str) -> tuple[list[str], str, str | None]:
     """Read a whole playlist from api.tidal.com, 100 tracks at a time."""
     meta = _api_get(f"/playlists/{uuid}", {"countryCode": TIDAL_API_COUNTRY}, uuid)
     playlist_name = (meta.get("title") or "").strip() or "Tidal Playlist"
@@ -158,13 +168,15 @@ def _fetch_playlist_via_api(uuid: str) -> tuple[list[str], str]:
 
     # Silent truncation is the very bug we are fixing, so if the sums stop
     # adding up again we would rather hear about it in the logs.
+    warning = None
     if expected and len(tracks) < expected:
-        print(
-            f"[Tidal] Playlist reports {expected} tracks but we collected {len(tracks)}; "
-            f"some may be unavailable or missing artist/title"
+        warning = (
+            f"Tidal reports {expected} tracks but only {len(tracks)} could be read; "
+            "some may be unavailable or missing artist/title."
         )
+        print(f"[Tidal] {warning}")
 
-    return tracks, playlist_name
+    return tracks, playlist_name, warning
 
 
 def _track_title(item: dict) -> str:
