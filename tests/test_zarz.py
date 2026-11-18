@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -57,6 +58,59 @@ def test_browser_has_writable_scratch_directory_and_imports_installed_code(monke
     monkeypatch.setattr(session.subprocess, "Popen", Process)
     assert session._browser_grant("challenge-id") == "private-grant"
     assert directories and not directories[0].exists()
+
+
+def test_browser_borrows_scratch_home_when_its_own_is_not_writable(monkeypatch):
+    """GitLab #113: rootless Podman gives a user with no account the read-only code directory."""
+    homes = []
+    class Process:
+        returncode = 0
+        def __init__(self, command, **kwargs):
+            homes.append((kwargs["env"]["HOME"], kwargs["cwd"]))
+        def communicate(self, timeout):
+            return '{"grant":"private-grant"}\n', ""
+    monkeypatch.setattr(session.subprocess, "Popen", Process)
+    monkeypatch.setenv("HOME", "/nonexistent/musicgrabber-home")
+    assert session._browser_grant("challenge-id") == "private-grant"
+    assert homes[0][0] == homes[0][1]
+    monkeypatch.setenv("HOME", tempfile.gettempdir())
+    session._browser_grant("challenge-id")
+    assert homes[1][0] == tempfile.gettempdir()
+
+
+def test_failed_verification_logs_why_without_the_live_link(monkeypatch, capsys):
+    class Process:
+        returncode = 1
+        def __init__(self, command, **kwargs):
+            pass
+        def communicate(self, timeout):
+            return ('{"error":"Zarz browser verification failed","reason":"the Turnstile checkbox never ticked"}\n',
+                    "loading https://api.zarz.moe/v1/challenge?id=secret-challenge\nTrace/breakpoint trap\n")
+    monkeypatch.setattr(session.subprocess, "Popen", Process)
+    with pytest.raises(RuntimeError, match="verification failed"):
+        session._browser_grant("challenge-id")
+    logged = capsys.readouterr().out
+    assert "never ticked" in logged and "Trace/breakpoint trap" in logged
+    assert "secret-challenge" not in logged and "<link>" in logged
+
+
+def test_timed_out_verification_logs_what_the_browser_said(monkeypatch, capsys):
+    class Process:
+        returncode = None
+        pid = 0
+        calls = 0
+        def __init__(self, command, **kwargs):
+            pass
+        def communicate(self, timeout=None):
+            Process.calls += 1
+            if Process.calls == 1:
+                raise session.subprocess.TimeoutExpired("zarz_auth", timeout)
+            return "", "mkdir: cannot create directory '/opt/musicgrabber/.local': Permission denied\n"
+    monkeypatch.setattr(session.subprocess, "Popen", Process)
+    monkeypatch.setattr(session.os, "killpg", lambda *a: None)
+    with pytest.raises(RuntimeError, match="timed out"):
+        session._browser_grant("challenge-id")
+    assert "Permission denied" in capsys.readouterr().out
 
 
 def test_refresh_failure_preserves_live_session_and_backs_off(state, monkeypatch):

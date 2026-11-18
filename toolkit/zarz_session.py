@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
@@ -127,31 +128,52 @@ def _post(state, path, data, extra_headers=None):
     return _response(response)
 
 
+def _browser_said(stderr):
+    """The last few things the browser process complained about, for the log.
+
+    Links are taken out first: one of them is the live verification page.
+    """
+    lines = [re.sub(r"\w+://\S+", "<link>", line).strip() for line in (stderr or "").splitlines()]
+    return " | ".join([line for line in lines if line][-4:])[:600]
+
+
 def _browser_grant(challenge_id):
     # SeleniumBase creates downloaded_files/ and lock files in its working
     # directory. Application code is read-only to the runtime user.
     with tempfile.TemporaryDirectory(prefix="musicgrabber-zarz-auth-") as workdir:
         root = str(Path(__file__).resolve().parent.parent)
         pythonpath = os.pathsep.join(filter(None, (root, os.environ.get("PYTHONPATH", ""))))
+        env = {**os.environ, "ZARZ_CHALLENGE_ID": challenge_id, "PYTHONPATH": pythonpath}
+        # Chrome dies on launch, silently, if it cannot write to its home
+        # (GitLab #113: rootless Podman hands a user without an account the
+        # read-only code directory). Lend it the scratch directory instead.
+        if not os.access(env.get("HOME") or "/", os.W_OK):
+            env["HOME"] = workdir
         process = subprocess.Popen(
             [sys.executable, "-m", "toolkit.zarz_auth"],
-            env={**os.environ, "ZARZ_CHALLENGE_ID": challenge_id, "PYTHONPATH": pythonpath},
-            cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            start_new_session=True,
+            env=env, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, start_new_session=True,
         )
         try:
-            stdout, _stderr = process.communicate(timeout=TIMEOUT_ZARZ_AUTH)
+            stdout, stderr = process.communicate(timeout=TIMEOUT_ZARZ_AUTH)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+            _stdout, stderr = process.communicate()
+            print(f"Zarz: the verification browser never finished; it last said: {_browser_said(stderr) or 'nothing'}")
             raise RuntimeError("Zarz browser verification timed out") from None
+    reason = ""
     for line in reversed(stdout.splitlines()):
         try:
             result = json.loads(line)
         except ValueError:
             continue
-        if process.returncode == 0 and isinstance(result, dict) and result.get("grant"):
+        if not isinstance(result, dict):
+            continue
+        if process.returncode == 0 and result.get("grant"):
             return result["grant"]
+        reason = reason or str(result.get("reason") or "")
+    print(f"Zarz: browser verification failed: {reason or 'no reason given'}; "
+          f"the browser last said: {_browser_said(stderr) or 'nothing'}")
     raise RuntimeError("Zarz browser verification failed; other sources can still be used")
 
 

@@ -200,6 +200,15 @@ automatically. If that fails, wait at least five minutes before retrying;
 rate-limit responses can ask for a longer wait. The usual cross-source fallback
 can use another enabled source meanwhile.
 
+Verification runs a real Chrome on a virtual display inside the container. If
+it fails, the log line beginning `Zarz: browser verification failed` says how
+far it got (for example, that the Turnstile checkbox never ticked) and what
+the browser last complained about. A container run as a user with no account
+(`--user`, or rootless Podman) gets a writable home in `/tmp` automatically,
+since Chrome will not start without one. If Cloudflare refuses the browser
+from your network every time, set `SOURCE_ZARZ_ENABLED=false` (or switch Zarz
+off under Settings, Downloads, Search) and let the other sources carry on.
+
 Keep the data mount writable by the configured runtime user so sessions can be
 saved beside the database under `zarz/`. A green source badge checks catalogue
 access and the gateway's reported Tidal status, rather than a complete download.
