@@ -55,7 +55,7 @@ def main():
         sb.cdp.add_handler(mycdp.network.LoadingFinished, on_finished)
         sb.cdp.get(url)
         deadline = time.monotonic() + 45
-        clicked = False
+        clicks = []
         while time.monotonic() < deadline:
             sb.cdp.loop.run_until_complete(asyncio.sleep(1))
             grant = captured.get("grant") or sb.cdp.evaluate("window.zarzGrant || ''")
@@ -64,20 +64,37 @@ def main():
                 return
             status = sb.cdp.evaluate("document.querySelector('#status')?.textContent || ''")
             if "expired" in status.lower() or "temporarily blocked" in status.lower():
-                break
-            if not clicked:
+                raise Unverified(f"the challenge page said: {' '.join(status.split())[:160]}")
+            # A real mouse click on the virtual display first; if the box has
+            # not ticked a while later, a click through the browser itself.
+            # Some containers swallow the first kind (GitLab #113).
+            if not clicks:
                 sb.sleep(3)
                 sb.cdp.gui_click_captcha()
-                clicked = True
+                clicks.append(time.monotonic())
+            elif len(clicks) == 1 and time.monotonic() - clicks[0] > 12:
+                sb.cdp.solve_captcha()
+                clicks.append(time.monotonic())
             sb.sleep(1)
-    raise RuntimeError("Zarz verification did not complete")
+        ticked = sb.cdp.evaluate(
+            "document.querySelector('[name=\"cf-turnstile-response\"]')?.value ? 'yes' : ''")
+    if ticked:
+        raise Unverified("Turnstile was satisfied, but Zarz issued no grant")
+    raise Unverified("the Turnstile checkbox never ticked, after a mouse click and a browser click")
+
+
+class Unverified(Exception):
+    """A verification that ran to the end and lost; the message is safe to log."""
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        # Browser exceptions can contain the live verification URL.
+        # Browser exceptions can contain the live verification URL, so only
+        # our own Unverified messages are repeated.
         print(json.dumps({"error": "Zarz browser verification failed",
-                          "error_type": type(error).__name__}))
+                          "error_type": type(error).__name__,
+                          "reason": str(error) if isinstance(error, Unverified)
+                          else f"the browser stopped with {type(error).__name__}"}))
         raise SystemExit(1)

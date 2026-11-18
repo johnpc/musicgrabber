@@ -386,6 +386,7 @@ def _fetch_via_html(html: str, playlist_name: str) -> dict:
     # No token advice here: public playlists need none, and suggesting one sent
     # people off hunting for something that could not help.
     if len(tracks) >= _HTML_SCRAPE_CAP - 5:
+        result["partial"] = True
         result["warning"] = (
             f"Apple only server-rendered {len(tracks)} tracks and the API path failed, "
             f"so this list is probably truncated. Try again later; if it keeps "

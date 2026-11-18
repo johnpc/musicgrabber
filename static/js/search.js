@@ -250,6 +250,14 @@
         // the player's queue; a search typed here ends it.
         let searchCameFromPlayer = false;
 
+        // A link to one track that a source answers by itself (Zarz, for Tidal),
+        // so it is searched here rather than sent to Bulk Import. Mirrors
+        // _TIDAL_TRACK_LINK in sources/zarz.py: the server decides what the link
+        // is, this only keeps it on the right tab.
+        function isSearchableTrackLink(text) {
+            return /^https?:\/\/(?:www\.|listen\.)?tidal\.com\/(?:browse\/)?track\/\d+/i.test(String(text || '').trim());
+        }
+
         async function search() {
             if (searchBtn.disabled) return;
             const query = searchInput.value.trim();
@@ -259,7 +267,7 @@
             // Links (playlists, albums, long videos worth splitting) belong in
             // Bulk Import, which already knows what to do with every URL shape
             // we support - send it there instead of searching Tracks for a URL.
-            if (/^https?:\/\//i.test(query)) {
+            if (/^https?:\/\//i.test(query) && !isSearchableTrackLink(query)) {
                 searchInput.value = '';
                 hideSearchHistory();
                 document.querySelector('.tab[data-tab="bulk"]')?.click();

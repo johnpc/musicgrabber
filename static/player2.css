@@ -12,11 +12,15 @@
 .np-edition { border-left: 1px solid var(--border); padding-left: var(--space-3); }
 .np-toolbar-btn, .np-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; transition: color .15s, background .15s; }
 .np-toolbar-btn { min-height: 36px; padding: var(--space-2) var(--space-3); font-size: 12px; }
+.np-quality { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: 12px; }
 .np-icon-btn { position: relative; width: 40px; height: 40px; flex-shrink: 0; font-size: 16px; }
 .np-toolbar-btn:hover, .np-icon-btn:hover { color: var(--text-primary); background: var(--bg-tertiary); }
 .np-toolbar-btn[aria-pressed="true"], .np-toolbar-btn[aria-expanded="true"], .np-icon-btn[aria-pressed="true"] { color: var(--accent); }
 .np-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: var(--space-5); gap: var(--space-4); }
-.np-display { position: relative; flex: 1 0 220px; min-height: 220px; overflow: hidden; isolation: isolate; border: 1px solid var(--border); border-radius: var(--radius-lg); background: radial-gradient(ellipse at 35% 80%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%), var(--bg-secondary); }
+/* 250px is the least that holds the pinned status strip (about 42px) above the now-playing
+   block (pinned 54px from the bottom) with a gap between them. At 220px, an iPad in landscape
+   squeezed the display to its floor and "PAUSED GAPLESS READY" sat on the album name. */
+.np-display { position: relative; flex: 1 0 250px; min-height: 250px; overflow: hidden; isolation: isolate; border: 1px solid var(--border); border-radius: var(--radius-lg); background: radial-gradient(ellipse at 35% 80%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%), var(--bg-secondary); }
 .np-display canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .8; }
 .np-display::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, var(--bg-secondary), transparent 24%, transparent 40%, color-mix(in srgb, var(--bg-primary) 94%, transparent)); }
 .np-display-top, .np-display-foot { position: absolute; z-index: 3; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); }

@@ -698,6 +698,8 @@
                     showToast('Refresh already in progress');
                 } else if (data.error) {
                     showToast(`Error: ${data.error}`, true);
+                } else if (data.warning) {
+                    showToast(data.warning, true);
                 } else {
                     const newCount = data.new_tracks || 0;
                     const missingCount = data.missing_tracks || 0;
@@ -1906,8 +1908,18 @@
             lossy_unknown: 'Lossy, bitrate unknown',
             unknown: 'Unknown',
         };
+        // The lossless check's verdicts (library/lossless_check.py), in the order worth reading.
+        const AUDIO_AUDIT_CHECK_LABELS = {
+            transcode: 'Probable lossy transcode',
+            suspicious: 'Suspicious',
+            padded: 'Padded hi-res',
+            probably_genuine: 'Probably lossless',
+            genuine: 'Genuine lossless',
+            unreadable: 'Could not check',
+        };
         let audioAuditPage = 1;
         let audioAuditPollTimer = null;
+        let audioAuditCheckTimer = null;
         let audioAuditLastStatus = null;
 
         function audioAuditFilters() {
@@ -1918,6 +1930,7 @@
                 source: document.getElementById('audioAuditSource')?.value || '',
                 effective_quality: document.getElementById('audioAuditEffective')?.value || '',
                 lossless_only: document.getElementById('audioAuditLossless')?.value || '',
+                lossless_check: document.getElementById('audioAuditCheck')?.value || '',
             };
         }
 
@@ -1987,6 +2000,31 @@
             `).join('');
         }
 
+        // One line on the lossless check: off, how far through, and what it found.
+        function renderAudioAuditCheck(check) {
+            const element = document.getElementById('audioAuditCheckStatus');
+            if (!element || !check) return;
+            element.hidden = false;
+            if (!check.enabled) {
+                element.innerHTML = isAdmin()
+                    ? '<strong>Lossless check is off.</strong> Turn it on in Settings, under Track Upgrades, to find out which of your FLACs are really lossless.'
+                    : '<strong>Lossless check is off.</strong> An admin can turn it on to find out which FLACs are really lossless.';
+                return;
+            }
+            if (!check.available) {
+                element.innerHTML = '<strong>Lossless check is on, but this build has no checker.</strong> The published images include it; a build from source needs the Dockerfile\'s flac-verifier step.';
+                return;
+            }
+            const counts = check.counts || {};
+            const found = Object.keys(AUDIO_AUDIT_CHECK_LABELS)
+                .filter(key => counts[key])
+                .map(key => `${Number(counts[key]).toLocaleString()} ${escapeHtml(AUDIO_AUDIT_CHECK_LABELS[key].toLowerCase())}`)
+                .join(', ');
+            const progress = `${Number(check.checked || 0).toLocaleString()} of ${Number(check.flac_files || 0).toLocaleString()} FLACs checked`;
+            const state = check.running ? ' so far, and checking the rest in the background' : '';
+            element.innerHTML = `<strong>Lossless check:</strong> ${progress}${state}.${found ? ` ${found}.` : ''}`;
+        }
+
         function renderAudioAuditStatus(status) {
             const element = document.getElementById('audioAuditStatus');
             if (!element) return;
@@ -2047,6 +2085,10 @@
                             Effective: <strong>${escapeHtml(String(effective || 'Unknown'))}</strong>
                             ${item.source ? ` · Acquisition source: ${escapeHtml(String(item.source))}` : ''}
                         </div>
+                        ${item.lossless_check ? `
+                        <div class="audio-audit-meta">
+                            Lossless check: <strong class="audio-audit-check check-${escapeHtml(String(item.lossless_check))}">${escapeHtml(String(item.lossless_check_label || item.lossless_check))}</strong>
+                        </div>` : ''}
                     </div>
                     <div class="audio-audit-result">
                         <span class="audio-audit-badge audit-${escapeHtml(String(item.classification))}">${escapeHtml(String(classification))}</span>
@@ -2056,6 +2098,10 @@
                             <ul>${evidence}</ul>
                             <h4>Caveats</h4>
                             <ul class="audio-audit-caveats">${caveats}</ul>
+                            ${item.lossless_check_detail ? `
+                            <h4>Lossless check</h4>
+                            <p class="audio-audit-check-detail">${escapeHtml(String(item.lossless_check_detail))}</p>
+                            <p class="audio-audit-check-detail">Evidence from the audio itself, by the <a href="https://github.com/FraysKosher/flac-verifier" target="_blank" rel="noopener">FLAC Verifier</a>. A strong hint, not proof, and it never changes the classification above.</p>` : ''}
                         </details>
                     </div>
                 </div>
@@ -2076,6 +2122,8 @@
                 const status = await statusResponse.json();
                 audioAuditLastStatus = status;
                 renderAudioAuditStatus(status);
+                renderAudioAuditCheck(status.lossless_check);
+                watchAudioAuditCheck(status.lossless_check);
                 renderAudioAuditSummary(status.summary);
                 if (refreshFilters) populateAudioAuditFilters(status);
 
@@ -2112,6 +2160,24 @@
             } catch (error) {
                 list.innerHTML = `<p class="watched-empty-text">Could not load the audit: ${escapeHtml(error.message || 'unknown error')}</p>`;
             }
+        }
+
+        // While the lossless check works through the library, keep its line
+        // current. Only the line: redrawing the list would shut whatever
+        // evidence someone had open.
+        function watchAudioAuditCheck(check) {
+            if (audioAuditCheckTimer) clearTimeout(audioAuditCheckTimer);
+            audioAuditCheckTimer = null;
+            if (!check?.running || currentTab !== 'watched' || watchedMode !== 'audit') return;
+            audioAuditCheckTimer = setTimeout(async () => {
+                try {
+                    const response = await apiFetch('/api/audio-audit');
+                    if (!response.ok) return;
+                    const status = await response.json();
+                    renderAudioAuditCheck(status.lossless_check);
+                    watchAudioAuditCheck(status.lossless_check);
+                } catch (e) { /* the next page load will say */ }
+            }, 30000);
         }
 
         // Scan Library: one library health scan feeds both Upgrades and Audit,

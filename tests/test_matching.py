@@ -712,3 +712,37 @@ def test_acapella_query_keeps_acapella_candidate():
         query="Adele - Hello Acapella",
     )
     assert conf >= 0.7
+
+
+# ---------------------------------------------------------------------------
+# A subtitle one side leaves off (B8)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("expected,found", [
+    ("Mary's Song (Oh My My My)", "Mary's Song"),
+    ("Mary's Song", "Mary's Song (Oh My My My)"),
+    ("Song 2 [Woo Hoo]", "Song 2"),
+    ("Hey Jude (Remastered 2015)", "Hey Jude"),
+    ("Enjoy the Silence (Album Version)", "Enjoy the Silence"),
+])
+def test_an_album_track_matches_without_its_subtitle(expected, found):
+    from toolkit.matching import album_track_title_score, ALBUM_TRACK_SUBTITLE_SCORE
+
+    assert album_track_title_score(expected, found) == ALBUM_TRACK_SUBTITLE_SCORE
+    assert album_track_title_score(expected, expected) == 1.0  # the full title still wins
+
+
+@pytest.mark.parametrize("expected,found", [
+    ("Mary's Song", "Mary's Song (Live)"),
+    ("Mary's Song (Live)", "Mary's Song"),
+    ("Mary's Song", "Mary's Song (Radio Edit)"),
+    ("Mary's Song", "Mary's Song (Devonshire Mix)"),
+    ("Mary's Song", "Mary's Song (Single Version)"),
+    ("Mary's Song", "Mary's Song (Mono)"),
+    ("Another Brick in the Wall", "Another Brick in the Wall (Part 2)"),
+    ("Mary's Song", "Mary's Song (Reprise)"),
+])
+def test_a_different_recording_is_not_a_subtitle(expected, found):
+    from toolkit.matching import album_track_title_score
+
+    assert album_track_title_score(expected, found) == 0.0

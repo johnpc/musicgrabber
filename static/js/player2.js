@@ -1,5 +1,5 @@
 // MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
-import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary } from './player-library.js';
+import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf } from './player-library.js';
 import { PlayerQueue } from './player-queue.mjs';
 import { GaplessAudio } from './player-audio.mjs';
 
@@ -45,6 +45,8 @@ let resumePoint = null;
 // Set when the phone, not the listener, stopped the music (lock screen, a call).
 let interrupted = false;
 let sinkElement = null;
+// Read on arrival: a ?playlist= hand-over clears the address before the first tap builds the audio.
+const sinkChoice = new URLSearchParams(location.search).get('sink');
 const queueKey = `${preferenceKey}_queue`;
 const placeKey = `${preferenceKey}_queue_place`;
 let queueSaveTimer = 0;
@@ -166,7 +168,12 @@ function ensureAudio() {
         // A phone suspends Web Audio the moment the screen locks, but lets a
         // playing media element carry on. So on touch devices the mix leaves
         // through an <audio> element, which keeps the gapless path alive too.
-        if (matchMedia('(pointer: coarse)').matches && audioContext.createMediaStreamDestination) {
+        // That route is the one most likely to stutter on a given phone (Chrome
+        // on Android plays it through its WebRTC call audio), so ?sink=direct
+        // skips it and ?sink=element forces it, to tell the two apart on the
+        // device that misbehaves, or to hear the phone route on a desktop.
+        const useSink = sinkChoice === 'element' || (sinkChoice !== 'direct' && matchMedia('(pointer: coarse)').matches);
+        if (useSink && audioContext.createMediaStreamDestination) {
             const sink = audioContext.createMediaStreamDestination();
             master.connect(sink);
             sinkElement = new Audio();
@@ -346,7 +353,7 @@ async function togglePlay() {
 async function nextTrack(automatic = false) {
     audio.sync();
     if (queue.next(automatic)) await loadCurrent();
-    else if (automatic) { audio.pause(); status('QUEUE FINISHED'); syncTransport(); }
+    else if (automatic) { audio.pause(); quietSink(); status('QUEUE FINISHED'); syncTransport(); }
     else toast('You have reached the end of the queue.');
 }
 
@@ -355,6 +362,20 @@ function previousTrack() {
     audio.sync();
     if (audio.currentTime > 3) audio.currentTime = 0;
     else if (queue.previous()) loadCurrent();
+}
+
+// The file's own format, and what it was sent as when this device streams a
+// smaller copy: "FLAC → OPUS / 160 KBPS", or "OPUS / 309 → 160 KBPS".
+function showFormat() {
+    const track = queue.current;
+    if (!track) return;
+    const codec = track.codec?.toUpperCase() || '';
+    const original = [codec, track.bitrate_kbps > 0 ? `${track.bitrate_kbps} KBPS` : ''].filter(Boolean).join(' / ');
+    const sent = audio.track === track ? streamedFormatOf(audio.playingSrc) : null;
+    let shown = original;
+    if (sent && codec === sent.codec.toUpperCase() && track.bitrate_kbps > 0) shown = `${codec} / ${track.bitrate_kbps} → ${sent.kbps} KBPS`;
+    else if (sent) shown = `${codec || 'ORIGINAL'} → ${sent.codec.toUpperCase()} / ${sent.kbps} KBPS`;
+    $('nativeFormat').textContent = shown;
 }
 
 function renderCurrent() {
@@ -366,7 +387,7 @@ function renderCurrent() {
         $('nativeTitle').title = trackName(track);
         $('nativeArtist').textContent = track.artist || 'Unknown artist';
         $('nativeAlbum').textContent = track.album || 'NOW PLAYING';
-        $('nativeFormat').textContent = [track.codec?.toUpperCase(), track.bitrate_kbps > 0 ? `${track.bitrate_kbps} KBPS` : ''].filter(Boolean).join(' / ');
+        showFormat();
         const art = $('nativeArt');
         art.hidden = true;
         art.onload = () => { art.hidden = false; };
@@ -789,7 +810,11 @@ audio.addEventListener('playing', () => {
     status('NOW PLAYING'); syncTransport();
     if (visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
 });
-audio.addEventListener('pause', () => { if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); rememberPlace(); });
+// Left playing over silence, Safari's sink loops its last few milliseconds like
+// a jackhammer. A track ending on its own is not a pause: the next one follows
+// with no tap to restart the sink, perhaps behind a lock screen.
+function quietSink() { sinkElement?.pause(); }
+audio.addEventListener('pause', () => { if (!audio.ended) quietSink(); if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); rememberPlace(); });
 audio.addEventListener('waiting', () => { status('BUFFERING'); });
 audio.addEventListener('ended', () => nextTrack(true));
 audio.addEventListener('error', () => {
@@ -800,6 +825,13 @@ audio.addEventListener('error', () => {
     syncTransport();
 });
 ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(event => audio.addEventListener(event, updateProgress));
+audio.addEventListener('loadedmetadata', showFormat);
+$('playerQuality').value = getStreamQuality();
+$('playerQuality').addEventListener('change', event => {
+    setStreamQuality(event.target.value);
+    audio.forgetNext();
+    toast(getStreamQuality() === 'original' ? 'Streaming your files as they are, from the next track.' : 'Streaming a smaller copy from the next track.');
+});
 document.addEventListener('visibilitychange', () => {
     syncVisuals();
     if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); }

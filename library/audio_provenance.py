@@ -65,6 +65,8 @@ LOSSY_CODECS = {
     "opus",
     "vorbis",
     "wma",
+    # Written by the lossless check for a transcode whose codec it could not name.
+    "lossy",
 }
 LOSSY_PROVIDERS = {
     "freemp3cloud",
@@ -276,8 +278,8 @@ def classify_provenance(info: dict) -> dict:
 
     caveats = [
         (
-            "Codec, container, bitrate, tags, and any future spectral heuristic "
-            "cannot prove that a file is genuinely lossless."
+            "Codec, container, bitrate, tags, and spectral analysis (the lossless "
+            "check included) cannot prove that a file is genuinely lossless."
         )
     ]
     if classification == "recorded_lossless":
@@ -414,9 +416,10 @@ def release_scan(user_id: str | None) -> None:
         _active_users.discard(_norm_user(user_id))
 
 
-def _insert_report_row(conn, run_id: str, uid: str, row: dict, result: dict) -> None:
+def _insert_report_row(conn, run_id: str, uid: str, row: dict, result: dict, check: dict | None = None) -> None:
     rel = row["relative_path"]
     mtime_ns = row.get("mtime_ns")
+    check = check or {}
     conn.execute(
         """
         INSERT INTO audio_audit_files (
@@ -424,9 +427,10 @@ def _insert_report_row(conn, run_id: str, uid: str, row: dict, result: dict) -> 
             bitrate_kbps, duration, source, source_quality, source_codec,
             source_bitrate_kbps, file_id, artist, title, stored_quality,
             effective_quality, effective_tier, classification, classification_label,
-            evidence_json, caveats_json, read_error
+            evidence_json, caveats_json, read_error,
+            lossless_check, lossless_check_label, lossless_check_detail
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, ?)
+                  ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             run_id,
@@ -455,8 +459,32 @@ def _insert_report_row(conn, run_id: str, uid: str, row: dict, result: dict) -> 
             json.dumps(result["evidence"], ensure_ascii=False),
             json.dumps(result["caveats"], ensure_ascii=False),
             "Mutagen could not read this audio file" if result["classification"] == "unreadable" else None,
+            check.get("verdict"),
+            check.get("label"),
+            check.get("detail"),
         ),
     )
+
+
+def note_lossless_check(root: str, rel: str, verdict: str, label: str, detail: str | None) -> None:
+    """Write a fresh lossless check verdict into every current report for this library.
+
+    The check works through a big library over hours, long after the day's
+    report was published, so each verdict goes straight into it rather than
+    waiting a day for the next scan to pick it up.
+    """
+    with db_conn() as conn:
+        conn.execute(
+            """
+            UPDATE audio_audit_files
+            SET lossless_check=?, lossless_check_label=?, lossless_check_detail=?
+            WHERE path=? AND run_id IN (
+                SELECT id FROM audio_audit_runs WHERE is_current=1 AND music_root=?
+            )
+            """,
+            (verdict, label, detail, rel, root),
+        )
+        conn.commit()
 
 
 def publish_report(
@@ -467,16 +495,19 @@ def publish_report(
     outcomes: dict[str, str] | None = None,
     excluded_paths: int = 0,
     empty_note: str | None = None,
+    checks: dict[str, dict] | None = None,
 ) -> None:
     """Classify these index rows and publish them as the user's current report.
 
     The rows are written under a run that is not current yet, and only become
     the report once the last one is in, so a scan that dies half-way can never
     pass for a finished one. `outcomes` maps a relative path to what the scan
-    did about that empty file.
+    did about that empty file. `checks` maps a relative path to its lossless
+    check verdict, with its label, for the FLACs that have one.
     """
     uid = _norm_user(user_id)
     outcomes = outcomes or {}
+    checks = checks or {}
     with db_conn() as conn:
         conn.execute(
             """
@@ -494,7 +525,7 @@ def publish_report(
             for row in batch:
                 result = classify_indexed(row, outcomes.get(row["relative_path"]))
                 no_verdict += result["classification"] in ("unreadable", "empty")
-                _insert_report_row(conn, run_id, uid, row, result)
+                _insert_report_row(conn, run_id, uid, row, result, checks.get(row["relative_path"]))
             scanned = start + len(batch)
             conn.execute(
                 """
@@ -584,12 +615,23 @@ def _summary_for_run(conn: sqlite3.Connection, run_id: str) -> dict:
             (run_id,),
         ).fetchall()
     }
+    checks = {
+        (row[0] or "unchecked"): row[1]
+        for row in conn.execute(
+            """
+            SELECT lossless_check, COUNT(*) FROM audio_audit_files
+            WHERE run_id=? AND codec='flac' GROUP BY lossless_check
+            """,
+            (run_id,),
+        ).fetchall()
+    }
     return {
         "total": sum(counts.values()),
         "counts": {
             key: int(counts.get(key, 0))
             for key in CLASSIFICATIONS
         },
+        "lossless_checks": checks,
     }
 
 
@@ -693,6 +735,12 @@ def _filtered_where(filters: dict) -> tuple[list[str], list]:
         if value:
             clauses.append(f"{field}=?")
             params.append(value)
+    lossless_check = (filters.get("lossless_check") or "").strip()
+    if lossless_check == "unchecked":
+        clauses.append("codec='flac' AND lossless_check IS NULL")
+    elif lossless_check:
+        clauses.append("lossless_check=?")
+        params.append(lossless_check)
     lossless_only = (filters.get("lossless_only") or "").strip()
     if lossless_only == "stored":
         clauses.append("stored_quality='lossless'")

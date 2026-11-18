@@ -12,14 +12,18 @@ renamed: rows from years ago still carry it.
 """
 
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from toolkit.matching import parse_query
 
-# What reading a playlist hands back: (artist, title) pairs, the playlist's
-# name, a warning worth passing on (or None), and the original YouTube video
-# id for each track where there is one (None elsewhere), aligned with tracks.
-PlaylistRead = tuple[list[tuple[str, str]], str, str | None, list[str | None]]
+class PlaylistRead(NamedTuple):
+    """Tracklist and its completeness, separate from any informational warning."""
+
+    tracks: list[tuple[str, str]]
+    name: str
+    warning: str | None
+    video_ids: list[str | None]  # Original YouTube IDs, aligned with tracks.
+    partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,9 +64,12 @@ def split_tracks(track_strings: list[str]) -> list[tuple[str, str]]:
 
 
 def read_scraped(result: dict) -> PlaylistRead:
-    """A scraper's {"tracks", "playlist_name", "warning"?} dict as a PlaylistRead."""
+    """Adapt a scraper's dict, preserving its explicit partial-read flag."""
     tracks = split_tracks(result["tracks"])
-    return tracks, result["playlist_name"], result.get("warning"), [None] * len(tracks)
+    return PlaylistRead(
+        tracks, result["playlist_name"], result.get("warning"),
+        [None] * len(tracks), partial=bool(result.get("partial")),
+    )
 
 
 def first_track_artist(tracks: list[str]) -> str | None:

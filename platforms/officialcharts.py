@@ -176,7 +176,7 @@ def _match_playlist(url: str) -> str | None:
 
 def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     songs, name = fetch_chart(url)
-    return songs, name, None, [None] * len(songs)
+    return PlaylistRead(songs, name, None, [None] * len(songs))
 
 
 PLATFORMS = (

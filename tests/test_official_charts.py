@@ -95,8 +95,9 @@ def test_album_and_film_charts_are_turned_away_with_the_reason(monkeypatch, page
 
 def test_read_playlist_names_the_chart_and_dates_a_past_week(monkeypatch):
     monkeypatch.setattr(oc, "_load_page", lambda url: SINGLES)
-    tracks, name, warning, video_ids = oc._read_playlist(
+    tracks, name, warning, video_ids, partial = oc._read_playlist(
         "https://www.officialcharts.com/charts/singles-chart/20261023/7501/", None)
     assert name == "Official Singles Chart Top 40 2026-10-23"
     assert tracks[0] == ("Jamie Miller", "Babydoll")
     assert warning is None and video_ids == [None] * 4
+    assert partial is False

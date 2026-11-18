@@ -29,7 +29,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from library import library_index
+from library import library_index, lossless_check
 import sources
 from library.audio_probe import _digits_to_int, probe_file
 from core.constants import (
@@ -85,6 +85,7 @@ def effective_tier(
     source_quality: str | None,
     source_codec: str | None = None,
     source_bitrate_kbps: int = 0,
+    detected_codec: str | None = None,
 ) -> int:
     """True quality tier, seeing through a lossless container around a lossy source.
 
@@ -97,6 +98,11 @@ def effective_tier(
     128-tier recording, while FLAC -> Opus 256 is a 256-tier recording. This is what lets
     the most common real upgrade (lossy-sourced -> proper lossless) be detected without
     mistaking one genuinely lossless wrapper for an upgrade over another.
+
+    *detected_codec* is the lossless check's finding when it judged the file a
+    probable transcode. It stands in for a missing or lossless origin, since a
+    claim of lossless is weaker than the audio saying otherwise, but never for a
+    recorded lossy one, which already says as much and may know the bitrate.
     """
     sq = source_quality or ""
     is_lossless_container = bool(codec and codec.lower() in _LOSSLESS_CODECS)
@@ -110,6 +116,9 @@ def effective_tier(
         origin_codec = origin.group(1).lower() if origin else ""
         origin_part = re.split(r"\bfrom\b", sq, maxsplit=1, flags=re.I)[-1]
         origin_kbps = _digits_to_int(origin_part)
+
+    if detected_codec and (not origin_codec or origin_codec in _LOSSLESS_CODECS):
+        origin_codec, origin_kbps = detected_codec.strip().lower(), 0
 
     if origin_codec and origin_codec not in _LOSSLESS_CODECS:
         origin_tier = _kbps_to_tier(origin_kbps) if origin_kbps else TIER_LOSSY_192
@@ -270,6 +279,14 @@ def _upgrades_still_on(user_id: str | None = None) -> bool:
     return get_setting_bool("enable_track_upgrades", False, user_id=user_id)
 
 
+def _detected_transcodes(user_id: str | None) -> dict[str, str]:
+    """Absolute path to detected codec for this user's probable transcodes, while the check is on."""
+    if not lossless_check.enabled():
+        return {}
+    root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+    return {str(root / rel): codec for rel, codec in lossless_check.transcodes(root).items()}
+
+
 def scan_user_library(user_id: str | None = None) -> dict:
     """Scan one user's eligible library and refresh their upgrade_candidates rows.
 
@@ -302,6 +319,9 @@ def scan_user_library(user_id: str | None = None) -> dict:
         ).fetchall()
     cache = {r["path"]: r for r in rows}
     cache_by_file_id = {r["file_id"]: r for r in rows if r["file_id"]}
+    # FLACs the lossless check judged probable transcodes, by path. Only while
+    # the check is on: switching it off is how to stop acting on its verdicts.
+    detected = _detected_transcodes(user_id)
 
     seen: set[str] = set()
     seen_ids: set[int] = set()
@@ -369,6 +389,7 @@ def scan_user_library(user_id: str | None = None) -> dict:
                         cached["source_quality"],
                         cached["source_codec"],
                         cached["source_bitrate_kbps"] or 0,
+                        detected_codec=detected.get(spath),
                     )
                     is_below = 1 if file_tier < tgt else 0
                     below += is_below
@@ -393,8 +414,11 @@ def scan_user_library(user_id: str | None = None) -> dict:
                     info = probe_file(path)
                 else:
                     from_index += 1
-                if info is None or not info.get("source"):
-                    # Not our file (or unreadable). Drop any stale row and move on.
+                if info is None or not (info.get("source") or spath in detected):
+                    # Not our file (or unreadable). Drop any stale row and move
+                    # on. A FLAC the lossless check caught passing off lossy
+                    # audio is the exception: whoever put it there, it is
+                    # exactly what an upgrade is for.
                     if cached is not None:
                         queue_write(
                             "DELETE FROM upgrade_candidates WHERE user_id=? AND path=?",
@@ -421,6 +445,7 @@ def scan_user_library(user_id: str | None = None) -> dict:
                     info.get("source_quality"),
                     info.get("source_codec"),
                     info.get("source_bitrate_kbps", 0),
+                    detected_codec=detected.get(spath),
                 )
                 is_below = 1 if file_tier < tgt else 0
                 below += is_below
@@ -973,6 +998,7 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
         current_info.get("source_quality"),
         current_info.get("source_codec"),
         current_info.get("source_bitrate_kbps", 0),
+        detected_codec=_detected_transcodes(user_id).get(str(current)),
     )
     if not force and current_tier >= (row["target_tier"] or TIER_LOSSLESS):
         scan_user_library(user_id)

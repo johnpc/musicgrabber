@@ -7,7 +7,7 @@ All shared constants in one place for easy tuning.
 import os
 from pathlib import Path
 
-VERSION = "4.6.0"
+VERSION = "4.6.1"
 
 
 def _normalise_root_path(value: str) -> str:
@@ -104,6 +104,11 @@ SPOTIFY_EMBED_RETRY_BACKOFF = 1.5  # Seconds, multiplied by attempt number for a
 # embed's own JS bundle; if Tidal ever rotates it we re-scrape it on a 401.
 TIDAL_API_BASE = "https://api.tidal.com/v1"
 TIDAL_API_TOKEN = "TPIsV0A9lyiqKl9u"   # Public embed-player token, not a credential
+# Tidal closes endpoints to its public web tokens one token at a time: on 2026-11-18
+# search began answering 401 "A user is required" for this one, whilst a different
+# public token still searched. The Zarz source tries these in order, a 401 passes to
+# the next, and whichever answers is kept. Put the newest working token first.
+TIDAL_API_TOKENS = ("CzET4vdadNUFQ5JU", TIDAL_API_TOKEN, "49YxDN9a2aFV6RTG")
 TIDAL_API_PAGE_SIZE = 100              # Tidal 400s on anything larger; it is not negotiable
 TIDAL_API_COUNTRY = "GB"               # Required param; totals are the same whichever you pick
 TIMEOUT_SLSKD_SEARCH = 12        # Soulseek search polling
@@ -242,8 +247,20 @@ TIMEOUT_ZARZ_AUTH = 75
 TIMEOUT_ZARZ_DOWNLOAD = 180
 ZARZ_AUTH_BACKOFF = 300
 ZARZ_REFRESH_SKEW = 3600
+SOURCE_KEEPALIVE_INTERVAL = 900   # How often a verified session (Zarz) is offered a refresh; it refreshes only near expiry
 ZARZ_MAX_SEGMENTS = 2000
 ZARZ_SEGMENT_CONCURRENCY = 4
+# A search typed into the Tracks box also opens the searched artist's albums,
+# since Tidal's track search leaves some releases out. These are Tidal catalogue
+# requests (api.tidal.com), never the Zarz gateway, and they cost on top of the
+# one search request, so they are rationed: this many albums at most, one after
+# another, each album's track list kept for the life of the process, and a 429
+# switches the extra requests off for the cool-down. Automated searches (bulk,
+# fallback, upgrades) never make them.
+ZARZ_SEARCH_ALBUMS_MAX = 3
+ZARZ_SEARCH_ALBUMS_COOLDOWN = 600
+ZARZ_SEARCH_ALBUMS_TIMEOUT = 8   # Per album; a slow one ends the lookups, so the search never risks a timeout strike
+ZARZ_ALBUM_TRACKS_CACHE = 512
 AUTOMATED_SEARCH_CACHE_TTL_SECONDS = 900  # Reuse identical bulk/watch searches briefly without keeping direct links stale for long
 AUTOMATED_SEARCH_CACHE_MAX_ENTRIES = 500 # Bound the in-memory cache on large libraries
 SLSKD_MIN_QUALITY_SCORE = 50     # Minimum quality score to include result
@@ -369,6 +386,19 @@ STREAM_COOKIE_NAME = "musicgrabber_playback"
 # keep in the temp folder, and how long one conversion may take.
 PLAYER_TRANSCODE_CACHE_FILES = 24
 PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
+
+# The lossless check (library/lossless_check.py): the FLAC Verifier by
+# FraysKosher, MIT licence, installed by the Dockerfile in its own Python
+# environment and pinned to one commit. Moving the pin means moving the
+# Dockerfile's commit and checksum together, and this version with them.
+LOSSLESS_CHECK_PYTHON = "/opt/flac-verifier/bin/python"
+LOSSLESS_CHECK_ENGINE = "/opt/flac-verifier/engine/motor_flac.py"
+LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 9e17f9f"
+# A file usually takes about three seconds; a long live recording, longer.
+LOSSLESS_CHECK_TIMEOUT_SECONDS = 300
+# Files checked at once by the background library pass. Each is one CPU core
+# for its three seconds, so a small NAS may want 1.
+LOSSLESS_CHECK_WORKERS = int(os.getenv("LOSSLESS_CHECK_WORKERS", "2"))
 STREAM_TOKEN_TTL_SECONDS = max(5, min(300, int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "300"))))
 # How long an HLS preview's server-side address stays playable. The browser keeps
 # a resolved preview for two minutes; SoundCloud's signed links last about two hours.

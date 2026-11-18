@@ -131,6 +131,7 @@
             'redownload_missing_files': 'settingRedownloadMissingFiles',
             'enable_track_upgrades': 'settingEnableTrackUpgrades',
             'upgrade_scan_interval_hours': 'settingUpgradeScanInterval',
+            'lossless_check_enabled': 'settingLosslessCheck',
             'singles_subdir': 'settingSinglesSubdir',
             'playlists_subdir': 'settingPlaylistsSubdir',
             'albums_subdir': 'settingAlbumsSubdir',
@@ -208,11 +209,51 @@
         let settingsLoaded = false;
         let originalValues = {}; // Track original values to detect changes
 
-        async function loadSettings() {
-            if (settingsLoaded) return; // Only load once per session
+        // An admin on a multi-account install edits either their own values or
+        // the shared defaults every account without one of its own falls back to.
+        // Settings that are not per-account are the same in both.
+        let settingsScope = 'mine';
+        const SETTINGS_SCOPE_HINTS = {
+            mine: 'Your own values. An empty field uses the shared default.',
+            shared: 'What every account uses where it has no value of its own. Settings that are not per-account are the same in both views.',
+        };
+
+        function settingsApiUrl() {
+            return settingsScope === 'shared' ? '/api/settings?scope=shared' : '/api/settings';
+        }
+
+        document.getElementById('settingsScopePills')
+            ?.addEventListener('pillchange', async (e) => {
+                const scope = e.detail.value;
+                if (scope === settingsScope) return;
+                if (hasUnsavedSettings() && !confirm('Switch without saving? The changes you have made here will be lost.')) {
+                    // Puts the pill back; its pillchange is the no-op above.
+                    e.currentTarget.querySelector(`.pill[data-value="${settingsScope}"]`)?.click();
+                    return;
+                }
+                settingsScope = scope;
+                document.getElementById('settingsScopeHint').textContent = SETTINGS_SCOPE_HINTS[scope];
+                await loadSettings(true);
+            });
+
+        // Leaving Settings while it shows the shared defaults puts it back on your
+        // own, so the header's format label is yours again. Unsaved edits stay put.
+        document.querySelectorAll('.tab[data-tab]').forEach(tab => tab.addEventListener('click', () => {
+            if (tab.dataset.tab === 'settings' || settingsScope !== 'shared' || hasUnsavedSettings()) return;
+            document.querySelector('#settingsScopePills .pill[data-value="mine"]')?.click();
+        }));
+
+        async function loadSettings(reload = false) {
+            if (settingsLoaded && !reload) return; // Only load once per session
+
+            const scopeBar = document.getElementById('settingsScope');
+            if (scopeBar) {
+                scopeBar.hidden = !(isAdmin() && serverConfig && serverConfig.users_exist);
+                if (!scopeBar.hidden) initPillGroup(document.getElementById('settingsScopePills'));
+            }
 
             try {
-                const response = await apiFetch('/api/settings');
+                const response = await apiFetch(settingsApiUrl());
                 if (!response.ok) throw new Error('Failed to load settings');
 
                 const data = await response.json();
@@ -251,13 +292,22 @@
                             element.placeholder = 'Configured (hidden)';
                             element.value = '';
                         } else {
+                            // The other scope may have left "Configured (hidden)" behind.
+                            element.placeholder = element.dataset.defaultPlaceholder;
                             element.value = value || '';
                         }
+                        element.dataset.forceClear = '';
                         // Sync format and quality picker buttons when their settings load
-                        if (key === 'audio_format') setAudioFormat(value);
-                        if (key === 'mp3_bitrate')  setMp3Bitrate(value);
-                        if (key === 'opus_bitrate') setOpusBitrate(value);
-                        if (key === 'alac_bitrate') setAlacBitrate(value);
+                        const remember = settingsScope === 'mine';
+                        if (key === 'audio_format') setAudioFormat(value, remember);
+                        if (key === 'mp3_bitrate')  setMp3Bitrate(value, remember);
+                        if (key === 'opus_bitrate') setOpusBitrate(value, remember);
+                        if (key === 'alac_bitrate') setAlacBitrate(value, remember);
+                        // A picker shows its nearest offer for a value it no longer
+                        // has (Opus at 320k); that is not an edit waiting to be saved.
+                        if (['audio_format', 'mp3_bitrate', 'opus_bitrate', 'alac_bitrate'].includes(key)) {
+                            originalValues[key] = element.value;
+                        }
                     }
 
                     // Mark fields locked by env vars
@@ -276,6 +326,7 @@
                 setDefaultConversionMode(document.getElementById('settingDefaultConvertAudio').checked);
 
                 settingsLoaded = true;
+                loadZarzVerification();
 
                 // Sync notify_on checkboxes from the hidden field value
                 _syncNotifyOnCheckboxes();
@@ -806,13 +857,15 @@
             const skipIds = new Set([
                 'settingYoutubeCookies', 'settingSpotifyCookies', 'settingSmtpPort', 'settingMinBitrate',
                 'settingSpotifyBrowserTimeout', 'settingSpotifyBrowserStall',
-                'customSubdirInput', 'customPlaylistsSubdirInput', 'customAlbumsSubdirInput'
+                'customSubdirInput', 'customPlaylistsSubdirInput', 'customAlbumsSubdirInput',
+                'zarzVerifyGrant'  // a one-off paste box, not a setting
             ]);
 
             for (const row of document.querySelectorAll('.settings-row')) {
                 const input = row.querySelector('input[type="text"], input[type="password"], input[type="number"]');
                 if (!input || skipIds.has(input.id)) continue;
                 if (input.disabled) continue; // env-locked
+                if (row.querySelector('.setting-clear-btn')) continue; // a reload has been here before
 
                 const clearBtn = document.createElement('button');
                 clearBtn.type = 'button';
@@ -1014,7 +1067,7 @@
                     return;
                 }
 
-                const response = await apiFetch('/api/settings', {
+                const response = await apiFetch(settingsApiUrl(), {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(updates)
@@ -1238,6 +1291,94 @@
                 btn.textContent = btnLabel;
             }
         }
+
+        // Zarz verification by hand. The challenge page posts its grant back to
+        // the window that opened it, then closes itself; from another device it
+        // offers the grant as text to copy instead, which the paste box takes.
+        let zarzOrigin = '';
+
+        function showZarzVerification(data, message = '') {
+            const statusDiv = document.getElementById('zarzVerifyStatus');
+            if (message) {
+                statusDiv.textContent = message;
+                statusDiv.className = 'test-result warning';
+            } else if (data.verified) {
+                statusDiv.textContent = `Verified until ${new Date(data.expires_at).toLocaleString()}, and refreshed before then.`;
+                statusDiv.className = 'test-result success';
+            } else if (data.cooling_down) {
+                statusDiv.textContent = 'Not verified: the automatic check failed a moment ago. Verify it yourself below.';
+                statusDiv.className = 'test-result error';
+            } else {
+                statusDiv.textContent = 'Not verified yet. The next Zarz download will try on its own first.';
+                statusDiv.className = 'test-result warning';
+            }
+        }
+
+        async function loadZarzVerification() {
+            if (!isAdmin()) return;
+            try {
+                const response = await apiFetch('/api/sources/zarz/verification');
+                if (response.ok) showZarzVerification(await response.json());
+            } catch (error) { /* the section simply stays quiet */ }
+        }
+
+        async function startZarzVerification() {
+            const btn = document.getElementById('zarzVerifyBtn');
+            // Opened now, while the click still counts, or a popup blocker eats it.
+            const popup = window.open('', 'musicgrabber-zarz-verify');
+            btn.disabled = true;
+            try {
+                const response = await apiFetch('/api/sources/zarz/verification/start', { method: 'POST' });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'Could not start a verification');
+                if (!data.url) {
+                    popup?.close();
+                    showZarzVerification(data);
+                    return;
+                }
+                zarzOrigin = new URL(data.url).origin;
+                document.getElementById('zarzVerifyLink').href = data.url;
+                document.getElementById('zarzVerifyPaste').hidden = false;
+                if (popup) popup.location.href = data.url;
+                showZarzVerification(data, popup
+                    ? 'Tick the box in the new tab. It closes itself when done.'
+                    : 'Your browser blocked the new tab. Open the link below, tick the box, and paste what it gives you.');
+            } catch (error) {
+                popup?.close();
+                showZarzVerification({}, error.message);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function finishZarzVerification(grant) {
+            const btn = document.getElementById('zarzVerifyFinishBtn');
+            btn.disabled = true;
+            try {
+                const response = await apiFetch('/api/sources/zarz/verification/finish', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ grant })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'The verification was not accepted');
+                zarzOrigin = '';
+                document.getElementById('zarzVerifyGrant').value = '';
+                document.getElementById('zarzVerifyPaste').hidden = true;
+                showZarzVerification(data);
+                showToast('Zarz verified');
+            } catch (error) {
+                showZarzVerification({}, error.message);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        window.addEventListener('message', (event) => {
+            if (!zarzOrigin || event.origin !== zarzOrigin) return;
+            if (event.data?.type !== 'zarz_grant' || typeof event.data.grant !== 'string') return;
+            finishZarzVerification(event.data.grant);
+        });
 
         // The Monochrome test reports a whole ladder of legs rather than a single
         // yes/no, so it gets its own renderer instead of squeezing into testConnection.
@@ -1547,6 +1688,8 @@
         document.getElementById('testSpotifyCookiesBtn').addEventListener('click', () => testConnection('spotify-cookies'));
         document.getElementById('testMonochromeBtn').addEventListener('click', () => testSourceDownloads('monochrome', 'testMonochromeBtn', 'monochromeTestResult', 'monochromeTestSteps'));
         document.getElementById('testSoundcloudBtn').addEventListener('click', () => testSourceDownloads('soundcloud', 'testSoundcloudBtn', 'soundcloudTestResult', 'soundcloudTestSteps'));
+        document.getElementById('zarzVerifyBtn').addEventListener('click', startZarzVerification);
+        document.getElementById('zarzVerifyFinishBtn').addEventListener('click', () => finishZarzVerification(document.getElementById('zarzVerifyGrant').value));
         document.getElementById('testAppriseBtn').addEventListener('click', () => testConnection('apprise'));
         document.getElementById('testEmailBtn').addEventListener('click', () => testConnection('email'));
         const uploadYoutubeCookiesBtn = document.getElementById('uploadYoutubeCookiesBtn');

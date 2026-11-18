@@ -84,6 +84,14 @@ if [ "$(id -u)" = "0" ]; then
 else
     # Honour Docker --user without attempting privileged account/ownership work.
     echo "  Running as Docker user UID: $(id -u) / GID: $(id -g)"
+    # A user with no account gets a home of / from Docker, or the read-only
+    # code directory from rootless Podman. Chrome dies on launch without a
+    # writable one, and yt-dlp and deno lose their caches (GitLab #113).
+    if [ ! -w "${HOME:-/}" ]; then
+        export HOME=/tmp/musicgrabber-home
+        mkdir -p -m 700 "$HOME" || exit 1
+        echo "  Home: ${HOME} (the one provided is not writable)"
+    fi
 fi
 echo "=========================================="
 echo ""

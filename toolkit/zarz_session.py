@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 
 import httpx
@@ -127,32 +129,53 @@ def _post(state, path, data, extra_headers=None):
     return _response(response)
 
 
+def _browser_said(stderr):
+    """The last few things the browser process complained about, for the log.
+
+    Links are taken out first: one of them is the live verification page.
+    """
+    lines = [re.sub(r"\w+://\S+", "<link>", line).strip() for line in (stderr or "").splitlines()]
+    return " | ".join([line for line in lines if line][-4:])[:600]
+
+
 def _browser_grant(challenge_id):
     # SeleniumBase creates downloaded_files/ and lock files in its working
     # directory. Application code is read-only to the runtime user.
     with tempfile.TemporaryDirectory(prefix="musicgrabber-zarz-auth-") as workdir:
         root = str(Path(__file__).resolve().parent.parent)
         pythonpath = os.pathsep.join(filter(None, (root, os.environ.get("PYTHONPATH", ""))))
+        env = {**os.environ, "ZARZ_CHALLENGE_ID": challenge_id, "PYTHONPATH": pythonpath}
+        # Chrome dies on launch, silently, if it cannot write to its home
+        # (GitLab #113: rootless Podman hands a user without an account the
+        # read-only code directory). Lend it the scratch directory instead.
+        if not os.access(env.get("HOME") or "/", os.W_OK):
+            env["HOME"] = workdir
         process = subprocess.Popen(
             [sys.executable, "-m", "toolkit.zarz_auth"],
-            env={**os.environ, "ZARZ_CHALLENGE_ID": challenge_id, "PYTHONPATH": pythonpath},
-            cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            start_new_session=True,
+            env=env, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, start_new_session=True,
         )
         try:
-            stdout, _stderr = process.communicate(timeout=TIMEOUT_ZARZ_AUTH)
+            stdout, stderr = process.communicate(timeout=TIMEOUT_ZARZ_AUTH)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+            _stdout, stderr = process.communicate()
+            print(f"Zarz: the verification browser never finished; it last said: {_browser_said(stderr) or 'nothing'}")
             raise RuntimeError("Zarz browser verification timed out") from None
+    reason = ""
     for line in reversed(stdout.splitlines()):
         try:
             result = json.loads(line)
         except ValueError:
             continue
-        if process.returncode == 0 and isinstance(result, dict) and result.get("grant"):
+        if not isinstance(result, dict):
+            continue
+        if process.returncode == 0 and result.get("grant"):
             return result["grant"]
-    raise RuntimeError("Zarz browser verification failed; other sources can still be used")
+        reason = reason or str(result.get("reason") or "")
+    print(f"Zarz: browser verification failed: {reason or 'no reason given'}; "
+          f"the browser last said: {_browser_said(stderr) or 'nothing'}")
+    raise RuntimeError("Zarz browser verification failed; verify by hand under Settings, Connections, Zarz, or let other sources carry on")
 
 
 def _session():
@@ -174,23 +197,98 @@ def _session():
         return state
     try:
         _save({"install_id": state["install_id"]})
-        bootstrap = _response(httpx.get(ZARZ_API_URL + "/bootstrap",
-            params={"install_id": state["install_id"], "app_version": ZARZ_SESSION_SCOPE},
-            headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP))
+        bootstrap = _bootstrap(state["install_id"])
         if not bootstrap.get("session_secret"):
-            grant = _browser_grant(bootstrap["challenge_id"])
-            bootstrap = _response(httpx.post(ZARZ_API_URL + "/session/exchange", json={
-                "grant": grant, "install_id": state["install_id"],
-                "app_version": ZARZ_SESSION_SCOPE, "platform": "extension",
-            }, headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP))
-        if not all(bootstrap.get(key) for key in ("session_secret", "session_id", "expires_at")):
-            raise RuntimeError("Zarz did not issue a usable session")
-        state = {"install_id": state["install_id"], **bootstrap}
-        _save(state)
-        return state
+            bootstrap = _exchange(state["install_id"], _browser_grant(bootstrap["challenge_id"]))
+        return _keep(state["install_id"], bootstrap)
     except Exception:
         _retry_at = max(_retry_at, time.time() + ZARZ_AUTH_BACKOFF)
         raise
+
+
+def _bootstrap(install_id):
+    return _response(httpx.get(ZARZ_API_URL + "/bootstrap",
+        params={"install_id": install_id, "app_version": ZARZ_SESSION_SCOPE},
+        headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP))
+
+
+def _exchange(install_id, grant):
+    return _response(httpx.post(ZARZ_API_URL + "/session/exchange", json={
+        "grant": grant, "install_id": install_id,
+        "app_version": ZARZ_SESSION_SCOPE, "platform": "extension",
+    }, headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP))
+
+
+def _keep(install_id, issued):
+    if not all(issued.get(key) for key in ("session_secret", "session_id", "expires_at")):
+        raise RuntimeError("Zarz did not issue a usable session")
+    state = {"install_id": install_id, **issued}
+    _save(state)
+    return state
+
+
+# ---------------------------------------------------------------------------
+# Verification by hand, for a server Cloudflare will not wave through
+# ---------------------------------------------------------------------------
+# Zarz's challenge page was built for this: a person ticks the box in their own
+# browser, and the page hands the grant back, by message to the window that
+# opened it or as text to copy and paste. Nothing here touches the saved
+# session until a new one has actually been issued.
+
+_GRANT = re.compile(r"(?:^|[?&#\s])grant=([^&#\s]+)")
+_BARE_GRANT = re.compile(r"[A-Za-z0-9._~-]{8,512}")
+_manual = {}
+
+
+def verification_status():
+    state = _load()
+    live = bool(state.get("session_secret") and state.get("session_id")) and _expires(state) > time.time()
+    return {
+        "verified": live,
+        "expires_at": state.get("expires_at") if live else None,
+        "cooling_down": time.time() < _retry_at,
+    }
+
+
+def start_verification():
+    """A fresh challenge for a person to answer; its link, or a session at once."""
+    with _lock:
+        install_id = _load()["install_id"]
+        bootstrap = _bootstrap(install_id)
+        if bootstrap.get("session_secret"):
+            _keep(install_id, bootstrap)
+            return verification_status()
+        _manual.update(install_id=install_id, at=time.time())
+        return {**verification_status(), "url": f"{ZARZ_API_URL}/challenge?id={bootstrap['challenge_id']}"}
+
+
+def finish_verification(text):
+    """The grant from the challenge page, as copied ("grant=...", the whole link, or just the grant)."""
+    global _retry_at
+    text = urllib.parse.unquote((text or "").strip())
+    found = _GRANT.search(text)
+    grant = found.group(1) if found else text
+    if not _BARE_GRANT.fullmatch(grant):
+        raise ValueError("That does not look like a Zarz grant; copy it from the verification page")
+    with _lock:
+        # A challenge lives five minutes on Zarz's side; a little longer here
+        # lets Zarz itself say it has gone.
+        if not _manual or time.time() - _manual["at"] > 600:
+            raise ValueError("Start a verification first; the last one has expired")
+        _keep(_manual["install_id"], _exchange(_manual["install_id"], grant))
+        _manual.clear()
+        _retry_at = 0.0
+    return verification_status()
+
+
+def keep_alive():
+    """Refresh a live session before it lapses, so nobody has to verify again
+    after a quiet night. Never starts a verification: an expired session waits
+    for the next download, or for a person."""
+    with _lock:
+        state = _load()
+        if state.get("session_secret") and _expires(state) > time.time():
+            _session()
 
 
 def resolve_tidal(track_id):

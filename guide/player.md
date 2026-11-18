@@ -134,6 +134,14 @@ if it cannot start, the player falls back to Spectrum and keeps playing.
 If a playlist opens in a fresh window and the browser blocks automatic playback,
 the display asks you to press Play. One tap starts the queued music.
 
+On a phone or tablet, Native sends its sound out through a hidden audio element,
+because that keeps the music going when the screen locks. If playback stutters
+or cuts out on your device, add `?sink=direct` to the player's address
+(`/player2?sink=direct`) to skip that route: if the stutter stops, that was the
+cause, but the music may now stop when the screen locks. `?sink=element` does the
+opposite and forces the phone route on a computer. Either way, tell us what you
+found in an issue, since this is a diagnostic switch rather than a setting.
+
 ### Play history
 
 Native keeps a record of what you have listened to, per account, on your own
@@ -186,6 +194,32 @@ lossless original, so nothing is lost, and MP3 from a lossy one. The first play
 of such a track takes a moment longer while the copy is made. Formats your
 browser can play are sent exactly as they are, and your files are never changed.
 The copies are temporary: the newest 24 are kept in the container's temp folder.
+
+### Streaming quality
+
+Listening away from home, over a connection slower than your files? The
+**signal** menu in either player's header picks how this device streams:
+
+| Choice | Sends |
+|--------|-------|
+| **Original** (the default) | Your files exactly as they are, FLAC and all |
+| **High** | Opus at 256 kbps |
+| **Medium** | Opus at 160 kbps, which most ears cannot tell from lossless |
+| **Low** | Opus at 96 kbps, for a poor mobile signal |
+
+A 43 MB FLAC becomes about 4 MB at Medium, made in a couple of seconds the first
+time it is played and reused after that. A file that is already lossy and no
+bigger than the choice is sent as it is: conversion only ever goes downwards. A
+browser that cannot play Opus (older Safari) gets MP3 at the same bitrate instead.
+
+The choice belongs to the device, not your account: the desktop at home can stay
+on Original while the phone on the train uses Medium. In Native it applies from
+the next track, and the format line under the title shows what is actually being
+sent, such as `FLAC → OPUS / 160 KBPS`. In Winamp it applies to tracks you add
+afterwards, since Webamp holds an address for everything already in its playlist.
+Gapless joins between reduced tracks depend on the browser honouring the Opus
+or MP3 padding information, so a faint tick at a join is possible; Original is
+unaffected.
 
 ## Winamp skins
 

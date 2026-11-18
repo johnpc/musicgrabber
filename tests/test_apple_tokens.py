@@ -86,6 +86,7 @@ def test_html_fallback_warns_when_it_hits_apple_s_cap(monkeypatch):
     )
     result = apple._fetch_via_html("<html></html>", "Opluisteren")
     assert "truncated" in result["warning"]
+    assert result["partial"] is True
     # Public playlists need no token, so the warning must not send anyone for one.
     assert "token" not in result["warning"].lower()
 

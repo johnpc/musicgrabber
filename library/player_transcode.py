@@ -6,6 +6,11 @@ Opus is patchy on older Safari, and so on. When the player says it cannot
 play a file, it gets a converted copy instead: FLAC for a lossless original,
 so nothing is lost, and MP3 for a lossy one, since everything plays MP3.
 
+A device on a slow connection can also ask for a smaller copy: Opus at one
+of three bitrates (MP3 at the same bitrate for a browser without Opus), so a
+FLAC over a thin home uplink plays instead of stuttering. Never upwards: a
+lossy file already that small goes as it is.
+
 The copy is a temporary file, not a stream, so seeking and range requests
 work as they do for an original. A small cache keeps the last few, which
 covers an album on repeat; the library itself is never touched.
@@ -28,6 +33,9 @@ _TARGETS = {
     "mp3": (".mp3", "audio/mpeg", ["-c:a", "libmp3lame", "-q:a", "0"]),
 }
 
+# The player's streaming quality presets, in kbps.
+QUALITIES = {"high": 256, "medium": 160, "low": 96}
+
 _locks_guard = threading.Lock()
 _locks: dict[str, threading.Lock] = {}
 
@@ -42,6 +50,18 @@ def cache_dir() -> Path:
 
 def target_for(codec: str | None) -> str:
     return "flac" if (codec or "").lower() in _LOSSLESS else "mp3"
+
+
+def worth_reducing(codec: str | None, bitrate_kbps: int | None, quality: str) -> bool:
+    """Lossless always is; a lossy file only when it is bigger than asked for.
+
+    A lossy file of unknown bitrate is converted, since the preset is small
+    enough that it will very likely shrink, and guessing wrong costs a few
+    seconds of ffmpeg rather than a stutter.
+    """
+    if (codec or "").lower() in _LOSSLESS:
+        return True
+    return not bitrate_kbps or bitrate_kbps > QUALITIES[quality]
 
 
 def _key_lock(key: str) -> threading.Lock:
@@ -66,14 +86,26 @@ def _prune(keep: Path) -> None:
 
 
 def converted_copy(source: Path, codec: str | None) -> tuple[Path, str]:
-    """A playable copy of `source` and its media type, made if not already cached.
+    """A playable copy of `source` and its media type, made if not already cached."""
+    return _copy(source, *_TARGETS[target_for(codec)], label="compat")
 
-    Keyed on the file's path, size and mtime, so an upgraded or retagged
-    original gets a fresh copy rather than yesterday's.
-    """
-    suffix, mime, codec_args = _TARGETS[target_for(codec)]
+
+def reduced_copy(source: Path, quality: str, target: str = "opus") -> tuple[Path, str]:
+    """A smaller copy for a slow connection: Opus, or MP3 where Opus will not play."""
+    kbps = QUALITIES[quality]
+    if target == "mp3":
+        spec = (".mp3", "audio/mpeg", ["-c:a", "libmp3lame", "-b:a", f"{kbps}k"])
+    else:
+        spec = (".opus", "audio/ogg", ["-c:a", "libopus", "-b:a", f"{kbps}k", "-vbr", "on"])
+    return _copy(source, *spec, label=f"{target}{kbps}")
+
+
+def _copy(source: Path, suffix: str, mime: str, codec_args: list[str], label: str) -> tuple[Path, str]:
+    """Make (or reuse) the copy. Keyed on the file's path, size and mtime, so an
+    upgraded or retagged original gets a fresh copy rather than yesterday's, and
+    on the label, so a 96 kbps copy is never handed to someone who asked for 256."""
     st = source.stat()
-    key = hashlib.sha256(f"{source}\0{st.st_size}\0{st.st_mtime_ns}".encode()).hexdigest()[:32]
+    key = hashlib.sha256(f"{source}\0{st.st_size}\0{st.st_mtime_ns}\0{label}".encode()).hexdigest()[:32]
     out = cache_dir() / f"{key}{suffix}"
     with _key_lock(key):
         if out.is_file() and out.stat().st_size > 0:

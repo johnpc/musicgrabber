@@ -7,6 +7,28 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
+    "4.6.1": {
+        title: "What's New in v4.6.1",
+        sections: [{
+            heading: "Is that FLAC really lossless?",
+            items: ["A FLAC can be an MP3 in a nice coat: convert an MP3 to FLAC and it looks lossless to everything but your ears. The new Lossless Check, in Settings under Track Upgrades, reads the audio itself for the marks a lossy encoder leaves behind, using FraysKosher's FLAC Verifier (thank you!). It works through your library in the background, and Watched, Audit then shows which FLACs are the real thing and which are not. With Track Upgrades on, the fakes in Singles and your playlists are offered an upgrade, and new FLAC downloads are checked as they arrive. It's off to start with, because it takes a few seconds per file and a big library takes an evening the first time."]
+        }, {
+            heading: "Zarz digs deeper, and takes Tidal links",
+            items: ["Zarz search stopped finding anything on 18 November, because Tidal quietly closed its search to the key we were using. It now keeps a few spares and switches to one that still works on its own, so searches are back.", "Searching Zarz for a song now looks through the artist's albums as well, so the version on the original album turns up even when Tidal's own search forgets it exists. Got a Tidal track link? Paste it into the Tracks search and you get exactly that track, ready to download.", "Running MusicGrabber as a user of your own choosing, rootless Podman included? Zarz downloads used to fail with a timeout there, because the browser that passes Cloudflare's check couldn't start. Now it can, and if the check ever does fail, the log says why.", "If Cloudflare still won't let MusicGrabber through on your server, tick the box yourself: Settings, Connections, Zarz, Verify in Your Browser. One tick, and it keeps the session fresh from then on."]
+        }, {
+            heading: "Listening away from home",
+            items: ["Streaming lossless over a slow connection used to mean stutters. The player now has a signal menu at the top: leave it on Original at home, or pick High, Medium or Low on your phone and MusicGrabber sends a much smaller copy, about a tenth of the size at Medium, while your files stay exactly as they are. Each device remembers its own choice."]
+        }, {
+            heading: "A short list keeps its long memory",
+            items: ["If Tidal cannot send its full playlist, the backup only shows the first 50 tracks. A watched playlist now keeps the rest in your M3U and waits for a complete check before deciding anything has left. Spotify, Apple Music, and Qobuz get the same protection when their tracklists come back incomplete."]
+        }, {
+            heading: "Quieter pauses on an iPad",
+            items: ["Pausing the player on an iPad made a noise like a pneumatic drill until you pressed play again. It now pauses like a gentleman: silently.", "Held your iPad sideways and found the status text crowding the album name? It has been given some personal space."]
+        }, {
+            heading: "Little things, put right",
+            items: ["Several accounts on one MusicGrabber? Admins now get My settings and Shared defaults at the top of Settings, so a shared Lidarr address or Albums folder can finally be changed for everyone.", "The API docs at /docs open straight from your browser now, using the login you already have.", "Songs with a number up front, like 7 Years or 99 Problems, keep it when they come from Soulseek, and an album track whose name drops its bracketed subtitle is still recognised as that track."]
+        }]
+    },
     "4.6.0": {
         title: "What's New in v4.6.0",
         sections: [{

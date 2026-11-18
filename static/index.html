@@ -755,6 +755,7 @@
                 <p id="audioAuditStatus" class="watched-schedule-info">
                     No audit loaded yet.
                 </p>
+                <p id="audioAuditCheckStatus" class="watched-schedule-info" hidden></p>
                 <div id="audioAuditSummary" class="audio-audit-summary"></div>
                 <div class="audio-audit-filters" aria-label="Audio audit filters">
                     <label>
@@ -793,6 +794,19 @@
                             <option value="">All files</option>
                             <option value="stored">Stored in a lossless codec</option>
                             <option value="recorded">Recorded lossless acquisition</option>
+                        </select>
+                    </label>
+                    <label>
+                        Lossless check
+                        <select id="audioAuditCheck" class="watched-select" data-ui-change="audioAuditFiltersChanged">
+                            <option value="">All files</option>
+                            <option value="genuine">Genuine lossless</option>
+                            <option value="probably_genuine">Probably lossless</option>
+                            <option value="suspicious">Suspicious</option>
+                            <option value="transcode">Probable lossy transcode</option>
+                            <option value="padded">Padded hi-res</option>
+                            <option value="unreadable">Could not check</option>
+                            <option value="unchecked">FLACs not checked yet</option>
                         </select>
                     </label>
                 </div>
@@ -919,6 +933,14 @@
                     <button type="button" class="pill" data-value="system">System</button>
                     <span class="pill-indicator"></span>
                 </div>
+            </div>
+            <div class="settings-scope" id="settingsScope" hidden>
+                <div class="pill-group" id="settingsScopePills">
+                    <button type="button" class="pill active" data-value="mine">My settings</button>
+                    <button type="button" class="pill" data-value="shared">Shared defaults</button>
+                    <span class="pill-indicator"></span>
+                </div>
+                <span class="settings-hint" id="settingsScopeHint">Your own values. An empty field uses the shared default.</span>
             </div>
 
             <div class="mode-panel" data-mode="downloads">
@@ -1233,6 +1255,14 @@
                             <span class="toggle-slider"></span>
                         </div>
                         <span class="settings-hint settings-hint-full">When on, the daily library scan also checks files MusicGrabber downloaded (Singles and playlist tracks, never Albums) and flags any sitting below the quality you already download at, so you can hold out for a lossless or higher-bitrate copy. It only looks; it never searches, downloads, or touches a file on its own. Turning this off stops an upgrade ranking already under way shortly. Duplicate detection reads the library index either way. Off by default.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Lossless Check (is that FLAC really lossless?)</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingLosslessCheck">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Reads the audio of every FLAC in your library, and of each lossless download as it lands, for the marks a lossy encoder leaves behind, using the <a href="https://github.com/FraysKosher/flac-verifier" target="_blank" rel="noopener">FLAC Verifier</a> by FraysKosher. Watched, Audit shows what it finds. With Track Upgrades on, a FLAC in Singles or a playlist that turns out to be an MP3 in disguise is offered an upgrade, and a download caught at it is recorded as lossy. Nothing is ever rejected or changed because of it. About three seconds of CPU per file, so a big library takes an evening the first time and is checked in the background. Off by default.</span>
                     </label>
                     <div class="settings-row admin-only">
                         <label for="settingUpgradeScanInterval">Library Scan Interval (hours)</label>
@@ -1656,6 +1686,24 @@
                     <span class="settings-hint-sm">Downloads a real track end to end, checks the audio, then deletes it. Allow a minute for the download.</span>
                     <div id="monochromeTestResult" class="test-result"></div>
                     <div id="monochromeTestSteps" class="diag-steps" hidden></div>
+                </div>
+            </div>
+
+            <!-- Zarz: verification by hand, for a server Cloudflare will not wave through -->
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Zarz</h3>
+                <div class="settings-form">
+                    <div id="zarzVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="zarzVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">Zarz asks for Cloudflare's "Verify you are human" now and then, and MusicGrabber normally ticks it itself. If that keeps failing on your server, tick it yourself: the verification page opens in a new tab, and closes itself once done. Opened on another device instead? Paste what its <strong>Copy link</strong> button gives you below. A verified session is refreshed in the background, so this is rarely needed twice.</span>
+                    <div id="zarzVerifyPaste" class="settings-row" hidden>
+                        <label for="zarzVerifyGrant">From the verification page</label>
+                        <div class="setting-input-group">
+                            <input type="text" id="zarzVerifyGrant" placeholder="grant=..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn test-btn" id="zarzVerifyFinishBtn">Use It</button>
+                        </div>
+                        <span class="settings-hint">The link is <a id="zarzVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
+                    </div>
                 </div>
             </div>
             </div>

@@ -32,7 +32,7 @@ def test_youtube_playlist_cookie_selection(tmp_path, monkeypatch, user_id, perso
         return subprocess.CompletedProcess(cmd, 0, payload, ""), False
 
     monkeypatch.setattr(youtube, "run_ytdlp_with_retries", fake_run)
-    tracks, name, warning, ids = watched_playlists.fetch_playlist_tracks(
+    tracks, name, warning, ids, _partial = watched_playlists.fetch_playlist_tracks(
         "https://www.youtube.com/playlist?list=PLexample", "youtube", user_id=user_id,
     )
 
@@ -95,7 +95,7 @@ def test_personalised_playlist_keeps_cookies_and_refuses_fallback(tmp_path, monk
         return subprocess.CompletedProcess(cmd, 0, payload, ""), False
 
     monkeypatch.setattr(youtube, "run_ytdlp_with_retries", fake_run)
-    tracks, name, _warning, _ids = watched_playlists.fetch_playlist_tracks(
+    tracks, name, _warning, _ids, _partial = watched_playlists.fetch_playlist_tracks(
         PERSONALISED_URL, "youtube", user_id=None,
     )
 

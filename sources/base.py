@@ -43,6 +43,21 @@ IDENTITIES = ("url", "video_id", "slskd")
 
 
 @dataclass(frozen=True)
+class Verification:
+    """A source whose sessions need a person now and then (a captcha its own
+    automation could not pass). status() -> {"verified", "expires_at", ...};
+    start() -> the same plus "url", a page for the person to open, unless a
+    session came at once; finish(text) -> status, from whatever that page gave
+    them to paste back, raising ValueError for text it cannot use; keep_alive()
+    refreshes a live session so they are asked as seldom as possible, and never
+    starts a verification itself."""
+    status: Callable[[], dict]
+    start: Callable[[], dict]
+    finish: Callable[[str], dict]
+    keep_alive: Callable[[], None] | None = None
+
+
+@dataclass(frozen=True)
 class Source:
     id: str
     label: str
@@ -50,6 +65,8 @@ class Source:
     colour: str
     pipeline: str
     # (query, limit) -> list of result dicts, newest-shape as project_search_result expects.
+    # Every caller uses it, automated flows (bulk, fallback, upgrades) included,
+    # so it must stay cheap: see search_deep for the person at the search box.
     search: Callable[[str, int], list[dict]]
     # () -> (healthy, reason). The cheapest check that proves it can deliver.
     health: Callable[[], tuple[bool, str]]
@@ -92,6 +109,16 @@ class Source:
     # Raises ValueError for a bad request, LookupError for "nothing to play".
     preview: Callable | None = None
     # Optional capabilities, each None when the source cannot do it.
+    # (query, limit) -> results, like search, but for somebody typing into the
+    # Tracks box, so it may spend a few extra requests finding what search
+    # misses. Never used by automated flows or by a caller searching as its
+    # user types (timeout_secs), which would multiply those requests.
+    search_deep: Callable[[str, int], list[dict]] | None = None
+    # (text) -> [result] when the text pasted into the search box is a link to
+    # one of its tracks, [] when it is its link but there is nothing usable
+    # there, None when it is not its link at all. No network before the text
+    # matches. A claimed link is answered by this source alone.
+    resolve_link: Callable[[str], list[dict] | None] | None = None
     # (source_url) -> the ISRC baked into it, for exact MusicBrainz lookups.
     isrc_of: Callable[[str], str] | None = None
     # (result id) -> {"album", "year", "album_artist"} as the source itself files
@@ -152,6 +179,8 @@ class Source:
     albums_only: bool = False
     # () -> the Settings "does this actually download" report.
     diagnostic: Callable[..., dict] | None = None
+    # Verification by hand, offered in Settings (see Verification above).
+    verification: Verification | None = None
     # The Settings connections it cannot work without, by their Test name
     # (slskd, prowlarr, sabnzbd, qbittorrent), so Check my config can say when
     # it is switched on with them not set up, or set up with it switched off.

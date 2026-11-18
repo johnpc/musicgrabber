@@ -137,9 +137,44 @@ When a download needs a new session, the bundled SeleniumBase browser completes
 the gateway's Cloudflare verification automatically. That first download can
 take longer. The installation's session is saved privately in
 `/data/zarz/tidal-session.json` beside the database, and refreshed before expiry.
-A session that expires whilst idle is verified again on the next download.
-Verification failures wait at least five minutes before another attempt;
-gateway rate limits honour the returned waiting period.
+A running MusicGrabber refreshes a live session in the background as expiry
+nears, so a quiet night costs no verification; one that has expired anyway is
+verified again on the next download. Verification failures wait at least five
+minutes before another attempt; gateway rate limits honour the returned
+waiting period.
+
+Some servers never pass Cloudflare's check automatically, whatever the browser
+does, usually because of the network they sit on. For those, an admin can
+verify by hand under **Settings, Connections, Zarz**: **Verify in Your Browser**
+opens the gateway's verification page in a new tab, you tick the box yourself,
+and the page hands the result straight back and closes. Opened the link on
+another device instead? Its **Copy link** button gives you a `grant=...` line
+to paste into the box under the button. The link works for five minutes, and
+the saved session is replaced only once the new one has been issued.
+
+Tidal's own track search returns only some releases of a song, so a search typed
+into **Tracks** also opens up to three of the searched artist's albums (any album
+your words name first, then the oldest, since that is usually the original the
+track search left out) and adds the song from those. "Sade - Is It A Crime"
+finds the version on *Promise* that the track search never mentions. These are
+requests to Tidal's public catalogue, never the Zarz gateway; each album's
+track list is kept until the container restarts, and if Tidal ever says "slow
+down", the album lookups stop for ten minutes and the ordinary search carries
+on. Automated searches (Bulk Import, fallbacks, upgrades, watched lists) and
+clients searching as their user types never open albums.
+
+Catalogue requests use one of Tidal's public web tokens, the kind its own web
+player carries, not an account or a key of yours. Tidal sometimes closes a route
+to one token (search did, on 2026-11-18, answering 401 "A user is required")
+whilst the rest keep working, so MusicGrabber knows a short list: a 401 passes
+to the next token, and the one that answers is asked first from then on. The
+Zarz health check runs a real search for this reason.
+
+Paste a Tidal track link (`tidal.com/track/<id>`, `tidal.com/browse/track/<id>`,
+or `listen.tidal.com/track/<id>`) into **Tracks** and you get exactly that track
+from Zarz, and nothing else. Pasted into Bulk Import, it is handed over to
+Tracks. Album and playlist links still belong to Bulk Import. Zarz must be
+enabled for the link to be answered.
 
 Results declare FLAC from the catalogue; availability and actual quality are
 confirmed during download. Short previews, lossy replies, encrypted streams,

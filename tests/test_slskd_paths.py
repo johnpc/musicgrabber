@@ -385,3 +385,38 @@ def test_a_band_named_like_a_vinyl_side_is_still_the_band(artist, title):
     parsed = parse_slskd_path(rf"@@peer\Music\{artist} - {title}.flac", query_artist=artist)
 
     assert (parsed["artist"], parsed["title"]) == (artist, title)
+
+
+# ---------------------------------------------------------------------------
+# Numbers that belong to the song (B9)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("basename,wanted,title,track_number", [
+    ("7 Years", "7 Years", "7 Years", None),
+    ("99 Problems", "99 Problems", "99 Problems", None),
+    ("01 - 7 Years", None, "7 Years", 1),           # the padded number is the position
+    ("01 - 7 Years", "7 Years", "7 Years", 1),
+    ("1-02 Ignorance", None, "Ignorance", 2),       # disc and track, joined tightly
+    ("7 Lithium", "Lithium", "Lithium", 7),         # an unpadded rip still numbers its tracks
+    ("7 Lithium", None, "Lithium", 7),
+    ("07 Years", "7 Years", "Years", 7),            # padding says position, whatever was asked
+    ("7 - Years", "7 Years", "Years", 7),           # and so does punctuation
+])
+def test_a_number_at_the_front_is_a_title_only_when_the_search_says_so(basename, wanted, title, track_number):
+    """Seen 2026-11-06: bare "7 Years.flac" and "99 Problems.flac" lost their numbers."""
+    parsed = parse_slskd_path(rf"@@peer\Music\Somebody\Hits\{basename}.flac", query_title=wanted)
+
+    assert (parsed["title"], parsed["track_number"]) == (title, track_number)
+
+
+def test_an_album_track_list_counts_as_asking_for_the_number():
+    from toolkit.slskd import _match_album_folder
+
+    folder = {"files": [
+        {"filename": rf"@@peer\Music\Lukas Graham\Lukas Graham (Blue Album)\{name}.flac", "size": 1}
+        for name in ("1 Mama Said", "2 Take the World by Storm", "3 7 Years")
+    ], "response": {}, "username": "peer"}
+    found = _match_album_folder(folder, "Lukas Graham", "Lukas Graham (Blue Album)",
+                                ["Mama Said", "Take the World by Storm", "7 Years"])
+
+    assert [found["results"][i]["title"] for i in range(3)] == ["Mama Said", "Take the World by Storm", "7 Years"]

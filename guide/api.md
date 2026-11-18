@@ -10,10 +10,11 @@ works there, as admin. See [Multi-User and Security](security.md).
 
 **Generated docs:** the running app serves its own documentation at `/docs` (Swagger
 UI) and `/redoc`, with every request and response shape, and the raw schema at
-`/openapi.json`. Add your `ROOT_PATH` in front if you set one. On an open install
-they work straight from the browser. Once a login or API key is required they need
-it too, and a browser's address bar cannot send one, so fetch the schema with curl
-instead:
+`/openapi.json`. Add your `ROOT_PATH` in front if you set one. The two viewer pages
+open straight from the browser either way: they fetch the schema with whatever this
+browser is signed in to MusicGrabber with, and Swagger's **Try it out** sends the same
+login. Not signed in, the page says so and links to the main page. The schema itself
+still needs the login or API key, so a script fetches it with curl:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
@@ -60,8 +61,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/settings` | Get all settings (admin sees global, users see per-user slice) |
-| `PUT` | `/api/settings` | Update settings (per-user or global based on role). `audio_format` accepts `flac`, `aiff`, `alac`, `opus`, or `mp3`; enable conversion with `default_convert_audio: true` |
+| `GET` | `/api/settings` | Get settings: admins see every setting, users their per-user slice, each with their own values merged over the shared ones. `?scope=shared` (admins only) returns the shared defaults without anyone's own values |
+| `PUT` | `/api/settings` | Update settings: per-user keys go to the caller's own values (or the shared ones on a single-user install), others are admin-only and shared. `?scope=shared` (admins only) writes per-user keys to the shared defaults instead. `audio_format` accepts `flac`, `aiff`, `alac`, `opus`, or `mp3`; enable conversion with `default_convert_audio: true` |
 | `POST` | `/api/settings/test/slskd` | Test slskd connection |
 | `POST` | `/api/settings/test/prowlarr` | Test Prowlarr: reachable, key accepted, a Usenet indexer and download client present |
 | `POST` | `/api/settings/test/sabnzbd` | Test SABnzbd: reachable, key accepted, completed folder visible and writable |
@@ -85,9 +86,12 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 |--------|----------|-------------|
 | `GET` | `/api/sources` | List available search sources for the source selector, with each one's badge, colour, whether it can preview, which download pipeline (`direct`, `ytdlp` or `slskd`) carries it, and whether it fetches whole releases (`fetches_releases`: Usenet and torrents) |
 | `POST` | `/api/sources/{source_id}/diagnostic` | Run a source's full download diagnostic end to end and report each step pass/warn/skip/fail (admin only). Monochrome and SoundCloud provide diagnostics. SoundCloud checks its device file, downloads and verifies protected audio, and removes it. Monochrome: it searches, checks the official FLAC API and Indiachrome MP3 standby, downloads and probes a real track, then deletes it. Replaces `/api/settings/test/monochrome` |
+| `GET` | `/api/sources/{source_id}/verification` | Admin only. Whether a source that needs verifying now and then (Zarz) holds a live session: `verified`, `expires_at`, and `cooling_down` after a failed automatic attempt. 404 for a source with nothing to verify |
+| `POST` | `/api/sources/{source_id}/verification/start` | Admin only. Start a verification for a person to complete in their own browser: the status plus `url`, the challenge page, valid for five minutes (or just the status, if a session was issued at once) |
+| `POST` | `/api/sources/{source_id}/verification/finish` | Admin only. `{"grant": "..."}`, whatever the challenge page gave back (`grant=...`, the whole link, or the grant alone), exchanged for a session; returns the status. 400 for text that is not a grant or when no verification was started |
 | `GET` | `/api/sources/health` | Get current source health, including whether either Monochrome instance can serve its real audio probe. Includes the static `build` token open tabs compare against to notice a redeploy, and `library`: null, or the music folder and a sentence saying how it differs from the library MusicGrabber remembers (where it is mounted from is shown to admins only) |
 | `POST` | `/api/sources/health/recheck` | Start an admin-only background re-check of every source |
-| `POST` | `/api/search` | Search sources (`{"query": "...", "limit": 15, "source": "all/youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/zarz/soulseek"}`); results expose `relevance_score` for ordering and `quality_tier` for declared audio quality. Zarz searches Tidal and returns `zarz://tidal/<id>` handles for FLAC downloads. With `"source": "all"`, an optional `"timeout_secs"` (seconds, above zero) answers with whatever has arrived by then, ranked as usual, instead of waiting up to `SEARCH_ALL_DEADLINE` (default 30) for the slowest source and the MusicBrainz duration check; results MusicBrainz has not scored by then stay unscored, and longer values are capped to the deadline. A source left behind by it is not counted towards parking that source. A single-source search ignores it. Added for [Plunderfin](https://gitlab.com/g33kphr33k/plunderfin), a Jellyfin plugin that searches as its user types |
+| `POST` | `/api/search` | Search sources (`{"query": "...", "limit": 15, "source": "all/youtube/soundcloud/zvu4no/freemp3cloud/jiosaavn/monochrome/zarz/soulseek"}`); results expose `relevance_score` for ordering and `quality_tier` for declared audio quality. Zarz searches Tidal and returns `zarz://tidal/<id>` handles for FLAC downloads; without `timeout_secs` it also opens up to three of the searched artist's albums for releases Tidal's track search leaves out, and a Tidal track link as the query (`tidal.com/track/<id>`, `tidal.com/browse/track/<id>`, `listen.tidal.com/track/<id>`) returns just that track, from Zarz alone. With `"source": "all"`, an optional `"timeout_secs"` (seconds, above zero) answers with whatever has arrived by then, ranked as usual, instead of waiting up to `SEARCH_ALL_DEADLINE` (default 30) for the slowest source and the MusicBrainz duration check; results MusicBrainz has not scored by then stay unscored, and longer values are capped to the deadline. A source left behind by it is not counted towards parking that source. A single-source search ignores it. Added for [Plunderfin](https://gitlab.com/g33kphr33k/plunderfin), a Jellyfin plugin that searches as its user types |
 | `POST` | `/api/search/stream` | Stream per-source status and ranked results as NDJSON, using the same `relevance_score`/`quality_tier` result contract. A `rescore` event carries updated `relevance_score`s (keyed by `source` and `video_id`) for results sent before the MusicBrainz duration check landed. Takes the same optional `timeout_secs`, which here applies to a single source too |
 | `POST` | `/api/search/slskd` | Search Soulseek via slskd (if configured); results use the same ranking and quality fields |
 | `GET` | `/api/search/artwork` | Find display artwork for a search result (`?artist=...&title=...` or `?artist=...&album=...`); album lookups use Deezer `/search/album` as the fallback |
@@ -138,7 +142,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts) |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts). An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting
@@ -177,7 +181,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/api/watched-playlists/{id}` | Get watched playlist details |
 | `PUT` | `/api/watched-playlists/{id}` | Update watched playlist settings. `custom_name` (up to 200 characters) gives it a name of its own, which its M3U takes too, while its folder keeps the source's; `""` goes back to the source's name. A rename that would land its M3U on a different existing file is refused with 409 |
 | `DELETE` | `/api/watched-playlists/{id}` | Remove a watched playlist and atomically cancel its active refresh/import; up to two active files may finish, untouched jobs are cancelled, and Queue history remains |
-| `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks |
+| `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks. A fetch `warning` is returned when present. If the importer reports a partial tracklist, additions are queued, but existing tracks are kept until a complete refresh confirms departures. `total_tracks` counts fetched tracks; stored `last_track_count` includes retained active tracks during a partial refresh. Informational warnings do not block removals |
 | `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download, plus downloaded tracks whose file the last refresh could not find (those carry `file_missing_at`) |
 | `GET` | `/api/watched-playlists/{id}/tracks` | List all tracks with per-track status |
 | `DELETE` | `/api/watched-playlists/{id}/tracks/{track_hash}/file` | Move a watched track's file to trash and mark it missing, independently of disposable Queue history |
@@ -238,12 +242,17 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 ## Audio Provenance Audit
 
 These endpoints are unavailable to peon accounts. All filters are optional:
-`classification`, `container`, `codec`, `source`, `effective_quality`, and
-`lossless_only=stored|recorded`.
+`classification`, `container`, `codec`, `source`, `effective_quality`,
+`lossless_only=stored|recorded`, and `lossless_check`, the
+[lossless check](audio-quality-and-metadata.md#lossless-check)'s verdict:
+`genuine`, `probably_genuine`, `suspicious`, `transcode`, `padded`,
+`unreadable`, or `unchecked` for FLACs it has not reached. Each file row, and the
+CSV, carries `lossless_check`, `lossless_check_label` and
+`lossless_check_detail` (empty until checked).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/audio-audit` | Get the current complete report, summary/filter options, what the last scan did about empty files (`current.empty_note`), and any running scan's progress |
+| `GET` | `/api/audio-audit` | Get the current complete report, summary/filter options, what the last scan did about empty files (`current.empty_note`), and any running scan's progress. `lossless_check` says whether the check is on and installed, whether it is running, how many FLACs it has checked of how many, and its verdict counts; `summary.lossless_checks` counts the report's FLACs by verdict |
 | `POST` | `/api/audio-audit/scans` | Start a library health scan for your library in the background: index refresh, upgrade candidates, empty files, and a fresh report. Returns `started` or `already_running` |
 | `GET` | `/api/audio-audit/files` | List evidence rows (`?page=1&per_page=25` plus optional filters) |
 | `GET` | `/api/audio-audit/export` | Download the filtered report (`?format=csv|json`) |
@@ -294,7 +303,7 @@ installation does not expose this preference.
 | `GET` | `/api/player/most-played` | Tracks by play count, grouped by artist and title: adds `plays` and `last_played`. `days` limits it to recent plays; 0, the default, is all time |
 | `GET` | `/api/player/top-artists` | Artists by play count: `artist`, `plays`, `tracks`, `last_played`. Takes `days` and `limit` |
 | `DELETE` | `/api/player/history` | Forget the caller's play history. Returns `{deleted}` |
-| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it. With `transcode=1`, a converted copy for a browser that cannot play the original: FLAC from a lossless file, MP3 from a lossy one |
+| `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it. With `transcode=1`, a converted copy for a browser that cannot play the original: FLAC from a lossless file, MP3 from a lossy one. With `quality=high`, `medium`, or `low`, a smaller copy for a slow connection: Opus at 256, 160, or 96 kbps (`target=mp3` for MP3 at the same bitrate), unless the file is already lossy and no bigger, in which case `transcode` or the original applies; 400 for any other value |
 | `GET` | `/api/player/art?path=...` | Cover art: the file's embedded picture, else a `cover`, `folder`, `front` or `album` image beside it. Accepts the playback cookie |
 
 ## Trash Bin

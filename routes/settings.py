@@ -20,6 +20,7 @@ from core.settings import (
 )
 from core.utils import iter_library_audio_files
 from library import library_index
+from library.health import start_lossless_checks
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
 )
@@ -37,13 +38,29 @@ def _clear_spotify_cookies_expired(user_id: str | None) -> None:
         set_setting("spotify_cookies_expired", "false")
 
 
+def _shared_scope(scope: str, request: Request) -> bool:
+    """True for ?scope=shared: the defaults every account falls back to, admins only.
+
+    Without it an admin on a multi-user install could never edit a shared
+    default for an account-scoped key (a Lidarr URL, the Albums folder): Save
+    wrote the admin's own copy, and clearing that just inherited the old value.
+    """
+    if scope not in ("mine", "shared"):
+        raise HTTPException(status_code=400, detail="scope must be 'mine' or 'shared'")
+    if scope == "shared" and not request.state.is_admin:
+        raise HTTPException(status_code=403, detail="Only an admin can edit the shared defaults")
+    return scope == "shared"
+
+
 @router.get("/api/settings")
-def get_settings(request: Request):
-    """Get settings for the current user.
+def get_settings(request: Request, scope: str = "mine"):
+    """Get settings for the current user, or with ?scope=shared the shared defaults.
 
     Admins get the full schema (global settings with their user_settings merged on top).
     Regular users get only their user-scoped keys, falling back to the global value.
+    The shared scope (admins only) skips every account's own values.
     """
+    shared = _shared_scope(scope, request)
     settings = {}
     env_overrides = []
 
@@ -54,7 +71,7 @@ def get_settings(request: Request):
     else:
         keys_to_return = USER_SETTINGS_KEYS
 
-    user_id = request.state.user_id
+    user_id = None if shared else request.state.user_id
 
     for key in keys_to_return:
         schema = SETTINGS_SCHEMA.get(key, {"type": "str", "default": "", "sensitive": False})
@@ -75,15 +92,17 @@ def get_settings(request: Request):
     return {
         "settings": settings,
         "env_overrides": env_overrides,  # Frontend can disable these fields
-        "sensitive_fields": list(SENSITIVE_SETTINGS)
+        "sensitive_fields": list(SENSITIVE_SETTINGS),
+        "scope": "shared" if shared else "mine",
     }
 
 
 @router.put("/api/settings")
-def update_settings(updates: SettingsUpdate, request: Request):
+def update_settings(updates: SettingsUpdate, request: Request, scope: str = "mine"):
     """Update settings. Only non-None values are updated. Returns updated settings.
 
-    Per-user keys are written to user_settings (or global when in single-user mode).
+    Per-user keys are written to user_settings (or global when in single-user mode,
+    or with ?scope=shared, which writes the defaults every account falls back to).
     Global keys can only be written by admins. Peons are read-only; they inherit
     the admin's globals for everything and have no Settings UI to begin with.
     """
@@ -93,8 +112,9 @@ def update_settings(updates: SettingsUpdate, request: Request):
     if user.get("role") == "peon":
         raise HTTPException(status_code=403, detail="Read-only account")
 
+    shared = _shared_scope(scope, request)
     updated_keys = []
-    user_id = request.state.user_id
+    user_id = None if shared else request.state.user_id
 
     for key, value in updates.model_dump(exclude_none=True).items():
         if key not in SETTINGS_SCHEMA:
@@ -172,7 +192,7 @@ def update_settings(updates: SettingsUpdate, request: Request):
             if key == "auto_import_dir" and not request.state.is_admin:
                 continue
             if user_id is None:
-                # Single-user mode: no user table row, fall back to global store
+                # Single-user mode (no user table row) or the shared defaults
                 set_setting(key, value)
             else:
                 set_user_setting(user_id, key, value)
@@ -195,9 +215,13 @@ def update_settings(updates: SettingsUpdate, request: Request):
     if "spotify_cookies" in updated_keys:
         _clear_spotify_cookies_expired(user_id)
 
+    # Switched on: start checking now, not at the next hourly look.
+    if "lossless_check_enabled" in updated_keys:
+        start_lossless_checks()
+
     return {
         "updated": updated_keys,
-        "settings": get_settings(request)["settings"]
+        "settings": get_settings(request, scope)["settings"]
     }
 
 

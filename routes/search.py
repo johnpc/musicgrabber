@@ -221,14 +221,17 @@ def search(request: SearchRequest, http_request: Request):
     try:
         source = request.source
         album_suggestion = None
+        # A caller searching as its user types (Plunderfin) sets timeout_secs;
+        # the extra requests of a deep search would go out on every keystroke.
+        deep = request.timeout_secs is None
         if source == "all":
             raw_results, album_suggestion = search_all(
                 request.query, request.limit, include_slow=False,
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
-                timeout_secs=request.timeout_secs,
+                timeout_secs=request.timeout_secs, deep=deep,
             )
         elif sources.get(source) is not None:
-            raw_results = search_source(source, request.query, request.limit)
+            raw_results = search_source(source, request.query, request.limit, deep=deep)
         else:
             raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
 
@@ -312,6 +315,7 @@ def search_stream(request: SearchRequest, http_request: Request):
                 enforce_availability=enforce_availability,
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
                 timeout_secs=request.timeout_secs,
+                deep=request.timeout_secs is None,
             ):
                 if ev["type"] == "source" and ev["status"] == "done":
                     ev = {**ev, "results": [project_search_result(r) for r in ev["results"]]}

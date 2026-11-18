@@ -191,6 +191,15 @@ If neither instance works, normal cross-source fallback
 Different frontends use different protocols; the old URL overrides remain
 ignored. See [Monochrome](search-and-download.md#monochrome).
 
+### Zarz finds nothing at all
+
+If every Zarz search comes back empty, the log carries `Zarz catalogue search
+failed`, and the Zarz health check in Settings reports the catalogue search as
+unavailable, Tidal has probably closed search to the public token in use. That
+happened on 2026-11-18 and is fixed in v4.6.1, which carries spare tokens and
+switches by itself. On an older version, update. Downloads of a track you
+already have a Zarz or Tidal link for are unaffected, since they never search.
+
 ### Zarz results appear, but the download fails
 
 Catalogue search and audio delivery are separate: Tidal can answer a search
@@ -199,6 +208,19 @@ The first download after a session expires runs browser verification
 automatically. If that fails, wait at least five minutes before retrying;
 rate-limit responses can ask for a longer wait. The usual cross-source fallback
 can use another enabled source meanwhile.
+
+Verification runs a real Chrome on a virtual display inside the container. If
+it fails, the log line beginning `Zarz: browser verification failed` says how
+far it got (for example, that the Turnstile checkbox never ticked) and what
+the browser last complained about. A container run as a user with no account
+(`--user`, or rootless Podman) gets a writable home in `/tmp` automatically,
+since Chrome will not start without one. If Cloudflare refuses the browser
+from your network every time, verify by hand under **Settings, Connections,
+Zarz**, ticking the box in your own browser (see
+[Zarz](search-and-download.md#zarz)); the session is refreshed in the
+background after that, so it is rarely needed twice. Or set
+`SOURCE_ZARZ_ENABLED=false` (or switch Zarz off under Settings, Downloads,
+Search) and let the other sources carry on.
 
 Keep the data mount writable by the configured runtime user so sessions can be
 saved beside the database under `zarz/`. A green source badge checks catalogue

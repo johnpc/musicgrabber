@@ -73,7 +73,7 @@ def _source_search_slot(source_name: str) -> threading.BoundedSemaphore:
 
 def _run_source_search(source: Source, query: str, limit: int,
                        alone: bool = True,
-                       slot_wait: float = 0.0) -> list[dict]:
+                       slot_wait: float = 0.0, deep: bool = False) -> list[dict]:
     """Run one provider, queueing politely for its slot rather than barging in.
 
     The slot stops several searches hammering one provider at once. It used to be
@@ -90,6 +90,9 @@ def _run_source_search(source: Source, query: str, limit: int,
     exist, and a fresh search reaches different peers) gets one more go after an
     empty answer, but only then; with other sources in play the wait would hold
     up a page that is already filling.
+
+    *deep* is for a person at the search box: a source with a search_deep uses
+    it, spending a few extra requests to find what its plain search misses.
     """
     slot = _source_search_slot(source.id)
     acquired = slot.acquire(timeout=slot_wait) if slot_wait > 0 else slot.acquire(blocking=False)
@@ -99,11 +102,12 @@ def _run_source_search(source: Source, query: str, limit: int,
             if slot_wait > 0 else
             f"{source.id} still has a search in progress"
         )
+    search = source.search_deep if deep and source.search_deep else source.search
     try:
-        results = source.search(query, limit)
+        results = search(query, limit)
         if not results and alone and source.retry_empty_after > 0:
             time.sleep(source.retry_empty_after)
-            results = source.search(query, limit)
+            results = search(query, limit)
         return results
     finally:
         slot.release()
@@ -375,8 +379,25 @@ def _enabled_sources(include_slow: bool = False) -> dict[str, Source]:
     }
 
 
+def _claimed_link(query: str, candidates: dict[str, Source]) -> tuple[str, list[dict]] | None:
+    """(source id, its results) when one of *candidates* owns the pasted link.
+
+    A link names one track on one service, so searching every other source for
+    the text of a URL would only fill the page with nonsense. None when nobody
+    claims it, and the text is searched like any other.
+    """
+    for name, source in candidates.items():
+        if source.resolve_link is None:
+            continue
+        results = source.resolve_link(query)
+        if results is not None:
+            return name, results
+    return None
+
+
 def search_source(source: str, query: str, limit: int,
-                  slot_wait: float = SEARCH_SLOT_WAIT_INTERACTIVE) -> list[dict]:
+                  slot_wait: float = SEARCH_SLOT_WAIT_INTERACTIVE,
+                  deep: bool = False) -> list[dict]:
     """Search a single registered source.
 
     Unlike the multi-source fan-out there is nothing to fall back on here, so a
@@ -389,12 +410,16 @@ def search_source(source: str, query: str, limit: int,
         raise ValueError(f"Unknown search source: {source}")
     if not registered.enabled() or registered.albums_only:
         return []
+    if deep:
+        claimed = _claimed_link(query, {source: registered})
+        if claimed is not None:
+            return claimed[1][:limit]
 
     # Fire MB duration lookup in parallel with the source search so it doesn't
     # add any latency  -  both finish before we sort and return.
     with ThreadPoolExecutor(max_workers=2) as pool:
         search_future = pool.submit(
-            _run_source_search, registered, query, limit, slot_wait=slot_wait
+            _run_source_search, registered, query, limit, slot_wait=slot_wait, deep=deep
         )
         mb_future = pool.submit(_mb_duration_lookup, query)
         results = search_future.result()
@@ -415,6 +440,7 @@ def _search_all_events(
     enforce_availability: bool = True,
     slot_wait: float = 0.0,
     timeout_secs: float | None = None,
+    deep: bool = False,
 ):
     """Run the multi-source fan-out, yielding progress events as sources land.
 
@@ -451,6 +477,11 @@ def _search_all_events(
     would park a merely leisurely source for everyone. Queueing for a source's
     admission slot stops at the same limit, so a search nobody is waiting for
     never starts.
+
+    *deep* says a person typed this into the search box, and nobody is searching
+    as they type: sources may use their search_deep, and a pasted link to a
+    track is answered by the source that owns it, alone. Automated flows leave
+    it off, so a bulk import never pays for either.
     """
     deadline = SEARCH_ALL_DEADLINE
     caller_cut_short = timeout_secs is not None and timeout_secs < SEARCH_ALL_DEADLINE
@@ -469,6 +500,24 @@ def _search_all_events(
             if name is not None and str(name).strip()
         }
         active = {k: v for k, v in active.items() if k in requested}
+
+    if deep:
+        # Before the parking filter: a link is an explicit request for one
+        # track, and the download says plainly if the source cannot deliver.
+        try:
+            claimed = _claimed_link(query, active)
+        except Exception as e:
+            print(f"search_all: link lookup failed: {e}")
+            claimed = None
+        if claimed is not None:
+            name, results = claimed
+            batch = results[:limit]
+            _stamp_quality_tiers(batch)
+            yield {"type": "start", "query": query, "sources": [name]}
+            yield {"type": "source", "source": name, "status": "done",
+                   "count": len(batch), "results": batch}
+            yield {"type": "done"}
+            return
 
     parked: list[str] = []
     if enforce_availability:
@@ -513,6 +562,7 @@ def _search_all_events(
                     limit,
                     alone,
                     slot_wait=slot_wait,
+                    deep=deep,
                 )
             ] = name
         # MB lookups run alongside the source searches at no extra cost
@@ -620,7 +670,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
                include_slow: bool = False, slot_wait: float = 0.0,
                status_out: dict | None = None,
                return_all_source_results: bool = False,
-               timeout_secs: float | None = None) -> tuple[list[dict], dict | None]:
+               timeout_secs: float | None = None,
+               deep: bool = False) -> tuple[list[dict], dict | None]:
     """Search enabled sources in parallel, merge by relevance score.
 
     Thin blocking consumer of _search_all_events: it drains the progress events
@@ -637,8 +688,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     non-empty "busy" means nobody has told you the track doesn't exist, only
     that we didn't manage to ask, which is a very different thing to act on.
 
-    *timeout_secs* shortens the deadline for this one search; see
-    _search_all_events.
+    *timeout_secs* shortens the deadline for this one search, and *deep* is
+    for a person at the search box; see _search_all_events for both.
     """
     all_results: list[dict] = []
     album_suggestion = None
@@ -646,7 +697,7 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     timed_out: list[str] = []
     for ev in _search_all_events(query, limit, sources=sources,
                                  include_slow=include_slow, slot_wait=slot_wait,
-                                 timeout_secs=timeout_secs):
+                                 timeout_secs=timeout_secs, deep=deep):
         if ev["type"] == "source" and ev["status"] == "done":
             all_results.extend(ev["results"])
         elif ev["type"] == "source" and ev["status"] == "busy":

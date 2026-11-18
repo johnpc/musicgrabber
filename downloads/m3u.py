@@ -23,6 +23,7 @@ from core.utils import sanitize_playlist_name, check_duplicate, set_file_permiss
 from downloads.checks import _watched_track_matches_expected
 from downloads.media_servers import check_lidarr_duplicate, check_navidrome_duplicate
 from downloads.naming import _playlist_stem
+from library.library_mount import library_problem
 from toolkit.matching import words_only
 
 
@@ -411,6 +412,12 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
 
     Returns the M3U path on success, None if no files could be resolved.
     """
+    # A relink can ask for this while the library share has gone missing, and
+    # an M3U written then lands on the host disk underneath the mount point.
+    if library_problem():
+        print(f"M3U rebuild for watched playlist {playlist_id} skipped: the music library is not mounted")
+        return None
+
     # The owning user, if none was passed, so we use the right music directory
     # and settings; and the name the playlist goes by, which names its M3U.
     with db_conn() as conn:

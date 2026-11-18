@@ -1,5 +1,5 @@
 // Webamp player. The library browser is shared with the native player at /player2.
-import { $, withRoot, storageGet, storageSet, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, toast, initLibrary } from './player-library.js';
+import { $, withRoot, storageGet, storageSet, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, toast, initLibrary, getStreamQuality, setStreamQuality } from './player-library.js';
 const WEBAMP_URL = '../vendor/webamp/webamp.butterchurn-bundle.min.mjs?v=2.3.1';
 
 // Webamp's windows are fixed pixel art: 275x116 each, resized in 25x29 steps.
@@ -72,6 +72,14 @@ function reopenIfClosed() {
 
 
 const { setVisible: setLibraryVisible, showMode, loadFolder, playRequestedPlaylist } = initLibrary({ playTracks, addTracks, onVisibilityChange: fitStage });
+
+// Webamp takes a track's address when it is queued, so a new quality reaches
+// the tracks added after the change, not the ones already in its playlist.
+$('playerQuality').value = getStreamQuality();
+$('playerQuality').addEventListener('change', event => {
+    setStreamQuality(event.target.value);
+    toast(getStreamQuality() === 'original' ? 'Tracks you add from now on stream as they are.' : 'Tracks you add from now on stream as a smaller copy.');
+});
 
 $('playerVisualiserToggle').addEventListener('click', () => {
     if (!webamp) return;

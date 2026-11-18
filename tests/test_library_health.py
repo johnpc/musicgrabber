@@ -41,6 +41,7 @@ CREATE TABLE audio_audit_files (
     effective_quality TEXT NOT NULL, effective_tier INTEGER, classification TEXT NOT NULL,
     classification_label TEXT NOT NULL, evidence_json TEXT NOT NULL DEFAULT '[]',
     caveats_json TEXT NOT NULL DEFAULT '[]', read_error TEXT,
+    lossless_check TEXT, lossless_check_label TEXT, lossless_check_detail TEXT,
     UNIQUE(run_id, path)
 );
 """
@@ -99,6 +100,8 @@ def library(tmp_path, monkeypatch, audit_db):
     monkeypatch.setattr(health, "get_setting", lambda key, default="", user_id=None: settings.get(key, default))
     monkeypatch.setattr(health, "get_trash_dir", lambda user_id=None: tmp_path / "trash")
     monkeypatch.setattr(health.upgrades, "scan_user_library", lambda user_id=None: {"eligible": 0, "below_target": 0})
+    # The lossless check is off unless a test says otherwise, and never runs the real engine.
+    monkeypatch.setattr(health.lossless_check, "enabled", lambda: False)
 
     binned = []
 
@@ -371,3 +374,65 @@ def test_the_schedule_skips_anyone_scanned_recently(audit_db, monkeypatch):
 
     assert health.run_due_health_scans() == 2
     assert ran == ["bob", "carol"]
+
+
+# =============================================================================
+# The lossless check in the report
+# =============================================================================
+
+def _index_row(root, rel):
+    with library_index.index_conn() as conn:
+        return conn.execute(
+            "SELECT size_bytes, mtime_ns FROM library_files WHERE root_path=? AND relative_path=?",
+            (str(root), rel),
+        ).fetchone()
+
+
+def test_lossless_verdicts_go_into_the_report_and_filter(library):
+    from library import lossless_check
+    library.add("recorded.flac")
+    library.add("transcode.flac")
+    _scan()  # builds the index, so there is a file for a verdict to fit
+    size, mtime_ns = _index_row(library.root, "transcode.flac")
+    lossless_check.record(library.root, "transcode.flac", size, mtime_ns,
+                          {"verdict": "transcode", "score": 0.0, "codec": "mp3", "detail": "MP3 lattice"})
+
+    status = _scan()
+    assert status["summary"]["lossless_checks"] == {"transcode": 1, "unchecked": 1}
+    caught = audit.get_audit_files(None, {"lossless_check": "transcode"})
+    assert [item["path"] for item in caught["items"]] == ["transcode.flac"]
+    assert caught["items"][0]["lossless_check_label"] == "Probable MP3 transcode"
+    assert caught["items"][0]["lossless_check_detail"] == "MP3 lattice"
+    # The verdict sits beside the classification; it never replaces it.
+    assert caught["items"][0]["classification"] == "known_lossy_transcode"
+    unchecked = audit.get_audit_files(None, {"lossless_check": "unchecked"})
+    assert [item["path"] for item in unchecked["items"]] == ["recorded.flac"]
+
+
+def test_a_verdict_that_arrives_later_is_written_into_the_current_report(library):
+    library.add("recorded.flac")
+    _scan()
+
+    # _scan claims its run with "test" as the library root.
+    audit.note_lossless_check("test", "recorded.flac", "genuine", "Genuine lossless", "No lossy marks")
+    item = audit.get_audit_files(None, {"lossless_check": "genuine"})["items"][0]
+    assert item["path"] == "recorded.flac"
+    assert item["lossless_check_label"] == "Genuine lossless"
+    # Another library's verdict on a file of the same name touches nothing here.
+    audit.note_lossless_check("/elsewhere", "recorded.flac", "transcode", "Probable lossy transcode", None)
+    assert audit.get_audit_files(None, {"lossless_check": "transcode"})["total"] == 0
+
+
+def test_a_verdict_for_a_file_that_has_since_changed_no_longer_counts(library):
+    from library import lossless_check
+    path = library.add("song.flac")
+    _scan()
+    size, mtime_ns = _index_row(library.root, "song.flac")
+    lossless_check.record(library.root, "song.flac", size, mtime_ns,
+                          {"verdict": "transcode", "score": 0.0, "codec": "mp3", "detail": ""})
+    assert lossless_check.transcodes(library.root) == {"song.flac": "mp3"}
+
+    path.write_bytes(b"a better copy, now")
+    _scan()
+    assert lossless_check.current(library.root) == {}
+    assert [rel for rel, _size, _mtime in lossless_check.pending(library.root)] == ["song.flac"]

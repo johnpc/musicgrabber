@@ -11,7 +11,9 @@ read any file on the box.
 """
 
 import base64
+import hashlib
 import mimetypes
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -37,6 +39,22 @@ router = APIRouter()
 PLAYER_CSP = CONTENT_SECURITY_POLICY.replace(
     "script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';", 1,
 )
+
+# The pages' import map is inline, and the policy allows no inline script. It
+# names this build's module addresses, so it changes with every release and
+# root path: it is allowed by its own hash, worked out as the page goes out.
+_IMPORT_MAP = re.compile(rb'<script type="importmap">(.*?)</script>', re.DOTALL)
+
+
+def _player_page(request: Request, name: str) -> HTMLResponse:
+    page = page_shell(request, name)
+    hashes = "".join(
+        f" 'sha256-{base64.b64encode(hashlib.sha256(found).digest()).decode()}'"
+        for found in _IMPORT_MAP.findall(page.body)
+    )
+    page.headers["Content-Security-Policy"] = PLAYER_CSP.replace("script-src 'self'", f"script-src 'self'{hashes}", 1)
+    return page
+
 
 # A folder of everything plays well enough; a folder of 21,000 things is a
 # request to make Webamp's playlist window cry. Enough for any album or playlist
@@ -94,13 +112,13 @@ _NO_PLAYLISTS = "Playlists are not available to this account"
 def player_page(request: Request):
     """The player page. Public like '/', since it is a shell: every byte of the
     library behind it still asks for a login."""
-    return page_shell(request, "player.html", {"Content-Security-Policy": PLAYER_CSP})
+    return _player_page(request, "player.html")
 
 
 @router.get("/player2", response_class=HTMLResponse)
 def native_player_page(request: Request):
     """The native player, sharing the library, stream, and Milkdrop policy."""
-    return page_shell(request, "player2.html", {"Content-Security-Policy": PLAYER_CSP})
+    return _player_page(request, "player2.html")
 
 
 # =============================================================================
@@ -329,14 +347,31 @@ def clear_history(http_request: Request):
 # =============================================================================
 
 @router.get("/api/player/stream")
-def stream(http_request: Request, path: str = "", transcode: bool = False):
+def stream(http_request: Request, path: str = "", transcode: bool = False,
+           quality: str = "", target: str = "opus"):
     """One indexed library file, with range requests so seeking works.
 
+    With quality=high|medium|low, a smaller copy for a slow connection: Opus
+    (target=mp3 for a browser without it), unless the file is already lossy and
+    that small, in which case it goes as it is (or as below).
     With transcode=1, a converted copy instead, for a browser that has said it
     cannot play the original: FLAC from a lossless file, MP3 from a lossy one.
     """
     user_id = http_request.state.user_id
     full = _indexed_file(user_id, path)
+    if quality and quality not in player_transcode.QUALITIES:
+        raise HTTPException(status_code=400, detail="quality must be high, medium or low")
+    if target not in ("opus", "mp3"):
+        raise HTTPException(status_code=400, detail="target must be opus or mp3")
+    if quality:
+        rel = _clean_rel(path)
+        entry = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel, {})
+        if player_transcode.worth_reducing(entry.get("codec"), entry.get("bitrate_kbps"), quality):
+            try:
+                copy, mime = player_transcode.reduced_copy(full, quality, target)
+            except player_transcode.TranscodeError as e:
+                raise HTTPException(status_code=500, detail=f"Could not convert this file: {e}")
+            return FileResponse(path=str(copy), media_type=mime)
     if transcode:
         rel = _clean_rel(path)
         codec = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel, {}).get("codec")

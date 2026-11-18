@@ -20,10 +20,13 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # The only things anyone may ask without logging in: the page itself (and the
-# player pages, also empty shells), the login, and the little the login
-# screen needs to draw (version, whether to ask for a password). Static files
-# are public too, and are not routes of ours to walk.
-PUBLIC_API = {("GET", "/"), ("GET", "/player"), ("GET", "/player2"), ("POST", "/api/auth/login"), ("GET", "/api/config")}
+# player pages and API viewers, also empty shells), the login, and the little
+# the login screen needs to draw (version, whether to ask for a password).
+# Static files are public too, and are not routes of ours to walk.
+PUBLIC_API = {
+    ("GET", "/"), ("GET", "/player"), ("GET", "/player2"), ("GET", "/docs"), ("GET", "/redoc"),
+    ("POST", "/api/auth/login"), ("GET", "/api/config"),
+}
 
 SKIPPED_METHODS = {"HEAD", "OPTIONS"}
 
@@ -138,8 +141,12 @@ def test_with_only_an_api_key_set_everything_but_config_asks_for_it(client, api_
 
 
 def test_the_api_docs_are_not_a_side_door(client, multi_user):
-    for path in ("/docs", "/redoc", "/openapi.json"):
-        assert client.get(path).status_code == 401, f"{path} answered without a login"
+    """The viewers are public shells (a browser's address bar cannot log in); the schema is not."""
+    assert client.get("/openapi.json").status_code == 401, "/openapi.json answered without a login"
+    for path in ("/docs", "/redoc"):
+        response = client.get(path)
+        assert response.status_code == 200, f"{path} answered {response.status_code}"
+        assert '"paths"' not in response.text, f"{path} carries the schema itself"
 
 
 def test_a_path_that_merely_starts_like_a_public_one_is_not_public(client, multi_user):

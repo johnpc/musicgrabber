@@ -15,6 +15,7 @@ from core.constants import VERSION, DB_PATH, ROOT_PATH, SEARCH_LOG_RETENTION_DAY
 from core.db import init_db, start_stale_job_monitor, cleanup_old_search_logs
 from core.middleware import AuthMiddleware
 from core.settings import get_singles_dir, migrate_trash_to_per_user
+from core.utils import spawn_daemon_thread
 from downloads.staging import sweep_staging_dirs
 from ingest.watched_artists import start_artist_scheduler
 from ingest.watched_playlists import start_scheduler
@@ -22,6 +23,7 @@ from library.health import start_health_scheduler
 from library.library_index import start_library_index_scheduler
 from library.library_mount import library_problem
 from search import servicecheck
+import sources
 from toolkit.ytdlp import _sync_cookies_file
 
 
@@ -62,6 +64,7 @@ async def _lifespan(_app: FastAPI):
     # its database it says so once and everything carries on walking the disk.
     start_library_index_scheduler()
     servicecheck.start_health_checks()  # initial background health sweep at boot
+    spawn_daemon_thread(sources.keep_sessions_alive)  # Zarz, so a quiet night costs no verification
 
     # Sync cookies file from settings at startup
     _sync_cookies_file()

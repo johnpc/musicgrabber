@@ -74,6 +74,7 @@ is checked for the tricks a bad upload plays:
 - **Short manual picks:** manual selections intentionally bypass the canonical MusicBrainz duration rejection so you can choose a live version, remix, edit, or extended mix. They still have an independent completeness check: when the selected search result advertised a duration, downloaded audio shorter by more than both 10% and 15 seconds is rejected as a likely preview/sample or truncated response. If the source supplied no duration, MusicGrabber keeps the existing codec, container, start-offset, silence, and HTTP content-length checks rather than inventing one
 - **Unwanted versions** (opt-in): `REJECT_LIVE_VERSIONS` bins a confidently identified live recording when you did not ask for one, and `REJECT_VERSION_KEYWORDS` does the same for words such as `demo, acoustic, radio edit, remix`, matched only inside a version annotation so "Demolition Man" survives the word "demo"
 - **Minimum bitrate** (opt-in): `MIN_AUDIO_BITRATE` rejects lossy files below a threshold; lossless always passes
+- **Really lossless?** (opt-in): with the [lossless check](#lossless-check) on, a FLAC download is read for the marks a lossy encoder leaves, before it is converted to anything. Nothing is rejected on the answer; a probable transcode is recorded as lossy, so the Audit and Track Upgrades treat it as what it is
 
 A file turned away as the wrong recording (the wrong length, an unwanted version, or
 a watched-playlist mismatch) is moved to the [Trash](queue.md#trash) rather than
@@ -146,6 +147,8 @@ One scan looks after the library as a whole. For each account (peons excepted) i
 3. Moves empty (0 byte) audio files to Trash, within strict limits (below).
 4. Rebuilds the [Audio Provenance Audit](#audio-provenance-audit) report from the
    index, opening nothing the index has already read.
+5. Starts the [lossless check](#lossless-check) on any FLACs it has not checked yet,
+   if it is on. That carries on in the background after the scan has finished.
 
 It runs by itself once every `UPGRADE_SCAN_INTERVAL_HOURS` (default 24, also under
 Settings as Library Scan Interval) for any account whose last scan is older than
@@ -180,7 +183,9 @@ flags files below your quality tier, follows tagged files moved inside the libra
 and the original is revalidated immediately before any safe, recoverable
 replacement. Only files MusicGrabber downloaded (the ones carrying its `SOURCE`
 tags) in Singles and playlist folders are considered; albums are deliberately out
-of scope. With Track Upgrades off the scan skips this step, since ranking reads each
+of scope. The one exception: with the [lossless check](#lossless-check) on, a FLAC
+in those folders that it judges a probable lossy transcode is a candidate whoever
+put it there, ranked at the lossy tier it really is. With Track Upgrades off the scan skips this step, since ranking reads each
 new download in full once to fingerprint it.
 
 Files whose size and modification time are unchanged since the last pass are
@@ -241,10 +246,11 @@ Each file is placed in one of these classes:
 
 "Recorded lossless" is intentionally not called "genuine lossless." Container,
 bitrate, metadata, and spectral analysis cannot prove that a file has never passed
-through a lossy encoder. The audit currently performs no spectral analysis at all;
-it would only ever be a labelled heuristic, not a promotion ticket for uncertain
-files. A 1,000 kbps FLAC can wear a very impressive waistcoat and still know nothing
-about its childhood.
+through a lossy encoder. The classifications above go on recorded history alone.
+The opt-in [lossless check](#lossless-check) adds evidence from the audio itself, in
+a column of its own beside them, and never promotes a file's classification. A
+1,000 kbps FLAC can wear a very impressive waistcoat and still know nothing about
+its childhood.
 
 Filter by classification, container, codec, acquisition source, effective quality,
 or use the two deliberately separate lossless views:
@@ -252,8 +258,61 @@ or use the two deliberately separate lossless views:
 - **Stored in a lossless codec** includes unknown-history lossless-looking files.
 - **Recorded lossless acquisition** includes only files whose acquisition metadata records a lossless codec.
 
+**Lossless check** filters by the check's verdict, including FLACs it has not reached yet.
+
 CSV and JSON exports include the scan version, filters, evidence, caveats, and a
 notice of what the scan changed. The report itself never renames, retags, moves,
-deletes, or replaces audio; the scan's one change is the empty files above. Its
-verdicts do not feed anything into Watched Upgrades yet; that bridge stays out until
-the report has earned trust with real libraries.
+deletes, or replaces audio; the scan's one change is the empty files above. The
+classifications feed nothing into Watched Upgrades; only the lossless check's
+probable transcodes do, and only while the check is on.
+
+## Lossless check
+
+A FLAC is a lossless container, not a lossless recording. An MP3 converted to FLAC
+is a large file of MP3-quality audio, and nothing in its tags or bitrate says so;
+many libraries have a few from an enthusiastic "convert everything to FLAC" phase.
+The lossless check reads the audio itself for the marks a lossy encoder leaves: the
+cut-off above which an encoder throws everything away, the quantisation patterns
+MP3, AAC and Opus stamp on what they touch, and the like.
+
+It is the [FLAC Verifier](https://github.com/FraysKosher/flac-verifier) by
+FraysKosher (MIT licence), bundled in the image, pinned to one version, and run
+in its own Python environment. Many thanks to its author for writing it and for
+sharing it.
+
+Off by default. An admin turns it on in **Settings**, under Track Upgrades
+(**Lossless Check**), or with `LOSSLESS_CHECK_ENABLED=true`. Then:
+
+- **Your library:** every FLAC under the music folder is checked once in the
+  background, and again only if it changes. It takes about three seconds of CPU a
+  file, two files at a time (`LOSSLESS_CHECK_WORKERS`), so a library of 9,000 FLACs
+  takes a few hours the first time; a small NAS may want `LOSSLESS_CHECK_WORKERS=1`.
+  Turning it off stops a pass within about a minute, and a restart picks up where it
+  left off.
+- **Watched → Audit** says how far it has got and what it found, shows each FLAC's
+  verdict, and filters by it. A verdict sits beside the file's classification and
+  never changes it; **Why this classification?** shows the check's reasons.
+- **Track Upgrades:** a FLAC in Singles or a playlist folder judged a probable
+  transcode becomes an upgrade candidate (see [Track upgrades](#track-upgrades)).
+  Albums stay out, as they always have.
+- **Downloads:** a FLAC download is checked as it lands, before conversion. Its
+  `SOURCE_QUALITY` tag gains the verdict (for example `FLAC 44.1kHz 16bit, checked:
+  genuine lossless`), and a probable transcode has the detected codec written as
+  its `SOURCE_CODEC`, in place of the source's claim of FLAC. Nothing is rejected.
+
+| Verdict | Meaning |
+|---|---|
+| Genuine lossless | Full bandwidth and no lossy marks |
+| Probably lossless | Clean, with a conservative ceiling on the score |
+| Suspicious | Something odd, not enough to call it; shown, never acted on |
+| Probable lossy transcode | A lossy codec named as the reason: MP3, AAC (or Vorbis), Opus, or a codec cut-off ("lossy") |
+| Padded hi-res | 16-bit audio in a 24-bit file, or a high sample rate with nothing up there. Still lossless, just not hi-res; never treated as lossy |
+| Could not check | Unreadable, or not quite a FLAC (an ID3 tag stuck on the front, say) |
+
+It is a strong hint, not proof. In a trial on a real library it caught every one
+of 24 known transcodes (MP3 320, AAC 256 and Opus 160 turned back into FLAC) and
+passed every recorded-lossless FLAC from torrents. It also flagged several tracks
+bought as lossless from streaming catalogues, which may be false alarms or masters
+that were themselves made from lossy files; nobody can tell from here. Only FLAC is
+checked: a download delivered as ALAC, WAV, APE or WavPack is not, and neither are
+lossy files, which are lossy already.

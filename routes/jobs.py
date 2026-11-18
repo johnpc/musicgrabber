@@ -220,6 +220,26 @@ def _file_still_there(path: str) -> bool:
     return False
 
 
+def _describe_absence(path: str) -> str:
+    """What the filesystem says about a path we expected to find, for the log.
+
+    One missing look is permanent (file_deleted is never statted again), and a
+    file flagged deleted that turns up on disk later (backlog B4) cannot be
+    explained without knowing what that look saw: the errno, and whether the
+    folder's own listing agreed with it.
+    """
+    target = _Path(path)
+    try:
+        os.stat(path)
+        return "stat succeeds now"
+    except OSError as exc:
+        try:
+            listed = target.name in os.listdir(target.parent)
+        except OSError as listing_error:
+            listed = f"folder unreadable ({listing_error.strerror})"
+        return f"stat says {exc.strerror} (errno {exc.errno}); folder listing has it: {listed}"
+
+
 # Columns the web UI (static/js/) never reads from a job (checked by test_queue_poll_and_panels).
 # Opt-in via ?slim=1 so API clients keep the full row.
 _SLIM_DROP_FIELDS = (
@@ -371,6 +391,8 @@ def get_jobs(limit: int = 20, import_id: str | None = None, q: str | None = None
                     and job.get('artist') and job.get('title')):
                 known_path = job.get('final_path') or resolved_paths.get(job['id'])
                 if known_path and _Path(known_path).is_absolute() and not _file_still_there(known_path):
+                    print(f"[jobs] Job {job['id']}: its file looks gone, so it is flagged deleted: "
+                          f"{known_path} ({_describe_absence(known_path)})")
                     job['file_deleted'] = 1
                     stale_ids.append(job['id'])
 
@@ -797,6 +819,8 @@ def delete_job_file(job_id: str, http_request: Request):
                 detail="That file is no longer somewhere MusicGrabber can safely delete from, so it has been left alone",
             )
         # Nothing of ours left on disk, just mark it and move on
+        print(f"[jobs] Job {job_id}: nothing to bin, so it is flagged deleted: "
+              f"{', '.join(f'{p} ({_describe_absence(p)})' for p in recorded if p) or 'no recorded path'}")
         with db_conn() as conn:
             conn.execute("UPDATE jobs SET file_deleted = 1 WHERE id = ?", (job_id,))
             conn.commit()

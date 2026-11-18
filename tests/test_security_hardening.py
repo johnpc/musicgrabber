@@ -249,22 +249,19 @@ def test_amazon_browser_scratch_is_writable_and_cleaned_up(monkeypatch):
 
 
 @pytest.mark.parametrize('viewer', ['api_docs', 'redoc'])
-def test_api_docs_have_a_separate_policy_for_their_own_bootstrap(viewer):
-    import base64
-    import hashlib
+def test_api_docs_have_a_separate_policy_and_no_inline_script(viewer):
     from routes import basic
 
     request = Request({'type': 'http', 'root_path': '/musicgrabber', 'path': '/docs', 'headers': []})
     response = getattr(basic, viewer)(request)
     policy = response.headers['content-security-policy']
     assert "script-src-attr 'none'" in policy
-    assert "'unsafe-eval'" not in policy
+    assert "'unsafe-eval'" not in policy and "'unsafe-inline'" not in policy.split('script-src ')[1].split(';')[0]
     assert 'https://cdn.jsdelivr.net' in policy
     assert ('worker-src blob:' in policy) == (viewer == 'redoc')
-    assert b'/musicgrabber/openapi.json' in response.body
-    for script in re.findall(rb'<script>(.*?)</script>', response.body, re.DOTALL):
-        digest = base64.b64encode(hashlib.sha256(script).digest()).decode()
-        assert f"'sha256-{digest}'" in policy
+    assert b'data-openapi="/musicgrabber/openapi.json"' in response.body
+    assert b'/musicgrabber/static/js/api-docs.js' in response.body
+    assert not re.findall(rb'<script>(.*?)</script>', response.body, re.DOTALL), "inline script"
     assert 'cdn.jsdelivr.net' not in middleware.CONTENT_SECURITY_POLICY
 
 

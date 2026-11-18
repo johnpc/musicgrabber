@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -57,6 +58,59 @@ def test_browser_has_writable_scratch_directory_and_imports_installed_code(monke
     monkeypatch.setattr(session.subprocess, "Popen", Process)
     assert session._browser_grant("challenge-id") == "private-grant"
     assert directories and not directories[0].exists()
+
+
+def test_browser_borrows_scratch_home_when_its_own_is_not_writable(monkeypatch):
+    """GitLab #113: rootless Podman gives a user with no account the read-only code directory."""
+    homes = []
+    class Process:
+        returncode = 0
+        def __init__(self, command, **kwargs):
+            homes.append((kwargs["env"]["HOME"], kwargs["cwd"]))
+        def communicate(self, timeout):
+            return '{"grant":"private-grant"}\n', ""
+    monkeypatch.setattr(session.subprocess, "Popen", Process)
+    monkeypatch.setenv("HOME", "/nonexistent/musicgrabber-home")
+    assert session._browser_grant("challenge-id") == "private-grant"
+    assert homes[0][0] == homes[0][1]
+    monkeypatch.setenv("HOME", tempfile.gettempdir())
+    session._browser_grant("challenge-id")
+    assert homes[1][0] == tempfile.gettempdir()
+
+
+def test_failed_verification_logs_why_without_the_live_link(monkeypatch, capsys):
+    class Process:
+        returncode = 1
+        def __init__(self, command, **kwargs):
+            pass
+        def communicate(self, timeout):
+            return ('{"error":"Zarz browser verification failed","reason":"the Turnstile checkbox never ticked"}\n',
+                    "loading https://api.zarz.moe/v1/challenge?id=secret-challenge\nTrace/breakpoint trap\n")
+    monkeypatch.setattr(session.subprocess, "Popen", Process)
+    with pytest.raises(RuntimeError, match="verification failed"):
+        session._browser_grant("challenge-id")
+    logged = capsys.readouterr().out
+    assert "never ticked" in logged and "Trace/breakpoint trap" in logged
+    assert "secret-challenge" not in logged and "<link>" in logged
+
+
+def test_timed_out_verification_logs_what_the_browser_said(monkeypatch, capsys):
+    class Process:
+        returncode = None
+        pid = 0
+        calls = 0
+        def __init__(self, command, **kwargs):
+            pass
+        def communicate(self, timeout=None):
+            Process.calls += 1
+            if Process.calls == 1:
+                raise session.subprocess.TimeoutExpired("zarz_auth", timeout)
+            return "", "mkdir: cannot create directory '/opt/musicgrabber/.local': Permission denied\n"
+    monkeypatch.setattr(session.subprocess, "Popen", Process)
+    monkeypatch.setattr(session.os, "killpg", lambda *a: None)
+    with pytest.raises(RuntimeError, match="timed out"):
+        session._browser_grant("challenge-id")
+    assert "Permission denied" in capsys.readouterr().out
 
 
 def test_refresh_failure_preserves_live_session_and_backs_off(state, monkeypatch):
@@ -159,6 +213,61 @@ def test_search_keeps_recording_versions_and_declares_quality_unverified(monkeyp
     assert results[0]["title"] == "Get Lucky (Radio Edit)"
     assert source.SOURCE.estimate_tier(results[0]) == (5, False)
     assert source.SOURCE.owns_url(results[0]["source_url"])
+
+
+def _tidal_closed_to(monkeypatch, closed):
+    """Tidal answering 401 "A user is required" to the named tokens; the tokens asked, in order."""
+    monkeypatch.setattr(source, "_token", source.TIDAL_API_TOKENS[0])
+    asked = []
+    def get(url, headers=None, **kwargs):
+        token = headers["X-Tidal-Token"]
+        asked.append(token)
+        request = httpx.Request("GET", url)
+        if token in closed:
+            return httpx.Response(401, json={"subStatus": 6007}, request=request)
+        return httpx.Response(200, json={"items": []}, request=request)
+    monkeypatch.setattr(source.httpx, "get", get)
+    return asked
+
+
+def test_a_token_tidal_closes_gives_way_to_the_next_and_the_winner_is_kept(monkeypatch):
+    first, second, third = source.TIDAL_API_TOKENS
+    asked = _tidal_closed_to(monkeypatch, {first, second})
+    assert source._get("/search/tracks", query="x") == {"items": []}
+    assert asked == [first, second, third]
+    source._get("/search/tracks", query="y")
+    assert asked[3:] == [third]   # not the two closed ones, again, for every search
+
+
+def test_every_token_closed_still_reports_the_401(monkeypatch):
+    asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        source._get("/search/tracks", query="x")
+    assert raised.value.response.status_code == 401
+    assert asked == list(source.TIDAL_API_TOKENS)
+
+
+def test_an_answer_other_than_401_is_not_asked_again_with_another_token(monkeypatch):
+    calls = []
+    def get(url, headers=None, **kwargs):
+        calls.append(headers["X-Tidal-Token"])
+        return httpx.Response(404, json={}, request=httpx.Request("GET", url))
+    monkeypatch.setattr(source, "_token", source.TIDAL_API_TOKENS[0])
+    monkeypatch.setattr(source.httpx, "get", get)
+    with pytest.raises(httpx.HTTPStatusError):
+        source._get("/tracks/1")
+    assert calls == [source.TIDAL_API_TOKENS[0]]
+
+
+def test_the_canary_fails_when_search_is_closed_even_though_lookups_live(monkeypatch):
+    monkeypatch.setattr(source.httpx, "get", lambda *a, **k: httpx.Response(
+        200, json={"services": {"tidal": {"ok": True}}}, request=httpx.Request("GET", "https://x")))
+    def catalogue(path, **params):
+        return {"id": 1} if path.startswith("/tracks/") else {"items": []}
+    monkeypatch.setattr(source, "_get", catalogue)
+    assert source.health() == (False, "Tidal catalogue search is unavailable")
+    monkeypatch.setattr(source, "_get", lambda path, **p: {"id": 1, "items": [{"id": 1}]})
+    assert source.health() == (True, "")
 
 
 CLIP = "https://amz-pr-fa.audio.tidal.com/clip_12.mp3?token=1~abc"
@@ -292,3 +401,285 @@ def test_zarz_source_toggle_saves_and_restores(api, base_url):
         assert current["source_zarz_enabled"] is not original
     finally:
         api.put(f"{base_url}/api/settings", json={"source_zarz_enabled": original}, timeout=10).raise_for_status()
+
+
+# --- Deep search and pasted links (GitLab #112) ---------------------------------
+# Tidal's track search returns Sade's "Is It a Crime" from compilations and live
+# sets, never from Promise; its album search finds Promise straight away.
+
+def _track_on(track_id, title, album_id, album_title, artist="Sade", quality="LOSSLESS"):
+    return {"id": track_id, "title": title, "duration": 381, "audioQuality": quality,
+            "artists": [{"name": artist}], "album": {"id": album_id, "title": album_title, "cover": None}}
+
+
+def _album(album_id, title, artist="Sade"):
+    return {"id": album_id, "title": title, "artists": [{"name": artist}]}
+
+
+ALBUM_TRACKS = {
+    149574907: [_track_on(1, "No Ordinary Love", 149574907, "Love Deluxe")],
+    149575764: [_track_on(2, "Is It a Crime", 149575764, "The Best of Sade")],
+    149575174: [_track_on(149575175, "Is It a Crime", 149575174, "Promise"),
+                _track_on(4, "Crime", 149575174, "Promise"),
+                _track_on(5, "The Sweetest Taboo", 149575174, "Promise")],
+    149575150: [_track_on(6, "Is It a Crime", 149575150, "Lovers Rock")],
+}
+
+
+@pytest.fixture
+def tidal(monkeypatch):
+    """A Tidal catalogue in miniature, noting every request it is sent."""
+    calls = []
+    monkeypatch.setattr(source, "_albums_paused_until", 0.0)
+    source._album_tracks.cache_clear()
+    source._track.cache_clear()
+    answer = {
+        "tracks": {"items": [_track_on(6317385, "Is It a Crime (Remastered)", 6316995, "The Ultimate Collection")]},
+        "albums": {"items": [
+            _album(6316995, "The Ultimate Collection"),
+            _album(149574907, "Love Deluxe"),
+            _album(444479789, "Is it a Crime - Instrumental Beat", artist="Bobby Chulo"),
+            _album(149575764, "The Best of Sade"),
+            _album(149575174, "Promise"),
+            _album(149575150, "Lovers Rock"),
+        ]},
+    }
+    def catalogue(path, timeout=None, **params):
+        calls.append(path)
+        if path == "/search":
+            return answer
+        if path == "/search/tracks":
+            return {"items": answer["tracks"]["items"]}
+        if path.startswith("/albums/"):
+            return {"items": ALBUM_TRACKS.get(int(path.split("/")[2]), [])}
+        raise AssertionError(f"unexpected request {path}")
+    monkeypatch.setattr(source, "_get", catalogue)
+    yield SimpleNamespace(calls=calls, answer=answer)
+    source._album_tracks.cache_clear()
+    source._track.cache_clear()
+
+
+def test_deep_search_finds_the_album_release_the_track_search_leaves_out(tidal):
+    results = source.search_deep("Sade - Is It A Crime", 30)
+    ids = [item["video_id"] for item in results]
+    assert "zarz_149575175" in ids, "the Promise release is the whole point"
+    assert "zarz_6317385" in ids
+    promise = next(item for item in results if item["video_id"] == "zarz_149575175")
+    assert promise["album"] == "Promise" and promise["source_url"] == "zarz://tidal/149575175"
+
+
+def test_deep_search_is_rationed(tidal):
+    source.search_deep("Sade - Is It A Crime", 30)
+    opened = [path for path in tidal.calls if path.startswith("/albums/")]
+    # One search request for tracks and albums together, then at most three albums.
+    assert tidal.calls[0] == "/search" and tidal.calls.count("/search") == 1
+    assert len(opened) <= source.ZARZ_SEARCH_ALBUMS_MAX == 3
+    # Never the album that already answered, nor another artist's.
+    assert "/albums/6316995/tracks" not in opened
+    assert "/albums/444479789/tracks" not in opened
+
+
+def test_an_album_the_query_names_is_opened_first(tidal):
+    source.search_deep("Sade Promise Is It A Crime", 30)
+    assert [path for path in tidal.calls if path.startswith("/albums/")][0] == "/albums/149575174/tracks"
+
+
+def test_a_word_of_the_query_is_not_the_song(tidal):
+    titles = [item["title"] for item in source.search_deep("Sade Promise Is It A Crime", 30)]
+    assert "Crime" not in titles and "The Sweetest Taboo" not in titles
+
+
+def test_no_artist_named_means_no_albums_opened(tidal):
+    source.search_deep("Is It A Crime", 30)
+    assert tidal.calls == ["/search"]
+
+
+def test_album_track_lists_are_asked_for_once(tidal):
+    source.search_deep("Sade - Is It A Crime", 30)
+    first = len(tidal.calls)
+    source.search_deep("Sade - Is It A Crime", 30)
+    assert tidal.calls[first:] == ["/search"]
+
+
+def test_a_429_switches_album_lookups_off_for_the_cool_down(tidal, monkeypatch):
+    def limited(path, timeout=None, **params):
+        tidal.calls.append(path)
+        if path == "/search":
+            return tidal.answer
+        response = httpx.Response(429, request=httpx.Request("GET", "https://api.tidal.com" + path))
+        raise httpx.HTTPStatusError("429", request=response.request, response=response)
+    monkeypatch.setattr(source, "_get", limited)
+    results = source.search_deep("Sade - Is It A Crime", 30)
+    assert [item["video_id"] for item in results] == ["zarz_6317385"], "the track search still answers"
+    assert len([path for path in tidal.calls if path.startswith("/albums/")]) == 1
+    tidal.calls.clear()
+    source.search_deep("Sade - Is It A Crime", 30)
+    assert tidal.calls == ["/search"]
+
+
+def test_a_slow_album_ends_the_lookups(tidal, monkeypatch):
+    def slow(path, timeout=None, **params):
+        tidal.calls.append(path)
+        if path == "/search":
+            return tidal.answer
+        raise httpx.ReadTimeout("slow")
+    monkeypatch.setattr(source, "_get", slow)
+    assert source.search_deep("Sade - Is It A Crime", 30)
+    assert len([path for path in tidal.calls if path.startswith("/albums/")]) == 1
+
+
+def test_plain_search_stays_one_request(tidal):
+    # Bulk imports call this once per track; it must never open albums.
+    source.search("Sade - Is It A Crime", 30)
+    assert tidal.calls == ["/search/tracks"]
+
+
+@pytest.mark.parametrize("link", [
+    "https://tidal.com/browse/track/149575175",
+    "https://tidal.com/track/149575175",
+    "https://tidal.com/track/149575175/u",
+    "https://listen.tidal.com/track/149575175",
+    "https://www.tidal.com/browse/track/149575175?u",
+    "  https://tidal.com/browse/track/149575175  ",
+])
+def test_a_pasted_tidal_track_link_is_that_track(tidal, monkeypatch, link):
+    monkeypatch.setattr(source, "_get", lambda path, timeout=None, **params:
+                        _track_on(149575175, "Is It a Crime", 149575174, "Promise"))
+    results = source.resolve_link(link)
+    assert [item["video_id"] for item in results] == ["zarz_149575175"]
+    assert results[0]["relevance_score"] > 0
+
+
+@pytest.mark.parametrize("text", [
+    "Sade - Is It A Crime", "https://tidal.com/browse/album/149575174",
+    "https://evil.example/tidal.com/track/1", "https://tidal.com.evil.example/track/1",
+    "zarz://tidal/149575175", "https://tidal.com/track/１２３",
+    "https://tidal.com/track/149575175 and something else",
+])
+def test_anything_else_is_not_claimed_and_asks_nothing(tidal, text):
+    assert source.resolve_link(text) is None
+    assert tidal.calls == []
+
+
+def test_a_link_to_nothing_usable_is_claimed_but_empty(tidal, monkeypatch):
+    monkeypatch.setattr(source, "_get", lambda path, timeout=None, **params:
+                        _track_on(7, "Lossy", 8, "Album", quality="HIGH"))
+    assert source.resolve_link("https://tidal.com/track/7") == []
+    def missing(path, timeout=None, **params):
+        response = httpx.Response(404, request=httpx.Request("GET", "https://api.tidal.com" + path))
+        raise httpx.HTTPStatusError("404", request=response.request, response=response)
+    monkeypatch.setattr(source, "_get", missing)
+    assert source.resolve_link("https://tidal.com/track/9") == []
+
+
+@pytest.mark.slow
+def test_live_zarz_finds_promise_and_answers_a_track_link(api, base_url):
+    searched = api.post(f"{base_url}/api/search", json={
+        "query": "Sade - Is It A Crime", "source": "zarz", "limit": 30}, timeout=60)
+    assert searched.status_code == 200, searched.text
+    assert "zarz_149575175" in [item["video_id"] for item in searched.json()["results"]]
+    linked = api.post(f"{base_url}/api/search", json={
+        "query": "https://tidal.com/browse/track/149575175", "source": "all", "limit": 15}, timeout=60)
+    assert linked.status_code == 200, linked.text
+    assert [item["video_id"] for item in linked.json()["results"]] == ["zarz_149575175"]
+
+
+def test_the_oldest_albums_are_opened_first_whatever_order_tidal_chose(tidal):
+    # Tidal once put Diamond Life, Love Deluxe and The Best of Sade ahead of
+    # Promise, and a budget of three in its order never reached the original.
+    tidal.answer["albums"]["items"] = [
+        {**_album(149574907, "Love Deluxe"), "releaseDate": "1992-11-02"},
+        {**_album(149575764, "The Best of Sade"), "releaseDate": "1994-10-31"},
+        {**_album(149575150, "Lovers Rock"), "releaseDate": "2000-11-13"},
+        {**_album(149575174, "Promise"), "releaseDate": "1985-11-04"},
+    ]
+    results = source.search_deep("Sade - Is It A Crime", 30)
+    assert [path for path in tidal.calls if path.startswith("/albums/")][0] == "/albums/149575174/tracks"
+    assert "zarz_149575175" in [item["video_id"] for item in results]
+
+
+# ---------------------------------------------------------------------------
+# Verification by hand (GitLab #113)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def by_hand(state, monkeypatch):
+    """A gateway that issues one challenge and swaps the right grant for a session."""
+    calls = []
+    monkeypatch.setattr(session, "_manual", {})
+    def bootstrap(install_id):
+        calls.append(("bootstrap", install_id))
+        return {"challenge_id": "test-challenge"}
+    def exchange(install_id, grant):
+        calls.append(("exchange", install_id, grant))
+        if grant != "good-grant-123":
+            raise RuntimeError("Zarz refused the request (HTTP 400)")
+        return {**state, "session_id": "fresh-session"}
+    monkeypatch.setattr(session, "_bootstrap", bootstrap)
+    monkeypatch.setattr(session, "_exchange", exchange)
+    monkeypatch.setattr(session, "_browser_grant", lambda *a: pytest.fail("no browser for a person's verification"))
+    return calls
+
+
+def test_verification_by_hand_hands_out_the_challenge_link_and_keeps_the_old_session(state, by_hand):
+    session._save({**state, "expires_at": "2000-01-01T00:00:00+00:00"})
+    started = session.start_verification()
+    assert started["url"] == f"{session.ZARZ_API_URL}/challenge?id=test-challenge"
+    assert started["verified"] is False
+    assert session._load()["session_id"] == "test-session"
+
+
+@pytest.mark.parametrize("pasted", [
+    "grant=good-grant-123",
+    "https://example.invalid/callback?grant=good-grant-123&state=abc",
+    "  good-grant-123\n",
+    "grant%3Dgood-grant-123",
+])
+def test_whatever_the_page_gave_is_exchanged_for_the_same_installation(state, by_hand, monkeypatch, pasted):
+    session._save({"install_id": "test-install"})
+    monkeypatch.setattr(session, "_retry_at", time.time() + 300)
+    session.start_verification()
+    finished = session.finish_verification(pasted)
+    assert finished["verified"] is True and finished["cooling_down"] is False
+    assert by_hand[-1] == ("exchange", "test-install", "good-grant-123")
+    assert session._load()["session_id"] == "fresh-session"
+
+
+def test_verification_by_hand_refuses_junk_and_an_unstarted_challenge(state, by_hand):
+    with pytest.raises(ValueError, match="Start a verification first"):
+        session.finish_verification("grant=good-grant-123")
+    session.start_verification()
+    with pytest.raises(ValueError, match="does not look like"):
+        session.finish_verification("<script>alert(1)</script>")
+    with pytest.raises(RuntimeError, match="refused"):
+        session.finish_verification("grant=wrong-grant-456")
+    assert not any(call[0] == "exchange" and call[2] == "<script>alert(1)</script>" for call in by_hand)
+
+
+def test_keep_alive_refreshes_a_live_session_near_expiry_and_never_verifies(state, monkeypatch):
+    refreshed = []
+    monkeypatch.setattr(session, "_post", lambda st, path, data, *a: refreshed.append(path) or {"expires_at": st["expires_at"]})
+    monkeypatch.setattr(session, "_bootstrap", lambda *a: pytest.fail("keep_alive must never start a verification"))
+    session._save(state)
+    session.keep_alive()
+    assert refreshed == []
+    session._save({**state, "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()})
+    session.keep_alive()
+    assert refreshed == ["/session/refresh"]
+    session._save({**state, "expires_at": "2000-01-01T00:00:00+00:00"})
+    session.keep_alive()
+    assert refreshed == ["/session/refresh"]
+
+
+def test_verification_routes_are_for_admins_and_sources_that_have_one():
+    from fastapi import HTTPException
+    from routes import sources as routes
+    admin = SimpleNamespace(state=SimpleNamespace(is_admin=True, user_id=None))
+    peon = SimpleNamespace(state=SimpleNamespace(is_admin=False, user_id="someone"))
+    with pytest.raises(HTTPException) as refused:
+        routes.verification_status("zarz", peon)
+    assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as missing:
+        routes.finish_verification("youtube", routes.VerificationAnswer(grant="grant=x"), admin)
+    assert missing.value.status_code == 404
+    assert source.SOURCE.verification is not None

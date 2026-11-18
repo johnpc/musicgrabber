@@ -6,6 +6,10 @@ const START_LEAD = .02;
 
 export class StreamingRequired extends Error {}
 
+// The address each decoded buffer was fetched from, so the page can say what
+// is actually playing (a smaller copy, say) rather than what it would fetch now.
+const fetchedFrom = new WeakMap();
+
 export class TrackBufferLoader {
     constructor(context, { urlFor, authorise, fetchFile = globalThis.fetch.bind(globalThis) }) {
         this.context = context;
@@ -36,7 +40,8 @@ export class TrackBufferLoader {
     async decode(track, signal) {
         await this.authorise();
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        const response = await this.fetchFile(this.urlFor(track), { signal });
+        const url = this.urlFor(track);
+        const response = await this.fetchFile(url, { signal });
         if (!response.ok) throw new Error(response.status === 401 ? 'Sign in to MusicGrabber again.' : `Could not load audio (${response.status}).`);
         if (Number(response.headers.get('content-length')) > MAX_DOWNLOAD_BYTES) {
             await response.body?.cancel();
@@ -80,6 +85,7 @@ export class TrackBufferLoader {
             throw new StreamingRequired('This recording needs streaming to keep memory use bounded.');
         }
         if (!buffer.length) throw new Error('This file decoded to no audio.');
+        fetchedFrom.set(buffer, url);
         return buffer;
     }
 
@@ -142,6 +148,9 @@ export class GaplessAudio extends EventTarget {
     get playbackRate() { return 1; }
     get duration() { return this.mode === 'streaming' ? this.media.duration : this.buffer?.duration || NaN; }
     getAttribute(name) { return name === 'src' && this.track ? this.urlFor(this.track) : null; }
+    // Where the playing audio actually came from, which may predate a change of
+    // stream quality; empty before anything has loaded.
+    get playingSrc() { return this.mode === 'streaming' ? this.media.getAttribute('src') || '' : fetchedFrom.get(this.buffer) || ''; }
 
     get currentTime() {
         // sync() first, so a read just past a gapless boundary reports the new
@@ -288,6 +297,17 @@ export class GaplessAudio extends EventTarget {
         if (this.slot.end <= this.context.currentTime) return; // Network missed the boundary: buffer visibly, never overlap tracks.
         next.slot = this.makeSlot(next.track, next.buffer, this.slot.end);
         this.emit('gapless', { mode: 'ready' });
+    }
+
+    // The stream quality changed: the prepared next track was fetched the old
+    // way, so fetch it again. What is playing now carries on as it was.
+    forgetNext() {
+        if (!this.context || !this.track) return;
+        this.cancelScheduledNext();
+        this.upcoming = null;
+        ++this.nextGeneration;
+        this.loader?.retain([this.track.path]);
+        this.refreshNext();
     }
 
     async refreshNext() {

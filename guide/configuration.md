@@ -25,9 +25,10 @@ and appears as "locked" in the UI.
 
 ### Per-user settings
 
-On a [multi-user install](security.md), admins edit the global values and standard
-users edit their own slice, which overrides the global value for them alone. Peons
-use the global values. Each standard user can have their own:
+On a [multi-user install](security.md), each account edits its own slice, which
+overrides the shared (global) value for that account alone, and admins also edit the
+shared values themselves (see below). Peons use the shared values. Each standard
+user, and each admin, can have their own:
 
 - **Library layout:** Singles, Playlists and Albums subfolders, organise by artist,
   track-number filenames, auto-album routing, years on album folders, and
@@ -51,8 +52,13 @@ replaces same-named files there, so only an admin can set it. An environment
 variable still beats everyone.
 
 Once there is a second account, Save writes each person's own values, admins
-included. The global values are whatever was saved before then, in single-user
-mode, plus anything set by environment variable.
+included. To change a shared value, an admin picks **Shared defaults** at the top of
+Settings (beside **My settings**, which is where it starts): the form then shows and
+saves what every account uses where it has no value of its own. Settings that are
+not per-account (sources, matching, the scheduler and the like) are the same in both
+views. Leaving the Settings tab while it shows the shared defaults puts it back on
+your own, unless there are unsaved changes. Over the API, it is `?scope=shared` on
+`GET` and `PUT /api/settings`, for admins only.
 
 ## The Settings tab
 
@@ -201,6 +207,8 @@ enjoy finding out why they were set that way.
 | `NAVIDROME_DUPE_CHECK` | `true` | Use Navidrome/Subsonic as part of duplicate detection when Navidrome is configured |
 | `ENABLE_TRACK_UPGRADES` | `false` | Enable scanning for library files below the configured output quality tier |
 | `UPGRADE_SCAN_INTERVAL_HOURS` | `24` | Hours between library health scans for each account: upgrade candidates, the Audit report, and empty files. The name predates the health scan |
+| `LOSSLESS_CHECK_ENABLED` | `false` | Read every FLAC's audio, and each FLAC download's, for signs it was once lossy ([Lossless check](audio-quality-and-metadata.md#lossless-check)). About three seconds of CPU per file |
+| `LOSSLESS_CHECK_WORKERS` | `2` | FLACs the lossless check reads at once in its background pass over the library. Each is one CPU core while it works; `1` suits a small NAS |
 
 ### Sources and search
 

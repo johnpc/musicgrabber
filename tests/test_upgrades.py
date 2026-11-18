@@ -906,3 +906,39 @@ def test_a_cached_row_still_beats_the_index_to_it(monkeypatch, tmp_path):
     assert calls == {"probe": 0, "hash": 0}
     assert summary["skipped_unchanged"] == 1
     assert summary["from_index"] == 0
+
+
+def _untagged_flac(monkeypatch, tmp_path, detected):
+    """The scan's one file as a FLAC nobody tagged, with or without a lossless check verdict."""
+    conn, track, calls = _setup_scan(monkeypatch, tmp_path)
+    monkeypatch.setattr(upgrades, "probe_file", lambda path: {
+        "codec": "flac", "bitrate_kbps": 900, "duration": 200.0,
+        "source": None, "source_quality": None, "source_codec": None,
+        "source_bitrate_kbps": 0, "file_id": None,
+        "artist": "Fatboy Slim", "title": "Praise You",
+    })
+    monkeypatch.setattr(upgrades, "_detected_transcodes",
+                        lambda user_id=None: {str(track): "mp3"} if detected else {})
+    return conn, track
+
+
+def test_an_untagged_flac_is_not_ours_to_upgrade(monkeypatch, tmp_path):
+    _untagged_flac(monkeypatch, tmp_path, detected=False)
+    assert upgrades.scan_user_library("alice")["eligible"] == 0
+
+
+def test_an_untagged_flac_caught_passing_off_an_mp3_is_offered_an_upgrade(monkeypatch, tmp_path):
+    conn, track = _untagged_flac(monkeypatch, tmp_path, detected=True)
+
+    summary = upgrades.scan_user_library("alice")
+
+    assert summary["eligible"] == 1
+    assert summary["below_target"] == 1
+    row = conn.execute("SELECT file_tier FROM upgrade_candidates WHERE path=?", (str(track),)).fetchone()
+    assert row["file_tier"] == TIER_LOSSY_192
+
+
+def test_the_scan_ignores_verdicts_once_the_check_is_off(monkeypatch, tmp_path):
+    monkeypatch.setattr(upgrades.lossless_check, "enabled", lambda: False)
+    monkeypatch.setattr(upgrades.lossless_check, "transcodes", lambda root: pytest.fail("asked for verdicts"))
+    assert upgrades._detected_transcodes("alice") == {}
