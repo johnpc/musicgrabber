@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.6.1 (DEV)
+## v4.6.1 (2026-11-18)
 
 The music is playing. Nobody touch anything.
 
