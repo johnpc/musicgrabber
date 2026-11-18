@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.6.2 (DEV)
+
+Freshly unwrapped. Mind the polystyrene.
+
 ## v4.6.1 (2026-11-18)
 
 The music is playing. Nobody touch anything.
