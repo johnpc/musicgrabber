@@ -561,6 +561,34 @@ def test_delete_does_not_bin_a_lookalike_when_final_path_has_moved(fresh_db, tmp
         assert conn.execute("SELECT file_deleted FROM jobs WHERE id = 'job1'").fetchone() == (1,)
 
 
+def test_describe_absence_says_what_the_filesystem_saw(tmp_path):
+    """B4: a file flagged deleted that later turns up needs the first look explained."""
+    from routes import jobs as jobs_routes
+
+    folder = tmp_path / "Albums" / "Ramones"
+    folder.mkdir(parents=True)
+    assert "No such file" in jobs_routes._describe_absence(str(folder / "gone.opus"))
+    assert "folder listing has it: False" in jobs_routes._describe_absence(str(folder / "gone.opus"))
+    (folder / "here.opus").write_bytes(b"x")
+    assert jobs_routes._describe_absence(str(folder / "here.opus")) == "stat succeeds now"
+    assert "folder unreadable" in jobs_routes._describe_absence(str(tmp_path / "no folder" / "x.opus"))
+
+
+def test_delete_logs_what_the_filesystem_said_when_there_is_nothing_to_bin(fresh_db, tmp_path, capsys):
+    from routes import jobs as jobs_routes
+
+    missing = tmp_path / "music" / "Albums" / "Ramones" / "Ramones" / "Blitzkrieg Bop.opus"
+    missing.parent.mkdir(parents=True)
+    _completed_job(fresh_db, str(missing))
+
+    result = jobs_routes.delete_job_file("job1", _admin_request())
+
+    assert result["trashed"] is False
+    note = capsys.readouterr().out
+    assert "Job job1: nothing to bin" in note
+    assert str(missing) in note and "No such file" in note
+
+
 def test_delete_never_falls_back_to_unlink_when_the_bin_refuses(fresh_db, tmp_path, monkeypatch):
     from fastapi import HTTPException
     from routes import jobs as jobs_routes
