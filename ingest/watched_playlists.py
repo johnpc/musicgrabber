@@ -625,7 +625,10 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -
 def refresh_watched_playlist(playlist_id: str) -> dict:
     """Fetch playlist and queue any new tracks for download
 
-    Returns dict with refresh results
+    Returns dict with refresh results. A pooled connection is borrowed for each
+    short burst of reads or writes, never held across the upstream fetch (a
+    Spotify scrape can take minutes): eight refreshes holding one each used to
+    take the whole pool and leave every other request waiting.
     """
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
@@ -686,160 +689,169 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 "refresh_started_at": running_state["refresh_started_at"] if running_state else None,
             }
 
-        def set_refresh_stage(stage: str) -> None:
-            conn.execute(
-                """UPDATE watched_playlists
-                   SET refresh_state = 'running',
-                       refresh_stage = ?,
-                       refresh_error = NULL
-                   WHERE id = ?""",
-                (stage, playlist_id)
-            )
+    def write(sql: str, params: tuple, conn: sqlite3.Connection | None = None) -> None:
+        """One write on its own borrowed connection, or on conn when the caller
+        is mid-transaction (a second connection would wait on its write lock)."""
+        if conn is not None:
+            conn.execute(sql, params)
             conn.commit()
+            return
+        with db_conn() as own:
+            own.execute(sql, params)
+            own.commit()
 
-        def finish_refresh_success(import_id: str | None) -> None:
-            # A clean fetch means the playlist is alive and well, so wipe any
-            # accumulated "gone" strikes and clear a stale auto-pause note.
-            conn.execute(
-                """UPDATE watched_playlists
-                   SET refresh_state = 'idle',
-                       refresh_stage = 'done',
-                       refresh_error = NULL,
-                       refresh_import_id = ?,
-                       refresh_completed_at = datetime('now'),
-                       gone_strikes = 0,
-                       auto_paused = 0,
-                       pause_reason = NULL
-                   WHERE id = ?""",
-                (import_id, playlist_id)
-            )
-            conn.commit()
+    def set_refresh_stage(stage: str, conn: sqlite3.Connection | None = None) -> None:
+        write(
+            """UPDATE watched_playlists
+               SET refresh_state = 'running',
+                   refresh_stage = ?,
+                   refresh_error = NULL
+               WHERE id = ?""",
+            (stage, playlist_id),
+            conn,
+        )
 
-        def finish_refresh_error(error_msg: str) -> None:
-            conn.execute(
-                """UPDATE watched_playlists
-                   SET refresh_state = 'error',
-                       refresh_stage = 'failed',
-                       refresh_error = ?,
-                       refresh_import_id = NULL,
-                       refresh_completed_at = datetime('now')
-                   WHERE id = ?""",
-                ((error_msg or "Refresh failed")[:800], playlist_id)
-            )
-            conn.commit()
+    def finish_refresh_success(import_id: str | None) -> None:
+        # A clean fetch means the playlist is alive and well, so wipe any
+        # accumulated "gone" strikes and clear a stale auto-pause note.
+        write(
+            """UPDATE watched_playlists
+               SET refresh_state = 'idle',
+                   refresh_stage = 'done',
+                   refresh_error = NULL,
+                   refresh_import_id = ?,
+                   refresh_completed_at = datetime('now'),
+                   gone_strikes = 0,
+                   auto_paused = 0,
+                   pause_reason = NULL
+               WHERE id = ?""",
+            (import_id, playlist_id)
+        )
 
-        try:
-            # Fetch current tracks
-            set_refresh_stage("fetching")
-            fetch_warning = None
-            partial = False
-            # ListenBrainz "Created for You" playlists rotate every Monday; check the date stamp in
-            # the playlist name ("week of YYYY-MM-DD") and proactively re-resolve if it's ≥6 days old.
-            # Also re-resolves reactively on 404 in case the name date wasn't parseable.
+    def finish_refresh_error(error_msg: str) -> None:
+        write(
+            """UPDATE watched_playlists
+               SET refresh_state = 'error',
+                   refresh_stage = 'failed',
+                   refresh_error = ?,
+                   refresh_import_id = NULL,
+                   refresh_completed_at = datetime('now')
+               WHERE id = ?""",
+            ((error_msg or "Refresh failed")[:800], playlist_id)
+        )
 
-            # Self-heal: playlists added before lb_username was introduced have NULL stored.
-            # Extract the username from the name ("Weekly Exploration for USERNAME, week of ...") and
-            # persist it so the re-resolution logic can do its job.
-            if playlist["platform"] == "listenbrainz" and not playlist.get("lb_username"):
-                _name_for_heal = playlist.get("name") or ""
-                _heal_m = re.search(r'.+ for ([^,]+), week of \d{4}-\d{2}-\d{2}', _name_for_heal)
-                if _heal_m:
-                    _healed_username = _heal_m.group(1).strip()
-                    conn.execute("UPDATE watched_playlists SET lb_username = ? WHERE id = ?",
-                                 (_healed_username, playlist_id))
-                    conn.commit()
-                    playlist["lb_username"] = _healed_username
-                    print(f"[lb] Self-healed lb_username='{_healed_username}' for '{_name_for_heal}'")
+    try:
+        # Fetch current tracks
+        set_refresh_stage("fetching")
+        fetch_warning = None
+        partial = False
+        # ListenBrainz "Created for You" playlists rotate every Monday; check the date stamp in
+        # the playlist name ("week of YYYY-MM-DD") and proactively re-resolve if it's ≥6 days old.
+        # Also re-resolves reactively on 404 in case the name date wasn't parseable.
 
-            if playlist["platform"] == "listenbrainz" and playlist.get("lb_username"):
-                playlist_name = playlist["name"] or ""
+        # Self-heal: playlists added before lb_username was introduced have NULL stored.
+        # Extract the username from the name ("Weekly Exploration for USERNAME, week of ...") and
+        # persist it so the re-resolution logic can do its job.
+        if playlist["platform"] == "listenbrainz" and not playlist.get("lb_username"):
+            _name_for_heal = playlist.get("name") or ""
+            _heal_m = re.search(r'.+ for ([^,]+), week of \d{4}-\d{2}-\d{2}', _name_for_heal)
+            if _heal_m:
+                _healed_username = _heal_m.group(1).strip()
+                write("UPDATE watched_playlists SET lb_username = ? WHERE id = ?",
+                      (_healed_username, playlist_id))
+                playlist["lb_username"] = _healed_username
+                print(f"[lb] Self-healed lb_username='{_healed_username}' for '{_name_for_heal}'")
 
-                def _lb_needs_reresolution() -> bool:
-                    m = re.search(r'week of (\d{4}-\d{2}-\d{2})', playlist_name)
-                    if not m:
-                        return False
-                    try:
-                        week_date = datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                        age_days = (datetime.now(timezone.utc) - week_date).days
-                        return age_days >= 6
-                    except ValueError:
-                        return False
+        if playlist["platform"] == "listenbrainz" and playlist.get("lb_username"):
+            playlist_name = playlist["name"] or ""
 
-                def _lb_playlist_week_date(name: str) -> datetime:
-                    m = re.search(r'week of (\d{4}-\d{2}-\d{2})', name or "")
-                    if not m:
-                        return datetime.min.replace(tzinfo=timezone.utc)
-                    try:
-                        return datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                    except ValueError:
-                        return datetime.min.replace(tzinfo=timezone.utc)
+            def _lb_needs_reresolution() -> bool:
+                m = re.search(r'week of (\d{4}-\d{2}-\d{2})', playlist_name)
+                if not m:
+                    return False
+                try:
+                    week_date = datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                    age_days = (datetime.now(timezone.utc) - week_date).days
+                    return age_days >= 6
+                except ValueError:
+                    return False
 
-                def _lb_reresolution_fetch(prefer_latest: bool = False) -> list:
-                    """Re-query createdfor API, update stored URL, return tracks."""
-                    print(f"ListenBrainz playlist '{playlist_name}' appears stale, re-resolving via createdfor API")
-                    lb_playlists = fetch_listenbrainz_createdfor(playlist["lb_username"])
-                    name_prefix = playlist_name.split(", week of")[0]
-                    same_family = [p for p in lb_playlists if p["name"].startswith(name_prefix)]
-                    if prefer_latest and same_family:
-                        matched = max(same_family, key=lambda p: _lb_playlist_week_date(p["name"]))
-                    else:
-                        # For 404 self-healing, exact match is fine. For stale
-                        # weekly playlists, exact match is the old playlist and
-                        # must not win over the newer playlist with the same prefix.
-                        matched = next((p for p in lb_playlists if p["name"] == playlist_name), None)
-                        if not matched and same_family:
-                            matched = max(same_family, key=lambda p: _lb_playlist_week_date(p["name"]))
-                    if not matched:
-                        raise HTTPException(
-                            status_code=404,
-                            detail=f"ListenBrainz playlist '{playlist_name}' not found in current createdfor list for '{playlist['lb_username']}'"
-                        )
-                    new_url = matched["playlist_url"]
-                    if new_url != playlist["url"]:
-                        conn.execute("UPDATE watched_playlists SET url = ?, name = ? WHERE id = ?",
-                                     (new_url, matched["name"], playlist_id))
-                        conn.commit()
-                        playlist["url"] = new_url
-                        playlist["name"] = matched["name"]
-                        print(f"Updated ListenBrainz URL for '{matched['name']}' to {new_url}")
-                    return matched["tracks"]
+            def _lb_playlist_week_date(name: str) -> datetime:
+                m = re.search(r'week of (\d{4}-\d{2}-\d{2})', name or "")
+                if not m:
+                    return datetime.min.replace(tzinfo=timezone.utc)
+                try:
+                    return datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    return datetime.min.replace(tzinfo=timezone.utc)
 
-                if _lb_needs_reresolution():
-                    tracks = _lb_reresolution_fetch(prefer_latest=True)
-                    original_video_ids = [None] * len(tracks)
+            def _lb_reresolution_fetch(prefer_latest: bool = False) -> list:
+                """Re-query createdfor API, update stored URL, return tracks."""
+                print(f"ListenBrainz playlist '{playlist_name}' appears stale, re-resolving via createdfor API")
+                lb_playlists = fetch_listenbrainz_createdfor(playlist["lb_username"])
+                name_prefix = playlist_name.split(", week of")[0]
+                same_family = [p for p in lb_playlists if p["name"].startswith(name_prefix)]
+                if prefer_latest and same_family:
+                    matched = max(same_family, key=lambda p: _lb_playlist_week_date(p["name"]))
                 else:
-                    try:
-                        fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
-                        tracks = fetched[0]
-                        fetch_warning = fetched[2]
-                        partial = fetched[4] if len(fetched) > 4 else False
-                        original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
-                    except HTTPException as e:
-                        if e.status_code != 404:
-                            raise
-                        tracks = _lb_reresolution_fetch(prefer_latest=False)
-                        original_video_ids = [None] * len(tracks)
+                    # For 404 self-healing, exact match is fine. For stale
+                    # weekly playlists, exact match is the old playlist and
+                    # must not win over the newer playlist with the same prefix.
+                    matched = next((p for p in lb_playlists if p["name"] == playlist_name), None)
+                    if not matched and same_family:
+                        matched = max(same_family, key=lambda p: _lb_playlist_week_date(p["name"]))
+                if not matched:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"ListenBrainz playlist '{playlist_name}' not found in current createdfor list for '{playlist['lb_username']}'"
+                    )
+                new_url = matched["playlist_url"]
+                if new_url != playlist["url"]:
+                    write("UPDATE watched_playlists SET url = ?, name = ? WHERE id = ?",
+                          (new_url, matched["name"], playlist_id))
+                    playlist["url"] = new_url
+                    playlist["name"] = matched["name"]
+                    print(f"Updated ListenBrainz URL for '{matched['name']}' to {new_url}")
+                return matched["tracks"]
+
+            if _lb_needs_reresolution():
+                tracks = _lb_reresolution_fetch(prefer_latest=True)
+                original_video_ids = [None] * len(tracks)
             else:
-                fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
-                tracks = fetched[0]
-                fetch_warning = fetched[2]
-                partial = fetched[4] if len(fetched) > 4 else False
-                original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
+                try:
+                    fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
+                    tracks = fetched[0]
+                    fetch_warning = fetched[2]
+                    partial = fetched[4] if len(fetched) > 4 else False
+                    original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
+                except HTTPException as e:
+                    if e.status_code != 404:
+                        raise
+                    tracks = _lb_reresolution_fetch(prefer_latest=False)
+                    original_video_ids = [None] * len(tracks)
+        else:
+            fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
+            tracks = fetched[0]
+            fetch_warning = fetched[2]
+            partial = fetched[4] if len(fetched) > 4 else False
+            original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
 
-            if partial:
-                fetch_warning = (
-                    f"{fetch_warning or 'Only part of the playlist could be read.'} "
-                    "Existing tracks have been kept; "
-                    "upstream removals will be checked on a complete refresh."
-                )
-            if fetch_warning:
-                print(f"Watched playlist '{playlist['name']}': {fetch_warning}")
+        if partial:
+            fetch_warning = (
+                f"{fetch_warning or 'Only part of the playlist could be read.'} "
+                "Existing tracks have been kept; "
+                "upstream removals will be checked on a complete refresh."
+            )
+        if fetch_warning:
+            print(f"Watched playlist '{playlist['name']}': {fetch_warning}")
 
-            # Build a set of hashes for what the upstream playlist currently contains
-            current_hashes = {hash_track(artist, title) for artist, title in tracks}
+        # Build a set of hashes for what the upstream playlist currently contains
+        current_hashes = {hash_track(artist, title) for artist, title in tracks}
 
-            # Load existing track state (including job status and removal flag)
-            set_refresh_stage("diffing")
+        # Load existing track state (including job status and removal flag)
+        set_refresh_stage("diffing")
+        with db_conn() as conn:
+            conn.row_factory = sqlite3.Row
             track_rows = conn.execute(
                 """SELECT wpt.track_hash, wpt.downloaded_at,
                           wpt.library_checked_at, wpt.job_id, wpt.removed_at,
@@ -961,7 +973,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             # discovered later by Navidrome/Lidarr remains permanently "missing" in
             # the UI and never becomes eligible for the append-mode M3U.
             if sync_mode == "append":
-                set_refresh_stage("reconciling_history")
+                set_refresh_stage("reconciling_history", conn)
                 healed_history_count = _reconcile_append_history(
                     conn, playlist, tracked, current_hashes,
                     lidarr_cache=lidarr_refresh_cache,
@@ -1012,30 +1024,33 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                     (playlist_id, track_hash, artist, title, position, original_youtube_video_id)
                     VALUES (?, ?, ?, ?, ?, ?)
                 """, (playlist_id, track_hash, artist, title, track_positions.get(track_hash), original_video_by_hash.get(track_hash)))
+            conn.commit()
 
-            tracks_to_import = [(artist, title) for artist, title, _ in new_tracks + missing_tracks]
-            use_playlists_dir = bool(playlist.get("use_playlists_dir", False))
-            custom_subdir = (playlist.get("custom_subdir") or "").strip() or None
-            import_id = None
-            if tracks_to_import:
-                set_refresh_stage("queueing")
-                import_id = start_bulk_import_for_tracks(
-                    tracks_to_import,
-                    bool(playlist["convert_audio"]),
-                    watch_playlist_id=playlist_id,
-                    use_playlists_dir=use_playlists_dir,
-                    user_id=user_id,
-                    preferred_sources=playlist.get("preferred_sources") or "all",
-                    priority_source=playlist.get("priority_source"),
-                    custom_subdir=custom_subdir,
-                    original_youtube_video_ids=[
-                        original_video_by_hash.get(track_hash)
-                        for _, _, track_hash in new_tracks + missing_tracks
-                    ],
-                )
+        tracks_to_import = [(artist, title) for artist, title, _ in new_tracks + missing_tracks]
+        use_playlists_dir = bool(playlist.get("use_playlists_dir", False))
+        custom_subdir = (playlist.get("custom_subdir") or "").strip() or None
+        import_id = None
+        if tracks_to_import:
+            set_refresh_stage("queueing")
+            import_id = start_bulk_import_for_tracks(
+                tracks_to_import,
+                bool(playlist["convert_audio"]),
+                watch_playlist_id=playlist_id,
+                use_playlists_dir=use_playlists_dir,
+                user_id=user_id,
+                preferred_sources=playlist.get("preferred_sources") or "all",
+                priority_source=playlist.get("priority_source"),
+                custom_subdir=custom_subdir,
+                original_youtube_video_ids=[
+                    original_video_by_hash.get(track_hash)
+                    for _, _, track_hash in new_tracks + missing_tracks
+                ],
+            )
 
-            # Update playlist metadata
-            set_refresh_stage("finalizing")
+        # Update playlist metadata
+        set_refresh_stage("finalizing")
+        with db_conn() as conn:
+            conn.row_factory = sqlite3.Row
             if partial and sync_mode == "mirror":
                 # Omitted tracks were not checked on this pass. Keep their
                 # missing-file warnings until a fetch actually sees them.
@@ -1064,138 +1079,134 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 
             conn.commit()
 
-            # Rebuild M3U from all tracks downloaded so far (new ones are still queued,
-            # so they'll appear next refresh once marked downloaded)
-            if playlist.get("make_m3u"):
-                set_refresh_stage("rebuilding_m3u")
-                rebuild_watched_playlist_m3u(
-                    playlist_id, playlist["name"],
-                    use_playlists_dir=use_playlists_dir,
-                    sync_mode=sync_mode,
+        # Rebuild M3U from all tracks downloaded so far (new ones are still queued,
+        # so they'll appear next refresh once marked downloaded)
+        if playlist.get("make_m3u"):
+            set_refresh_stage("rebuilding_m3u")
+            rebuild_watched_playlist_m3u(
+                playlist_id, playlist["name"],
+                use_playlists_dir=use_playlists_dir,
+                sync_mode=sync_mode,
+                user_id=user_id,
+                custom_subdir=custom_subdir,
+            )
+
+        if unresolved_count:
+            print(
+                f"Watched playlist '{playlist['name']}': {unresolved_count} downloaded track(s) "
+                f"no longer findable on disk, left as-is (re-download of missing files is off)"
+            )
+
+        queued_count = len(tracks_to_import)
+        if queued_count:
+            print(
+                f"Watched playlist '{playlist['name']}': {len(new_tracks)} new tracks, "
+                f"{len(missing_tracks)} missing tracks, {queued_count} queued"
+            )
+
+        finish_refresh_success(import_id)
+        return {
+            "playlist_id": playlist_id,
+            "name": playlist["name"],
+            "total_tracks": len(tracks),
+            "new_tracks": len(new_tracks),
+            "missing_tracks": len(missing_tracks),
+            "healed_history_tracks": healed_history_count,
+            "unresolved_tracks": unresolved_count,
+            "removed_tracks": removed_count,
+            "queued": queued_count,
+            "import_id": import_id,
+            "refresh_state": "idle",
+            "refresh_stage": "done",
+            **({"warning": fetch_warning} if fetch_warning else {}),
+            "jobs": []
+        }
+
+    except HTTPException as e:
+        err_msg = str(e.detail)
+        # Spotify cookie expiry deserves a human-readable message and a notification
+        if err_msg == "spotify_cookies_expired":
+            err_msg = "Spotify cookies have expired. Update them in Settings to resume this playlist."
+            try:
+                from core.notifications import send_notification
+                send_notification(
+                    "error", playlist["name"], status="failed",
+                    error=err_msg, playlist_name=playlist["name"],
                     user_id=user_id,
-                    custom_subdir=custom_subdir,
                 )
+            except Exception:
+                pass
+        write(
+            "UPDATE watched_playlists SET last_checked = datetime('now') WHERE id = ?",
+            (playlist_id,)
+        )
 
-            if unresolved_count:
-                print(
-                    f"Watched playlist '{playlist['name']}': {unresolved_count} downloaded track(s) "
-                    f"no longer findable on disk, left as-is (re-download of missing files is off)"
+        # A 404 means the upstream playlist came back "not found": it's been
+        # deleted, made private, or the login token for that platform expired.
+        # We can't tell which from one fetch, so we count consecutive strikes
+        # and only auto-pause once it's clearly not a one-off blip. Pausing
+        # (not deleting) leaves the user free to fix the source and Resume.
+        auto_paused = False
+        if e.status_code == 404:
+            new_strikes = (playlist.get("gone_strikes") or 0) + 1
+            if new_strikes >= WATCHED_GONE_STRIKES_BEFORE_PAUSE:
+                auto_paused = True
+                pause_note = (
+                    f"Auto-paused after {new_strikes} consecutive 'not found' checks, "
+                    "so this playlist looks deleted or made private upstream (or the login "
+                    "token for that platform has expired). Check the source and your cookies, "
+                    "then Resume to retry."
                 )
-
-            queued_count = len(tracks_to_import)
-            if queued_count:
-                print(
-                    f"Watched playlist '{playlist['name']}': {len(new_tracks)} new tracks, "
-                    f"{len(missing_tracks)} missing tracks, {queued_count} queued"
+                write(
+                    """UPDATE watched_playlists
+                       SET enabled = 0, auto_paused = 1, pause_reason = ?, gone_strikes = ?
+                       WHERE id = ?""",
+                    (pause_note, new_strikes, playlist_id)
                 )
-
-            finish_refresh_success(import_id)
-            return {
-                "playlist_id": playlist_id,
-                "name": playlist["name"],
-                "total_tracks": len(tracks),
-                "new_tracks": len(new_tracks),
-                "missing_tracks": len(missing_tracks),
-                "healed_history_tracks": healed_history_count,
-                "unresolved_tracks": unresolved_count,
-                "removed_tracks": removed_count,
-                "queued": queued_count,
-                "import_id": import_id,
-                "refresh_state": "idle",
-                "refresh_stage": "done",
-                **({"warning": fetch_warning} if fetch_warning else {}),
-                "jobs": []
-            }
-
-        except HTTPException as e:
-            err_msg = str(e.detail)
-            # Spotify cookie expiry deserves a human-readable message and a notification
-            if err_msg == "spotify_cookies_expired":
-                err_msg = "Spotify cookies have expired. Update them in Settings to resume this playlist."
+                err_msg = pause_note
                 try:
                     from core.notifications import send_notification
                     send_notification(
                         "error", playlist["name"], status="failed",
-                        error=err_msg, playlist_name=playlist["name"],
+                        error=pause_note, playlist_name=playlist["name"],
                         user_id=user_id,
                     )
                 except Exception:
                     pass
-            conn.execute(
-                "UPDATE watched_playlists SET last_checked = datetime('now') WHERE id = ?",
-                (playlist_id,)
-            )
-            conn.commit()
+                print(f"Watched playlist '{playlist['name']}' auto-paused: {pause_note}")
+            else:
+                write(
+                    "UPDATE watched_playlists SET gone_strikes = ? WHERE id = ?",
+                    (new_strikes, playlist_id)
+                )
+                print(
+                    f"Watched playlist '{playlist['name']}' returned 'not found' "
+                    f"(strike {new_strikes}/{WATCHED_GONE_STRIKES_BEFORE_PAUSE})"
+                )
 
-            # A 404 means the upstream playlist came back "not found": it's been
-            # deleted, made private, or the login token for that platform expired.
-            # We can't tell which from one fetch, so we count consecutive strikes
-            # and only auto-pause once it's clearly not a one-off blip. Pausing
-            # (not deleting) leaves the user free to fix the source and Resume.
-            auto_paused = False
-            if e.status_code == 404:
-                new_strikes = (playlist.get("gone_strikes") or 0) + 1
-                if new_strikes >= WATCHED_GONE_STRIKES_BEFORE_PAUSE:
-                    auto_paused = True
-                    pause_note = (
-                        f"Auto-paused after {new_strikes} consecutive 'not found' checks, "
-                        "so this playlist looks deleted or made private upstream (or the login "
-                        "token for that platform has expired). Check the source and your cookies, "
-                        "then Resume to retry."
-                    )
-                    conn.execute(
-                        """UPDATE watched_playlists
-                           SET enabled = 0, auto_paused = 1, pause_reason = ?, gone_strikes = ?
-                           WHERE id = ?""",
-                        (pause_note, new_strikes, playlist_id)
-                    )
-                    conn.commit()
-                    err_msg = pause_note
-                    try:
-                        from core.notifications import send_notification
-                        send_notification(
-                            "error", playlist["name"], status="failed",
-                            error=pause_note, playlist_name=playlist["name"],
-                            user_id=user_id,
-                        )
-                    except Exception:
-                        pass
-                    print(f"Watched playlist '{playlist['name']}' auto-paused: {pause_note}")
-                else:
-                    conn.execute(
-                        "UPDATE watched_playlists SET gone_strikes = ? WHERE id = ?",
-                        (new_strikes, playlist_id)
-                    )
-                    conn.commit()
-                    print(
-                        f"Watched playlist '{playlist['name']}' returned 'not found' "
-                        f"(strike {new_strikes}/{WATCHED_GONE_STRIKES_BEFORE_PAUSE})"
-                    )
-
-            finish_refresh_error(err_msg)
-            return {
-                "playlist_id": playlist_id,
-                "name": playlist["name"],
-                "error": err_msg,
-                "auto_paused": auto_paused,
-                "refresh_state": "error",
-                "refresh_stage": "failed",
-            }
-        except Exception as e:
-            err_msg = str(e)
-            conn.execute(
-                "UPDATE watched_playlists SET last_checked = datetime('now') WHERE id = ?",
-                (playlist_id,)
-            )
-            conn.commit()
-            finish_refresh_error(err_msg)
-            return {
-                "playlist_id": playlist_id,
-                "name": playlist["name"],
-                "error": err_msg,
-                "refresh_state": "error",
-                "refresh_stage": "failed",
-            }
+        finish_refresh_error(err_msg)
+        return {
+            "playlist_id": playlist_id,
+            "name": playlist["name"],
+            "error": err_msg,
+            "auto_paused": auto_paused,
+            "refresh_state": "error",
+            "refresh_stage": "failed",
+        }
+    except Exception as e:
+        err_msg = str(e)
+        write(
+            "UPDATE watched_playlists SET last_checked = datetime('now') WHERE id = ?",
+            (playlist_id,)
+        )
+        finish_refresh_error(err_msg)
+        return {
+            "playlist_id": playlist_id,
+            "name": playlist["name"],
+            "error": err_msg,
+            "refresh_state": "error",
+            "refresh_stage": "failed",
+        }
 
 
 # =============================================================================

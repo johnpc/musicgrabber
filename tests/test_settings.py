@@ -513,6 +513,69 @@ def test_empty_stays_empty_where_it_is_a_choice_or_private(monkeypatch):
     assert get_setting("apprise_url", "", user_id="u1") == ""
 
 
+def _shared_settings_db(monkeypatch, global_rows=(), user_rows=()):
+    """Like _settings_db, but with the real tables' columns and keys, so the routes can write."""
+    from contextlib import contextmanager
+    from core import settings
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+    conn.execute("CREATE TABLE user_settings (user_id TEXT, key TEXT, value TEXT, updated_at TEXT, PRIMARY KEY (user_id, key))")
+    conn.executemany("INSERT INTO settings (key, value) VALUES (?, ?)", global_rows)
+    conn.executemany("INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)", user_rows)
+
+    @contextmanager
+    def fake_db_conn():
+        yield conn
+
+    monkeypatch.setattr(settings, "db_conn", fake_db_conn)
+    monkeypatch.delenv("LIDARR_URL", raising=False)
+    return conn
+
+
+def _as(role, user_id):
+    from types import SimpleNamespace
+    return SimpleNamespace(state=SimpleNamespace(user_id=user_id, user={"role": role}, is_admin=role == "admin"))
+
+
+def test_an_admin_can_edit_the_shared_default_behind_their_own_value(monkeypatch):
+    """B6: Save always wrote the admin's own copy, so the shared Lidarr URL could not be changed."""
+    from core.models import SettingsUpdate
+    from core.settings import get_setting
+    from routes import settings as routes
+
+    _shared_settings_db(monkeypatch, [("lidarr_url", "http://old:8686")], [("a1", "lidarr_url", "http://mine:8686")])
+    admin = _as("admin", "a1")
+
+    assert routes.get_settings(admin)["settings"]["lidarr_url"] == "http://mine:8686"
+    assert routes.get_settings(admin, "shared")["settings"]["lidarr_url"] == "http://old:8686"
+
+    result = routes.update_settings(SettingsUpdate(lidarr_url="http://new:8686"), admin, "shared")
+
+    assert result["updated"] == ["lidarr_url"]
+    assert result["settings"]["lidarr_url"] == "http://new:8686"
+    assert get_setting("lidarr_url", "", user_id="u2") == "http://new:8686"     # everyone else follows
+    assert get_setting("lidarr_url", "", user_id="a1") == "http://mine:8686"    # the admin's own still wins
+
+
+def test_only_an_admin_sees_or_edits_the_shared_defaults(monkeypatch):
+    from fastapi import HTTPException
+    from core.models import SettingsUpdate
+    from routes import settings as routes
+
+    _shared_settings_db(monkeypatch, [("lidarr_url", "http://old:8686")])
+    for call in (
+        lambda: routes.get_settings(_as("user", "u1"), "shared"),
+        lambda: routes.update_settings(SettingsUpdate(lidarr_url="http://evil:1"), _as("user", "u1"), "shared"),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            call()
+        assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as nonsense:
+        routes.get_settings(_as("admin", "a1"), "everyone")
+    assert nonsense.value.status_code == 400
+
+
 def test_legacy_env_var_still_drives_the_renamed_setting(tmp_path, monkeypatch):
     """A compose file written for v3 must not silently stop converting."""
     from core.settings import _is_env_override

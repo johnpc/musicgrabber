@@ -250,8 +250,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
 
         # Static files and the page shells are always public; what they
-        # load from /api is not.
-        if path in ("/", "/player", "/player2") or path.startswith("/static/"):
+        # load from /api is not. The API viewers are shells too: their schema,
+        # /openapi.json, still needs the login (B7, a browser cannot send one
+        # from the address bar).
+        if path in ("/", "/player", "/player2", "/docs", "/redoc") or path.startswith("/static/"):
             return _apply_security_headers(request, await call_next(request))
 
         # Rate limiting on all API paths

@@ -24,6 +24,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Quieter pauses on an iPad",
             items: ["Pausing the player on an iPad made a noise like a pneumatic drill until you pressed play again. It now pauses like a gentleman: silently.", "Held your iPad sideways and found the status text crowding the album name? It has been given some personal space."]
+        }, {
+            heading: "Little things, put right",
+            items: ["Several accounts on one MusicGrabber? Admins now get My settings and Shared defaults at the top of Settings, so a shared Lidarr address or Albums folder can finally be changed for everyone.", "The API docs at /docs open straight from your browser now, using the login you already have.", "Songs with a number up front, like 7 Years or 99 Problems, keep it when they come from Soulseek, and an album track whose name drops its bracketed subtitle is still recognised as that track."]
         }]
     },
     "4.6.0": {

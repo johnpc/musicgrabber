@@ -10,10 +10,11 @@ works there, as admin. See [Multi-User and Security](security.md).
 
 **Generated docs:** the running app serves its own documentation at `/docs` (Swagger
 UI) and `/redoc`, with every request and response shape, and the raw schema at
-`/openapi.json`. Add your `ROOT_PATH` in front if you set one. On an open install
-they work straight from the browser. Once a login or API key is required they need
-it too, and a browser's address bar cannot send one, so fetch the schema with curl
-instead:
+`/openapi.json`. Add your `ROOT_PATH` in front if you set one. The two viewer pages
+open straight from the browser either way: they fetch the schema with whatever this
+browser is signed in to MusicGrabber with, and Swagger's **Try it out** sends the same
+login. Not signed in, the page says so and links to the main page. The schema itself
+still needs the login or API key, so a script fetches it with curl:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
@@ -60,8 +61,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/settings` | Get all settings (admin sees global, users see per-user slice) |
-| `PUT` | `/api/settings` | Update settings (per-user or global based on role). `audio_format` accepts `flac`, `aiff`, `alac`, `opus`, or `mp3`; enable conversion with `default_convert_audio: true` |
+| `GET` | `/api/settings` | Get settings: admins see every setting, users their per-user slice, each with their own values merged over the shared ones. `?scope=shared` (admins only) returns the shared defaults without anyone's own values |
+| `PUT` | `/api/settings` | Update settings: per-user keys go to the caller's own values (or the shared ones on a single-user install), others are admin-only and shared. `?scope=shared` (admins only) writes per-user keys to the shared defaults instead. `audio_format` accepts `flac`, `aiff`, `alac`, `opus`, or `mp3`; enable conversion with `default_convert_audio: true` |
 | `POST` | `/api/settings/test/slskd` | Test slskd connection |
 | `POST` | `/api/settings/test/prowlarr` | Test Prowlarr: reachable, key accepted, a Usenet indexer and download client present |
 | `POST` | `/api/settings/test/sabnzbd` | Test SABnzbd: reachable, key accepted, completed folder visible and writable |

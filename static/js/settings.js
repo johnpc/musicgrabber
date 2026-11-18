@@ -209,11 +209,51 @@
         let settingsLoaded = false;
         let originalValues = {}; // Track original values to detect changes
 
-        async function loadSettings() {
-            if (settingsLoaded) return; // Only load once per session
+        // An admin on a multi-account install edits either their own values or
+        // the shared defaults every account without one of its own falls back to.
+        // Settings that are not per-account are the same in both.
+        let settingsScope = 'mine';
+        const SETTINGS_SCOPE_HINTS = {
+            mine: 'Your own values. An empty field uses the shared default.',
+            shared: 'What every account uses where it has no value of its own. Settings that are not per-account are the same in both views.',
+        };
+
+        function settingsApiUrl() {
+            return settingsScope === 'shared' ? '/api/settings?scope=shared' : '/api/settings';
+        }
+
+        document.getElementById('settingsScopePills')
+            ?.addEventListener('pillchange', async (e) => {
+                const scope = e.detail.value;
+                if (scope === settingsScope) return;
+                if (hasUnsavedSettings() && !confirm('Switch without saving? The changes you have made here will be lost.')) {
+                    // Puts the pill back; its pillchange is the no-op above.
+                    e.currentTarget.querySelector(`.pill[data-value="${settingsScope}"]`)?.click();
+                    return;
+                }
+                settingsScope = scope;
+                document.getElementById('settingsScopeHint').textContent = SETTINGS_SCOPE_HINTS[scope];
+                await loadSettings(true);
+            });
+
+        // Leaving Settings while it shows the shared defaults puts it back on your
+        // own, so the header's format label is yours again. Unsaved edits stay put.
+        document.querySelectorAll('.tab[data-tab]').forEach(tab => tab.addEventListener('click', () => {
+            if (tab.dataset.tab === 'settings' || settingsScope !== 'shared' || hasUnsavedSettings()) return;
+            document.querySelector('#settingsScopePills .pill[data-value="mine"]')?.click();
+        }));
+
+        async function loadSettings(reload = false) {
+            if (settingsLoaded && !reload) return; // Only load once per session
+
+            const scopeBar = document.getElementById('settingsScope');
+            if (scopeBar) {
+                scopeBar.hidden = !(isAdmin() && serverConfig && serverConfig.users_exist);
+                if (!scopeBar.hidden) initPillGroup(document.getElementById('settingsScopePills'));
+            }
 
             try {
-                const response = await apiFetch('/api/settings');
+                const response = await apiFetch(settingsApiUrl());
                 if (!response.ok) throw new Error('Failed to load settings');
 
                 const data = await response.json();
@@ -252,13 +292,22 @@
                             element.placeholder = 'Configured (hidden)';
                             element.value = '';
                         } else {
+                            // The other scope may have left "Configured (hidden)" behind.
+                            element.placeholder = element.dataset.defaultPlaceholder;
                             element.value = value || '';
                         }
+                        element.dataset.forceClear = '';
                         // Sync format and quality picker buttons when their settings load
-                        if (key === 'audio_format') setAudioFormat(value);
-                        if (key === 'mp3_bitrate')  setMp3Bitrate(value);
-                        if (key === 'opus_bitrate') setOpusBitrate(value);
-                        if (key === 'alac_bitrate') setAlacBitrate(value);
+                        const remember = settingsScope === 'mine';
+                        if (key === 'audio_format') setAudioFormat(value, remember);
+                        if (key === 'mp3_bitrate')  setMp3Bitrate(value, remember);
+                        if (key === 'opus_bitrate') setOpusBitrate(value, remember);
+                        if (key === 'alac_bitrate') setAlacBitrate(value, remember);
+                        // A picker shows its nearest offer for a value it no longer
+                        // has (Opus at 320k); that is not an edit waiting to be saved.
+                        if (['audio_format', 'mp3_bitrate', 'opus_bitrate', 'alac_bitrate'].includes(key)) {
+                            originalValues[key] = element.value;
+                        }
                     }
 
                     // Mark fields locked by env vars
@@ -816,6 +865,7 @@
                 const input = row.querySelector('input[type="text"], input[type="password"], input[type="number"]');
                 if (!input || skipIds.has(input.id)) continue;
                 if (input.disabled) continue; // env-locked
+                if (row.querySelector('.setting-clear-btn')) continue; // a reload has been here before
 
                 const clearBtn = document.createElement('button');
                 clearBtn.type = 'button';
@@ -1017,7 +1067,7 @@
                     return;
                 }
 
-                const response = await apiFetch('/api/settings', {
+                const response = await apiFetch(settingsApiUrl(), {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(updates)

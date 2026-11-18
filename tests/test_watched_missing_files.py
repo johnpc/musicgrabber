@@ -285,6 +285,28 @@ def test_the_rebuild_does_not_hunt_again_for_flagged_tracks(fresh_db, monkeypatc
     assert len(entries) == 1 and entries[0].endswith("Elastica - Connection.flac")
 
 
+def test_the_rebuild_writes_nothing_while_the_library_is_missing(fresh_db, monkeypatch, tmp_path):
+    """A relink during a NAS outage must not leave an M3U on the host disk under the mount point."""
+    from downloads import m3u
+
+    _seed(fresh_db, make_m3u=1)
+    present = tmp_path / "Blur - Song 2.flac"
+    present.write_bytes(b"not really audio")
+    with fresh_db() as conn:
+        conn.execute("UPDATE watched_playlist_tracks SET resolved_path = ? WHERE title = 'Song 2'", (str(present),))
+        conn.commit()
+    monkeypatch.setattr(m3u, "get_singles_dir", lambda user_id=None: tmp_path)
+    monkeypatch.setattr(m3u, "_tag_track_comment", lambda *a, **kw: None)
+
+    monkeypatch.setattr(m3u, "library_problem", lambda: {"expected": {}, "found": {}})
+    assert m3u.rebuild_watched_playlist_m3u("pl1", "Britpop Chart") is None
+    assert not list(tmp_path.rglob("*.m3u"))
+
+    # The same rebuild with the library back does write, so the guard is what held it.
+    monkeypatch.setattr(m3u, "library_problem", lambda: None)
+    assert m3u.rebuild_watched_playlist_m3u("pl1", "Britpop Chart").exists()
+
+
 def test_background_rebuilds_fold_into_one_more_pass(monkeypatch):
     """Five quick relinks cost two rebuilds, and never two at once."""
     from downloads import m3u
@@ -340,3 +362,25 @@ def test_upgrading_makes_warning_playlists_due_at_once(fresh_db):
     with fresh_db() as conn:
         checked = dict(conn.execute("SELECT id, last_checked FROM watched_playlists"))
     assert checked == {"warns": None, "fine": "2026-11-12 09:00:00", "off": "2026-11-12 09:00:00"}
+
+
+def test_a_refresh_holds_no_connection_while_it_fetches(fresh_db, monkeypatch):
+    """B10: a Spotify scrape can run for minutes, and eight of them took the whole pool."""
+    from ingest import watched_playlists as wp
+
+    _seed(fresh_db)
+    seen = []
+    monkeypatch.setattr(wp, "fetch_playlist_tracks", lambda *a, **kw: (
+        seen.append(db._db_pool_created - db._db_pool.qsize()) or
+        (list(UPSTREAM) + [("Elastica", "Waking Up")], "Britpop Chart", None, [None] * 3, False)
+    ))
+    monkeypatch.setattr(wp, "start_bulk_import_for_tracks", lambda *a, **kw: (
+        seen.append(db._db_pool_created - db._db_pool.qsize()) or "import01"
+    ))
+    monkeypatch.setattr(wp, "_locate_local_track_file", lambda *a, **kw: (True, None))
+    monkeypatch.setattr(wp, "_tag_track_comment", lambda *a, **kw: None)
+
+    result = wp.refresh_watched_playlist("pl1")
+
+    assert result["new_tracks"] == 1
+    assert seen == [0, 0], seen

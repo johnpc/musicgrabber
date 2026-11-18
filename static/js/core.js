@@ -787,7 +787,9 @@
             setAudioFormat(audioFormat);
         }
 
-        function setAudioFormat(format) {
+        // remember=false while Settings shows the shared defaults: those are
+        // not this browser's picks, and the stored ones win at the next start-up.
+        function setAudioFormat(format, remember = true) {
             audioFormat = ['flac', 'aiff', 'alac', 'opus', 'mp3'].includes(format) ? format : 'opus';
 
             const btnFlac = document.getElementById('formatBtnFlac');
@@ -823,10 +825,10 @@
             const hiddenInput = document.getElementById('settingAudioFormat');
             if (hiddenInput) hiddenInput.value = audioFormat;
 
-            localStorage.setItem(userStorageKey('audioFormat'), audioFormat);
+            if (remember) localStorage.setItem(userStorageKey('audioFormat'), audioFormat);
         }
 
-        function setMp3Bitrate(val) {
+        function setMp3Bitrate(val, remember = true) {
             const valid = ['v2', 'v0', '320k', '256k', '192k', '128k'];
             if (!valid.includes(val)) val = 'v2';
             const ids = { v2: 'mp3QualityBtnV2', v0: 'mp3QualityBtnV0', '320k': 'mp3QualityBtn320',
@@ -837,10 +839,10 @@
             }
             const input = document.getElementById('settingMp3Bitrate');
             if (input) input.value = val;
-            localStorage.setItem(userStorageKey('mp3Bitrate'), val);
+            if (remember) localStorage.setItem(userStorageKey('mp3Bitrate'), val);
         }
 
-        function setOpusBitrate(val) {
+        function setOpusBitrate(val, remember = true) {
             const valid = ['256k', '192k', '128k', '96k'];
             if (!valid.includes(val)) val = '256k';
             const ids = { '256k': 'opusQualityBtn256',
@@ -851,10 +853,10 @@
             }
             const input = document.getElementById('settingOpusBitrate');
             if (input) input.value = val;
-            localStorage.setItem(userStorageKey('opusBitrate'), val);
+            if (remember) localStorage.setItem(userStorageKey('opusBitrate'), val);
         }
 
-        function setAlacBitrate(val) {
+        function setAlacBitrate(val, remember = true) {
             const valid = ['lossless', '320k', '256k', '192k', '128k'];
             if (!valid.includes(val)) val = 'lossless';
             const ids = { 'lossless': 'alacQualityBtnLossless', '320k': 'alacQualityBtn320',
@@ -865,7 +867,7 @@
             }
             const input = document.getElementById('settingAlacBitrate');
             if (input) input.value = val;
-            localStorage.setItem(userStorageKey('alacBitrate'), val);
+            if (remember) localStorage.setItem(userStorageKey('alacBitrate'), val);
             updateLossyConversionWarning();
         }
 

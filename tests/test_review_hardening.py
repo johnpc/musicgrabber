@@ -80,7 +80,7 @@ def saved(monkeypatch):
     monkeypatch.setattr(settings_routes, "_is_env_override", lambda key: False)
     monkeypatch.setattr(settings_routes, "set_user_setting", lambda user_id, key, value: writes.append((user_id, key, value)))
     monkeypatch.setattr(settings_routes, "set_setting", lambda key, value: writes.append((None, key, value)))
-    monkeypatch.setattr(settings_routes, "get_settings", lambda request: {"settings": {}})
+    monkeypatch.setattr(settings_routes, "get_settings", lambda request, scope="mine": {"settings": {}})
     return writes
 
 

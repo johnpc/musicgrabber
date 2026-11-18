@@ -344,14 +344,42 @@ def query_requests_variant(query: str) -> bool:
 # High on purpose: inside one album's folder the right file is nearly always an
 # exact match, and a near miss is far more often a different song.
 ALBUM_TRACK_TITLE_FLOOR = 0.9
+# One side leaves off a subtitle the other carries. Short of exact, so a file
+# that does carry it still wins, but comfortably over the floor.
+ALBUM_TRACK_SUBTITLE_SCORE = 0.95
+
+# "Mary's Song (Oh My My My)" on the album, "Mary's Song" in the folder: the
+# brackets hold the song's other name. Unless they name a different recording,
+# that is: a mix, an edit, a take, a part, a reprise, the mono one. The album's
+# own version is the album's own version, so that passes.
+_SUBTITLE_RE = re.compile(r"^(.+?)\s*[(\[]([^)\]]+)[)\]]\s*$")
+_RECORDING_WORDS_RE = re.compile(
+    r"\b(mix|mixed|edit|dub|version|take|session|sessions|rehearsal|outtake|"
+    r"alternate|alt|reprise|part|pt|mono|stereo)\b", re.I,
+)
+_ALBUM_OWN_VERSION_RE = re.compile(r"\b(original|album|main)\s+(mix|edit|version)\b", re.I)
+
+
+def _without_subtitle(title: str) -> str | None:
+    """The title minus a trailing bracketed subtitle, or None if it has none worth dropping."""
+    match = _SUBTITLE_RE.match(title)
+    if not match:
+        return None
+    subtitle = match.group(2)
+    if query_requests_variant(subtitle):
+        return None
+    if _RECORDING_WORDS_RE.search(subtitle) and not _ALBUM_OWN_VERSION_RE.search(subtitle):
+        return None
+    return match.group(1)
 
 
 def album_track_title_score(expected: str, found: str) -> float:
     """How surely a file in an album's folder is this track; 0.0 when it plainly is not.
 
     Exact once punctuation is gone, or very nearly the same and not a live or
-    remixed take standing in for the studio one. Shared by Soulseek's album
-    folders and Usenet releases, which pose the same question.
+    remixed take standing in for the studio one, or the same bar a subtitle one
+    side leaves off. Shared by Soulseek's album folders, Usenet and torrent
+    releases, and cue sheets, which all pose the same question.
     """
     if not (expected and found):
         return 0.0
@@ -359,6 +387,10 @@ def album_track_title_score(expected: str, found: str) -> float:
         return 1.0
     if query_requests_variant(found) and not query_requests_variant(expected):
         return 0.0
+    for longer, shorter in ((expected, found), (found, expected)):
+        trimmed = _without_subtitle(longer)
+        if trimmed and core_string(trimmed) == core_string(shorter):
+            return ALBUM_TRACK_SUBTITLE_SCORE
     score = similarity(clean_title(expected), clean_title(found))
     return score if score >= ALBUM_TRACK_TITLE_FLOOR else 0.0
 

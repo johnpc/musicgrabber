@@ -433,7 +433,13 @@ _FULL_DATE_RE = re.compile(
 _AUDIO_EXT_RE = re.compile(r'\.(flac|mp3|m4a|aac|ogg|opus|wav|aiff?|wv|wma|ape|alac)$', re.IGNORECASE)
 # Optional leading disc number, so "1-02 Ignorance" and "02.14 Ignorance" give up
 # the track rather than handing back a title that still starts with a number.
-_TRACK_PREFIX_RE = re.compile(r'^(?:\d{1,2}[\s.\-_]+)?(\d{1,3})[\s.\-_]+')
+# The disc joins its track tightly: "01 - 7 Years" is track 1 of a song with a
+# number in it, not disc 1, track 7, of a song called "Years".
+_TRACK_PREFIX_RE = re.compile(r'^(?:\d{1,2}[.\-_](?=\d))?(\d{1,3})[\s.\-_]+')
+# "7 Years", "99 Problems": no padding, no punctuation, just a space. That could
+# be track 7 of an unpadded rip or the start of the song's name, and only the
+# search can tell us which.
+_BARE_NUMBER_RE = re.compile(r'^([1-9]\d{0,2}) +(\S+)')
 # Disc and track run together: "0104 Otherside" is disc 1, track 4. The leading
 # zero keeps "1999" and "2112" as titles, and track 00 is nobody's track.
 _DISC_TRACK_PREFIX_RE = re.compile(r'^0[1-9](0[1-9]|[1-9]\d)[\s.\-_]+(?=\S)')
@@ -597,19 +603,33 @@ def _split_artist_prefix(text: str) -> tuple[Optional[str], str]:
     return left, right
 
 
-def _strip_track_position(title: str, plain_numbers: bool = True) -> tuple[Optional[int], str]:
+def _number_is_wanted(title: str, wanted: str | None) -> bool:
+    """True when a bare leading number ("7 Years") is part of the title being searched for."""
+    match = _BARE_NUMBER_RE.match(title)
+    if not match or not wanted:
+        return False
+    number, word = match.group(1), normalise_string(match.group(2))
+    return bool(word) and re.search(
+        rf'(?<!\w){number} +{re.escape(word)}(?!\w)', normalise_string(wanted)
+    ) is not None
+
+
+def _strip_track_position(title: str, plain_numbers: bool = True,
+                          wanted: str | None = None) -> tuple[Optional[int], str]:
     """Take a leading track position off a title: (track number, what is left).
 
     "04 - ", "1-02 ", "0104 " and a vinyl side's "A4. " all come off. A side
     gives no track number, since "B1" is not track 1 of anything useful. With
     plain_numbers off only the two unmistakable shapes count, for a title that
-    has already had an artist taken off it and might be "7 Years".
+    has already had an artist taken off it and might be "7 Years". A bare
+    "7 Years" stays whole when wanted (the search, or an album's track list)
+    asks for "7 Years"; otherwise an unpadded rip's "7 Lithium" is still track 7.
     """
     match = _DISC_TRACK_PREFIX_RE.match(title)
     if match:
         return int(match.group(1)), title[match.end():]
     match = _TRACK_PREFIX_RE.match(title) if plain_numbers else None
-    if match:
+    if match and not _number_is_wanted(title, wanted):
         return int(match.group(1)), title[match.end():]
     match = _VINYL_SIDE_PREFIX_RE.match(title)
     if match:
@@ -617,14 +637,16 @@ def _strip_track_position(title: str, plain_numbers: bool = True) -> tuple[Optio
     return None, title
 
 
-def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
+def parse_slskd_path(filepath: str, query_artist: str | None = None,
+                     query_title: str | None = None) -> dict:
     """Pull artist, album, year, track number and title out of a Soulseek path.
 
     Soulseek folder layouts are a free-for-all: some people file by artist, some
     by format, some by first letter, some by whatever their ripper called the
     folder that Tuesday. Position alone gets the artist right about one time in
     five, so when the search has told us who we are looking for, we go and look
-    for them; position is only the fallback.
+    for them; position is only the fallback. query_title (the search, or an
+    album's track names) settles whether "7 Years" is track 7 or a song.
     """
     empty = {"artist": "", "album": "", "year": None, "track_number": None, "title": ""}
     segments = split_path_segments(filepath)
@@ -634,7 +656,7 @@ def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
     folders, basename = segments[:-1], segments[-1]
 
     title = _underscores_to_spaces(_AUDIO_EXT_RE.sub("", basename) or basename)
-    track_number, title = _strip_track_position(title)
+    track_number, title = _strip_track_position(title, wanted=query_title)
     basename_artist, title = _split_artist_prefix(title.strip())
     # "Artist - 04 - Title" keeps its number behind the artist, and so can a side.
     if basename_artist:
@@ -682,7 +704,7 @@ def parse_slskd_path(filepath: str, query_artist: str | None = None) -> dict:
             r'^' + re.escape(album) + r'\s*[-–—_.]*\s*', "", title, count=1, flags=re.IGNORECASE
         )
         if without_album and without_album != title:
-            number, title = _strip_track_position(without_album)
+            number, title = _strip_track_position(without_album, wanted=query_title)
             track_number = track_number or number
             title = title.strip()
 
@@ -898,7 +920,7 @@ def search_slskd(query: str, timeout_secs: int = TIMEOUT_SLSKD_SEARCH) -> list[d
                     skipped_quality += 1
                     continue
 
-                parsed = parse_slskd_path(filepath, query_artist=query_artist)
+                parsed = parse_slskd_path(filepath, query_artist=query_artist, query_title=query_title)
                 artist = parsed["artist"] or "Unknown"
                 title = parsed["title"]
 
@@ -1072,7 +1094,8 @@ def _match_album_folder(folder: dict, artist: str, album_title: str, titles: lis
     parsed_files = []
     for file_info in folder["files"]:
         label, quality_score = parse_slskd_quality(file_info)
-        parsed = parse_slskd_path(file_info.get("filename", ""), query_artist=artist)
+        parsed = parse_slskd_path(file_info.get("filename", ""), query_artist=artist,
+                                  query_title=" | ".join(titles))
         parsed_files.append((file_info, parsed, label, quality_score))
 
     # Judged once for the folder: every file in it shares the same path above.
