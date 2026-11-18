@@ -12,19 +12,20 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.constants import MUSIC_DIR, AUDIO_EXTENSIONS
 from core.db import db_conn, reconcile_deleted_library_files
-from core.models import SettingsUpdate, MaintenanceRequest
+from core.models import SettingsUpdate, MaintenanceRequest, NamingPreviewRequest
 from core.settings import (
     get_setting, set_setting, set_user_setting, get_singles_dir, get_playlists_dir,
     get_albums_dir, SETTINGS_SCHEMA, SENSITIVE_SETTINGS, USER_SETTINGS_KEYS,
     _get_typed_setting, _is_env_override,
 )
-from core.utils import iter_library_audio_files
+from core.utils import iter_library_audio_files, sanitize_filename
+from downloads import name_templates
 from library import library_index
 from library.health import start_lossless_checks
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
 )
-from routes.common import _require_admin
+from routes.common import _forbid_peons, _require_admin
 
 
 router = APIRouter()
@@ -82,6 +83,11 @@ def get_settings(request: Request, scope: str = "mine"):
         # Only expose env-override information for keys the caller can see
         if _is_env_override(key):
             env_overrides.append(key)
+
+        # A naming template nobody has set yet is whatever the old toggles
+        # describe; show that, so the field opens with what is really in use.
+        if key in _TEMPLATE_KINDS and not value:
+            value = _effective_template(key, user_id)
 
         # Mask sensitive values (show that something is set, but not what)
         if is_sensitive and value:
@@ -154,6 +160,12 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
                     (configured_music_dir / value).resolve().relative_to(configured_music_dir.resolve())
                 except ValueError:
                     raise HTTPException(status_code=400, detail=f"{key.replace('_', ' ')} must stay within music directory")
+
+        if key in _TEMPLATE_KINDS:
+            value = value.strip()
+            problem = value and name_templates.validate(_TEMPLATE_KINDS[key], value)
+            if problem:
+                raise HTTPException(status_code=400, detail=f"{_TEMPLATE_LABELS[key]} template: {problem}")
 
         # Only allow sensible chmod values; a free-text octal field is a footgun
         if key == "file_permissions" and value not in ("666", "777"):
@@ -236,6 +248,58 @@ def _maintenance_orphan_import_ids(conn: sqlite3.Connection) -> list[str]:
                   OR (bi.watch_artist_id IS NOT NULL AND wa.id IS NULL)"""
         ).fetchall()
     ]
+
+
+_TEMPLATE_KINDS = {"singles_template": "singles", "albums_template": "albums"}
+_TEMPLATE_LABELS = {"singles_template": "Singles", "albums_template": "Albums"}
+
+
+def _effective_template(key: str, user_id: str | None) -> str:
+    if key == "singles_template":
+        return name_templates.singles_template(user_id)
+    return name_templates.albums_template(user_id)
+
+
+def _example_path(kind: str, template: str, subdir: str, values: dict) -> str:
+    parts = name_templates.render(template, values)
+    if kind == "albums":
+        album_artist = sanitize_filename(values["album artist"])
+        parts = [album_artist, name_templates.album_folder(template, values),
+                 name_templates.album_file_stem(template, values, force_number=(values["disc_total"] or 1) > 1)]
+    subdir = (subdir or "").strip().strip("/")
+    prefix = [] if subdir in ("", ".") else [subdir]
+    return "/".join(prefix + parts) + ".flac"
+
+
+@router.post("/api/settings/naming-preview")
+def naming_preview(body: NamingPreviewRequest, request: Request):
+    """What a naming template would call an example track, or why it cannot be used.
+
+    For the Settings page, as the user types; nothing is saved. A template left
+    empty previews the one in use now.
+    """
+    # Read-only accounts have no Settings page to preview anything on.
+    _forbid_peons(request)
+    user_id = getattr(request.state, "user_id", None)
+    result = {}
+    for key, kind in _TEMPLATE_KINDS.items():
+        template = (getattr(body, key) or "").strip() or _effective_template(key, user_id)
+        problem = name_templates.validate(kind, template)
+        subdir = getattr(body, f"{kind}_subdir")
+        if subdir is None:
+            subdir = get_setting(f"{kind}_subdir", "Singles" if kind == "singles" else "Albums", user_id=user_id)
+        entry = {"template": template, "error": problem, "example": None, "multi_disc_example": None}
+        if not problem:
+            entry["example"] = _example_path(kind, template, subdir, name_templates.EXAMPLE_VALUES)
+            if kind == "albums" or name_templates.uses(template, "disc"):
+                entry["multi_disc_example"] = _example_path(kind, template, subdir, {
+                    **name_templates.EXAMPLE_VALUES, "album": "The Wall", "title": "Comfortably Numb",
+                    "artist": "Pink Floyd", "album artist": "Pink Floyd", "year": "1979",
+                    "track": 6, "track_total": 13, "disc": 2, "disc_total": 2,
+                })
+        result[kind] = entry
+    result["presets"] = {"singles": name_templates.SINGLES_PRESETS, "albums": name_templates.ALBUMS_PRESETS}
+    return result
 
 
 @router.get("/api/settings/maintenance")

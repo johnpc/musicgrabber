@@ -9,6 +9,7 @@ import hmac
 import os
 from pathlib import Path
 
+from downloads import name_templates
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, FileResponse
 
@@ -167,9 +168,8 @@ def get_config(request: Request):
         singles_example = str(singles_dir.relative_to(configured_music_dir))
     except ValueError:
         singles_example = str(singles_dir)
-    if organise_by_artist:
-        singles_example += "/Artist Name"
-    singles_example += "/Track Title.flac"
+    singles_example += "/" + "/".join(name_templates.render(
+        name_templates.singles_template(), name_templates.EXAMPLE_VALUES)) + ".flac"
 
     playlists_example = None
     if playlists_dir:

@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Albums that stay in one piece",
             items: ["Ever seen Navidrome show the same album twice because one track's name was a hair different? Downloads now carry their MusicBrainz IDs, the same ones Picard writes, so your music server knows which album a track belongs to rather than guessing from the spelling. New tracks always follow the album already in the folder, so nothing gets split along the way.", "Want the full works: label, catalogue number, barcode, original release date? Switch on Full MusicBrainz Tags in Settings."]
         }, {
+            heading: "Name your files your way",
+            items: ["Settings, Library, Folders now has naming templates for singles and albums. Pick a ready-made layout, or build your own by clicking tokens like Artist, Album, Year and track number and typing whatever you like around them. A live preview shows exactly where a track will land. Coming from Lidarr? Paste your format straight in. Only new downloads use it, so nothing you already have moves."]
+        }, {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }]

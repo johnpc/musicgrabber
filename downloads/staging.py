@@ -17,11 +17,12 @@ import threading
 from pathlib import Path
 
 from core.constants import MUSIC_DIR, STAGING_DIR_NAME
-from core.settings import get_setting, get_setting_bool, get_download_dir, get_albums_dir
+from core.settings import get_setting, get_setting_bool, get_download_dir, get_albums_dir, get_singles_dir
 from core.utils import sanitize_filename, set_file_permissions, move_to_trash
+from downloads import name_templates
 from downloads.m3u import _watched_playlist_m3u_disabled
 from downloads.naming import (
-    _numbered_output_stem, _output_stem, album_folder_name, existing_album_folder,
+    _numbered_output_stem, album_folder_name, album_stem_unique, existing_album_folder,
     is_other_album,
 )
 from library.library_mount import library_problem
@@ -264,13 +265,15 @@ def _auto_album_folder(
     album_artist = (mb_metadata.get("album_artist") or artist or "").strip()
     artist_dir = get_albums_dir(user_id=user_id) / sanitize_filename(album_artist)
     group = mb_metadata.get("release_group_mbid")
-    album_dir = existing_album_folder(artist_dir, album, group) or artist_dir / album_folder_name(
-        album, mb_metadata.get("year"), user_id=user_id
-    )
-    if is_other_album(album_dir, group) and mb_metadata.get("year"):
-        # The plain name already belongs to a different album with the same
-        # title; this one gets its year rather than moving in with it.
-        album_dir = artist_dir / f"{sanitize_filename(album)} ({mb_metadata['year']})"
+    year = mb_metadata.get("year")
+    album_dir = existing_album_folder(
+        artist_dir, album, group, year=year, album_artist=album_artist, user_id=user_id,
+    ) or artist_dir / album_folder_name(album, year, user_id=user_id, album_artist=album_artist)
+    if is_other_album(album_dir, group) and year:
+        # The name already belongs to a different album with the same title;
+        # this one gets its year rather than moving in with it.
+        album_dir = artist_dir / album_folder_name(
+            album, year, user_id=user_id, album_artist=album_artist, with_year=True)
     return album_dir, album_artist
 
 
@@ -278,64 +281,87 @@ def plan_final_path(
     job, staged: Path, *,
     artist: str, tag_artist: str, tag_title: str, tag_album_artist: str | None,
     mb_metadata: dict | None, track_number: int | None, track_total: int | None,
-    stem_fallback: str,
+    stem_fallback: str, tag_album: str = "", year: str | None = None,
 ) -> tuple[Path, Path | None, str | None]:
     """Work out where a staged track will live. Moves nothing and makes nothing.
 
-    Starts from the folder and stem the job was given, then applies, in order:
-    the canonical artist's folder for a plain single (because MusicBrainz knows
-    how to spell, unlike half the uploaders on YouTube), the Albums/Artist/Album/
-    folder when album routing is on, and the track-number filename. Album
-    downloads and compilation playlists already know where their tracks belong
-    and skip the routing; a playlist track only goes to its album when the
-    playlist keeps an M3U, since the M3U is what remembers the playlist once the
-    audio has gone to live with its album.
+    A single is named by the singles template, with MusicBrainz's spelling of
+    the artist (because MusicBrainz knows how to spell, unlike half the
+    uploaders on YouTube). An album track, in the folder its job was given, is
+    named by the albums template. A single goes to an Albums/Artist/Album/
+    folder instead when album routing is on and MusicBrainz knows its album.
+    Album downloads and compilation playlists already know where their tracks
+    belong and skip the routing; a playlist track only goes to its album when
+    the playlist keeps an M3U, since the M3U is what remembers the playlist once
+    the audio has gone to live with its album. Playlist folders keep their own
+    plain "Artist - Title" naming.
 
     Returns (final_path, album_dir, album_artist); the last two are None unless
     the track was routed into an album folder.
     """
     user_id = job.user_id
     suffix = staged.suffix.lower()
-    final = job.dest_dir / f"{job.stem}{suffix}"
-    album_dir = None
-    album_artist = None
-    routed_path = None
+    disc_number, disc_total = job.album.get("disc_number"), job.album.get("disc_total")
+    values = {
+        "artist": tag_artist, "album artist": tag_album_artist or tag_artist,
+        "album": tag_album, "title": tag_title, "year": year,
+        "track": track_number, "track_total": track_total,
+        "disc": disc_number, "disc_total": disc_total,
+    }
 
-    if mb_metadata:
-        if (tag_artist != artist and not job.playlists_dir and not job.override_dir
-                and get_setting_bool("organise_by_artist", True, user_id=user_id)):
-            final = get_download_dir(tag_artist, user_id=user_id) / final.name
+    def album_file(folder: Path, album_values: dict, force_number: bool = False) -> Path:
+        stem = name_templates.album_file_stem(
+            name_templates.albums_template(user_id), album_values, stem_fallback, force_number)
+        return folder / f"{stem}{suffix}"
 
-        if not job.override_dir and not job.pl_compilation:
-            routed = _auto_album_folder(
-                mb_metadata, tag_artist, user_id,
-                job.playlist_name if job.playlists_dir else None,
-            )
-            if routed:
-                album_dir, album_artist = routed
-                routed_path = final
-                if final.parent != album_dir:
-                    new_stem = _output_stem(album_artist, tag_title, final.stem, user_id=user_id)
-                    routed_path = album_dir / f"{new_stem}{suffix}"
+    if job.playlists_dir:
+        final = _numbered_playlist_path(job, job.dest_dir / f"{job.stem}{suffix}", values, stem_fallback)
+    elif job.override_dir:
+        # An album's own track: its credited performer, and its number whenever
+        # a namesake on the release (or a second disc) would otherwise share it.
+        album_values = {**values, "artist": job.album.get("track_artist") or tag_artist,
+                        "album artist": job.album.get("album_artist") or values["album artist"]}
+        force = bool(job.album) and ((disc_total or 1) > 1 or not album_stem_unique(job.album))
+        final = album_file(job.dest_dir, album_values, force)
+    else:
+        template = name_templates.singles_template(user_id)
+        parts = name_templates.render(template, values, stem_fallback)
+        if name_templates.singles_artist_folder(template):
+            base, parts = get_download_dir(tag_artist, user_id=user_id), parts[1:]
+        else:
+            base = get_singles_dir(user_id=user_id)
+        final = base.joinpath(*parts[:-1]) / f"{parts[-1]}{suffix}"
 
-    def numbered(path: Path, routed: bool) -> Path:
-        if not get_setting_bool("include_track_number_in_filename", False, user_id=user_id):
-            return path
-        stem = _numbered_output_stem(
-            tag_album_artist or tag_artist, tag_title, stem_fallback, track_number, track_total,
-            user_id=user_id,
-            # Album-routed playlist tracks sit in Artist/Album/, so no artist prefix needed.
-            playlist_routed=bool(job.playlists_dir) and not routed,
-            disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
+    if mb_metadata and not job.override_dir and not job.pl_compilation:
+        routed = _auto_album_folder(
+            mb_metadata, tag_artist, user_id,
+            job.playlist_name if job.playlists_dir else None,
         )
-        return path.with_name(f"{stem}{suffix}") if stem and path.stem != stem else path
+        if routed:
+            album_dir, album_artist = routed
+            routed_path = final if final.parent == album_dir else album_file(
+                album_dir, {**values, "album artist": album_artist,
+                            "album": (mb_metadata.get("album") or tag_album)})
+            # Routing is opportunistic: the album folder may be Lidarr's, or hold an
+            # earlier copy somebody chose. It never displaces anything, so a taken
+            # name means the track stays where it would have been without routing.
+            if not routed_path.exists():
+                return routed_path, album_dir, album_artist
+            print(f"Auto-album routing: {routed_path} already exists, not routing {tag_artist} - {tag_title}")
+    return final, None, None
 
-    if routed_path is not None:
-        routed_path = numbered(routed_path, True)
-        # Routing is opportunistic: the album folder may be Lidarr's, or hold an
-        # earlier copy somebody chose. It never displaces anything, so a taken
-        # name means the track stays where it would have been without routing.
-        if not routed_path.exists():
-            return routed_path, album_dir, album_artist
-        print(f"Auto-album routing: {routed_path} already exists, not routing {tag_artist} - {tag_title}")
-    return numbered(final, False), None, None
+
+def _numbered_playlist_path(job, path: Path, values: dict, stem_fallback: str) -> Path:
+    """A playlist folder's track, numbered when the old Track Number toggle says so.
+
+    Playlist folders are not templated: the folder is the context, and the
+    file is plain "Artist - Title", numbered as it always was.
+    """
+    if not get_setting_bool("include_track_number_in_filename", False, user_id=job.user_id):
+        return path
+    stem = _numbered_output_stem(
+        values["album artist"], values["title"], stem_fallback, values["track"], values["track_total"],
+        user_id=job.user_id, playlist_routed=True,
+        disc_number=values["disc"], disc_total=values["disc_total"],
+    )
+    return path.with_name(f"{stem}{path.suffix}") if stem and path.stem != stem else path

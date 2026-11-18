@@ -140,12 +140,13 @@ With Prowlarr switched on, a Usenet release is asked for before any of this; see
 ```
 
 The extension follows Keep source or Convert to; `.flac` is just an example. The
-numbered names assume **Include Track Number in Filename** is on; without it, album tracks
+numbered names assume an albums [naming template](file-organisation.md#naming-templates)
+with `{track}` in it, such as `{Album}/{track} - {Title}`; without it, album tracks
 keep their plain titles except where noted below.
 
 - Tracks on a multi-disc album always get a disc and track prefix (`02-01 - Track.flac`), so the same title on two discs cannot land on one filename
-- On a single disc, only titles that would share a filename (three "Interlude"s, say) get a track number (`02 - Interlude.flac`); every other track keeps its plain name, unless track-number filenames are switched on for everything
-- With **Year on album folders** on, new folders are named `Album Name (2004)`, matching Lidarr's default layout; an album that already has a folder, with or without the year, keeps using it
+- On a single disc, only titles that would share a filename (three "Interlude"s, say) get a track number (`02 - Interlude.flac`); every other track keeps its plain name, unless the template numbers every track
+- The folder and file names come from the albums naming template, `{Album} ({Year})` for Lidarr's layout; an album that already has a folder keeps using it whatever the template says
 - The `.albuminfo` sidecar records the chosen pressing, for later browsing and repairs
 - Tags carry the album artist, release year, disc and track numbers, and track totals
 

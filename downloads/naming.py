@@ -16,6 +16,7 @@ from pathlib import Path
 
 from core.settings import get_setting_bool
 from core.utils import clean_title, sanitize_filename, cap_filename_stem, set_file_permissions
+from downloads import name_templates
 from toolkit.matching import words_only
 from metadata.releases import fetch_album_release, release_group_of
 from metadata.tags import read_existing_track_number
@@ -108,16 +109,22 @@ def _numbered_output_stem(
     return cap_filename_stem(numbered_title)
 
 
-def album_folder_name(album: str, year: str | None, user_id: str | None = None) -> str:
-    """Folder name for a new album: "Album", or "Album (2004)" with album_folder_year on.
+def album_folder_name(album: str, year: str | None, user_id: str | None = None,
+                      album_artist: str | None = None, with_year: bool = False) -> str:
+    """Folder name for a new album, from the albums naming template.
 
-    Lidarr's default layout carries the year, and without it a library Lidarr
-    organised grows a second, yearless copy of every album we touch.
+    The default template gives "Album", or "Album (2004)" with the old Year on
+    Album Folders toggle on, since Lidarr's layout carries the year and without
+    it a library Lidarr organised grows a second, yearless copy of every album.
+    *with_year* is for an album whose name a different album already holds:
+    it gets its year whatever the template says.
     """
-    name = sanitize_filename(album)
+    template = name_templates.albums_template(user_id)
     year = str(year or "").strip()[:4]
-    if len(year) == 4 and year.isdigit() and get_setting_bool("album_folder_year", False, user_id=user_id):
-        return f"{name} ({year})"
+    year = year if len(year) == 4 and year.isdigit() else ""
+    name = name_templates.album_folder(template, {"album": album, "album artist": album_artist, "year": year})
+    if with_year and year and not name_templates.uses(template.split("/", 1)[0], "year"):
+        name = f"{name} ({year})"
     return name
 
 
@@ -168,20 +175,23 @@ def is_other_album(folder: Path, release_group_mbid: str | None) -> bool:
 
 
 def existing_album_folder(artist_dir: Path, album: str,
-                          release_group_mbid: str | None = None) -> Path | None:
-    """An album folder already in artist_dir, with or without a "(Year)" on the end.
+                          release_group_mbid: str | None = None, *, year: str | None = None,
+                          album_artist: str | None = None, user_id: str | None = None) -> Path | None:
+    """An album folder already in artist_dir, by today's template or yesterday's names.
 
-    Plain name first, then any year, so switching the setting either way keeps
-    using the folder you already have rather than starting a twin beside it.
-    A folder whose sidecar says it holds a different album with the same name
-    (Weezer's Blue and Green albums are both just "Weezer") is passed over.
+    The name the albums template gives it first, then the plain name, then any
+    "(Year)" version, so changing the template or the year setting keeps using
+    the folder you already have rather than starting a twin beside it. A folder
+    whose sidecar says it holds a different album with the same name (Weezer's
+    Blue and Green albums are both just "Weezer") is passed over.
     """
     name = sanitize_filename(album)
-    plain = artist_dir / name
     if not artist_dir.is_dir():
         return None
+    templated = artist_dir / album_folder_name(album, year, user_id=user_id, album_artist=album_artist)
+    plain = artist_dir / name
     with_year = re.compile(rf"^{re.escape(name)} \(\d{{4}}\)$")
-    candidates = ([plain] if plain.is_dir() else []) + [
+    candidates = [d for d in dict.fromkeys([templated, plain]) if d.is_dir()] + [
         d for d in sorted(artist_dir.iterdir()) if d.is_dir() and with_year.match(d.name)
     ]
     return next((d for d in candidates if not is_other_album(d, release_group_mbid)), None)

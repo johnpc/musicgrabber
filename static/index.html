@@ -1292,36 +1292,12 @@
                 <h3 class="settings-section-title">Layout</h3>
                 <div class="settings-grid">
                     <label class="settings-label settings-label-wrap">
-                        <span>Organise by Artist</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingOrganiseByArtist" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">On: <code>Singles/Artist Name/Track.ext</code><br>Off: <code>Singles/Artist Name - Track.ext</code> (flat, all in one folder)</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Include Track Number in Filename</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingIncludeTrackNumberInFilename">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When metadata has a track number, saved files use <code>01 - Track.ext</code>. Numbers below 10 get a leading zero, so track 10 sorts after track 9 instead of between 1 and 2. Flat layouts keep the artist prefix: <code>Artist Name - 01 - Track.ext</code>.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
                         <span>Auto-album routing</span>
                         <div class="toggle-switch">
                             <input type="checkbox" id="settingAutoAlbumSingles">
                             <span class="toggle-slider"></span>
                         </div>
                         <span class="settings-hint settings-hint-full">When on, singles and playlist tracks with a MusicBrainz album match are filed in <code>Albums/Artist/Album/Track.ext</code> with track number tags, the same place a full album download goes. Playlists keep track of theirs through the M3U. A watched playlist with Create M3U off keeps its tracks in its own folder instead, since without an M3U that folder is the playlist, and compilation playlists (below) always stay together. Unrecognised tracks stay where they landed.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Year on album folders</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingAlbumFolderYear">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When on, new album folders get the release year, <code>Albums/Artist/Album (2004)/</code>, the way Lidarr lays them out. An album that already has a folder keeps using it, year or no year, so switching this never splits a record in two. Tags are not affected.</span>
                     </label>
                     <label class="settings-label settings-label-wrap">
                         <span>Group playlists as one compilation</span>
@@ -1364,7 +1340,15 @@
                             <input type="text" id="customSubdirInput" placeholder="Subfolder name (e.g. Singles/Rock)" class="settings-input-path-text">
                         </div>
                         <span class="settings-hint-sm">Choose an existing folder, use the music root, or pick <code>Custom path…</code>.</span>
+                    </div>
+                    <div class="settings-row naming-row">
+                        <label for="settingSinglesTemplate">Singles Naming</label>
+                        <select id="singlesTemplatePreset" class="settings-input-path naming-preset" data-target="settingSinglesTemplate" aria-label="Singles naming preset"></select>
+                        <input type="text" id="settingSinglesTemplate" class="settings-input-path-text naming-template" spellcheck="false" autocomplete="off" autocapitalize="off">
+                        <div class="suggestion-chips naming-tokens" data-target="settingSinglesTemplate" data-kind="singles"></div>
+                        <span class="settings-hint-sm">Pick a layout or build your own: click a token to add it, and type anything you like around it. Up to two folders deep, separated by <code>/</code>. A token with nothing to say (no track number, say) takes its brackets and dashes with it. Changes apply to new downloads; nothing already saved is moved.</span>
                         <span id="singlesPathPreview" class="settings-path-preview"></span>
+                        <span id="singlesTemplateError" class="settings-path-preview naming-error" hidden></span>
                     </div>
                     <div class="settings-row">
                         <label for="settingPlaylistsSubdir">Playlists Subfolder</label>
@@ -1389,8 +1373,16 @@
                         <div id="customAlbumsSubdirRow" style="display:none;" class="custom-subdir-row">
                             <input type="text" id="customAlbumsSubdirInput" placeholder="Subfolder name (e.g. Albums)" class="settings-input-path-text">
                         </div>
-                        <span class="settings-hint-sm">Folder for album downloads from the album browser (Artists tab). Files are organised as <code>Albums/Artist/Album/Track.flac</code>.</span>
+                        <span class="settings-hint-sm">Folder for album downloads from the album browser (Artists tab), and for singles routed to their album.</span>
+                    </div>
+                    <div class="settings-row naming-row">
+                        <label for="settingAlbumsTemplate">Albums Naming</label>
+                        <select id="albumsTemplatePreset" class="settings-input-path naming-preset" data-target="settingAlbumsTemplate" aria-label="Albums naming preset"></select>
+                        <input type="text" id="settingAlbumsTemplate" class="settings-input-path-text naming-template" spellcheck="false" autocomplete="off" autocapitalize="off">
+                        <div class="suggestion-chips naming-tokens" data-target="settingAlbumsTemplate" data-kind="albums"></div>
+                        <span class="settings-hint-sm">Names the album folder and the track inside it; each album artist keeps a folder of their own above that. <code>{disc}</code> is blank on a one-disc album. A track sharing its name with another on the album, or on a second disc, gets its number regardless. Changes apply to new downloads, and an album that already has a folder keeps using it.</span>
                         <span id="albumsPathPreview" class="settings-path-preview"></span>
+                        <span id="albumsTemplateError" class="settings-path-preview naming-error" hidden></span>
                     </div>
                     <div class="settings-row admin-only">
                         <label for="settingAutoImportDir">Auto-Import Copy Folder</label>

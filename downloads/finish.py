@@ -549,7 +549,7 @@ def _finish_track(
         artist=artist, tag_artist=tag_artist, tag_title=tag_title,
         tag_album_artist=tag_album_artist, mb_metadata=mb_metadata,
         track_number=tag_track_num, track_total=tag_track_total,
-        stem_fallback=stem_fallback,
+        stem_fallback=stem_fallback, tag_album=tag_album, year=year,
     )
 
     # Catches the wrong track that passed every integrity check but is wildly

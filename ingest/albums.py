@@ -30,6 +30,7 @@ from downloads.naming import (
 )
 from metadata.releases import fetch_album_release, original_release_of_group
 from core.settings import get_albums_dir, get_setting_bool
+from downloads import name_templates
 from core.utils import check_duplicate, sanitize_filename, sanitize_playlist_name, set_file_permissions
 import sources
 
@@ -76,13 +77,20 @@ def fetch_source_album(source_id: str, album_id: str) -> dict:
     }
 
 
-def _album_track_stem(artist: str, title: str, user_id: str | None = None) -> str:
-    """Build the expected filename stem for an album track in override_dir mode."""
-    safe_title = sanitize_filename(title or "") or "Unknown Title"
-    if not get_setting_bool("organise_by_artist", True, user_id=user_id):
-        safe_artist = sanitize_filename(artist or "") or "Unknown Artist"
-        return f"{safe_artist} - {safe_title}"
-    return safe_title
+def _album_track_stem(artist: str, title: str, user_id: str | None = None, *,
+                      album_artist: str | None = None, album: str = "", year: str | None = None,
+                      track_number: int | None = None, track_total: int | None = None,
+                      disc_number: int | None = None, disc_total: int | None = None) -> str:
+    """The filename stem the albums naming template gives an album track."""
+    values = {
+        "artist": artist or "Unknown Artist", "album artist": album_artist or artist or "Unknown Artist",
+        "album": album, "title": title, "year": year,
+        "track": track_number, "track_total": track_total, "disc": disc_number, "disc_total": disc_total,
+    }
+    return name_templates.album_file_stem(
+        name_templates.albums_template(user_id), values, "Unknown Title",
+        force_number=(disc_total or 1) > 1,
+    )
 
 
 _ALBUM_FOLDER_DECORATION = {
@@ -93,6 +101,11 @@ _ALBUM_FOLDER_DECORATION = {
 
 def _strip_album_folder_decoration(value: str) -> str:
     words = _normalise_album_match_text(value).split()
+    # A year a naming template put before or after the name: "1997 - OK Computer".
+    if len(words) > 1 and re.fullmatch(r"(19|20)\d\d", words[0]):
+        words = words[1:]
+    if len(words) > 1 and re.fullmatch(r"(19|20)\d\d", words[-1]):
+        words = words[:-1]
     while words and (
         words[-1] in _ALBUM_FOLDER_DECORATION
         or words[-1].isdigit() and len(words) > 1 and words[-2] in {"disc", "disk", "cd"}
@@ -338,7 +351,7 @@ def album_track_status(
     if from_library is None:
         from_library = get_setting_bool("album_tracks_from_library", False)
     artist_root = get_albums_dir(user_id=user_id) / sanitize_filename(artist)
-    target_dir = artist_root / album_folder_name(album_title, year, user_id=user_id)
+    target_dir = artist_root / album_folder_name(album_title, year, user_id=user_id, album_artist=artist)
     matched_dirs = _matching_album_dirs(
         artist, album_title, user_id=user_id, release_group_mbid=release_group_mbid,
     )
@@ -348,7 +361,12 @@ def album_track_status(
         and is_other_album(target_dir, release_group_mbid)
         and disambiguating_year
     ):
-        target_dir = artist_root / f"{sanitize_filename(album_title)} ({disambiguating_year})"
+        target_dir = artist_root / album_folder_name(
+            album_title, disambiguating_year, user_id=user_id, album_artist=artist, with_year=True)
+    # The folder the naming template gives this album is this album's, however
+    # unlike the plain name it looks ("1997 - OK Computer [FLAC]").
+    if target_dir not in matched_dirs and target_dir.is_dir() and not is_other_album(target_dir, release_group_mbid):
+        matched_dirs.insert(0, target_dir)
     # Continue an equivalent existing folder rather than creating e.g.
     # "Lost Souls" beside "Lost Souls EP" and splitting the record in two.
     album_dir = target_dir if target_dir in matched_dirs or not matched_dirs else matched_dirs[0]
@@ -367,7 +385,11 @@ def album_track_status(
         # The performer on this track, which is the release artist on a normal
         # album and somebody else entirely on a compilation.
         track_artist = (t.get("artist") or "").strip() or artist
-        stem = _album_track_stem(track_artist, title, user_id=user_id)
+        stem = _album_track_stem(
+            track_artist, title, user_id=user_id, album_artist=artist, album=album_title, year=year,
+            track_number=track_number, track_total=t.get("track_total"),
+            disc_number=t.get("disc_number"), disc_total=t.get("disc_total"),
+        )
         exists_exact = any(
             (existing_dir / f"{stem}{ext}").exists()
             for existing_dir in matched_dirs

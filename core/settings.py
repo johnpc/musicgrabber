@@ -150,7 +150,7 @@ def get_all_settings(user_id: str | None = None) -> dict:
 # Settings that belong to each user (stored in user_settings table)
 USER_SETTINGS_KEYS = {
     "player_type",
-    "singles_subdir", "playlists_subdir", "albums_subdir", "organise_by_artist", "include_track_number_in_filename", "auto_album_singles", "album_folder_year", "playlist_album_as_name",
+    "singles_subdir", "playlists_subdir", "albums_subdir", "singles_template", "albums_template", "organise_by_artist", "include_track_number_in_filename", "auto_album_singles", "album_folder_year", "playlist_album_as_name",
     "audio_format", "mp3_bitrate", "opus_bitrate", "alac_bitrate", "convert_lossless_only", "normalise_lossy_audio", "auto_import_dir",
     "enable_replaygain", "replaygain_replace_existing",
     "navidrome_url", "navidrome_user", "navidrome_pass", "navidrome_dupe_check",
@@ -249,6 +249,11 @@ SETTINGS_SCHEMA = {
     "singles_subdir": {"type": "str", "default": "Singles", "env": "SINGLES_SUBDIR"},
     "playlists_subdir": {"type": "str", "default": "", "env": "PLAYLISTS_SUBDIR"},
     "albums_subdir": {"type": "str", "default": "Albums", "env": "ALBUMS_SUBDIR"},
+    # Naming templates. Empty means "whatever the old toggles below describe",
+    # so an account that never touched one keeps its layout; see
+    # downloads/name_templates.py. The toggles stay for that, and for env vars.
+    "singles_template": {"type": "str", "default": "", "env": "SINGLES_TEMPLATE"},
+    "albums_template": {"type": "str", "default": "", "env": "ALBUMS_TEMPLATE"},
     "organise_by_artist": {"type": "bool", "default": True, "env": "ORGANISE_BY_ARTIST"},
     "include_track_number_in_filename": {"type": "bool", "default": False, "env": "INCLUDE_TRACK_NUMBER_IN_FILENAME"},
     "auto_album_singles": {"type": "bool", "default": False, "env": "AUTO_ALBUM_SINGLES"},
@@ -648,13 +653,14 @@ def get_albums_dir(user_id: str | None = None) -> Path:
 
 
 def get_download_dir(artist: str, user_id: str | None = None) -> Path:
-    """Get the download directory for a track, respecting the organise-by-artist setting.
+    """The artist's own folder in Singles, or Singles itself for a flat layout.
 
-    When organise_by_artist is True (default):  /music/Singles/Artist Name/
-    When organise_by_artist is False:            /music/Singles/
+    /music/Singles/Artist Name/ when the singles naming template starts with an
+    {Artist} folder (the default), /music/Singles/ when it does not.
     """
     from core.utils import sanitize_filename
+    from downloads.name_templates import singles_artist_folder, singles_template
     base = get_singles_dir(user_id=user_id)
-    if get_setting_bool("organise_by_artist", True, user_id=user_id):
+    if singles_artist_folder(singles_template(user_id)):
         return base / sanitize_filename(artist)
     return base

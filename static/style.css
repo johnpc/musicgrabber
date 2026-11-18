@@ -5084,6 +5084,44 @@ h1 {
     color: var(--text-secondary);
 }
 
+/* Naming templates: preset, the template itself, token chips, live preview */
+.naming-row .naming-template {
+    font-family: var(--font-mono);
+}
+
+.naming-row .naming-template.naming-invalid {
+    border-color: var(--error);
+}
+
+.naming-row .naming-tokens {
+    gap: var(--space-1-5);
+}
+
+.naming-row .naming-token {
+    padding: var(--space-1) var(--space-2);
+    font-size: 12px;
+    font-family: var(--font-mono);
+}
+
+.naming-row .naming-token:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.naming-row .settings-path-preview {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.naming-error {
+    color: var(--error);
+}
+
+.naming-error[hidden],
+.naming-row .settings-path-preview[hidden] {
+    display: none;
+}
+
 /* AcoustID key input */
 .settings-input-acoustid {
     width: 240px;

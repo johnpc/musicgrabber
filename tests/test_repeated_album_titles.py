@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import mutagen
 from core import db
-from downloads import naming
+from downloads import naming, name_templates
 from ingest import albums
 
 RELEASE = "11111111-2222-3333-4444-555555555555"
@@ -95,6 +95,10 @@ def test_a_missing_track_artist_does_not_stop_a_manual_add_being_numbered():
 def test_a_dotty_artist_falls_back_after_sanitising(monkeypatch):
     monkeypatch.setattr(naming, "get_setting_bool", lambda name, default=False, user_id=None: False)
     monkeypatch.setattr(albums, "get_setting_bool", lambda name, default=False, user_id=None: False)
+    # The album filename comes from the albums template, which the old flat
+    # toggle still describes until someone sets one.
+    monkeypatch.setattr(name_templates, "get_setting_bool", lambda name, default=False, user_id=None: False)
+    monkeypatch.setattr(name_templates, "get_setting", lambda name, default=None, user_id=None: default)
     assert naming._output_stem("...", "Title", "fb") == "Unknown Artist - Title"
     assert naming._playlist_stem("..", "Title", "fb") == "Unknown Artist - Title"
     assert naming._numbered_output_stem("...", "Title", "fb", 3) == "Unknown Artist - 03 - Title"

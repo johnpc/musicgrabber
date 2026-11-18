@@ -243,6 +243,8 @@ class SettingsUpdate(BaseModel):
     _validate_library_subdirs = field_validator(
         "singles_subdir", "playlists_subdir", "albums_subdir"
     )(_validate_subdir)
+    singles_template: Optional[str] = None
+    albums_template: Optional[str] = None
     organise_by_artist: Optional[bool] = None
     include_track_number_in_filename: Optional[bool] = None
     auto_album_singles: Optional[bool] = None
@@ -526,6 +528,14 @@ class ResolveUnsureRequest(BaseModel):
     """
     verdict: Literal["same", "different"]
     job_ids: Optional[list[str]] = Field(None, max_length=2000)
+
+class NamingPreviewRequest(BaseModel):
+    """Templates and folders as the Settings form has them, unsaved."""
+    singles_template: Optional[str] = Field(default=None, max_length=1000)
+    albums_template: Optional[str] = Field(default=None, max_length=1000)
+    singles_subdir: Optional[str] = Field(default=None, max_length=1000)
+    albums_subdir: Optional[str] = Field(default=None, max_length=1000)
+
 
 class PatchTagsRequest(BaseModel):
     artist: str = Field(..., min_length=1, max_length=200)

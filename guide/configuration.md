@@ -80,8 +80,8 @@ lot.
 - **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
 
 **Library**
-- **Layout**: organise by artist, track-number filenames, auto-album routing, years on album folders, playlist compilation tagging, singles-only mode, and albums as individual tracks
-- **Folders**: Singles, Playlists, and Albums subfolders, automatic Music import, and file permissions
+- **Layout**: auto-album routing, playlist compilation tagging, singles-only mode, and albums as individual tracks
+- **Folders**: Singles, Playlists, and Albums subfolders, the [naming templates](file-organisation.md#naming-templates) for singles and albums, automatic Music import, and file permissions
 
 **Connections**
 - **Navidrome**: URL and credentials for library refresh
@@ -188,9 +188,11 @@ enjoy finding out why they were set that way.
 | `SINGLES_SUBDIR` | `Singles` | Subfolder under `MUSIC_DIR` for normal single-track downloads. Use `.` for the music root |
 | `PLAYLISTS_SUBDIR` | *(empty)* | Optional subfolder under `MUSIC_DIR` for playlist-routed downloads. Empty means playlist files use the Singles layout |
 | `ALBUMS_SUBDIR` | `Albums` | Subfolder under `MUSIC_DIR` for album-mode downloads. Use `.` for the music root |
-| `ORGANISE_BY_ARTIST` | `true` | Create artist subfolders under Singles. Set to `false` for a flat directory |
-| `INCLUDE_TRACK_NUMBER_IN_FILENAME` | `false` | Prefix saved filenames with the resolved, zero-padded track number when one is available, e.g. `Singles/Artist/01 - Title.flac` |
-| `ALBUM_FOLDER_YEAR` | `false` | Name new album folders `Albums/Artist/Album (2004)/`, matching Lidarr's default layout. Existing folders, with or without a year, keep being used; tags are unchanged |
+| `SINGLES_TEMPLATE` | *(from the three below)* | How singles are named inside the Singles folder, e.g. `{Artist}/{track} - {Title}`. See [naming templates](file-organisation.md#naming-templates) |
+| `ALBUMS_TEMPLATE` | *(from the three below)* | How album folders and tracks are named inside `Albums/Album Artist/`, e.g. `{Album} ({Year})/{track} - {Title}` |
+| `ORGANISE_BY_ARTIST` | `true` | Older switch, no longer in Settings: decides the starting templates until one is saved. `false` gives `{Artist} - {Title}` for singles |
+| `INCLUDE_TRACK_NUMBER_IN_FILENAME` | `false` | Older switch, no longer in Settings: decides the starting templates until one is saved (adding `{track}`), and still numbers playlist-folder tracks |
+| `ALBUM_FOLDER_YEAR` | `false` | Older switch, no longer in Settings: decides the starting albums template until one is saved, giving `{Album} ({Year})` |
 | `AUTO_ALBUM_SINGLES` | `false` | If MusicBrainz finds album context for a single or playlist track, move it into `Albums/Artist/Album/` automatically. Playlist tracks only move when the playlist keeps an M3U |
 | `PLAYLIST_ALBUM_AS_NAME` | `false` | Tag playlist-routed tracks as one compilation using the playlist name as the album |
 | `SINGLES_ONLY_MODE` | `false` | Hide the album browsing surfaces (Artists and Bulk Import) while keeping single-track auto-album routing available |

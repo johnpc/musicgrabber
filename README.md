@@ -69,6 +69,7 @@ attempt, source and decision written down, in case you ever want to know why.
 
 **Look after the library**
 - **Keep the source format, or convert** to FLAC, AIFF, ALAC, AAC, Opus or MP3
+- **Name it your way:** Lidarr-style [naming templates](guide/file-organisation.md#naming-templates) for folders and files, from a preset or built from click-to-add tokens, with a live preview
 - **Nothing half-made** ever reaches the library, and nothing is deleted outright: it goes to the Trash, one click from restored
 - **Duplicate checks** against your files, Navidrome and Lidarr before anything downloads
 - **Track upgrades** find better copies of what you have, and a daily **library health scan** tells you which "lossless" files really are, and bins the empty ones

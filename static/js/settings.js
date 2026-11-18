@@ -137,10 +137,9 @@
             'playlists_subdir': 'settingPlaylistsSubdir',
             'albums_subdir': 'settingAlbumsSubdir',
             'auto_import_dir': 'settingAutoImportDir',
-            'organise_by_artist': 'settingOrganiseByArtist',
-            'include_track_number_in_filename': 'settingIncludeTrackNumberInFilename',
+            'singles_template': 'settingSinglesTemplate',
+            'albums_template': 'settingAlbumsTemplate',
             'auto_album_singles': 'settingAutoAlbumSingles',
-            'album_folder_year': 'settingAlbumFolderYear',
             'playlist_album_as_name': 'settingPlaylistAlbumAsName',
             'singles_only_mode': 'settingSinglesOnlyMode',
             'album_tracks_from_library': 'settingAlbumTracksFromLibrary',
@@ -322,6 +321,11 @@
                     }
                 }
 
+                // Naming templates: presets, token chips, and a live preview.
+                // Wired now, before the folder lists are fetched, which on a big
+                // library takes long enough to pick a preset that did nothing.
+                _initNamingTemplates();
+
                 // The conversion-mode buttons are the visible control for the
                 // hidden persisted checkbox.
                 setDefaultConversionMode(document.getElementById('settingDefaultConvertAudio').checked);
@@ -340,11 +344,6 @@
                 // Populate albums subfolder dropdown
                 await _populateAlbumsSubdirDropdown(settings['albums_subdir'] || 'Albums');
 
-                // Live path preview: update whenever filename layout toggles change
-                const organiseToggle = document.getElementById('settingOrganiseByArtist');
-                if (organiseToggle) organiseToggle.onchange = _updatePathPreviews;
-                const trackNumberToggle = document.getElementById('settingIncludeTrackNumberInFilename');
-                if (trackNumberToggle) trackNumberToggle.onchange = _updatePathPreviews;
 
                 // Update browser API key status
                 updateBrowserApiKeyStatus();
@@ -792,64 +791,157 @@
             }
         }
 
-        function _updatePathPreviews() {
-            const singlesEl = document.getElementById('singlesPathPreview');
-            const playlistsEl = document.getElementById('playlistsPathPreview');
-            const albumsEl = document.getElementById('albumsPathPreview');
-            if (!singlesEl && !playlistsEl && !albumsEl) return;
+        function _subdirValue(selectId, customId) {
+            const select = document.getElementById(selectId);
+            const custom = document.getElementById(customId);
+            if (!select) return '';
+            return select.value === SUBDIR_CUSTOM_VALUE ? (custom ? custom.value.trim() : '') : select.value;
+        }
 
-            const singlesSelect = document.getElementById('settingSinglesSubdir');
-            const singlesCustom = document.getElementById('customSubdirInput');
-            const playlistsSelect = document.getElementById('settingPlaylistsSubdir');
-            const playlistsCustom = document.getElementById('customPlaylistsSubdirInput');
-            const albumsSelect = document.getElementById('settingAlbumsSubdir');
-            const albumsCustom = document.getElementById('customAlbumsSubdirInput');
-            const organiseToggle = document.getElementById('settingOrganiseByArtist');
-            const trackNumberToggle = document.getElementById('settingIncludeTrackNumberInFilename');
+        // The tokens a naming template offers as one-click chips. Lidarr's long
+        // names ({Artist Name}, {Track Title}, {medium:00}) are understood too.
+        const NAMING_TOKENS = ['{Artist}', '{Album Artist}', '{Album}', '{Title}', '{Year}', '{track}', '{disc}'];
+        let namingPresets = null;
+        let namingPreviewTimer = null;
+        let namingPreviewSeq = 0;
 
-            const singlesVal = singlesSelect && singlesSelect.value === SUBDIR_CUSTOM_VALUE
-                ? (singlesCustom ? singlesCustom.value.trim() : '')
-                : (singlesSelect ? singlesSelect.value : '');
-            const playlistsVal = playlistsSelect && playlistsSelect.value === SUBDIR_CUSTOM_VALUE
-                ? (playlistsCustom ? playlistsCustom.value.trim() : '')
-                : (playlistsSelect ? playlistsSelect.value : '');
-            const organise = organiseToggle ? organiseToggle.checked : true;
-            const includeTrackNumber = trackNumberToggle ? trackNumberToggle.checked : false;
-            const titleExample = includeTrackNumber ? '01 - Track Title.flac' : 'Track Title.flac';
-            const flatTitleExample = includeTrackNumber ? 'Artist Name - 01 - Track Title.flac' : 'Artist Name - Track Title.flac';
-
-            const musicRoot = (serverConfig && serverConfig.music_dir) ? serverConfig.music_dir.replace(/\/+$/, '') : '/music';
-
-            if (singlesEl) {
-                let p = musicRoot;
-                if (singlesVal && singlesVal !== '.') p += '/' + singlesVal;
-                if (organise) {
-                    p += '/Artist Name/' + titleExample;
-                } else {
-                    p += '/' + flatTitleExample;
+        function _initNamingTemplates() {
+            for (const box of document.querySelectorAll('.naming-tokens')) {
+                const input = document.getElementById(box.dataset.target);
+                if (!input) continue;
+                if (!box.childElementCount) {
+                    for (const token of NAMING_TOKENS) {
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.className = 'suggestion-chip naming-token';
+                        chip.textContent = token;
+                        chip.addEventListener('click', () => _insertNamingToken(input, token));
+                        box.appendChild(chip);
+                    }
                 }
-                singlesEl.textContent = 'Files saved to: ' + p;
+                for (const chip of box.children) chip.disabled = input.disabled;
+                if (!input.dataset.namingWired) {
+                    input.dataset.namingWired = '1';
+                    input.addEventListener('input', () => {
+                        _syncNamingPreset(input);
+                        _updatePathPreviews();
+                    });
+                }
             }
+            for (const select of document.querySelectorAll('.naming-preset')) {
+                const input = document.getElementById(select.dataset.target);
+                select.disabled = !input || input.disabled;
+                if (select.dataset.namingWired) continue;
+                select.dataset.namingWired = '1';
+                select.addEventListener('change', () => {
+                    if (!input || !select.value) return;
+                    input.value = select.value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+            }
+            _updatePathPreviews();
+        }
 
+        function _insertNamingToken(input, token) {
+            if (input.disabled) return;
+            const start = input.selectionStart ?? input.value.length;
+            const end = input.selectionEnd ?? start;
+            input.value = input.value.slice(0, start) + token + input.value.slice(end);
+            input.focus();
+            input.setSelectionRange(start + token.length, start + token.length);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+
+        function _fillNamingPresets() {
+            if (!namingPresets) return;
+            for (const select of document.querySelectorAll('.naming-preset')) {
+                const kind = select.id.startsWith('albums') ? 'albums' : 'singles';
+                if (!select.childElementCount) {
+                    const custom = document.createElement('option');
+                    custom.value = '';
+                    custom.textContent = 'Custom';
+                    select.appendChild(custom);
+                    for (const preset of namingPresets[kind] || []) {
+                        const option = document.createElement('option');
+                        option.value = preset;
+                        option.textContent = preset;
+                        select.appendChild(option);
+                    }
+                }
+                const input = document.getElementById(select.dataset.target);
+                if (input) _syncNamingPreset(input);
+            }
+        }
+
+        function _syncNamingPreset(input) {
+            const select = document.querySelector(`.naming-preset[data-target="${input.id}"]`);
+            if (!select || !select.childElementCount) return;
+            const value = input.value.trim();
+            select.value = [...select.options].some(o => o.value === value) ? value : '';
+        }
+
+        // Debounced, and only the latest answer is shown, so typing quickly never
+        // leaves an older preview on screen.
+        function _updatePathPreviews() {
+            const playlistsEl = document.getElementById('playlistsPathPreview');
+            const musicRoot = (serverConfig && serverConfig.music_dir) ? serverConfig.music_dir.replace(/\/+$/, '') : '/music';
+            const playlistsVal = _subdirValue('settingPlaylistsSubdir', 'customPlaylistsSubdirInput');
             if (playlistsEl) {
-                if (!playlistsVal || playlistsVal === '') {
+                if (!playlistsVal) {
                     playlistsEl.textContent = '(playlist tracks go to Singles folder)';
                 } else {
                     let p = musicRoot;
                     if (playlistsVal !== '.') p += '/' + playlistsVal;
-                    p += '/Playlist Name/' + (includeTrackNumber ? 'Artist - 01 - Title.flac' : 'Artist - Title.flac');
-                    playlistsEl.textContent = 'Files saved to: ' + p;
+                    playlistsEl.textContent = 'Files saved to: ' + p + '/Playlist Name/Artist - Title.flac';
                 }
             }
+            clearTimeout(namingPreviewTimer);
+            namingPreviewTimer = setTimeout(_fetchNamingPreview, 200);
+        }
 
-            const albumsVal = albumsSelect && albumsSelect.value === SUBDIR_CUSTOM_VALUE
-                ? (albumsCustom ? albumsCustom.value.trim() : '')
-                : (albumsSelect ? albumsSelect.value : '');
-            if (albumsEl) {
-                let p = musicRoot;
-                if (albumsVal && albumsVal !== '.') p += '/' + albumsVal;
-                p += '/Artist/Album/' + (includeTrackNumber ? '01 - Track.flac' : 'Track.flac');
-                albumsEl.textContent = 'Files saved to: ' + p;
+        async function _fetchNamingPreview() {
+            const seq = ++namingPreviewSeq;
+            const field = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+            let data;
+            try {
+                const response = await apiFetch('/api/settings/naming-preview', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        singles_template: field('settingSinglesTemplate'),
+                        albums_template: field('settingAlbumsTemplate'),
+                        singles_subdir: _subdirValue('settingSinglesSubdir', 'customSubdirInput'),
+                        albums_subdir: _subdirValue('settingAlbumsSubdir', 'customAlbumsSubdirInput'),
+                    }),
+                });
+                if (!response.ok || seq !== namingPreviewSeq) return;
+                data = await response.json();
+            } catch (e) {
+                return;
+            }
+            if (seq !== namingPreviewSeq) return;
+            if (!namingPresets) {
+                namingPresets = data.presets;
+                _fillNamingPresets();
+            }
+            const musicRoot = (serverConfig && serverConfig.music_dir) ? serverConfig.music_dir.replace(/\/+$/, '') : '/music';
+            for (const kind of ['singles', 'albums']) {
+                const entry = data[kind] || {};
+                const previewEl = document.getElementById(`${kind}PathPreview`);
+                const errorEl = document.getElementById(`${kind}TemplateError`);
+                const input = document.getElementById(kind === 'singles' ? 'settingSinglesTemplate' : 'settingAlbumsTemplate');
+                if (input && !input.value.trim() && entry.template && !input.disabled) input.placeholder = entry.template;
+                if (errorEl) {
+                    errorEl.textContent = entry.error || '';
+                    errorEl.hidden = !entry.error;
+                }
+                if (input) input.classList.toggle('naming-invalid', Boolean(entry.error));
+                if (previewEl) {
+                    previewEl.hidden = Boolean(entry.error);
+                    let text = entry.example ? 'Files saved to: ' + musicRoot + '/' + entry.example : '';
+                    if (entry.multi_disc_example) text += '\nTwo discs: ' + musicRoot + '/' + entry.multi_disc_example;
+                    previewEl.textContent = text;
+                }
             }
         }
 
@@ -859,6 +951,7 @@
                 'settingYoutubeCookies', 'settingSpotifyCookies', 'settingSmtpPort', 'settingMinBitrate',
                 'settingSpotifyBrowserTimeout', 'settingSpotifyBrowserStall',
                 'customSubdirInput', 'customPlaylistsSubdirInput', 'customAlbumsSubdirInput',
+                'settingSinglesTemplate', 'settingAlbumsTemplate',  // a preset and Custom instead
                 'zarzVerifyGrant'  // a one-off paste box, not a setting
             ]);
 

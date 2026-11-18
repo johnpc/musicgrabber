@@ -78,6 +78,7 @@ def lib(tmp_path, monkeypatch):
 
     monkeypatch.setattr(downloads, "get_setting_bool", lambda key, default=False, user_id=None: settings.get(key, default))
     monkeypatch.setattr(downloads, "get_download_dir", lambda artist, user_id=None: music / "Singles" / sanitize_filename(artist))
+    monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: music / "Singles")
     monkeypatch.setattr(downloads, "get_albums_dir", lambda user_id=None: music / "Albums")
     monkeypatch.setattr(downloads, "_watched_playlist_m3u_disabled", lambda name, user_id: settings.get("m3u_disabled", False))
     monkeypatch.setattr(downloads, "set_file_permissions", lambda *a, **k: None)
@@ -301,11 +302,11 @@ def test_a_single_follows_musicbrainz_spelling_of_the_artist(lib):
     assert final == lib.music / "Singles" / "Radiohead" / "Despacito.flac"
 
 
-def test_flat_libraries_have_no_artist_folders_to_correct(lib):
+def test_flat_libraries_have_no_artist_folders_but_still_spell_the_artist_right(lib):
     lib.settings["organise_by_artist"] = False
     job = TrackJob(job_id="job-1", dest_dir=lib.music / "Singles", stem="radiohead - Despacito")
     final, _, _ = _plan(lib, job=job, artist="radiohead", tag_artist="Radiohead", mb={"artist": "Radiohead"})
-    assert final == lib.music / "Singles" / "radiohead - Despacito.flac"
+    assert final == lib.music / "Singles" / "Radiohead - Despacito.flac"
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -315,7 +316,7 @@ def test_flat_libraries_have_no_artist_folders_to_correct(lib):
 def test_playlist_and_album_tracks_stay_where_they_were_put(lib, kwargs):
     where = Path(kwargs.get("override_dir") or "/music/Playlists/Mix")
     job = TrackJob(job_id="job-1", dest_dir=where, stem="Airbag", **kwargs)
-    final, album_dir, _ = _plan(lib, job=job, artist="radiohead", tag_artist="Radiohead",
+    final, album_dir, _ = _plan(lib, job=job, artist="radiohead", tag_artist="Radiohead", tag_title="Airbag",
                                 mb={"artist": "Radiohead", "album": "OK Computer"})
     assert final == where / "Airbag.flac"
     assert album_dir is None
@@ -1077,7 +1078,8 @@ def test_an_unwanted_version_is_binned_as_its_library_path(finish_env):
     with pytest.raises(UnwantedVersion) as rejected:
         env.run()
 
-    where = env.lib.music / "Singles" / "Oasis" / "Wonderwall.flac"
+    # Named, like any single, by what MusicBrainz says it is.
+    where = env.lib.music / "Singles" / "Oasis" / "Wonderwall (Acoustic).flac"
     assert env.lib.binned_as == [where]
     assert rejected.value.path == where  # the failed job's final_path, which Restore matches on
 

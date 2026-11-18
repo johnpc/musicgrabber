@@ -10,28 +10,27 @@ Convert to; `.flac` in the examples is just an example.
 ```
 /music/
 ├── Singles/
-│   ├── Artist Name/              # When "Organise by Artist" is on (default)
-│   │   ├── Track Title.flac
-│   │   └── 01 - Track Title.flac # With "Include Track Number in Filename" on
-│   ├── Artist Name - Track Title.flac  # When "Organise by Artist" is off
+│   ├── Artist Name/              # The default singles template, {Artist}/{Title}
+│   │   └── Track Title.flac
 │   └── Playlist Name.m3u
 ├── Playlists/                    # Optional, when PLAYLISTS_SUBDIR is set
 │   ├── Playlist Name.m3u
 │   └── Playlist Name/
 │       └── Artist Name - Track Title.flac
 └── Albums/
-    └── Artist Name/
-        └── Album Name/
-            ├── 01 - Track Title.flac
+    └── Artist Name/              # Always the album artist
+        └── Album Name/           # The default albums template, {Album}/{Title}
+            ├── Track Title.flac
             ├── cover.jpg
             └── Album Name.m3u
 ```
 
-- By default, tracks go into `Singles/Artist/` directories
-- Disable "Organise by Artist" in Settings, Library, Layout to put all tracks directly in `Singles/` with `Artist - Title` filenames
-- Enable "Include Track Number in Filename" in the same place to prefix saved files with the resolved track number when MusicBrainz or source tags provide one, zero-padded so track 10 doesn't jump the queue
+How singles and album tracks are named is up to you: see
+[Naming templates](#naming-templates). Playlist folders always use plain
+`Artist - Title` names, since the folder is the playlist.
+
 - Set `PLAYLISTS_SUBDIR` or use Settings, Library, Folders to put playlist-routed downloads under a dedicated Playlists folder
-- Album downloads land under `Albums/Artist/Album/`, or `Albums/Artist/Album (2004)/` with "Year on album folders" on, reusing whichever folder an album already has; see [Albums](albums.md#what-lands-on-disk) for disc and track numbering
+- Album downloads reuse whichever folder an album already has; see [Albums](albums.md#what-lands-on-disk) for disc and track numbering
 - Artist and title are extracted from source metadata, with YouTube and SoundCloud titles parsed when needed. Common patterns like "Artist - Title" are parsed automatically, and YouTube annotations (Official Audio, Lyrics, etc.) are cleaned from titles
 - Lyrics sit beside the audio with the same name and a `.lrc` extension
 
@@ -42,10 +41,51 @@ Convert to; `.flac` in the examples is just an example.
 | `SINGLES_SUBDIR` | `Singles` | Normal single-track downloads. `.` means the music folder itself |
 | `PLAYLISTS_SUBDIR` | *(empty)* | Playlist-routed downloads. Empty means playlist files use the Singles layout |
 | `ALBUMS_SUBDIR` | `Albums` | Album downloads. `.` means the music folder itself |
+| `SINGLES_TEMPLATE` | *(from the old switches)* | How singles are named, inside the Singles folder. See [Naming templates](#naming-templates) |
+| `ALBUMS_TEMPLATE` | *(from the old switches)* | How album folders and tracks are named, inside `Albums/Album Artist/` |
 
-All three can be changed in **Settings, Library, Folders**, and on a multi-user
+All five can be changed in **Settings, Library, Folders**, and on a multi-user
 install each user can have their own. Folder paths that resolve outside the music
 folder, `..` included, are refused.
+
+## Naming templates
+
+**Settings, Library, Folders** has a **Singles Naming** and an **Albums Naming**
+template. Pick a preset, or build your own: click a token to add it where the
+cursor is, and type whatever you like around it. The preview underneath shows
+where an example track would land, and what is wrong if the template cannot be
+used. It uses Lidarr's syntax with shorter names, and Lidarr's own long names work
+too, so a format pasted from Lidarr does what it says.
+
+| Token | Lidarr's name also works | |
+|-------|------|---|
+| `{Artist}` | `{Artist Name}` | The track's artist |
+| `{Album Artist}` | `{Album Artist Name}` | The album's artist, or the track's when there is none |
+| `{Album}` | `{Album Title}` | The album |
+| `{Title}` | `{Track Title}` | The track's title. Every template needs it in the file name |
+| `{Year}` | `{Release Year}` | The release year |
+| `{track}` | | The track number, padded to two digits, or three on a 100-track box set. `{track:00}` always pads to two, `{track:0}` never pads |
+| `{disc}` | `{medium}` | The disc number, and blank on a one-disc release. `{disc:00}` pads to two |
+
+Names are case-insensitive. A token with nothing to say takes its brackets and
+separators with it: `{Album} ({Year})` with no year is `Album`, not `Album ()`,
+and `{disc}-{track} - {Title}` on a one-disc album is `06 - Title`. Names follow
+the tags MusicBrainz gave the track, so the spelling in the file name is the
+spelling in the tags.
+
+- **Singles** are named inside the Singles folder, and can be up to two folders deep: `{Artist}/{Title}` (the default), `{Artist} - {Title}` for one flat folder, or `{Artist}/{Album}/{track} - {Title}`
+- **Albums** name the album folder and the file inside it, like `{Album} ({Year})/{track} - {Title}`. Each album artist always keeps a folder of their own above that, because the album browser, repairs, and rescues all know an album as `Albums/Artist/Album`. The album folder can use `{Album}`, `{Album Artist}`, and `{Year}`, since it is named before any track arrives
+- A track that would share a file name with another on its album (three "Interlude"s), or any track of a multi-disc album, gets its number, and its disc where there is more than one, whatever the template says
+- A single routed to its album by [auto-album routing](#auto-album-routing) is named by the albums template
+- **A new template applies to new downloads only.** Nothing already in your library moves, and an album that already has a folder keeps using it, so changing the template never splits a record in two
+- A template the preview rejects is refused on save, with the reason. On a multi-user install each user has their own, and an admin can set the shared default for everyone
+
+Until a template is saved, each user's is whatever the old switches described,
+so an upgrade changes nothing: Organise by Artist, Include Track Number in
+Filename, and Year on Album Folders are gone from Settings, but their values (and
+`ORGANISE_BY_ARTIST`, `INCLUDE_TRACK_NUMBER_IN_FILENAME`, and `ALBUM_FOLDER_YEAR`)
+still decide the template you start with. `INCLUDE_TRACK_NUMBER_IN_FILENAME` still
+numbers playlist-folder tracks, which have no template.
 
 ## Downloads arrive whole or not at all
 
