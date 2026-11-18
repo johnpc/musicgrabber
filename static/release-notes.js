@@ -12,6 +12,9 @@ const RELEASE_NOTES = {
         sections: [{
             heading: "Albums that stay in one piece",
             items: ["Ever seen Navidrome show the same album twice because one track's name was a hair different? Downloads now carry their MusicBrainz IDs, the same ones Picard writes, so your music server knows which album a track belongs to rather than guessing from the spelling. New tracks always follow the album already in the folder, so nothing gets split along the way.", "Want the full works: label, catalogue number, barcode, original release date? Switch on Full MusicBrainz Tags in Settings."]
+        }, {
+            heading: "A phone that hiccups",
+            items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }]
     },
     "4.6.1": {

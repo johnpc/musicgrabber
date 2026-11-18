@@ -135,12 +135,14 @@ If a playlist opens in a fresh window and the browser blocks automatic playback,
 the display asks you to press Play. One tap starts the queued music.
 
 On a phone or tablet, Native sends its sound out through a hidden audio element,
-because that keeps the music going when the screen locks. If playback stutters
-or cuts out on your device, add `?sink=direct` to the player's address
-(`/player2?sink=direct`) to skip that route: if the stutter stops, that was the
-cause, but the music may now stop when the screen locks. `?sink=element` does the
-opposite and forces the phone route on a computer. Either way, tell us what you
-found in an issue, since this is a diagnostic switch rather than a setting.
+because that keeps the music going when the screen locks. On a few phones that
+route is exactly what stutters, cutting out for a second every few seconds. If
+yours does, turn off **Lock screen** in the header (the padlock): the sound goes
+straight to the speakers from that moment, and the choice is remembered on that
+device only. The catch is that the music may then stop when the screen locks.
+The button appears only on touch screens. For diagnosis, `?sink=direct` and
+`?sink=element` in the player's address (`/player2?sink=element`) override the
+button either way, and `element` forces the phone route on a computer.
 
 ### Play history
 

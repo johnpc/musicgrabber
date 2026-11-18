@@ -1,4 +1,5 @@
 """Playback order must stay predictable as the native queue changes underneath it."""
+import re
 import shutil
 import subprocess
 
@@ -262,3 +263,48 @@ def test_every_player_module_import_is_versioned_by_the_import_map():
         for name in seen:
             key = f"__ROOT_PATH__/static/js/{name}"
             assert mapped.get(key) == f"{key}?v=__CACHE_BUST__", f"{page} does not version {name}"
+
+
+def test_the_lock_screen_route_can_be_switched_off_per_device_while_playing():
+    """One Android phone cut out every five seconds through the sink; ?sink=direct cured it."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for native player checks")
+    source = (ROOT / "static" / "js" / "player2.js").read_text()
+    functions = "\n".join(
+        re.search(rf"^function {name}\(\) \{{.*?^\}}", source, re.S | re.M).group(0)
+        for name in ("wantsSink", "routeOutput"))
+    script = r"""
+import assert from 'node:assert/strict';
+let stored = {}, sinkChoice = null, touchDevice = true;
+const storageGet = key => stored[key] || '';
+const lockScreenKey = 'mg_player_lock_screen';
+const audio = { paused: false };
+const playing = [];
+globalThis.Audio = class { constructor() { this.paused = true; } play() { this.paused = false; playing.push(this); return Promise.resolve(); } pause() { this.paused = true; } };
+const destination = { name: 'speakers' };
+const audioContext = { destination, createMediaStreamDestination: () => ({ name: 'sink', stream: {} }) };
+const master = { links: new Set(), connect(node) { this.links.add(node.name); }, disconnect(node) { if (!this.links.delete(node.name)) throw new Error('not connected'); } };
+let sinkElement = null, sinkNode = null, sinkAudio = null;
+""" + functions + r"""
+routeOutput();
+assert.deepEqual([...master.links], ['sink']); // A phone keeps playing behind the lock screen by default.
+assert.equal(sinkElement.paused, false);
+stored[lockScreenKey] = '0';
+routeOutput();
+assert.deepEqual([...master.links], ['speakers']); // Switched off: straight out, mid-track.
+assert.equal(sinkElement, null);
+assert.equal(sinkAudio.paused, true); // and the idle sink stays quiet.
+stored[lockScreenKey] = '1';
+routeOutput();
+assert.deepEqual([...master.links], ['sink']);
+assert.equal(playing.length, 2); // Back on, the same element plays again; nothing is rebuilt.
+sinkChoice = 'direct';
+routeOutput();
+assert.deepEqual([...master.links], ['speakers']); // The diagnostic address still wins.
+sinkChoice = null; stored = {}; touchDevice = false;
+assert.equal(wantsSink(), false); // A desktop never needed it.
+process.exit(0);
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr

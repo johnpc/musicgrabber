@@ -44,9 +44,15 @@ let lastLoadFailed = false;
 let resumePoint = null;
 // Set when the phone, not the listener, stopped the music (lock screen, a call).
 let interrupted = false;
+// The <audio> element carrying the mix out while the lock-screen route is in
+// use, null while it goes straight to the speakers (see routeOutput).
 let sinkElement = null;
+let sinkNode = null;
+let sinkAudio = null;
 // Read on arrival: a ?playlist= hand-over clears the address before the first tap builds the audio.
 const sinkChoice = new URLSearchParams(location.search).get('sink');
+const touchDevice = matchMedia('(pointer: coarse)').matches;
+const lockScreenKey = 'mg_player_lock_screen';
 const queueKey = `${preferenceKey}_queue`;
 const placeKey = `${preferenceKey}_queue_place`;
 let queueSaveTimer = 0;
@@ -165,20 +171,7 @@ function ensureAudio() {
             tail.connect(node);
             tail = node;
         }
-        // A phone suspends Web Audio the moment the screen locks, but lets a
-        // playing media element carry on. So on touch devices the mix leaves
-        // through an <audio> element, which keeps the gapless path alive too.
-        // That route is the one most likely to stutter on a given phone (Chrome
-        // on Android plays it through its WebRTC call audio), so ?sink=direct
-        // skips it and ?sink=element forces it, to tell the two apart on the
-        // device that misbehaves, or to hear the phone route on a desktop.
-        const useSink = sinkChoice === 'element' || (sinkChoice !== 'direct' && matchMedia('(pointer: coarse)').matches);
-        if (useSink && audioContext.createMediaStreamDestination) {
-            const sink = audioContext.createMediaStreamDestination();
-            master.connect(sink);
-            sinkElement = new Audio();
-            sinkElement.srcObject = sink.stream;
-        } else master.connect(audioContext.destination);
+        routeOutput();
         const splitter = audioContext.createChannelSplitter(2);
         master.connect(splitter);
         channelAnalysers = [0, 1].map(channel => {
@@ -194,6 +187,50 @@ function ensureAudio() {
     }
     if (sinkElement?.paused) sinkElement.play().catch(() => {});
     return audioContext.state === 'suspended' ? audioContext.resume() : Promise.resolve();
+}
+
+// A phone suspends Web Audio the moment the screen locks, but lets a playing
+// media element carry on. So on touch devices the mix leaves through an <audio>
+// element, which keeps the gapless path alive too. On some phones that route
+// is the very thing that stutters (Chrome on Android plays it through its
+// WebRTC call audio; one cut out for a second every five), so the Lock screen
+// button turns it off for that device. ?sink=direct and ?sink=element still
+// override everything, to tell the two apart or hear the phone route on a desktop.
+function wantsSink() {
+    if (sinkChoice === 'element') return true;
+    if (sinkChoice === 'direct') return false;
+    const stored = storageGet(lockScreenKey);
+    return stored ? stored === '1' : touchDevice;
+}
+
+// Rewired as it plays, so the button needs no reload and no lost place.
+function routeOutput() {
+    if (!audioContext) return;
+    const useSink = wantsSink() && Boolean(audioContext.createMediaStreamDestination);
+    if (useSink && !sinkNode) {
+        sinkNode = audioContext.createMediaStreamDestination();
+        sinkAudio = new Audio();
+        sinkAudio.srcObject = sinkNode.stream;
+    }
+    try { master.disconnect(audioContext.destination); } catch { /* was not connected */ }
+    if (sinkNode) try { master.disconnect(sinkNode); } catch { /* was not connected */ }
+    if (useSink) {
+        master.connect(sinkNode);
+        sinkElement = sinkAudio;
+        if (!audio.paused) sinkElement.play().catch(() => {});
+    } else {
+        master.connect(audioContext.destination);
+        sinkAudio?.pause();
+        sinkElement = null;
+    }
+}
+
+function syncLockScreen() {
+    const button = $('nativeLockScreen');
+    button.hidden = !touchDevice && !sinkChoice;
+    button.setAttribute('aria-pressed', String(wantsSink()));
+    button.disabled = Boolean(sinkChoice);
+    if (sinkChoice) button.title = `Set by ?sink=${sinkChoice} in the address`;
 }
 
 // If the system stops the audio clock under a playing track, park the track
@@ -827,6 +864,14 @@ audio.addEventListener('error', () => {
 ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(event => audio.addEventListener(event, updateProgress));
 audio.addEventListener('loadedmetadata', showFormat);
 $('playerQuality').value = getStreamQuality();
+$('nativeLockScreen').addEventListener('click', () => {
+    const on = !wantsSink();
+    storageSet(lockScreenKey, on ? '1' : '0');
+    routeOutput();
+    syncLockScreen();
+    toast(on ? 'Playing on when the screen locks.' : 'Straight to the speakers. Music may stop when the screen locks.');
+});
+syncLockScreen();
 $('playerQuality').addEventListener('change', event => {
     setStreamQuality(event.target.value);
     audio.forgetNext();
