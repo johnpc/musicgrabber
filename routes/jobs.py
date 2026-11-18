@@ -30,7 +30,7 @@ from downloads.worker_slskd import process_slskd_download
 from downloads.worker_ytdlp import process_download
 from library import library_index
 from metadata.musicbrainz import guess_musicbrainz_tags
-from metadata.tags import apply_metadata_to_file, read_editable_tags
+from metadata.tags import MB_ALL_TAGS, apply_metadata_to_file, read_editable_tags, write_musicbrainz_tags
 from routes.common import _AUDIO_MIME_TYPES, _expose_conversion_intent, _user_scope, bin_library_file
 from search.engine import search_all
 import sources
@@ -919,6 +919,25 @@ def get_job_tags(job_id: str, http_request: Request):
     raise HTTPException(status_code=404, detail="The file MusicGrabber downloaded is no longer where it left it")
 
 
+_TRACK_OWN_MB_TAGS = ("musicbrainz_trackid", "musicbrainz_releasetrackid", "musicbrainz_artistid",
+                      "isrc", "artistsort")
+
+
+def _stale_musicbrainz_ids(current: dict, new_album: str, new_album_artist: str,
+                           identity_changed: bool) -> tuple:
+    """The MusicBrainz tags a tag edit leaves describing something else.
+
+    A changed album leaves the file's IDs describing the old one, and the music
+    server would keep filing it there: they all go. A changed artist or title
+    takes the track's own IDs with it. Blank fields are "leave it alone" to the
+    editor, so they change nothing here either.
+    """
+    if (new_album and new_album != current.get("album")) or (
+            new_album_artist and new_album_artist != current.get("album_artist")):
+        return MB_ALL_TAGS
+    return _TRACK_OWN_MB_TAGS if identity_changed else ()
+
+
 @router.patch("/api/jobs/{job_id}/tags")
 def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
     """Correct the artist, title, and/or album tags on a completed download."""
@@ -991,8 +1010,12 @@ def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
         if new_file_path != file_path and new_file_path.exists():
             raise HTTPException(status_code=409, detail="A file with that artist and title already exists")
 
+    stale_ids = _stale_musicbrainz_ids(read_editable_tags(file_path), new_album, new_album_artist, needs_rename)
+
     # Write tags first (in-place, file stays at old path)
     try:
+        if stale_ids:
+            write_musicbrainz_tags(file_path, {}, clear=stale_ids)
         apply_metadata_to_file(
             file_path,
             artist=new_artist,

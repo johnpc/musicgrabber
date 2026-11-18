@@ -1119,8 +1119,13 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
                 album=current_info.get("album") or "",
                 album_artist=current_info.get("album_artist") or None,
             )
-        except Exception:
-            pass
+            # The original's MusicBrainz IDs, not whatever the download looked
+            # up: same album ID keeps it in its album, same recording ID keeps
+            # its play count in Navidrome.
+            from metadata.tags import MB_ALL_TAGS, read_musicbrainz_tags, write_musicbrainz_tags
+            write_musicbrainz_tags(new_path, read_musicbrainz_tags(quarantined), clear=MB_ALL_TAGS)
+        except Exception as e:
+            print(f"Retagging the upgraded {new_path.name} failed: {e}")
 
         # Not a move as far as the index is concerned: the file now sitting at
         # new_path is a different file with a different codec, bitrate and, after

@@ -9,7 +9,10 @@
 const RELEASE_NOTES = {
     "4.6.2": {
         title: "What's New in v4.6.2",
-        sections: []
+        sections: [{
+            heading: "Albums that stay in one piece",
+            items: ["Ever seen Navidrome show the same album twice because one track's name was a hair different? Downloads now carry their MusicBrainz IDs, the same ones Picard writes, so your music server knows which album a track belongs to rather than guessing from the spelling. New tracks always follow the album already in the folder, so nothing gets split along the way.", "Want the full works: label, catalogue number, barcode, original release date? Switch on Full MusicBrainz Tags in Settings."]
+        }]
     },
     "4.6.1": {
         title: "What's New in v4.6.1",

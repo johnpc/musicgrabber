@@ -509,8 +509,8 @@ def apply_metadata_to_file(
                 try:
                     EasyID3.RegisterTextKey("compilation", "TCMP")
                     audio["compilation"] = ["1"]
-                except Exception:
-                    pass
+                except Exception as e:
+                    print(f"Could not set the compilation flag on {file_path.name}: {e}")
             if year:
                 audio["date"] = year
             if track_number:
@@ -630,14 +630,16 @@ def apply_metadata_to_file(
                     pic.data = album_art_bytes
                     audio["METADATA_BLOCK_PICTURE"] = [base64.b64encode(pic.write()).decode("ascii")]
                 audio.save()
-            except Exception:
-                pass  # Some ogg variants may not be supported
+            except Exception as e:
+                # Some Ogg variants are beyond mutagen; the download still stands.
+                print(f"Tag write failed for {file_path.name}: {e}")
 
         # For .webm and other unsupported formats, skip metadata (yt-dlp handles it)
 
-    except Exception:
-        # If metadata application fails, continue anyway
-        pass
+    except Exception as e:
+        # A file that will not take tags is still a file worth keeping, but an
+        # untagged track nobody was told about is how albums go missing.
+        print(f"Tag write failed for {file_path.name}: {e}")
 
 
 def set_playlist_comment(file_path: Path, playlist_names: list[str]) -> bool:
@@ -715,3 +717,181 @@ def set_playlist_comment(file_path: Path, playlist_names: list[str]) -> bool:
     except Exception as e:
         print(f"set_playlist_comment failed for {file_path}: {e}")
         return False
+
+
+# MusicBrainz identifiers and the release details that come with them, by the
+# names Picard and Navidrome use. Each entry: the Vorbis comment, the ID3 frame
+# (a TXXX description, or a frame of its own), and the MP4 atom (a freeform
+# com.apple.iTunes name, or a plain atom). The recording ID is what everyone,
+# confusingly, calls the "Track Id"; the track on a release is the "Release
+# Track Id". Nobody asked us before naming them.
+_MB_TAG_FORMATS = {
+    "musicbrainz_trackid":        ("MUSICBRAINZ_TRACKID", ("UFID",), ("free", "MusicBrainz Track Id")),
+    "musicbrainz_releasetrackid": ("MUSICBRAINZ_RELEASETRACKID", ("TXXX", "MusicBrainz Release Track Id"), ("free", "MusicBrainz Release Track Id")),
+    "musicbrainz_albumid":        ("MUSICBRAINZ_ALBUMID", ("TXXX", "MusicBrainz Album Id"), ("free", "MusicBrainz Album Id")),
+    "musicbrainz_releasegroupid": ("MUSICBRAINZ_RELEASEGROUPID", ("TXXX", "MusicBrainz Release Group Id"), ("free", "MusicBrainz Release Group Id")),
+    "musicbrainz_artistid":       ("MUSICBRAINZ_ARTISTID", ("TXXX", "MusicBrainz Artist Id"), ("free", "MusicBrainz Artist Id")),
+    "musicbrainz_albumartistid":  ("MUSICBRAINZ_ALBUMARTISTID", ("TXXX", "MusicBrainz Album Artist Id"), ("free", "MusicBrainz Album Artist Id")),
+    "isrc":                       ("ISRC", ("TSRC",), ("free", "ISRC")),
+    "label":                      ("LABEL", ("TPUB",), ("free", "LABEL")),
+    "catalognumber":              ("CATALOGNUMBER", ("TXXX", "CATALOGNUMBER"), ("free", "CATALOGNUMBER")),
+    "barcode":                    ("BARCODE", ("TXXX", "BARCODE"), ("free", "BARCODE")),
+    "releasecountry":             ("RELEASECOUNTRY", ("TXXX", "MusicBrainz Album Release Country"), ("free", "MusicBrainz Album Release Country")),
+    "releasestatus":              ("RELEASESTATUS", ("TXXX", "MusicBrainz Album Status"), ("free", "MusicBrainz Album Status")),
+    "releasetype":                ("RELEASETYPE", ("TXXX", "MusicBrainz Album Type"), ("free", "MusicBrainz Album Type")),
+    "media":                      ("MEDIA", ("TMED",), ("free", "MEDIA")),
+    "originaldate":               ("ORIGINALDATE", ("TDOR",), ("free", "ORIGINALDATE")),
+    "artistsort":                 ("ARTISTSORT", ("TSOP",), ("atom", "soar")),
+    "albumartistsort":            ("ALBUMARTISTSORT", ("TSO2",), ("atom", "soaa")),
+}
+
+# The identifiers alone: what every download gets, and what goes stale together.
+MB_ID_TAGS = (
+    "musicbrainz_trackid", "musicbrainz_releasetrackid", "musicbrainz_albumid",
+    "musicbrainz_releasegroupid", "musicbrainz_artistid", "musicbrainz_albumartistid", "isrc",
+)
+# Everything we know how to write, the release details included.
+MB_ALL_TAGS = tuple(_MB_TAG_FORMATS)
+
+_MB_UFID_OWNER = "http://musicbrainz.org"
+
+
+def _as_list(value) -> list[str]:
+    values = value if isinstance(value, (list, tuple)) else [value]
+    return [str(v) for v in values if v not in (None, "")]
+
+
+def write_musicbrainz_tags(file_path: Path, tags: dict, clear=MB_ID_TAGS) -> bool:
+    """Replace a file's MusicBrainz tags with *tags*, keyed by the names above.
+
+    Every key in *clear* is removed first, so an ID the file carried in from a
+    Soulseek rip of some other pressing cannot outlive ours: a stale album ID is
+    exactly what splits one album into two in Navidrome. Blank beats wrong.
+    Returns True when the file was written; a failure is logged, never raised,
+    because a track missing its IDs is still a track.
+    """
+    tags = {key: _as_list(value) for key, value in (tags or {}).items() if key in _MB_TAG_FORMATS}
+    tags = {key: value for key, value in tags.items() if value}
+    managed = [key for key in _MB_TAG_FORMATS if key in tags or key in set(clear)]
+    suffix = file_path.suffix.lower()
+    try:
+        if suffix in (".flac", ".ogg", ".opus"):
+            if suffix == ".flac":
+                audio = FLAC(str(file_path))
+            elif suffix == ".opus":
+                from mutagen.oggopus import OggOpus
+                audio = OggOpus(str(file_path))
+            else:
+                from mutagen.oggvorbis import OggVorbis
+                audio = OggVorbis(str(file_path))
+            for key in managed:
+                name = _MB_TAG_FORMATS[key][0]
+                if name in audio:
+                    del audio[name]
+                if key in tags:
+                    audio[name] = tags[key]
+            audio.save()
+
+        elif suffix in (".mp3", ".aif", ".aiff"):
+            from mutagen.id3 import ID3, ID3NoHeaderError, Frames, TXXX, UFID
+            container = None
+            if suffix == ".mp3":
+                try:
+                    id3 = ID3(str(file_path))
+                except ID3NoHeaderError:
+                    id3 = ID3()
+            else:
+                from mutagen.aiff import AIFF
+                container = AIFF(str(file_path))
+                if container.tags is None:
+                    container.add_tags()
+                id3 = container.tags
+            for key in managed:
+                frame = _MB_TAG_FORMATS[key][1]
+                if frame[0] == "UFID":
+                    id3.delall(f"UFID:{_MB_UFID_OWNER}")
+                    if key in tags:
+                        id3.add(UFID(owner=_MB_UFID_OWNER, data=tags[key][0].encode("ascii", "ignore")))
+                elif frame[0] == "TXXX":
+                    id3.delall(f"TXXX:{frame[1]}")
+                    if key in tags:
+                        id3.add(TXXX(encoding=3, desc=frame[1], text=tags[key]))
+                else:
+                    id3.delall(frame[0])
+                    if key in tags:
+                        id3.add(Frames[frame[0]](encoding=3, text=tags[key]))
+            if container is not None:
+                container.save(v2_version=3)
+            else:
+                id3.save(str(file_path), v2_version=3)
+
+        elif suffix in (".m4a", ".mp4"):
+            from mutagen.mp4 import MP4
+            audio = MP4(str(file_path))
+            for key in managed:
+                kind, name = _MB_TAG_FORMATS[key][2]
+                atom = f"----:com.apple.iTunes:{name}" if kind == "free" else name
+                if atom in audio:
+                    del audio[atom]
+                if key in tags:
+                    audio[atom] = [v.encode("utf-8") for v in tags[key]] if kind == "free" else tags[key]
+            audio.save()
+
+        else:
+            return False  # webm and friends: nowhere sensible to put them
+        return True
+    except Exception as e:
+        print(f"MusicBrainz tag write failed for {file_path.name}: {e}")
+        return False
+
+
+def read_musicbrainz_tags(file_path: Path) -> dict:
+    """Every tag in the table above that the file carries, as {name: [values]}.
+
+    Reads whoever wrote them: us, Picard, Lidarr, and beets all use the same
+    names. Empty on any trouble; a file we cannot read has no IDs worth trusting.
+    """
+    suffix = file_path.suffix.lower()
+    found: dict[str, list[str]] = {}
+    try:
+        if suffix in (".flac", ".ogg", ".opus"):
+            import mutagen
+            audio = mutagen.File(str(file_path))
+            if audio is None:
+                return {}
+            for key, (name, _id3, _mp4) in _MB_TAG_FORMATS.items():
+                found[key] = list(audio.get(name) or [])
+        elif suffix in (".mp3", ".aif", ".aiff"):
+            if suffix == ".mp3":
+                from mutagen.id3 import ID3
+                id3 = ID3(str(file_path))
+            else:
+                from mutagen.aiff import AIFF
+                id3 = AIFF(str(file_path)).tags
+                if id3 is None:
+                    return {}
+            for key, (_vorbis, frame, _mp4) in _MB_TAG_FORMATS.items():
+                if frame[0] == "UFID":
+                    ufid = id3.get(f"UFID:{_MB_UFID_OWNER}")
+                    found[key] = [ufid.data.decode("ascii", "ignore")] if ufid else []
+                else:
+                    item = id3.get(f"TXXX:{frame[1]}" if frame[0] == "TXXX" else frame[0])
+                    found[key] = [str(t) for t in item.text] if item else []
+        elif suffix in (".m4a", ".mp4"):
+            from mutagen.mp4 import MP4
+            audio = MP4(str(file_path))
+            for key, (_vorbis, _id3, (kind, name)) in _MB_TAG_FORMATS.items():
+                raw = audio.get(f"----:com.apple.iTunes:{name}" if kind == "free" else name) or []
+                found[key] = [bytes(v).decode("utf-8", "ignore") if kind == "free" else str(v) for v in raw]
+        else:
+            return {}
+    except Exception:
+        return {}
+    return {key: [v.strip() for v in values if v and v.strip()]
+            for key, values in found.items() if any(v and v.strip() for v in values)}
+
+
+def read_musicbrainz_album_id(file_path: Path) -> str | None:
+    """The MusicBrainz release (album) ID a file carries, or None."""
+    values = read_musicbrainz_tags(file_path).get("musicbrainz_albumid") or []
+    return values[0] if values else None

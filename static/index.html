@@ -1095,7 +1095,15 @@
                             <input type="checkbox" id="settingEnableMusicbrainz" checked>
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">Looks up each download on MusicBrainz to correct artist/title tags, add release year, and verify track duration. Occasional false matches are possible for obscure tracks.</span>
+                        <span class="settings-hint settings-hint-full">Looks up each download on MusicBrainz to correct artist/title tags, add release year, and verify track duration. Occasional false matches are possible for obscure tracks. Matched tracks also get their MusicBrainz IDs, so Navidrome, Jellyfin, and Plex group albums by identity rather than by spelling.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Full MusicBrainz Tags</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingMusicbrainzFullTags">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Adds the release's details to each download alongside its IDs: label, catalogue number, barcode, country, release type and status, media, original release date, and artist sort names. The year tag stays a plain year either way.</span>
                     </label>
                     <label class="settings-label settings-label-wrap admin-only">
                         <span>Deezer Album Fallback</span>

@@ -108,6 +108,30 @@ cover art, and where the file came from: MusicGrabber writes `SOURCE`,
 [provenance audit](#audio-provenance-audit) and [track upgrades](#track-upgrades)
 read later. The Queue shows each job's metadata provenance.
 
+### MusicBrainz IDs
+
+A track MusicBrainz identified also gets its MusicBrainz IDs, under the names
+Picard uses: the recording (`MUSICBRAINZ_TRACKID`, a `UFID` frame in MP3s), the
+track on the release, the release (`MUSICBRAINZ_ALBUMID`), its release group, the
+artists and album artists, and the ISRC. Navidrome, Jellyfin, and Plex group an
+album by its release ID before anything else, so an album stays one album even
+when one track's name, album artist, or date is spelt a little differently.
+
+That is also why the album ID is handled with care, since one wrong ID on one
+track shows the album twice:
+
+- **An album download** uses the release it was downloaded from, for every track
+- **A single** uses the release MusicBrainz matched, but only when the track is tagged with that release's album. A track filed under a playlist name, or under an album from the source or Deezer, gets its recording ID and no album ID
+- **An album folder that already holds tracks decides for itself.** A new track takes the album ID the tracks already there carry, whoever wrote it (MusicGrabber, Picard, Lidarr, or beets). If they carry none, the new track gets none either, so it groups with them by name as before rather than becoming an album of its own
+- **IDs a downloaded file arrived with are replaced**, because a Soulseek rip tagged against some other pressing would otherwise carry that pressing's album ID into your library. A blank beats a wrong ID
+- **Track Upgrades keep the original file's IDs**, so the upgrade stays in its album and Navidrome keeps its play count
+- **The tag editor** removes the IDs a change makes stale: a new album or album artist clears them all, and a new artist or title clears the track's own
+
+Files already in your library are not touched. With **Full MusicBrainz Tags**
+(`MUSICBRAINZ_FULL_TAGS`, off by default) a download also gets the release's
+label, catalogue number, barcode, country, type, status, media, original release
+date, and artist sort names. The year tag stays a plain year either way.
+
 ### Lyrics
 
 Lyrics come from LRClib (`ENABLE_LYRICS`, on by default) and are saved beside the

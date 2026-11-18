@@ -188,6 +188,9 @@ SETTINGS_SCHEMA = {
     "player_type": {"type": "str", "default": "native", "env": "PLAYER_TYPE"},
     "music_dir": {"type": "str", "default": "/music", "env": "MUSIC_DIR"},
     "enable_musicbrainz": {"type": "bool", "default": True, "env": "ENABLE_MUSICBRAINZ"},
+    # Release details (label, catalogue number, barcode, original date, sort
+    # names and friends) alongside the MusicBrainz IDs every download gets.
+    "musicbrainz_full_tags": {"type": "bool", "default": False, "env": "MUSICBRAINZ_FULL_TAGS"},
     "enable_deezer_metadata": {"type": "bool", "default": True, "env": "ENABLE_DEEZER_METADATA"},
     "enable_lyrics": {"type": "bool", "default": True, "env": "ENABLE_LYRICS"},
     # Ask GitLab, at most twice a day, whether a newer release exists, and say so

@@ -460,6 +460,7 @@ def lookup_musicbrainz(artist: str, title: str) -> Optional[dict]:
         metadata = {
             "title": recording.get("title"),
             "artist": recording["artist-credit"][0]["name"] if recording.get("artist-credit") else None,
+            "recording_id": recording.get("id"),
             "metadata_source": "musicbrainz_text",
         }
 

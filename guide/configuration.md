@@ -176,6 +176,7 @@ enjoy finding out why they were set that way.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ENABLE_MUSICBRAINZ` | `true` | Enable MusicBrainz metadata lookups |
+| `MUSICBRAINZ_FULL_TAGS` | `false` | Also write the release's label, catalogue number, barcode, country, type, status, media, original date, and sort names alongside the [MusicBrainz IDs](audio-quality-and-metadata.md#musicbrainz-ids) every identified download gets |
 | `ENABLE_DEEZER_METADATA` | `true` | Fill album details from Deezer when MusicBrainz has no suitable release metadata |
 | `ENABLE_LYRICS` | `true` | Enable automatic lyrics fetching from LRClib |
 | `ACOUSTID_API_KEY` | *(shared built-in)* | AcoustID API key for audio fingerprinting. A shared key is built in but **may hit rate limits**. Register a free key at [acoustid.org](https://acoustid.org/login) and set it here (or via Settings tab) to avoid sharing quota |

@@ -4,6 +4,12 @@
 
 Freshly unwrapped. Mind the polystyrene.
 
+### Added
+- **MusicBrainz IDs in the tags, so an album stays one album** ([#114](https://gitlab.com/g33kphr33k/musicgrabber/-/issues/114), thanks zephyros-dev): MusicGrabber asked MusicBrainz who every track was and then wrote down none of the identifiers it was told, so Navidrome had to group albums by name, album artist, and date, and one track spelt slightly differently became an album of its own. An identified download now carries its MusicBrainz IDs under Picard's names: recording (a `UFID` frame in MP3s), release track, release, release group, artists, album artists, and the ISRC. The album ID is the one that groups an album, so it is handled like a loaded weapon. An album download uses its own release for every track. A single uses the matched release only when it is tagged with that release's album, so a playlist-routed track or one carrying a Deezer album gets its recording ID and no album ID. An album folder that already holds tracks overrules both: a newcomer takes the album ID they carry, whoever wrote it, and none if they carry none, so it groups with them by name rather than founding a breakaway album. IDs a downloaded file arrived with are replaced, since a Soulseek rip tagged against another pressing would otherwise smuggle that pressing's album ID in. Track Upgrades copy the original's IDs to the new file, keeping its album and its Navidrome play count, and the tag editor removes the ones an edit makes stale. Files already in the library are not touched. New and off by default: **Full MusicBrainz Tags** (`MUSICBRAINZ_FULL_TAGS`) adds the release's label, catalogue number, barcode, country, type, status, media, original release date, and artist sort names. The text-search lookup now keeps the recording ID it found, which it used to drop on the floor.
+
+### Fixed
+- **A tag write that fails says so**: three places in the tag writer caught every error and said nothing, so a file that would not take its tags arrived untagged without a word in the log. They now log the file and the error. The download still stands, as before.
+
 ## v4.6.1 (2026-11-18)
 
 The music is playing. Nobody touch anything.

@@ -60,7 +60,8 @@ from library import lossless_check
 from metadata.lookup import lookup_metadata
 from metadata.lyrics import fetch_lyrics, save_lyrics_file
 from metadata.musicbrainz import lookup_musicbrainz_by_isrc
-from metadata.tags import apply_metadata_to_file
+from metadata import mbtags
+from metadata.tags import MB_ALL_TAGS, MB_ID_TAGS, apply_metadata_to_file, write_musicbrainz_tags
 
 
 
@@ -374,6 +375,41 @@ def _encode_hint(job: TrackJob, audio_file: Path, encoded: bool) -> int | None:
     return _cbr_target_kbps(audio_fmt, user_id=job.user_id)
 
 
+def _write_musicbrainz_ids(
+    job: TrackJob, audio_file: Path, final_path: Path, album_dir: Path | None,
+    mb_metadata: dict | None, *, tag_album: str, tag_title: str,
+    track_number: int | None, isrc: str,
+) -> None:
+    """Stamp the MusicBrainz IDs (and release details, with full tags on) that
+    let a music server group the album by identity rather than by spelling.
+
+    The album's release is the album job's own, or the looked-up one when its
+    album is what the track got tagged with; a playlist-routed track has no
+    album of MusicBrainz's to claim. mbtags then lets an album folder's
+    existing tracks overrule both, so a new arrival cannot split them.
+    """
+    lookup = mb_metadata or {}
+    if job.playlists_dir or job.pl_album:
+        album_folder, release_mbid = None, None
+    else:
+        album_folder = album_dir or (Path(job.override_dir) if job.override_dir else None)
+        release_mbid = job.album.get("release_mbid") or (
+            lookup.get("release_mbid") if tag_album and tag_album == lookup.get("album") else None)
+    tags = mbtags.tags_for_download(
+        album_folder=album_folder,
+        album_release_mbid=release_mbid,
+        recording_mbid=lookup.get("recording_id") or lookup.get("recording_mbid"),
+        isrc=(isrc or "").strip().upper() or None,
+        track_title=job.album.get("track_title") or tag_title,
+        track_number=track_number,
+        disc_number=job.album.get("disc_number"),
+        replacing=final_path,
+    )
+    write_musicbrainz_tags(
+        audio_file, tags, clear=MB_ALL_TAGS if mbtags.full_tags_enabled() else MB_ID_TAGS,
+    )
+
+
 def _finish_track(
     job: TrackJob,
     audio_file: Path,
@@ -575,6 +611,10 @@ def _finish_track(
         # not what the source said it was.
         source_codec=check["codec"] if lossless_check.is_transcode(check) else None,
         compilation=job.pl_compilation,
+    )
+    _write_musicbrainz_ids(
+        job, audio_file, final_path, album_dir, mb_metadata,
+        tag_album=tag_album, tag_title=tag_title, track_number=tag_track_num, isrc=isrc,
     )
 
     job.stage("Fetching lyrics")
