@@ -87,7 +87,6 @@ def _refresh(monkeypatch, found, upstream=None, warning=None):
     monkeypatch.setattr(wp, "_locate_local_track_file", lambda *a, **kw: (found, None))
     monkeypatch.setattr(wp, "_resolve_unresolved_watched_track",
                         lambda *a, **kw: (found, None, "", ""))
-    monkeypatch.setattr(wp, "_heal_unresolved_watched_track", lambda *a, **kw: False)
     monkeypatch.setattr(wp, "_tag_track_comment", lambda *a, **kw: None)
     return wp.refresh_watched_playlist("pl1")
 

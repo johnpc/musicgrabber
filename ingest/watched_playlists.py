@@ -206,36 +206,49 @@ def _locate_local_track_file(
     return False, None
 
 
-def _heal_unresolved_watched_track(
-    conn: sqlite3.Connection,
-    playlist: dict,
-    track_hash: str,
-    row,
-    fallback_artist: str = "",
-    fallback_title: str = "",
-    lidarr_cache: dict | None = None,
-) -> bool:
-    """Mark an unresolved watched row downloaded when its file already exists.
+class _PendingWrites:
+    """Writes a refresh has decided on, held back until its slow lookups are done.
 
-    This is shared by the current-upstream diff and append-history reconciliation.
-    Append playlists retain tracks after they leave the upstream list, so limiting
-    this check to the current upstream snapshot leaves those historical rows stuck
-    as "missing" forever.
+    The diff and reconcile passes walk the disk, ask Navidrome and Lidarr, and
+    rewrite tags; none of it belongs inside a write transaction, because SQLite
+    has exactly one writer and everyone else (login included) queues behind it.
+    So those passes write here instead of to a connection, and flush() applies
+    everything in short batches afterwards, as the watched artist refresh does.
+
+    It quacks like enough of a connection (execute, commit) for the helpers that
+    only ever write, so they take it as their conn unchanged.
     """
-    found, local_file, artist, title = _resolve_unresolved_watched_track(
-        playlist,
-        row,
-        fallback_artist=fallback_artist,
-        fallback_title=fallback_title,
-        lidarr_cache=lidarr_cache,
-    )
-    if not found:
-        return False
 
-    _persist_healed_watched_track(
-        conn, playlist, track_hash, artist, title, local_file
-    )
-    return True
+    BATCH = 50
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, tuple]] = []
+        self.tags: list[tuple[pathlib.Path, str, str]] = []
+
+    def execute(self, sql: str, params: tuple = ()) -> None:
+        self.writes.append((sql, params))
+
+    def commit(self) -> None:
+        """Nothing to commit yet; flush() does the real thing."""
+
+    def tag_later(self, local_file: pathlib.Path, artist: str, title: str) -> None:
+        self.tags.append((local_file, artist, title))
+
+    def flush(self) -> None:
+        with db_conn() as conn:
+            for i in range(0, len(self.writes), self.BATCH):
+                for sql, params in self.writes[i:i + self.BATCH]:
+                    conn.execute(sql, params)
+                conn.commit()
+        self.writes.clear()
+        # Tags read which playlists a track is downloaded on, so they wait until
+        # the rows saying so are committed. A read connection takes no write lock.
+        if self.tags:
+            with db_conn() as conn:
+                conn.row_factory = sqlite3.Row
+                for local_file, artist, title in self.tags:
+                    _tag_track_comment(local_file, artist, title, conn=conn)
+        self.tags.clear()
 
 
 def _resolve_unresolved_watched_track(
@@ -263,14 +276,14 @@ def _resolve_unresolved_watched_track(
 
 
 def _persist_healed_watched_track(
-    conn: sqlite3.Connection,
+    conn: _PendingWrites,
     playlist: dict,
     track_hash: str,
     artist: str,
     title: str,
     local_file: pathlib.Path | None,
 ) -> None:
-    """Persist a successful resolution on the refresh thread."""
+    """Queue a successful resolution, and its COMMENT tag, for the flush."""
     conn.execute(
         """UPDATE watched_playlist_tracks
            SET downloaded_at = datetime('now'),
@@ -283,11 +296,11 @@ def _persist_healed_watched_track(
         ),
     )
     if local_file:
-        _tag_track_comment(local_file, artist, title, conn=conn)
+        conn.tag_later(local_file, artist, title)
 
 
 def _reconcile_append_history(
-    conn: sqlite3.Connection,
+    conn: _PendingWrites,
     playlist: dict,
     tracked: dict,
     current_hashes: set[str],
@@ -323,8 +336,8 @@ def _reconcile_append_history(
             )
         ):
             continue
-        # sqlite3.Row is immutable but belongs to a connection used on this
-        # thread. Copy it before handing lookup-only work to a worker.
+        # Copy it before handing lookup-only work to a worker, in case a caller
+        # passes sqlite3.Row objects from a connection on this thread.
         candidates.append((track_hash, dict(row)))
 
     def resolve_candidate(candidate):
@@ -362,7 +375,7 @@ def _reconcile_append_history(
 
 
 def _unresolved_downloaded_history(
-    conn: sqlite3.Connection,
+    conn: _PendingWrites,
     playlist: dict,
     tracked: dict,
     current_hashes: set[str],
@@ -622,6 +635,24 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -
     )
 
 
+def _deleted_mid_refresh(playlist_id: str, error: Exception) -> bool:
+    """Was this a foreign key failure because the playlist was deleted mid-refresh?
+
+    The refresh now looks things up for as long as it takes and writes at the end,
+    so a playlist deleted in between makes its first insert fail. Not an error
+    worth shouting about: the refresh has lost its reason to exist.
+    """
+    if not isinstance(error, sqlite3.IntegrityError):
+        return False
+    with db_conn() as conn:
+        gone = conn.execute(
+            "SELECT 1 FROM watched_playlists WHERE id = ?", (playlist_id,)
+        ).fetchone() is None
+    if gone:
+        print(f"Watched playlist {playlist_id} was removed mid-refresh; stopping quietly")
+    return gone
+
+
 def refresh_watched_playlist(playlist_id: str) -> dict:
     """Fetch playlist and queue any new tracks for download
 
@@ -689,18 +720,13 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 "refresh_started_at": running_state["refresh_started_at"] if running_state else None,
             }
 
-    def write(sql: str, params: tuple, conn: sqlite3.Connection | None = None) -> None:
-        """One write on its own borrowed connection, or on conn when the caller
-        is mid-transaction (a second connection would wait on its write lock)."""
-        if conn is not None:
-            conn.execute(sql, params)
-            conn.commit()
-            return
+    def write(sql: str, params: tuple) -> None:
+        """One write on its own briefly borrowed connection."""
         with db_conn() as own:
             own.execute(sql, params)
             own.commit()
 
-    def set_refresh_stage(stage: str, conn: sqlite3.Connection | None = None) -> None:
+    def set_refresh_stage(stage: str) -> None:
         write(
             """UPDATE watched_playlists
                SET refresh_state = 'running',
@@ -708,7 +734,6 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                    refresh_error = NULL
                WHERE id = ?""",
             (stage, playlist_id),
-            conn,
         )
 
     def finish_refresh_success(import_id: str | None) -> None:
@@ -862,169 +887,180 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                    WHERE wpt.playlist_id = ?""",
                 (playlist_id,)
             ).fetchall()
-            tracked = {row["track_hash"]: row for row in track_rows}
-            tracks = keep_known_credits(tracks, tracked)
-            current_hashes = {hash_track(artist, title) for artist, title in tracks}
+        # Plain dicts, because the connection goes back to the pool right here.
+        tracked = {row["track_hash"]: dict(row) for row in track_rows}
+        tracks = keep_known_credits(tracks, tracked)
+        current_hashes = {hash_track(artist, title) for artist, title in tracks}
 
-            new_tracks = []
-            missing_tracks = []
-            removed_count = 0
-            healed_history_count = 0
-            # Downloaded once, file nowhere to be found, left alone by policy.
-            files_gone: set[str] = set()
-            lidarr_refresh_cache = {}
-            # When this is off, a track downloaded once stays downloaded even if
-            # we can no longer find the file. Stops the merry-go-round where an
-            # external organiser moves files and we re-download them forever.
-            global_redownload_missing = get_setting_bool("redownload_missing_files", True)
-            playlist_redownload_missing = playlist.get("redownload_missing_files")
-            redownload_missing = (
-                global_redownload_missing
-                if playlist_redownload_missing is None
-                else bool(playlist_redownload_missing)
+        # Everything from here to the flush walks the disk, asks Navidrome and
+        # Lidarr, and rewrites tags. Holding a write transaction open across that
+        # pins SQLite's only writer for as long as a big playlist takes, so the
+        # writes are decided now and applied in short batches afterwards (the
+        # watched artist refresh learned the same lesson first).
+        pending = _PendingWrites()
+        new_tracks = []
+        missing_tracks = []
+        removed_count = 0
+        healed_history_count = 0
+        # Downloaded once, file nowhere to be found, left alone by policy.
+        files_gone: set[str] = set()
+        lidarr_refresh_cache = {}
+        # When this is off, a track downloaded once stays downloaded even if
+        # we can no longer find the file. Stops the merry-go-round where an
+        # external organiser moves files and we re-download them forever.
+        global_redownload_missing = get_setting_bool("redownload_missing_files", True)
+        playlist_redownload_missing = playlist.get("redownload_missing_files")
+        redownload_missing = (
+            global_redownload_missing
+            if playlist_redownload_missing is None
+            else bool(playlist_redownload_missing)
+        )
+
+        for position, (artist, title) in enumerate(tracks):
+            track_hash = hash_track(artist, title)
+            # Always keep positions current so M3U reflects upstream order
+            pending.execute(
+                "UPDATE watched_playlist_tracks SET position = ? WHERE playlist_id = ? AND track_hash = ?",
+                (position, playlist_id, track_hash)
+            )
+            existing = tracked.get(track_hash)
+            if not existing:
+                new_tracks.append((artist, title, track_hash))
+                continue
+
+            # Track has reappeared upstream  -  clear the removal flag. Recorded
+            # for both sync modes: removed_at is a fact about the upstream
+            # playlist, not a mirror-mode opinion about what to do about it.
+            if existing["removed_at"]:
+                pending.execute(
+                    "UPDATE watched_playlist_tracks SET removed_at = NULL WHERE playlist_id = ? AND track_hash = ?",
+                    (playlist_id, track_hash)
+                )
+
+            if existing["downloaded_at"]:
+                # File was deleted manually after being marked downloaded.
+                # If we cannot resolve it locally anymore, treat it as missing and re-queue.
+                found, local_file = _locate_local_track_file(
+                    playlist["name"],
+                    bool(playlist.get("use_playlists_dir", False)),
+                    existing["artist"] or artist,
+                    existing["title"] or title,
+                    existing["job_artist"] or "",
+                    existing["job_title"] or "",
+                    user_id=user_id,
+                    resolved_path=existing["resolved_path"],
+                )
+                if not found:
+                    if not redownload_missing:
+                        # Downloaded once, and that's that. The file has gone
+                        # walkabout somewhere we cannot see; we note it and
+                        # leave well alone rather than fetching a duplicate.
+                        files_gone.add(track_hash)
+                        continue
+                    pending.execute(
+                        "UPDATE watched_playlist_tracks SET downloaded_at = NULL WHERE playlist_id = ? AND track_hash = ?",
+                        (playlist_id, track_hash)
+                    )
+                    missing_tracks.append((artist, title, track_hash))
+                    continue
+                if local_file:
+                    # Heal the record while we're here: remember where the file
+                    # actually lives, and make sure its COMMENT tag carries the
+                    # playlist names (duplicate-skipped tracks used to miss out).
+                    if str(local_file) != (existing["resolved_path"] or ""):
+                        pending.execute(
+                            "UPDATE watched_playlist_tracks SET resolved_path = ? WHERE playlist_id = ? AND track_hash = ?",
+                            (str(local_file), playlist_id, track_hash)
+                        )
+                    pending.tag_later(local_file, existing["artist"] or artist, existing["title"] or title)
+                continue
+
+            job_status = existing["job_status"]
+            if job_status == "completed":
+                pending.execute(
+                    "UPDATE watched_playlist_tracks SET downloaded_at = datetime('now') WHERE playlist_id = ? AND track_hash = ?",
+                    (playlist_id, track_hash)
+                )
+                continue
+
+            # Unsure is waiting on a human to say whether the library's
+            # copy is this track (GitLab #109); queueing it again would
+            # answer for them.
+            if job_status in ("queued", "downloading", "unsure"):
+                continue
+
+            # Job failed (or never ran), but check if the file landed on disk anyway
+            # (e.g. a manual download, or a previous sync via a different playlist).
+            found, local_file, heal_artist, heal_title = _resolve_unresolved_watched_track(
+                playlist, existing,
+                fallback_artist=artist, fallback_title=title,
+                lidarr_cache=lidarr_refresh_cache,
+            )
+            if found:
+                _persist_healed_watched_track(
+                    pending, playlist, track_hash, heal_artist, heal_title, local_file
+                )
+                continue
+
+            missing_tracks.append((artist, title, track_hash))
+
+        # Append mode intentionally keeps tracks after they leave the upstream
+        # playlist. Reconcile unresolved historical rows too, otherwise a track
+        # discovered later by Navidrome/Lidarr remains permanently "missing" in
+        # the UI and never becomes eligible for the append-mode M3U.
+        if sync_mode == "append":
+            set_refresh_stage("reconciling_history")
+            healed_history_count = _reconcile_append_history(
+                pending, playlist, tracked, current_hashes,
+                lidarr_cache=lidarr_refresh_cache,
+            )
+            if healed_history_count:
+                print(
+                    f"Watched playlist '{playlist['name']}': "
+                    f"healed {healed_history_count} historical track(s) from the local library"
+                )
+            if not redownload_missing:
+                files_gone |= _unresolved_downloaded_history(
+                    pending, playlist, tracked, current_hashes,
+                    lidarr_cache=lidarr_refresh_cache,
+                )
+
+        # Mark any tracked tracks that are no longer in the upstream playlist.
+        # Both modes record it, because "this track left the playlist" is a
+        # fact and the counts on the card need it; what each mode *does* about
+        # it still differs. Mirror drops them from the M3U, append keeps them
+        # (see rebuild_watched_playlist_m3u), and neither ever deletes audio.
+        for track_hash, row in tracked.items():
+            # A partial fetch is truncated. Absence from that list is
+            # not evidence that a track has left the upstream playlist.
+            if not partial and track_hash not in current_hashes and not row["removed_at"]:
+                pending.execute(
+                    "UPDATE watched_playlist_tracks SET removed_at = datetime('now') WHERE playlist_id = ? AND track_hash = ?",
+                    (playlist_id, track_hash)
+                )
+                removed_count += 1
+
+        if removed_count:
+            _fate = "dropped from the M3U" if sync_mode == "mirror" else "kept"
+            print(
+                f"Watched playlist '{playlist['name']}' ({sync_mode}): "
+                f"{removed_count} track(s) no longer upstream, {_fate}"
             )
 
-            for position, (artist, title) in enumerate(tracks):
-                track_hash = hash_track(artist, title)
-                # Always keep positions current so M3U reflects upstream order
-                conn.execute(
-                    "UPDATE watched_playlist_tracks SET position = ? WHERE playlist_id = ? AND track_hash = ?",
-                    (position, playlist_id, track_hash)
-                )
-                existing = tracked.get(track_hash)
-                if not existing:
-                    new_tracks.append((artist, title, track_hash))
-                    continue
-
-                # Track has reappeared upstream  -  clear the removal flag. Recorded
-                # for both sync modes: removed_at is a fact about the upstream
-                # playlist, not a mirror-mode opinion about what to do about it.
-                if existing["removed_at"]:
-                    conn.execute(
-                        "UPDATE watched_playlist_tracks SET removed_at = NULL WHERE playlist_id = ? AND track_hash = ?",
-                        (playlist_id, track_hash)
-                    )
-
-                if existing["downloaded_at"]:
-                    # File was deleted manually after being marked downloaded.
-                    # If we cannot resolve it locally anymore, treat it as missing and re-queue.
-                    found, local_file = _locate_local_track_file(
-                        playlist["name"],
-                        bool(playlist.get("use_playlists_dir", False)),
-                        existing["artist"] or artist,
-                        existing["title"] or title,
-                        existing["job_artist"] or "",
-                        existing["job_title"] or "",
-                        user_id=user_id,
-                        resolved_path=existing["resolved_path"],
-                    )
-                    if not found:
-                        if not redownload_missing:
-                            # Downloaded once, and that's that. The file has gone
-                            # walkabout somewhere we cannot see; we note it and
-                            # leave well alone rather than fetching a duplicate.
-                            files_gone.add(track_hash)
-                            continue
-                        conn.execute(
-                            "UPDATE watched_playlist_tracks SET downloaded_at = NULL WHERE playlist_id = ? AND track_hash = ?",
-                            (playlist_id, track_hash)
-                        )
-                        missing_tracks.append((artist, title, track_hash))
-                        continue
-                    if local_file:
-                        # Heal the record while we're here: remember where the file
-                        # actually lives, and make sure its COMMENT tag carries the
-                        # playlist names (duplicate-skipped tracks used to miss out).
-                        if str(local_file) != (existing["resolved_path"] or ""):
-                            conn.execute(
-                                "UPDATE watched_playlist_tracks SET resolved_path = ? WHERE playlist_id = ? AND track_hash = ?",
-                                (str(local_file), playlist_id, track_hash)
-                            )
-                        _tag_track_comment(local_file, existing["artist"] or artist, existing["title"] or title, conn=conn)
-                    continue
-
-                job_status = existing["job_status"]
-                if job_status == "completed":
-                    conn.execute(
-                        "UPDATE watched_playlist_tracks SET downloaded_at = datetime('now') WHERE playlist_id = ? AND track_hash = ?",
-                        (playlist_id, track_hash)
-                    )
-                    continue
-
-                # Unsure is waiting on a human to say whether the library's
-                # copy is this track (GitLab #109); queueing it again would
-                # answer for them.
-                if job_status in ("queued", "downloading", "unsure"):
-                    continue
-
-                # Job failed (or never ran), but check if the file landed on disk anyway
-                # (e.g. a manual download, or a previous sync via a different playlist).
-                if _heal_unresolved_watched_track(
-                    conn, playlist, track_hash, existing,
-                    fallback_artist=artist, fallback_title=title,
-                    lidarr_cache=lidarr_refresh_cache,
-                ):
-                    continue
-
-                missing_tracks.append((artist, title, track_hash))
-
-            # Append mode intentionally keeps tracks after they leave the upstream
-            # playlist. Reconcile unresolved historical rows too, otherwise a track
-            # discovered later by Navidrome/Lidarr remains permanently "missing" in
-            # the UI and never becomes eligible for the append-mode M3U.
-            if sync_mode == "append":
-                set_refresh_stage("reconciling_history", conn)
-                healed_history_count = _reconcile_append_history(
-                    conn, playlist, tracked, current_hashes,
-                    lidarr_cache=lidarr_refresh_cache,
-                )
-                if healed_history_count:
-                    print(
-                        f"Watched playlist '{playlist['name']}': "
-                        f"healed {healed_history_count} historical track(s) from the local library"
-                    )
-                if not redownload_missing:
-                    files_gone |= _unresolved_downloaded_history(
-                        conn, playlist, tracked, current_hashes,
-                        lidarr_cache=lidarr_refresh_cache,
-                    )
-
-            # Mark any tracked tracks that are no longer in the upstream playlist.
-            # Both modes record it, because "this track left the playlist" is a
-            # fact and the counts on the card need it; what each mode *does* about
-            # it still differs. Mirror drops them from the M3U, append keeps them
-            # (see rebuild_watched_playlist_m3u), and neither ever deletes audio.
-            for track_hash, row in tracked.items():
-                # A partial fetch is truncated. Absence from that list is
-                # not evidence that a track has left the upstream playlist.
-                if not partial and track_hash not in current_hashes and not row["removed_at"]:
-                    conn.execute(
-                        "UPDATE watched_playlist_tracks SET removed_at = datetime('now') WHERE playlist_id = ? AND track_hash = ?",
-                        (playlist_id, track_hash)
-                    )
-                    removed_count += 1
-
-            if removed_count:
-                _fate = "dropped from the M3U" if sync_mode == "mirror" else "kept"
-                print(
-                    f"Watched playlist '{playlist['name']}' ({sync_mode}): "
-                    f"{removed_count} track(s) no longer upstream, {_fate}"
-                )
-
-            # Insert any new tracks so they are tracked before download
-            # Build a position lookup from the current upstream order
-            track_positions = {hash_track(a, t): i for i, (a, t) in enumerate(tracks)}
-            original_video_by_hash = {
-                hash_track(artist, title): original_video_ids[index]
-                for index, (artist, title) in enumerate(tracks)
-            }
-            for artist, title, track_hash in new_tracks:
-                conn.execute("""
-                    INSERT INTO watched_playlist_tracks
-                    (playlist_id, track_hash, artist, title, position, original_youtube_video_id)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, (playlist_id, track_hash, artist, title, track_positions.get(track_hash), original_video_by_hash.get(track_hash)))
-            conn.commit()
+        # Insert any new tracks so they are tracked before download
+        # Build a position lookup from the current upstream order
+        track_positions = {hash_track(a, t): i for i, (a, t) in enumerate(tracks)}
+        original_video_by_hash = {
+            hash_track(artist, title): original_video_ids[index]
+            for index, (artist, title) in enumerate(tracks)
+        }
+        for artist, title, track_hash in new_tracks:
+            pending.execute("""
+                INSERT INTO watched_playlist_tracks
+                (playlist_id, track_hash, artist, title, position, original_youtube_video_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (playlist_id, track_hash, artist, title, track_positions.get(track_hash), original_video_by_hash.get(track_hash)))
+        pending.flush()
 
         tracks_to_import = [(artist, title) for artist, title, _ in new_tracks + missing_tracks]
         use_playlists_dir = bool(playlist.get("use_playlists_dir", False))
@@ -1194,6 +1230,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             "refresh_stage": "failed",
         }
     except Exception as e:
+        if _deleted_mid_refresh(playlist_id, e):
+            return {"error": "Playlist not found", "playlist_id": playlist_id}
         err_msg = str(e)
         write(
             "UPDATE watched_playlists SET last_checked = datetime('now') WHERE id = ?",
