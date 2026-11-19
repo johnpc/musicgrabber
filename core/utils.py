@@ -547,29 +547,46 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False, skip_
 
 
 def _find_audio_match_in_dir(directory: Path, stems: list[str]) -> Optional[Path]:
-    """Return the first matching audio file inside one directory."""
-    if not directory.exists():
+    """List the directory once, then match by exact, case-insensitive, or normalised stem."""
+    by_ext: dict[str, list[os.DirEntry]] = {ext: [] for ext in AUDIO_EXTENSIONS}
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                _, dot, suffix = entry.name.rpartition(".")
+                ext = dot + suffix
+                if ext in by_ext:
+                    by_ext[ext].append(entry)
+    except OSError:
         return None
 
+    def is_file(entry: os.DirEntry) -> bool:
+        try:
+            return entry.is_file()
+        except OSError:
+            return False
+
+    audio_entries = {entry.name: entry for entries in by_ext.values() for entry in entries}
     for stem in stems:
         for ext in AUDIO_EXTENSIONS:
-            expected_file = directory / f"{stem}{ext}"
-            if expected_file.exists():
-                return expected_file
+            entry = audio_entries.get(f"{stem}{ext}")
+            if entry is not None and is_file(entry):
+                return directory / entry.name
 
     stem_lowers = {s.lower() for s in stems if s}
     if stem_lowers:
-        for ext in AUDIO_EXTENSIONS:
-            for file in directory.glob(f"*{ext}"):
-                if file.stem.lower() in stem_lowers:
-                    return file
+        for ext, entries in by_ext.items():
+            for entry in entries:
+                stem = entry.name[:-len(ext)] or entry.name
+                if stem.lower() in stem_lowers and is_file(entry):
+                    return directory / entry.name
 
     norm_targets = {_normalise_duplicate_stem(s) for s in stems if s}
     if norm_targets:
-        for ext in AUDIO_EXTENSIONS:
-            for file in directory.glob(f"*{ext}"):
-                if _normalise_duplicate_stem(file.stem) in norm_targets:
-                    return file
+        for ext, entries in by_ext.items():
+            for entry in entries:
+                stem = entry.name[:-len(ext)] or entry.name
+                if _normalise_duplicate_stem(stem) in norm_targets and is_file(entry):
+                    return directory / entry.name
 
     return None
 
