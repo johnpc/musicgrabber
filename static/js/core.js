@@ -210,20 +210,20 @@
 
             bodyEl.innerHTML = notes.sections.map(section => {
                 if (section.warning) {
-                    return `<div style="margin-bottom:16px; padding:12px 14px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); border-radius:6px;">` +
-                        `<div style="font-size:12px; font-weight:700; color:#f59e0b; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.05em;">&#9888; ${escapeHtml(section.heading)}</div>` +
+                    return `<div style="margin-bottom:var(--space-4); padding:var(--space-3) var(--space-4); background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); border-radius:6px;">` +
+                        `<div style="font-size:12px; font-weight:700; color:#f59e0b; margin-bottom:var(--space-1-5); text-transform:uppercase; letter-spacing:0.05em;">&#9888; ${escapeHtml(section.heading)}</div>` +
                         `<p style="margin:0; color:var(--text-secondary);">${escapeHtml(section.warning)}</p>` +
-                        (section.items ? `<ul style="margin:8px 0 0; padding-left:18px; color:var(--text-secondary);">${section.items.map(item => `<li style="margin-bottom:4px;">${escapeHtml(item)}</li>`).join('')}</ul>` : '') +
+                        (section.items ? `<ul style="margin:var(--space-2) 0 0; padding-left:var(--space-4); color:var(--text-secondary);">${section.items.map(item => `<li style="margin-bottom:var(--space-1);">${escapeHtml(item)}</li>`).join('')}</ul>` : '') +
                         `</div>`;
                 }
-                let html = `<div style="margin-bottom:16px;">`;
-                html += `<div style="font-size:12px; font-weight:600; color:var(--text-primary); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.05em;">${escapeHtml(section.heading)}</div>`;
+                let html = `<div style="margin-bottom:var(--space-4);">`;
+                html += `<div style="font-size:12px; font-weight:600; color:var(--text-primary); margin-bottom:var(--space-1-5); text-transform:uppercase; letter-spacing:0.05em;">${escapeHtml(section.heading)}</div>`;
                 if (section.body) {
                     html += `<p style="margin:0; color:var(--text-secondary);">${escapeHtml(section.body)}</p>`;
                 }
                 if (section.items) {
-                    html += `<ul style="margin:0; padding-left:18px; color:var(--text-secondary);">`;
-                    html += section.items.map(item => `<li style="margin-bottom:4px;">${escapeHtml(item)}</li>`).join('');
+                    html += `<ul style="margin:0; padding-left:var(--space-4); color:var(--text-secondary);">`;
+                    html += section.items.map(item => `<li style="margin-bottom:var(--space-1);">${escapeHtml(item)}</li>`).join('');
                     html += `</ul>`;
                 }
                 html += `</div>`;
