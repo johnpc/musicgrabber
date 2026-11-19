@@ -14,6 +14,9 @@ Freshly unwrapped. Mind the polystyrene.
 - **A watched playlist refresh stops hogging the database whilst it rummages**: checking a playlist against the library (a disk walk per track, plus a word with Navidrome or Lidarr where it had to) all happened inside one open write, and SQLite allows exactly one writer at a time, so a long playlist left everyone else, logins included, waiting their turn and occasionally giving up with "database is locked". The refresh now does its looking first and its writing afterwards, in short bursts, as the watched artist refresh already did. What it decides is unchanged, and so is what ends up in your playlists.
 - **A tag write that fails says so**: three places in the tag writer caught every error and said nothing, so a file that would not take its tags arrived untagged without a word in the log. They now log the file and the error. The download still stands, as before.
 
+### Verified
+- **Winamp on iPhone Safari.** On a real iPhone, the scaled playlist window followed a finger drag, music kept playing while switching apps and with the screen locked, and the lock-screen controls paused and resumed playback.
+
 ## v4.6.1 (2026-11-18)
 
 The music is playing. Nobody touch anything.
