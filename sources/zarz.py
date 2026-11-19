@@ -10,11 +10,12 @@ import httpx
 from core.constants import (
     SEARCH_MAX_PER_SOURCE_ZARZ, SERVICECHECK_TIMEOUT, TIDAL_API_BASE,
     TIDAL_API_COUNTRY, TIDAL_API_PAGE_SIZE, TIDAL_API_TOKENS, TIER_LOSSLESS,
-    TIMEOUT_ZARZ_HTTP, ZARZ_ALBUM_TRACKS_CACHE, ZARZ_SEARCH_ALBUMS_COOLDOWN,
-    ZARZ_SEARCH_ALBUMS_MAX, ZARZ_SEARCH_ALBUMS_TIMEOUT,
+    TIMEOUT_TIDAL_API_SEARCH, TIMEOUT_TIDAL_BROWSER_SEARCH, TIMEOUT_ZARZ_HTTP,
+    ZARZ_ALBUM_TRACKS_CACHE, ZARZ_SEARCH_ALBUMS_COOLDOWN, ZARZ_SEARCH_ALBUMS_MAX,
+    ZARZ_SEARCH_ALBUMS_TIMEOUT,
 )
 from toolkit.scoring import parse_duration, score_search_result_with_breakdown
-from toolkit import zarz_session
+from toolkit import tidal_search, zarz_session
 from toolkit.zarz import download_tidal
 from sources.base import Source, Verification, hosts
 
@@ -33,14 +34,18 @@ _albums_paused_until = 0.0
 _token = TIDAL_API_TOKENS[0]
 
 
-def _get(path, timeout=TIMEOUT_ZARZ_HTTP, **params):
+def _get(path, timeout=TIMEOUT_ZARZ_HTTP, *, deadline=float("inf"), **params):
     """A catalogue read. A 401 means Tidal has closed this route to that token, so try the next."""
     global _token
-    for token in (_token, *(other for other in TIDAL_API_TOKENS if other != _token)):
+    preferred = _token
+    for token in (preferred, *(other for other in TIDAL_API_TOKENS if other != preferred)):
+        remaining = min(timeout, deadline - time.monotonic())
+        if remaining <= 0:
+            raise httpx.TimeoutException("Tidal catalogue request timed out")
         response = httpx.get(TIDAL_API_BASE + path,
             params={"countryCode": TIDAL_API_COUNTRY, **params},
             headers={"X-Tidal-Token": token, "Accept": "application/json"},
-            timeout=timeout)
+            timeout=remaining)
         if response.status_code != 401:
             break
     if response.is_success:
@@ -72,7 +77,7 @@ def _track(track_id):
 
 
 def _artist(track):
-    return ", ".join(item["name"] for item in track.get("artists", []) if item.get("name")) or (track.get("artist") or {}).get("name", "")
+    return ", ".join(item["name"] for item in track.get("artists") or [] if item.get("name")) or (track.get("artist") or {}).get("name", "")
 
 
 def _result(track, query):
@@ -110,14 +115,61 @@ def _ranked(results):
     return sorted(results, key=lambda item: item["relevance_score"], reverse=True)
 
 
-def search(query, limit):
-    """One catalogue request, whoever is asking: bulk imports call this per track."""
+def _items(section):
+    items = section.get("items") if isinstance(section, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("Unexpected Tidal catalogue response")
+    return items
+
+
+def _catalogue_items(query, limit, *, deep=False, deadline=float("inf")):
+    """Try the direct catalogue first, then submit the public web form if it fails."""
+    api_deadline = min(deadline, time.monotonic() + TIMEOUT_TIDAL_API_SEARCH)
     try:
-        tracks = _get("/search/tracks", query=query, limit=max(1, min(limit, 30))).get("items") or []
-        return _ranked([_result(track, query) for track in tracks if _usable(track)])
-    except Exception as error:
-        print(f"Zarz catalogue search failed: {type(error).__name__}")
+        if deep:
+            answer = _get("/search", deadline=api_deadline, query=query, limit=limit, types="TRACKS,ALBUMS")
+            if not isinstance(answer, dict):
+                raise ValueError("Unexpected Tidal catalogue response")
+            return _items(answer.get("tracks")), _items(answer.get("albums"))
+        answer = _get("/search/tracks", deadline=api_deadline, query=query, limit=limit)
+        return _items(answer), []
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        # A rejected query or a rate limit should end the search here.
+        if status < 500 and status not in (401, 403, 404, 405, 410):
+            raise
+    except (httpx.RequestError, ValueError):
+        pass
+
+    timeout = min(TIMEOUT_TIDAL_BROWSER_SEARCH, deadline - time.monotonic())
+    if timeout <= 0:
+        raise tidal_search.TidalSearchError("Tidal catalogue search timed out")
+    answer = tidal_search.search(query, timeout=timeout)
+    return answer["tracks"]["items"], answer["albums"]["items"]
+
+
+def _search_catalogue(query, limit, deep=False):
+    """Rank Tidal's tracks, with optional catalogue album lookups."""
+    query = " ".join(query.split())
+    if not query:
         return []
+    limit = max(1, min(limit, 30))
+    try:
+        tracks, albums = _catalogue_items(query, limit, deep=deep)
+    except (httpx.HTTPError, OSError, tidal_search.TidalSearchError) as error:
+        reason = str(error) if isinstance(error, tidal_search.TidalSearchError) else type(error).__name__
+        print(f"Zarz catalogue search failed: {reason}")
+        return []
+    tracks = [track for track in tracks if isinstance(track, dict)]
+    results = _ranked([_result(track, query) for track in tracks if _usable(track)])[:limit]
+    if deep:
+        albums = [album for album in albums if isinstance(album, dict)]
+        return _ranked(results + _from_albums(query, tracks, albums))
+    return results
+
+
+def search(query, limit):
+    return _search_catalogue(query, limit)
 
 
 def _words(text):
@@ -218,20 +270,8 @@ def _from_albums(query, tracks, albums):
 
 
 def search_deep(query, limit):
-    """For a person at the search box: the same search, plus the artist's albums.
-
-    Tidal answers tracks and albums in one request, so finding the albums costs
-    nothing; only opening them does (see _from_albums).
-    """
-    try:
-        answer = _get("/search", query=query, limit=max(1, min(limit, 30)), types="TRACKS,ALBUMS")
-    except Exception as error:
-        print(f"Zarz catalogue search failed: {type(error).__name__}")
-        return []
-    tracks = (answer.get("tracks") or {}).get("items") or []
-    albums = (answer.get("albums") or {}).get("items") or []
-    results = [_result(track, query) for track in tracks if _usable(track)]
-    return _ranked(results + _from_albums(query, tracks, albums))
+    """Use the albums returned by the catalogue search to fill gaps in track search."""
+    return _search_catalogue(query, limit, deep=True)
 
 
 def resolve_link(text):
@@ -251,20 +291,24 @@ def resolve_link(text):
 
 
 def health():
+    deadline = time.monotonic() + SERVICECHECK_TIMEOUT + 4
     try:
         response = httpx.get("https://api.zarz.moe/v1/health", timeout=SERVICECHECK_TIMEOUT)
         response.raise_for_status()
         if not response.json().get("services", {}).get("tidal", {}).get("ok"):
             return False, "Zarz reports its Tidal provider unavailable"
-        if not _get("/tracks/20115564").get("id"):
+        if not _get("/tracks/20115564", timeout=SERVICECHECK_TIMEOUT, deadline=deadline).get("id"):
             return False, "Tidal catalogue is unavailable"
-        # Tidal closed search to a token once whilst lookups carried on, and a canary
-        # that only looked tracks up waved it through (B1). Search is the point.
-        if not _get("/search/tracks", query="nirvana lithium", limit=1).get("items"):
-            return False, "Tidal catalogue search is unavailable"
-        return True, ""
     except Exception:
         return False, "Zarz gateway or Tidal catalogue is unreachable"
+    # Lookup and search can fail independently.
+    try:
+        tracks, _ = _catalogue_items("nirvana lithium", 5, deadline=deadline)
+        if any(isinstance(track, dict) and _usable(track) for track in tracks):
+            return True, ""
+    except (httpx.HTTPError, OSError, tidal_search.TidalSearchError):
+        pass
+    return False, "Tidal catalogue search is unavailable"
 
 
 def download(handle, output_path, artist="", title=""):

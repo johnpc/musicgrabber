@@ -25,6 +25,9 @@ const RELEASE_NOTES = {
             heading: "No more queueing behind a big playlist",
             items: ["Checking a long watched playlist against your library could leave everything else waiting its turn, logging in included. It now does its looking first and its saving afterwards, so the rest of MusicGrabber carries on while it rummages."]
         }, {
+            heading: "Zarz search is back",
+            items: ["Zarz searches Tidal directly first. If direct search is unavailable, it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
+        }, {
             heading: "Winamp on iPhone",
             items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen."]
         }]

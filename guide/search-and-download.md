@@ -133,6 +133,12 @@ Zarz searches Tidal's public catalogue and requests full CD-quality FLAC through
 installation, or separate service is needed. This integration currently uses
 the gateway's Tidal provider; its other providers are not offered here.
 
+MusicGrabber searches Tidal's public catalogue API first. If the search
+endpoint rejects the public tokens or is unavailable, MusicGrabber submits the
+query through the signed-out Tidal web player in the bundled SeleniumBase
+browser. That fallback can add a few seconds. A valid empty result or a rate
+limit ends the search.
+
 When a download needs a new session, the bundled SeleniumBase browser completes
 the gateway's Cloudflare verification automatically. That first download can
 take longer. The installation's session is saved privately in
@@ -163,12 +169,7 @@ down", the album lookups stop for ten minutes and the ordinary search carries
 on. Automated searches (Bulk Import, fallbacks, upgrades, watched lists) and
 clients searching as their user types never open albums.
 
-Catalogue requests use one of Tidal's public web tokens, the kind its own web
-player carries, not an account or a key of yours. Tidal sometimes closes a route
-to one token (search did, on 2026-11-18, answering 401 "A user is required")
-whilst the rest keep working, so MusicGrabber knows a short list: a 401 passes
-to the next token, and the one that answers is asked first from then on. The
-Zarz health check runs a real search for this reason.
+Track, album tracklist, and preview lookups use Tidal's public catalogue tokens.
 
 Paste a Tidal track link (`tidal.com/track/<id>`, `tidal.com/browse/track/<id>`,
 or `listen.tidal.com/track/<id>`) into **Tracks** and you get exactly that track
@@ -186,8 +187,9 @@ clip, fetched from the public catalogue rather than the gateway, so a preview
 never spends a download ticket, starts verification, or counts towards a
 rate limit.
 
-The health badge checks the gateway's reported Tidal status and access to the
-catalogue; it does not complete verification or prove a particular download.
+The health badge checks the gateway's reported Tidal status, a catalogue
+track lookup, and the same search path used for Tracks. Download verification
+still happens when a download needs it.
 An unavailable recording, rejected verification, or gateway outage uses the
 usual fallback to another enabled source, subject to the job's restrictions.
 The gateway's verification and session protocol can change independently of

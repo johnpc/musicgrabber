@@ -2,8 +2,10 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -14,6 +16,7 @@ import httpx
 import pytest
 
 from sources import zarz as source
+from toolkit import tidal_search
 from toolkit import zarz as audio
 from toolkit import zarz_session as session
 
@@ -207,12 +210,83 @@ def test_only_numeric_tidal_handles_are_owned(handle):
 def test_search_keeps_recording_versions_and_declares_quality_unverified(monkeypatch):
     track = {"id": 123, "title": "Get Lucky", "version": "Radio Edit", "duration": 248,
              "artist": {"name": "Daft Punk"}, "audioQuality": "LOSSLESS"}
-    monkeypatch.setattr(source, "_get", lambda *a, **k: {"items": [track, {**track, "id": 124, "audioQuality": "HIGH"}]})
+    monkeypatch.setattr(source, "_get", lambda *args, **kwargs: {
+        "items": [track, {**track, "id": 124, "audioQuality": "HIGH"}],
+    })
+    monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: pytest.fail("API search answered"))
     results = source.search("Daft Punk Get Lucky", 5)
     assert len(results) == 1
     assert results[0]["title"] == "Get Lucky (Radio Edit)"
     assert source.SOURCE.estimate_tier(results[0]) == (5, False)
     assert source.SOURCE.owns_url(results[0]["source_url"])
+
+
+def test_browser_reads_only_the_completed_response_to_its_search():
+    def event(method, **params):
+        return {"message": json.dumps({"message": {"method": method, "params": params}})}
+
+    def received(request_id, url):
+        return event("Network.responseReceived", requestId=request_id, response={"url": url, "status": 200})
+
+    batches = iter([
+        [
+            received("wrong", "https://tidal.com/v2/client-search/?query=other"),
+            received("suggestions", "https://tidal.com/v2/client-search/suggestions?query=Bj%C3%B6rk"),
+            received("foreign", "https://other.example/v2/client-search/?query=Bj%C3%B6rk"),
+            received("failed", "https://tidal.com/v2/client-search/?query=Bj%C3%B6rk"),
+            received("search", "https://tidal.com/v2/client-search/?query=Bj%C3%B6rk"),
+            event("Network.loadingFailed", requestId="failed"),
+        ],
+        [event("Network.loadingFinished", requestId=rid)
+         for rid in ("wrong", "suggestions", "foreign", "failed", "search")],
+    ])
+    empty_answer = {"tracks": {"items": []}, "albums": {"items": []}}
+
+    def body(method, params):
+        assert method == "Network.getResponseBody" and params == {"requestId": "search"}
+        return {"body": json.dumps(empty_answer), "base64Encoded": False}
+
+    driver = SimpleNamespace(get_log=lambda name: next(batches), execute_cdp_cmd=body)
+    pending = set()
+    assert tidal_search._search_response(driver, "Björk", pending) is None
+    assert tidal_search._search_response(driver, "Björk", pending) == empty_answer
+
+
+def test_search_browser_reads_its_reply_amid_driver_output(monkeypatch):
+    answer = {"tracks": {"items": []}, "albums": {"items": []}}
+
+    def communicate(query, *, timeout):
+        assert query == "Björk 🌱" and timeout == 2
+        return f'driver started\n{json.dumps({"result": answer})}\n{{}}\ndriver stopped\n', None
+
+    def popen(command, **kwargs):
+        assert command[-2:] == ["-m", "toolkit.tidal_search"]
+        assert kwargs["encoding"] == "utf-8"
+        return nullcontext(SimpleNamespace(returncode=0, communicate=communicate))
+
+    monkeypatch.setattr(tidal_search.subprocess, "Popen", popen)
+    assert tidal_search.search("Björk 🌱", timeout=2) == answer
+
+
+def test_search_browser_reports_missing_reply_on_abnormal_exit(monkeypatch):
+    process = SimpleNamespace(returncode=1, communicate=lambda *args, **kwargs: ('{}\n[]\n', None))
+    monkeypatch.setattr(tidal_search.subprocess, "Popen", lambda *args, **kwargs: nullcontext(process))
+    with pytest.raises(tidal_search.TidalSearchError, match="returned no reply"):
+        tidal_search.search("Björk")
+
+
+def test_search_browser_kills_the_process_group_at_its_deadline(monkeypatch):
+    signals = []
+
+    def communicate(query, *, timeout):
+        raise tidal_search.subprocess.TimeoutExpired("tidal_search", timeout)
+
+    process = SimpleNamespace(pid=123, communicate=communicate)
+    monkeypatch.setattr(tidal_search.subprocess, "Popen", lambda *args, **kwargs: nullcontext(process))
+    monkeypatch.setattr(tidal_search.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+    with pytest.raises(tidal_search.TidalSearchError, match="timed out"):
+        tidal_search.search("Björk", timeout=1)
+    assert signals == [(123, tidal_search.signal.SIGKILL)]
 
 
 def _tidal_closed_to(monkeypatch, closed):
@@ -233,18 +307,91 @@ def _tidal_closed_to(monkeypatch, closed):
 def test_a_token_tidal_closes_gives_way_to_the_next_and_the_winner_is_kept(monkeypatch):
     first, second, third = source.TIDAL_API_TOKENS
     asked = _tidal_closed_to(monkeypatch, {first, second})
-    assert source._get("/search/tracks", query="x") == {"items": []}
+    assert source._get("/tracks/1") == {"items": []}
     assert asked == [first, second, third]
-    source._get("/search/tracks", query="y")
+    source._get("/tracks/2")
     assert asked[3:] == [third]   # not the two closed ones, again, for every search
 
 
 def test_every_token_closed_still_reports_the_401(monkeypatch):
     asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
     with pytest.raises(httpx.HTTPStatusError) as raised:
-        source._get("/search/tracks", query="x")
+        source._get("/tracks/1")
     assert raised.value.response.status_code == 401
     assert asked == list(source.TIDAL_API_TOKENS)
+
+
+@pytest.mark.parametrize(("mode", "path"), [("search", "/search/tracks"), ("search_deep", "/search")])
+def test_search_tries_all_tokens_before_opening_a_browser(monkeypatch, mode, path):
+    asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
+    track = _track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana")
+
+    def browser(query, *, timeout):
+        assert query == "nirvana lithium"
+        assert timeout == source.TIMEOUT_TIDAL_BROWSER_SEARCH
+        assert asked == list(source.TIDAL_API_TOKENS)
+        return {"tracks": {"items": [track]}, "albums": {"items": []}}
+
+    get = source.httpx.get
+
+    def catalogue(url, **kwargs):
+        assert url.endswith(path)
+        return get(url, **kwargs)
+
+    monkeypatch.setattr(source.httpx, "get", catalogue)
+    monkeypatch.setattr(tidal_search, "search", browser)
+    assert [item["video_id"] for item in getattr(source, mode)("nirvana lithium", 5)] == ["zarz_1"]
+
+
+def test_token_attempts_share_the_direct_search_budget(monkeypatch):
+    asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
+    get = source.httpx.get
+    now = 100.0
+    timeouts = []
+
+    def catalogue(url, **kwargs):
+        nonlocal now
+        timeouts.append(kwargs["timeout"])
+        now += min(2, kwargs["timeout"])
+        return get(url, **kwargs)
+
+    def browser(query, *, timeout):
+        assert asked == list(source.TIDAL_API_TOKENS[:2])
+        assert timeout == 7
+        return {"tracks": {"items": []}, "albums": {"items": []}}
+
+    monkeypatch.setattr(source, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(source.httpx, "get", catalogue)
+    monkeypatch.setattr(tidal_search, "search", browser)
+    assert source._catalogue_items("nirvana lithium", 5, deadline=110) == ([], [])
+    assert timeouts == [3, 1]
+
+
+@pytest.mark.parametrize("reply", [None, [], {"error": "unavailable"}, {"items": "unavailable"}])
+def test_invalid_direct_reply_uses_the_browser(monkeypatch, reply):
+    def browser(query, *, timeout):
+        assert query == "nirvana lithium"
+        return {"tracks": {"items": [
+            None, _track_on(3, "Lithium", 2, "Nevermind", artist="Nirvana", quality="HIGH"),
+            _track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana"),
+        ]}, "albums": {"items": []}}
+
+    monkeypatch.setattr(source, "_get", lambda *args, **kwargs: reply)
+    monkeypatch.setattr(tidal_search, "search", browser)
+    assert [item["video_id"] for item in source.search("  nirvana\n lithium ", 1)] == ["zarz_1"]
+
+
+@pytest.mark.parametrize("status", [200, 429])
+def test_empty_or_rate_limited_search_does_not_open_a_browser(monkeypatch, status):
+    def catalogue(path, **params):
+        if status == 429:
+            request = httpx.Request("GET", "https://api.tidal.com" + path)
+            httpx.Response(429, request=request).raise_for_status()
+        return {"items": []}
+
+    monkeypatch.setattr(source, "_get", catalogue)
+    monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: pytest.fail("unexpected browser"))
+    assert source.search("nirvana lithium", 5) == []
 
 
 def test_an_answer_other_than_401_is_not_asked_again_with_another_token(monkeypatch):
@@ -259,14 +406,25 @@ def test_an_answer_other_than_401_is_not_asked_again_with_another_token(monkeypa
     assert calls == [source.TIDAL_API_TOKENS[0]]
 
 
-def test_the_canary_fails_when_search_is_closed_even_though_lookups_live(monkeypatch):
+def test_health_fails_when_search_is_closed_even_though_lookups_live(monkeypatch):
     monkeypatch.setattr(source.httpx, "get", lambda *a, **k: httpx.Response(
         200, json={"services": {"tidal": {"ok": True}}}, request=httpx.Request("GET", "https://x")))
     def catalogue(path, **params):
-        return {"id": 1} if path.startswith("/tracks/") else {"items": []}
+        if path == "/search/tracks":
+            request = httpx.Request("GET", "https://api.tidal.com" + path)
+            httpx.Response(401, request=request).raise_for_status()
+        return {"id": 1}
+
     monkeypatch.setattr(source, "_get", catalogue)
+
+    def blocked(query, **params):
+        raise tidal_search.TidalSearchError("Tidal blocked the search browser")
+    monkeypatch.setattr(tidal_search, "search", blocked)
     assert source.health() == (False, "Tidal catalogue search is unavailable")
-    monkeypatch.setattr(source, "_get", lambda path, **p: {"id": 1, "items": [{"id": 1}]})
+    monkeypatch.setattr(tidal_search, "search", lambda query, **params: {
+        "tracks": {"items": [_track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana")]},
+        "albums": {"items": []},
+    })
     assert source.health() == (True, "")
 
 
@@ -466,6 +624,21 @@ def test_deep_search_finds_the_album_release_the_track_search_leaves_out(tidal):
     assert "zarz_6317385" in ids
     promise = next(item for item in results if item["video_id"] == "zarz_149575175")
     assert promise["album"] == "Promise" and promise["source_url"] == "zarz://tidal/149575175"
+
+
+def test_deep_search_opens_album_results_from_the_browser(tidal, monkeypatch):
+    get = source._get
+
+    def catalogue(path, **params):
+        if path == "/search":
+            return {"tracks": {"items": []}, "albums": []}
+        return get(path, **params)
+
+    monkeypatch.setattr(source, "_get", catalogue)
+    monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: tidal.answer)
+    results = source.search_deep("Sade - Is It A Crime", 5)
+    assert "zarz_149575175" in {item["video_id"] for item in results}
+    assert "/albums/149575174/tracks" in tidal.calls
 
 
 def test_deep_search_is_rationed(tidal):
