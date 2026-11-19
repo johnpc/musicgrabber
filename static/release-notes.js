@@ -28,6 +28,9 @@ const RELEASE_NOTES = {
             heading: "Zarz search is back",
             items: ["Zarz searches Tidal directly first. If direct search is unavailable, it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
         }, {
+            heading: "Quicker to say you haven't got it",
+            items: ["Before every download, MusicGrabber checks whether the track is already in your library. With plenty of playlists, that check used to read each folder sixteen times over. Now it reads each one once, so tracks you don't have yet get going sooner. A folder or a broken shortcut that happens to share a track's name no longer counts as having it, either."]
+        }, {
             heading: "Winamp and Native on iPhone",
             items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen.", "The native player keeps playing behind a locked iPhone too."]
         }]
