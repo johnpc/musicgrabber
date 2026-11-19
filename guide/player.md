@@ -21,7 +21,9 @@ to go back. The choice belongs to your account
   whatever you do in the main app. Press the button again and the window you
   already have comes to the front; it is not reloaded, so nothing stops.
 - **On a phone** it opens in a new tab, with the library underneath. Native
-  rearranges its controls to fit; Winamp scales its classic windows.
+  rearranges its controls to fit. Winamp scales its classic windows. In Safari
+  on iPhone, drag the playlist by its title bar. Hide the library with the list
+  button to give the window more room to move.
 
 Winamp is also at `/player`, and Native at `/player2` (after your `ROOT_PATH`, if
 you set one). You can bookmark either, regardless of the selected default.
@@ -241,8 +243,10 @@ lasts until the page reloads, which puts the MusicGrabber skin back.
   word. On touch devices Native sends its sound out through a media element,
   which is what phones allow to keep playing behind a lock screen, and if the
   system stops it anyway the track waits where it was and carries on when you
-  return, instead of starting again. Native keeps playing through a lock on
-  Android (Chrome); an iPhone is untested.
+  return, instead of starting again. Lock-screen playback has been confirmed
+  for Native in Android Chrome and for Winamp in iPhone Safari. In the iPhone
+  test, Winamp also kept playing while switching apps, and lock-screen pause
+  and resume worked.
 
 ## For the curious
 
