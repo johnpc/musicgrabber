@@ -114,6 +114,15 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # so the unprivileged server can launch it without write access to installed code.
 RUN python -c "from pathlib import Path; import seleniumbase; from seleniumbase.undetected.patcher import Patcher; driver = Path(seleniumbase.__file__).parent / 'drivers' / 'uc_driver'; Patcher(executable_path=str(driver)).auto(); driver.chmod(0o755)"
 
+# Tidal's signed-out web player uses regular SeleniumBase. Ship its matching
+# driver as well, so opening a search never needs to install one at runtime.
+RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+        CHROME_VERSION="$(google-chrome --product-version)" && \
+        sbase get chromedriver "${CHROME_VERSION%%.*}"; \
+    else \
+        cp /usr/bin/chromedriver /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/chromedriver; \
+    fi && test -x /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/chromedriver
+
 # Selenium ships Selenium Manager, a Rust binary that downloads drivers. Nothing
 # here asks it to: the driver is seeded above, and a build that needed it would
 # fail loudly rather than fetch one. Its bundled zip crate carries fixable HIGH and
