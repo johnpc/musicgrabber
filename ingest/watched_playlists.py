@@ -23,6 +23,7 @@ from core.constants import (
     WATCHED_GONE_STRIKES_BEFORE_PAUSE,
     AUDIO_EXTENSIONS,
     LIBRARY_MOUNT_RECHECK_SECONDS,
+    MAX_AUTO_ACQUISITION_CYCLES,
 )
 from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
@@ -881,9 +882,13 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 """SELECT wpt.track_hash, wpt.downloaded_at,
                           wpt.library_checked_at, wpt.job_id, wpt.removed_at,
                           wpt.artist, wpt.title, wpt.resolved_path, j.status as job_status,
-                          j.artist as job_artist, j.title as job_title
+                          j.artist as job_artist, j.title as job_title,
+                          wpt.ignored_at, at.cycle_count
                    FROM watched_playlist_tracks wpt
                    LEFT JOIN jobs j ON wpt.job_id = j.id
+                   LEFT JOIN acquisition_targets at
+                     ON at.owner_type = 'watched_playlist'
+                    AND at.owner_key = wpt.playlist_id || ':' || wpt.track_hash
                    WHERE wpt.playlist_id = ?""",
                 (playlist_id,)
             ).fetchall()
@@ -951,6 +956,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                     resolved_path=existing["resolved_path"],
                 )
                 if not found:
+                    if existing["ignored_at"]:
+                        continue
                     if not redownload_missing:
                         # Downloaded once, and that's that. The file has gone
                         # walkabout somewhere we cannot see; we note it and
@@ -999,6 +1006,19 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             if found:
                 _persist_healed_watched_track(
                     pending, playlist, track_hash, heal_artist, heal_title, local_file
+                )
+                continue
+
+            # Told to stop, or has already had every source try and fail
+            # often enough that another lap would only fail again in a new
+            # format. Retry by hand still has another go.
+            if existing["ignored_at"]:
+                continue
+            if (existing["cycle_count"] or 0) >= MAX_AUTO_ACQUISITION_CYCLES:
+                print(
+                    f"Watched playlist '{playlist['name']}': giving up on "
+                    f"'{artist} - {title}' after {existing['cycle_count']} attempts; "
+                    "Retry it by hand to try again"
                 )
                 continue
 

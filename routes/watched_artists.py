@@ -16,6 +16,7 @@ from core.settings import get_setting_bool
 from core.utils import spawn_daemon_thread
 from ingest.albums import album_audio_file_count, watched_album_display_state
 from ingest.bulk_import import start_bulk_import_for_tracks
+from ingest.job_control import set_watched_track_ignored
 from ingest.watched_artists import refresh_watched_artist, wake_artist_scheduler, seed_artist_albums
 from metadata.musicbrainz import MusicBrainzUnavailable
 from routes.common import _enforce_peon_format, _expose_conversion_intent, _is_peon, _user_scope, _require_admin
@@ -309,7 +310,11 @@ def get_watched_artist_tracks(artist_id: str, http_request: Request, limit: int 
 
 @router.get("/api/watched-artists/{artist_id}/missing")
 def get_missing_artist_tracks(artist_id: str, http_request: Request):
-    """Return singles that haven't been downloaded and have no active job."""
+    """Return singles that haven't been downloaded and have no active job.
+
+    Ignored singles are included, flagged by ignored_at, so the panel can offer
+    Unignore; they are the one place left to find them once the Queue is cleared.
+    """
     user_id = http_request.state.user_id
     is_admin = http_request.state.is_admin
     with db_conn() as conn:
@@ -322,7 +327,8 @@ def get_missing_artist_tracks(artist_id: str, http_request: Request):
         if not artist:
             raise HTTPException(status_code=404, detail="Artist not found")
         tracks = conn.execute(
-            """SELECT wat.artist, wat.title, wat.release_date, j.status as job_status, j.error as job_error
+            """SELECT wat.track_hash, wat.artist, wat.title, wat.release_date, wat.ignored_at,
+                      j.status as job_status, j.error as job_error
                FROM watched_artist_tracks wat
                LEFT JOIN jobs j ON wat.job_id = j.id
                WHERE wat.artist_id = ?
@@ -456,6 +462,7 @@ def retry_all_missing_artist_tracks(artist_id: str, http_request: Request):
             """SELECT artist, title FROM watched_artist_tracks
                WHERE artist_id = ?
                  AND downloaded_at IS NULL
+                 AND ignored_at IS NULL
                  AND (job_id IS NULL OR job_id NOT IN (
                      SELECT id FROM jobs WHERE status IN ('queued', 'downloading')
                  ))
@@ -471,6 +478,35 @@ def retry_all_missing_artist_tracks(artist_id: str, http_request: Request):
         user_id=user_id,
     )
     return {"success": True, "queued": len(tracks), "import_id": import_id}
+
+
+def _set_artist_track_ignored(artist_id: str, track_hash: str, http_request: Request, ignored: bool) -> dict:
+    with db_conn() as conn:
+        _scope_frag, _scope_params = _user_scope(
+            http_request.state.user_id, http_request.state.is_admin
+        )
+        owned = conn.execute(
+            f"SELECT 1 FROM watched_artists WHERE id = ? AND {_scope_frag}",
+            (artist_id, *_scope_params),
+        ).fetchone()
+        if not owned or not set_watched_track_ignored(
+            conn, "watched_artist", artist_id, track_hash, ignored
+        ):
+            raise HTTPException(status_code=404, detail="Watched artist track not found")
+        conn.commit()
+    return {"artist_id": artist_id, "track_hash": track_hash, "ignored": ignored}
+
+
+@router.post("/api/watched-artists/{artist_id}/tracks/{track_hash}/ignore")
+def ignore_watched_artist_track(artist_id: str, track_hash: str, http_request: Request):
+    """Stop downloading this single: its active job is cancelled and refreshes skip it."""
+    return _set_artist_track_ignored(artist_id, track_hash, http_request, True)
+
+
+@router.post("/api/watched-artists/{artist_id}/tracks/{track_hash}/unignore")
+def unignore_watched_artist_track(artist_id: str, track_hash: str, http_request: Request):
+    """Let refreshes chase this single again."""
+    return _set_artist_track_ignored(artist_id, track_hash, http_request, False)
 
 
 @router.post("/api/watched-artists/check-all")

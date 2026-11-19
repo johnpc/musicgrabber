@@ -41,11 +41,17 @@ counts it as pending, cancelling its import withdraws the question, and
 
 ## When a download goes wrong
 
+- **Cancel:** a queued or downloading job has a Cancel button on its card. No further source is tried; a file already arriving may still land, and then the job says completed, because it did. **Clear Queue** clears cancelled jobs along with the failures
+- **Ignore track:** a failed or cancelled job from a watched playlist or artist can ignore the track behind it, so refreshes stop fetching it until you press **Unignore track** (on the card, or in the watched playlist's track list or the artist's Missing list). Cancel alone would not stick: a refresh opens a new job for any track it still lacks
 - **Retry next option:** failed automatic jobs open a new numbered acquisition cycle, keep the failed Queue row, and try saved untried candidates before performing a fresh quality-led search across the original allowed sources
 - **Choose version:** inspect the candidates saved during automatic search, preview them where supported, explicitly retry one (including an option already attempted), or search the allowed sources again. Album/playlist destination, expected identity, conversion choice, and source exclusions survive the rescue
 - **Re-download:** repeat a completed or manually source-pinned download. Manually selected tracks keep this ordinary source-pinned re-download rather than Retry next option
 - **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality. Blacklisted videos and uploaders are suppressed from future searches; admins manage the list under Settings, Downloads, Blacklist
 - **Edit tags:** completed downloads can be retagged from the queue, including artist, title, album, album artist, year, and track number. The editor opens with what the file carries now, and a field left empty keeps the file's existing tag rather than clearing it. MusicBrainz can have a guess too, which is handy when the filename is doing its best impression of a ransom note. Changing the album or album artist removes the file's [MusicBrainz IDs](audio-quality-and-metadata.md#musicbrainz-ids), and changing the artist or title removes the track's own, so the music server stops filing it by the old ones
+
+Refreshes also give up on their own. A watched track that has failed five automatic
+acquisition cycles, every source having had a go each time, is no longer requeued;
+the watched list marks it **gave up**, and Retry by hand still has another go.
 
 A wrong track on an album has a better route, which keeps its folder, numbering and
 M3Us; see [Repairing an album track](albums.md#repairing-an-album-track).

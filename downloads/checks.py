@@ -545,6 +545,13 @@ def _normalise_watched_match_text(text: str) -> str:
         "",
         t,
     )
+    # Close up dotted initialisms before the punctuation squash turns them into
+    # loose letters: "Fontaines D.C." must meet "Fontaines DC" as "dc", not as
+    # "d c", or a perfectly good download is binned as a mismatch and the track
+    # goes round the acquisition loop forever (R.E.M., B.o.B and friends too).
+    t = re.sub(
+        r"\b[^\W\d_](?:\.[^\W\d_])+\b\.?", lambda m: m.group(0).replace(".", ""), t
+    )
     t = words_only(t)
     return re.sub(r"\s+", " ", t).strip()
 

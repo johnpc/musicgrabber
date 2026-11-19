@@ -21,6 +21,16 @@
                 return;
             }
 
+            if (action === 'ignore-watched-track' || action === 'unignore-watched-track') {
+                setWatchedTrackIgnored(
+                    btn.dataset.playlistId || '',
+                    btn.dataset.trackHash || '',
+                    action === 'ignore-watched-track',
+                    btn
+                );
+                return;
+            }
+
             if (action === 'search-missing-track') {
                 searchMissingTrack(
                     btn.dataset.playlistId || '',
@@ -857,7 +867,7 @@
                     return `<div id="${trackId}" style="padding: 4px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <span style="flex: 1; min-width: 0;">${escapeHtml(t.artist)} &ndash; ${escapeHtml(t.title)}${removed}</span>
                         <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
-                            <span style="font-size: 10px; color: var(--text-secondary); white-space: nowrap;"${t.file_missing_at ? ' title="Downloaded once, but the file can no longer be found"' : ''}>${t.file_missing_at ? 'not on disk' : (t.job_status || 'not attempted')}</span>
+                            <span style="font-size: 10px; color: var(--text-secondary); white-space: nowrap;"${t.file_missing_at ? ' title="Downloaded once, but the file can no longer be found"' : ''}>${t.file_missing_at ? 'not on disk' : (t.gave_up ? `gave up after ${t.cycle_count} tries` : (t.job_status || 'not attempted'))}</span>
                             <button type="button"
                                 data-action="retry-missing-track"
                                 data-playlist-id="${escapeAttr(playlistId)}"
@@ -883,6 +893,12 @@
                                 data-row-id="${escapeAttr(trackId)}"
                                 style="padding: 3px 8px; font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
                                 title="Already own it? Pick the file from your library">From Library</button>
+                            ${t.file_missing_at ? '' : `<button type="button"
+                                data-action="ignore-watched-track"
+                                data-playlist-id="${escapeAttr(playlistId)}"
+                                data-track-hash="${escapeAttr(t.track_hash)}"
+                                style="padding: 3px 8px; font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
+                                title="Stop trying: refreshes skip this track until you unignore it">Ignore</button>`}
                         </div>
                     </div>`;
                 }).join('');
@@ -910,6 +926,32 @@
             } catch (e) {
                 showToast('Failed to retry track', true);
                 if (retryBtn) { retryBtn.disabled = false; retryBtn.textContent = 'Retry'; }
+            }
+        }
+
+        async function setWatchedTrackIgnored(playlistId, trackHash, ignored, btn) {
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await apiFetch(
+                    `/api/watched-playlists/${playlistId}/tracks/${encodeURIComponent(trackHash)}/${ignored ? 'ignore' : 'unignore'}`,
+                    { method: 'POST' }
+                );
+                if (!resp.ok) throw new Error('Failed');
+                showToast(ignored ? 'Ignored: refreshes will leave it alone' : 'No longer ignored');
+                // Redraw whichever list is open so the track moves to its new section.
+                const tracksPanel = document.getElementById(`tracks-${playlistId}`);
+                if (tracksPanel && tracksPanel.style.display !== 'none') {
+                    tracksPanel.style.display = 'none';
+                    toggleTrackList(playlistId);
+                }
+                const missingPanel = document.getElementById(`missing-${playlistId}`);
+                if (missingPanel && missingPanel.style.display !== 'none') {
+                    missingPanel.style.display = 'none';
+                    toggleMissingTracks(playlistId);
+                }
+            } catch (e) {
+                showToast(ignored ? 'Could not ignore that track' : 'Could not unignore that track', true);
+                if (btn) btn.disabled = false;
             }
         }
 
@@ -1015,15 +1057,17 @@
                 // summary line instead of counting the same track twice.
                 const sections = {
                     downloaded: tracks.filter(t => t.downloaded_at && !t.removed_at),
-                    failed: tracks.filter(t => !t.downloaded_at && ['failed', 'completed_with_errors', null].includes(t.job_status) && !t.removed_at),
+                    failed: tracks.filter(t => !t.downloaded_at && !t.ignored_at && ['failed', 'completed_with_errors', 'cancelled', null].includes(t.job_status) && !t.removed_at),
                     pending: tracks.filter(t => !t.downloaded_at && ['queued', 'downloading', 'unsure'].includes(t.job_status) && !t.removed_at),
+                    ignored: tracks.filter(t => !t.downloaded_at && t.ignored_at && !['queued', 'downloading', 'unsure'].includes(t.job_status) && !t.removed_at),
                     removed: tracks.filter(t => t.removed_at),
                 };
 
                 const departedSummary = data.departed
                     ? ` &middot; ${data.departed} ${data.sync_mode === 'mirror' ? 'no longer upstream' : 'kept from earlier'}`
                     : '';
-                let html = `<div class="track-list-summary">${data.downloaded} downloaded &middot; ${data.failed} failed &middot; ${data.pending} pending${departedSummary}</div>`;
+                const ignoredSummary = data.ignored ? ` &middot; ${data.ignored} ignored` : '';
+                let html = `<div class="track-list-summary">${data.downloaded} downloaded &middot; ${data.failed} failed &middot; ${data.pending} pending${ignoredSummary}${departedSummary}</div>`;
 
                 function trackRow(t, i, actions) {
                     const rowId = `tl-track-${playlistId}-${i}`;
@@ -1054,7 +1098,7 @@
                 if (sections.failed.length) {
                     html += `<div class="track-list-section-header">Failed / Missing (${sections.failed.length})</div>`;
                     html += sections.failed.map((t, i) => trackRow(t, `f${i}`, (t, rowId) =>
-                        `<span class="track-status-chip track-status-fail">&#10007;</span>
+                        `<span class="track-status-chip track-status-fail"${t.gave_up ? ` title="Refreshes gave up after ${escapeAttr(String(t.cycle_count))} tries; Retry has another go"` : ''}>${t.gave_up ? 'gave up' : '&#10007;'}</span>
                          <button type="button"
                              data-action="retry-missing-track"
                              data-playlist-id="${escapeAttr(playlistId)}"
@@ -1085,7 +1129,24 @@
                              data-artist="${escapeAttr(t.artist)}"
                              data-title="${escapeAttr(t.title)}"
                              data-row-id="${escapeAttr(rowId)}"
-                             class="track-action-btn" title="Already own it? Pick the file from your library">From Library</button>`
+                             class="track-action-btn" title="Already own it? Pick the file from your library">From Library</button>
+                         <button type="button"
+                             data-action="ignore-watched-track"
+                             data-playlist-id="${escapeAttr(playlistId)}"
+                             data-track-hash="${escapeAttr(t.track_hash)}"
+                             class="track-action-btn" title="Stop trying: refreshes skip this track until you unignore it">Ignore</button>`
+                    )).join('');
+                }
+
+                if (sections.ignored.length) {
+                    html += `<div class="track-list-section-header">Ignored (${sections.ignored.length})</div>`;
+                    html += sections.ignored.map((t, i) => trackRow(t, `i${i}`, (t) =>
+                        `<span class="track-status-chip track-status-removed">ignored</span>
+                         <button type="button"
+                             data-action="unignore-watched-track"
+                             data-playlist-id="${escapeAttr(playlistId)}"
+                             data-track-hash="${escapeAttr(t.track_hash)}"
+                             class="track-action-btn" title="Let refreshes fetch this track again">Unignore</button>`
                     )).join('');
                 }
 

@@ -70,8 +70,11 @@ left alone. A single whose file later vanishes is fetched again, unless
 **Re-download missing files** (`REDOWNLOAD_MISSING_FILES`, on by default) is
 switched off, which is the setting to change if an external organiser moves your
 files. **Missing** lists what never arrived, with a Retry for each and **Retry All
-Missing** to queue the lot as one bulk import. Unfollowing keeps every file already
-downloaded.
+Missing** to queue the lot as one bulk import. **Ignore** stops a single being
+fetched until you **Unignore** it; ignored singles stay in the list, greyed out, and
+Retry All Missing passes them by. A single that has failed five automatic cycles is
+no longer requeued by refreshes, though Retry still has another go. Unfollowing keeps
+every file already downloaded.
 
 ## Browsing albums
 

@@ -542,11 +542,13 @@
 
             const renderCard = job => {
                 if (job.status === 'unsure') return unsureCardHtml(job);
-                const hasDetails = job.status === 'completed' || job.status === 'completed_with_errors' || job.status === 'failed';
+                const hasDetails = ['completed', 'completed_with_errors', 'failed', 'cancelled'].includes(job.status);
                 const sourceLabel = getSourceLabel(job.source || 'youtube');
                 const sourceUrl = job.source_url || '';
                 const isClickableUrl = sourceUrl.startsWith('https://');
                 const fileDeleted = Number(job.file_deleted || 0) === 1;
+                // Failed and cancelled jobs have nothing on disk to play, trash or save.
+                const noFile = job.status === 'failed' || job.status === 'cancelled';
                 const isActive = job.status === 'queued' || job.status === 'downloading';
                 const alreadyInLibrary = (job.error || '').startsWith('Already exists');
                 const activeStage = job.status === 'queued'
@@ -583,6 +585,7 @@
                             <div class="job-meta">
                                 <span class="job-status-label">${escapeHtml(formatJobStatus(job.status))}</span>
                                 ${isActive ? `<span class="job-progress-stage">${escapeHtml(activeStage)}</span>${elapsedHtml}` : ''}
+                                ${isActive && job.download_type !== 'upgrade' ? `<button type="button" class="job-cancel-btn" title="Stop this download; no other source is tried" ${uiAction('cancelJobStopped', [job.id || ''])}>Cancel</button>` : ''}
                                 <span class="job-date">· ${formatDateYmd(job.created_at)}</span>
                             </div>
                             ${alreadyInLibrary ? '<div class="job-error job-note">Already in library</div>' : ''}
@@ -612,14 +615,17 @@
                             <div id="score-rationale-${escapeHtml(job.id || '')}" style="display:none;"></div>
                             ` : ''}
                             <div style="display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
-                                ${job.status !== 'failed' && !fileDeleted ? `<button class="library-play-btn" aria-label="Play or pause" title="Play or pause" ${uiAction('playJobAudioStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>` : ''}
+                                ${!noFile && !fileDeleted ? `<button class="library-play-btn" aria-label="Play or pause" title="Play or pause" ${uiAction('playJobAudioStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>` : ''}
                                 ${job.status === 'failed' && job.acquisition_mode === 'automatic'
                                     ? `<button ${uiAction('retryNextJobStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Retry next option</button>
                                        <button ${uiAction('openJobRescueVersionsStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Choose version</button>`
-                                    : (job.download_type === 'upgrade' ? '' : `<button ${uiAction('redownloadJobStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Re-download</button>`)}
+                                    : (job.download_type === 'upgrade' || job.status === 'cancelled' ? '' : `<button ${uiAction('redownloadJobStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Re-download</button>`)}
+                                ${job.watched_track && job.status !== 'completed' ? (job.watched_track_ignored
+                                    ? `<button ${uiAction('setJobTrackIgnoredStopped', [job.id || '', false])} title="Let watched refreshes fetch this track again" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Unignore track</button>`
+                                    : `<button ${uiAction('setJobTrackIgnoredStopped', [job.id || '', true])} title="Stop trying: watched refreshes will skip this track until you unignore it" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-ban"></i> Ignore track</button>`) : ''}
                                 <button class="report-btn" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" data-ui-click="stopPropagation" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--warning); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Report</button>
                                 ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" data-ui-click="stopPropagation" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Edit Tags</button>` : ''}
-                                ${job.status !== 'failed' ? (fileDeleted
+                                ${!noFile ? (fileDeleted
                                     ? `<button disabled style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-secondary); color: var(--text-muted); border: 1px solid var(--border); border-radius: 6px; cursor: not-allowed; opacity: 0.8;">Trashed</button>`
                                     : `<button class="delete-file-btn" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation" style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-trash-can"></i> Trash</button>
                                       <button ${uiAction('saveJobToDeviceStopped', [job.id || ''])} style="padding: 6px 12px; font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
@@ -1042,6 +1048,36 @@
             }
         }
 
+        async function cancelJob(jobId) {
+            try {
+                const response = await apiFetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+                    throw new Error(data.detail || 'Cancel failed');
+                }
+                showToast('Cancelled');
+                loadJobs();
+            } catch (error) {
+                showToast(error.message || 'Cancel failed', true);
+            }
+        }
+
+        async function setJobTrackIgnored(jobId, ignored) {
+            try {
+                const response = await apiFetch(`/api/jobs/${jobId}/${ignored ? 'ignore' : 'unignore'}`, { method: 'POST' });
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+                    throw new Error(data.detail || 'That did not work');
+                }
+                showToast(ignored
+                    ? 'Ignored: refreshes will leave this track alone'
+                    : 'No longer ignored: Retry it from the watched list when you like');
+                loadJobs();
+            } catch (error) {
+                showToast(error.message || 'That did not work', true);
+            }
+        }
+
         async function retryNextJob(jobId) {
             try {
                 showToast('Finding the next allowed option...');
@@ -1229,7 +1265,7 @@
         }
 
         async function clearQueue() {
-            if (!confirm('Clear all completed, failed, and stale downloads from the queue?')) {
+            if (!confirm('Clear all completed, failed, cancelled, and stale downloads from the queue?')) {
                 return;
             }
 

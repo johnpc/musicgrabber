@@ -273,6 +273,10 @@ COPY_HASH_CHUNK_BYTES = 1024 * 1024   # Read size when checking a copied or move
 # this confidence bar so we don't "rescue" a dead source by grabbing the wrong song.
 # Stricter than the slskd floor on purpose; a silent fail beats a confident wrong track.
 FALLBACK_MATCH_CONFIDENCE_FLOOR = float(os.getenv("FALLBACK_MATCH_CONFIDENCE_FLOOR", "0.70"))  # 0.0-1.0
+# Automatic acquisition cycles a watched track gets before refreshes stop
+# requeueing it. Each cycle already tries every source, so the fifth failure is
+# not bad luck; it needs a human. Retry by hand still has another go.
+MAX_AUTO_ACQUISITION_CYCLES = 5
 MAX_SEARCH_QUERY_LENGTH = 512    # Max characters allowed in search input
 SEARCH_LOG_RETENTION_DAYS = 90   # Keep search analytics for N days
 

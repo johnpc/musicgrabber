@@ -12,7 +12,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
-from core.constants import MUSIC_DIR, WATCHED_PLAYLIST_CHECK_HOURS, SEARCH_SLOT_WAIT_INTERACTIVE
+from core.constants import (
+    MAX_AUTO_ACQUISITION_CYCLES, MUSIC_DIR, WATCHED_PLAYLIST_CHECK_HOURS, SEARCH_SLOT_WAIT_INTERACTIVE,
+)
 from core.db import db_conn
 from core.models import (
     WatchedPlaylistRequest, WatchedPlaylistUpdate, RetryMissingTrackRequest,
@@ -30,6 +32,7 @@ from ingest.acquisition import (
     attach_job_to_acquisition, begin_acquisition_cycle, ensure_acquisition_target,
 )
 from ingest.bulk_import import start_bulk_import_for_tracks, request_bulk_import_cancellation
+from ingest.job_control import set_watched_track_ignored
 from library import playlist_files
 from ingest.watched_playlists import (
     detect_playlist_platform, fetch_playlist_tracks, refresh_watched_playlist,
@@ -596,7 +599,9 @@ def get_missing_watched_tracks(playlist_id: str, http_request: Request):
     """Return a watched playlist's tracks that have no file to show for themselves.
 
     A track is 'missing' if it has no downloaded_at timestamp and either has no job,
-    or its job ended in failure. Tracks still actively queued or downloading are excluded.
+    or its job ended in failure or was cancelled. Tracks still actively queued or
+    downloading are excluded, and so are ignored ones: nobody is missing a track they
+    asked us to stop fetching. gave_up marks one the refreshes no longer retry.
     So is one downloaded once whose file the last refresh could not find (the card's
     "can no longer be found on disk" warning); those carry file_missing_at, so the
     panel can say which is which and From Library can point them at their new home.
@@ -627,13 +632,17 @@ def get_missing_watched_tracks(playlist_id: str, http_request: Request):
         )
         rows = conn.execute(
             f"""SELECT wpt.track_hash, wpt.artist, wpt.title, wpt.first_seen, wpt.removed_at,
-                      wpt.file_missing_at, j.status as job_status
+                      wpt.file_missing_at, wpt.downloaded_at, j.status as job_status, at.cycle_count
                FROM watched_playlist_tracks wpt
                LEFT JOIN jobs j ON wpt.job_id = j.id
+               LEFT JOIN acquisition_targets at
+                 ON at.owner_type = 'watched_playlist'
+                AND at.owner_key = wpt.playlist_id || ':' || wpt.track_hash
                WHERE wpt.playlist_id = ?
                  {_departed_frag}
+                 AND wpt.ignored_at IS NULL
                  AND ((wpt.downloaded_at IS NULL
-                       AND (j.status IS NULL OR j.status IN ('failed', 'completed_with_errors')))
+                       AND (j.status IS NULL OR j.status IN ('failed', 'completed_with_errors', 'cancelled')))
                       OR ({_FILE_GONE_SQL}))
                ORDER BY wpt.file_missing_at IS NOT NULL, COALESCE(wpt.position, 999999), wpt.first_seen""",
             (playlist_id,)
@@ -641,9 +650,19 @@ def get_missing_watched_tracks(playlist_id: str, http_request: Request):
 
     return {
         "playlist_name": playlist["name"],
-        "missing": [dict(r) for r in rows],
+        "missing": [_with_gave_up(dict(r)) for r in rows],
         "count": len(rows),
     }
+
+
+def _with_gave_up(track: dict) -> dict:
+    """Flag a track the refreshes have stopped retrying (MAX_AUTO_ACQUISITION_CYCLES)."""
+    track["gave_up"] = (
+        not track.get("downloaded_at")
+        and track.get("job_status") not in ("queued", "downloading", "unsure")
+        and (track.get("cycle_count") or 0) >= MAX_AUTO_ACQUISITION_CYCLES
+    )
+    return track
 
 
 @router.get("/api/watched-playlists/{playlist_id}/tracks")
@@ -672,19 +691,27 @@ def get_watched_playlist_tracks(playlist_id: str, http_request: Request):
 
         rows = conn.execute(
             """SELECT wpt.track_hash, wpt.artist, wpt.title, wpt.downloaded_at, wpt.job_id,
-                      wpt.first_seen, wpt.removed_at, wpt.file_missing_at,
-                      j.status as job_status, j.error as job_error
+                      wpt.first_seen, wpt.removed_at, wpt.file_missing_at, wpt.ignored_at,
+                      j.status as job_status, j.error as job_error, at.cycle_count
                FROM watched_playlist_tracks wpt
                LEFT JOIN jobs j ON wpt.job_id = j.id
+               LEFT JOIN acquisition_targets at
+                 ON at.owner_type = 'watched_playlist'
+                AND at.owner_key = wpt.playlist_id || ':' || wpt.track_hash
                WHERE wpt.playlist_id = ?
                ORDER BY wpt.first_seen""",
             (playlist_id,)
         ).fetchall()
 
-    tracks = [dict(r) for r in rows]
+    tracks = [_with_gave_up(dict(r)) for r in rows]
     current = [t for t in tracks if not t["removed_at"]]
     downloaded = sum(1 for t in current if t["downloaded_at"])
-    failed = sum(1 for t in current if not t["downloaded_at"] and t["job_status"] in ("failed", "completed_with_errors", None))
+    ignored = sum(1 for t in current if not t["downloaded_at"] and t["ignored_at"])
+    failed = sum(
+        1 for t in current
+        if not t["downloaded_at"] and not t["ignored_at"]
+        and t["job_status"] in ("failed", "completed_with_errors", "cancelled", None)
+    )
     # Unsure counts as waiting: it is, for somebody to say same or different.
     pending = sum(1 for t in current if not t["downloaded_at"] and t["job_status"] in ("queued", "downloading", "unsure"))
 
@@ -696,8 +723,38 @@ def get_watched_playlist_tracks(playlist_id: str, http_request: Request):
         "downloaded": downloaded,
         "failed": failed,
         "pending": pending,
+        "ignored": ignored,
         "departed": len(tracks) - len(current),
     }
+
+
+def _set_playlist_track_ignored(playlist_id: str, track_hash: str, http_request: Request, ignored: bool) -> dict:
+    with db_conn() as conn:
+        _scope_frag, _scope_params = _user_scope(
+            http_request.state.user_id, http_request.state.is_admin
+        )
+        owned = conn.execute(
+            f"SELECT 1 FROM watched_playlists WHERE id = ? AND {_scope_frag}",
+            (playlist_id, *_scope_params),
+        ).fetchone()
+        if not owned or not set_watched_track_ignored(
+            conn, "watched_playlist", playlist_id, track_hash, ignored
+        ):
+            raise HTTPException(status_code=404, detail="Watched playlist track not found")
+        conn.commit()
+    return {"playlist_id": playlist_id, "track_hash": track_hash, "ignored": ignored}
+
+
+@router.post("/api/watched-playlists/{playlist_id}/tracks/{track_hash}/ignore")
+def ignore_watched_playlist_track(playlist_id: str, track_hash: str, http_request: Request):
+    """Stop downloading this track: its active job is cancelled and refreshes skip it."""
+    return _set_playlist_track_ignored(playlist_id, track_hash, http_request, True)
+
+
+@router.post("/api/watched-playlists/{playlist_id}/tracks/{track_hash}/unignore")
+def unignore_watched_playlist_track(playlist_id: str, track_hash: str, http_request: Request):
+    """Let refreshes chase this track again."""
+    return _set_playlist_track_ignored(playlist_id, track_hash, http_request, False)
 
 
 @router.delete("/api/watched-playlists/{playlist_id}/tracks/{track_hash}/file")

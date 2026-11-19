@@ -541,6 +541,9 @@ def init_db():
         END
         """)
         _add_columns(conn, "watched_playlist_tracks", "original_youtube_video_id TEXT")
+        # Set when a user tells a track to stop trying; refreshes leave it be
+        # until they change their mind.
+        _add_columns(conn, "watched_playlist_tracks", "ignored_at TIMESTAMP")
 
         # Search history logs for stats
         conn.execute("""
@@ -846,6 +849,7 @@ def init_db():
     """)
 
         conn.execute("CREATE INDEX IF NOT EXISTS idx_watched_artist_tracks_artist ON watched_artist_tracks(artist_id)")
+        _add_columns(conn, "watched_artist_tracks", "ignored_at TIMESTAMP")
 
         # Watched artist albums - known albums per followed artist, used by the
         # "automatically add new albums" toggle. status: 'seen' (known, not

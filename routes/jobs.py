@@ -28,6 +28,7 @@ from downloads.media_servers import trigger_navidrome_scan, trigger_jellyfin_sca
 from downloads.worker_playlist import process_playlist_download
 from downloads.worker_slskd import process_slskd_download
 from downloads.worker_ytdlp import process_download
+from ingest.job_control import cancel_job, set_watched_track_ignored, watched_track_of_job
 from library import library_index
 from metadata.musicbrainz import guess_musicbrainz_tags
 from metadata.tags import MB_ALL_TAGS, apply_metadata_to_file, read_editable_tags, write_musicbrainz_tags
@@ -114,9 +115,19 @@ def _attach_acquisition_summaries(conn, jobs: list[dict]) -> None:
         return
     placeholders = ",".join("?" * len(target_ids))
     target_rows = conn.execute(
-        f"""SELECT id, mode, cycle_count, attempt_count, status,
-                   last_attempt_at, last_error
-            FROM acquisition_targets WHERE id IN ({placeholders})""",
+        f"""SELECT at.id, at.mode, at.cycle_count, at.attempt_count, at.status,
+                   at.last_attempt_at, at.last_error, at.owner_type,
+                   COALESCE(wpt.ignored_at, wat.ignored_at) AS ignored_at
+            FROM acquisition_targets at
+            LEFT JOIN watched_playlist_tracks wpt
+              ON at.owner_type = 'watched_playlist'
+             AND wpt.playlist_id = substr(at.owner_key, 1, instr(at.owner_key, ':') - 1)
+             AND wpt.track_hash = substr(at.owner_key, instr(at.owner_key, ':') + 1)
+            LEFT JOIN watched_artist_tracks wat
+              ON at.owner_type = 'watched_artist'
+             AND wat.artist_id = substr(at.owner_key, 1, instr(at.owner_key, ':') - 1)
+             AND wat.track_hash = substr(at.owner_key, instr(at.owner_key, ':') + 1)
+            WHERE at.id IN ({placeholders})""",
         target_ids,
     ).fetchall()
     targets = {row["id"]: dict(row) for row in target_rows}
@@ -171,6 +182,10 @@ def _attach_acquisition_summaries(conn, jobs: list[dict]) -> None:
             if own_cycle is not None else full_history
         )
         job["acquisition_mode"] = target["mode"]
+        # Lets the card offer Ignore (or Unignore) only where a refresh would
+        # otherwise come back for the track.
+        job["watched_track"] = target["owner_type"] in ("watched_playlist", "watched_artist")
+        job["watched_track_ignored"] = bool(target["ignored_at"])
         job["acquisition_cycle_count"] = int(own_cycle) if own_cycle is not None else int(target["cycle_count"] or 0)
         job["acquisition_attempt_count"] = len(history)
         job["acquisition_status"] = target["status"]
@@ -639,6 +654,75 @@ def retry_job(job_id: str, http_request: Request):
     if not owned:
         raise HTTPException(status_code=404, detail="Job not found")
     return requeue_job(job_id, user_id)
+
+
+def _owned_job_status(conn, job_id: str, http_request: Request) -> str:
+    """The job's status if this user may touch it; 404 otherwise."""
+    scope_frag, scope_params = _user_scope(
+        http_request.state.user_id, http_request.state.is_admin
+    )
+    row = conn.execute(
+        f"SELECT status FROM jobs WHERE id = ? AND {scope_frag}",
+        (job_id, *scope_params),
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return row[0]
+
+
+@router.post("/api/jobs/{job_id}/cancel")
+def cancel_single_job(job_id: str, http_request: Request):
+    """Cancel one queued, downloading or Unsure job.
+
+    No further source is tried. A download already under way may still land,
+    and if it does the job says completed rather than pretending otherwise.
+    """
+    with db_conn() as conn:
+        status = _owned_job_status(conn, job_id, http_request)
+        if not cancel_job(conn, job_id):
+            raise HTTPException(
+                status_code=409,
+                detail=f"That job has already {'finished' if status != 'cancelled' else 'been cancelled'}",
+            )
+        conn.commit()
+    return {"job_id": job_id, "status": "cancelled"}
+
+
+def _set_job_track_ignored(job_id: str, http_request: Request, ignored: bool) -> dict:
+    with db_conn() as conn:
+        _owned_job_status(conn, job_id, http_request)
+        track = watched_track_of_job(conn, job_id)
+        if not track:
+            raise HTTPException(
+                status_code=400,
+                detail="Only tracks from a watched playlist or artist can be ignored; nothing else will retry it",
+            )
+        owner_type, owner_id, track_hash = track
+        set_watched_track_ignored(conn, owner_type, owner_id, track_hash, ignored)
+        if ignored:
+            # The card the button was on may be an older one than the track's
+            # current job, so stop this one too if it is somehow still going.
+            cancel_job(conn, job_id, "Cancelled: track ignored")
+        conn.commit()
+    return {
+        "job_id": job_id,
+        "owner_type": owner_type,
+        "owner_id": owner_id,
+        "track_hash": track_hash,
+        "ignored": ignored,
+    }
+
+
+@router.post("/api/jobs/{job_id}/ignore")
+def ignore_job_track(job_id: str, http_request: Request):
+    """Stop the watched track behind this job being downloaded, now and on every refresh."""
+    return _set_job_track_ignored(job_id, http_request, True)
+
+
+@router.post("/api/jobs/{job_id}/unignore")
+def unignore_job_track(job_id: str, http_request: Request):
+    """Undo Ignore for the watched track behind this job."""
+    return _set_job_track_ignored(job_id, http_request, False)
 
 
 def requeue_job(job_id: str, user_id: str | None) -> dict:
@@ -1179,7 +1263,8 @@ def cleanup_jobs(
             )
         elif status == "failed":
             cursor = conn.execute(
-                f"DELETE FROM jobs WHERE status = 'failed'{scope_clause}",
+                # Cancelled rows went nowhere either; they leave with the failures.
+                f"DELETE FROM jobs WHERE status IN ('failed', 'cancelled'){scope_clause}",
                 scope_params,
             )
         elif status == "stale":
@@ -1190,7 +1275,7 @@ def cleanup_jobs(
             )
         else:  # Omitted or explicitly "both".
             cursor = conn.execute(
-                f"DELETE FROM jobs WHERE status IN ('completed', 'completed_with_errors', 'failed'){scope_clause}",
+                f"DELETE FROM jobs WHERE status IN ('completed', 'completed_with_errors', 'failed', 'cancelled'){scope_clause}",
                 scope_params,
             )
 

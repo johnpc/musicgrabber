@@ -11,7 +11,8 @@ import time
 
 from ingest import albums
 from core.constants import (
-    LIBRARY_MOUNT_RECHECK_SECONDS, WATCHED_PLAYLIST_CHECK_HOURS, WATCHED_REFRESH_STALE_SECONDS,
+    LIBRARY_MOUNT_RECHECK_SECONDS, MAX_AUTO_ACQUISITION_CYCLES, WATCHED_PLAYLIST_CHECK_HOURS,
+    WATCHED_REFRESH_STALE_SECONDS,
 )
 from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
@@ -368,9 +369,13 @@ def refresh_watched_artist(artist_id: str) -> dict:
             conn.row_factory = sqlite3.Row
             track_rows = conn.execute(
                 """SELECT wat.track_hash, wat.downloaded_at, wat.job_id,
-                          wat.artist, wat.title, wat.release_date, j.status as job_status
+                          wat.artist, wat.title, wat.release_date, j.status as job_status,
+                          wat.ignored_at, at.cycle_count
                    FROM watched_artist_tracks wat
                    LEFT JOIN jobs j ON wat.job_id = j.id
+                   LEFT JOIN acquisition_targets at
+                     ON at.owner_type = 'watched_artist'
+                    AND at.owner_key = wat.artist_id || ':' || wat.track_hash
                    WHERE wat.artist_id = ?""",
                 (artist_id,)
             ).fetchall()
@@ -452,6 +457,8 @@ def refresh_watched_artist(artist_id: str) -> dict:
                             (str(existing_file), artist_id, track_hash),
                         ))
                     continue
+                if existing.get("ignored_at"):
+                    continue
                 if not redownload_missing:
                     unresolved_count += 1
                     continue  # Downloaded once is downloaded for good
@@ -485,6 +492,12 @@ def refresh_watched_artist(artist_id: str) -> dict:
             # no downloaded_at) get re-queued on every subsequent refresh.
             stored_release_date = existing.get("release_date") or ""
             if from_date and stored_release_date and stored_release_date < from_date:
+                continue
+            # Ignored, or every source has failed it often enough already;
+            # Retry by hand still has another go.
+            if existing.get("ignored_at"):
+                continue
+            if (existing.get("cycle_count") or 0) >= MAX_AUTO_ACQUISITION_CYCLES:
                 continue
             tracks_to_import.append((track_artist, track_title))
 

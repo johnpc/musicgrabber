@@ -118,6 +118,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/api/jobs/{id}/download` | Download the audio file to browser (completed jobs only; use bearer auth, a short-lived `download_token`, or `X-API-Key`) |
 | `GET` | `/api/jobs/{id}/stream` | Stream audio file for in-browser playback (completed jobs only) |
 | `POST` | `/api/jobs/{id}/retry` | Retry a failed download |
+| `POST` | `/api/jobs/{id}/cancel` | Cancel a queued, downloading or Unsure job; no further source is tried. `409` if it has already finished |
+| `POST` | `/api/jobs/{id}/ignore` | Ignore the watched playlist or artist track behind this job: refreshes stop fetching it, and the job is cancelled if still running. `400` for a job that is not from a watched source. `GET /api/jobs` marks such jobs with `watched_track` and `watched_track_ignored` |
+| `POST` | `/api/jobs/{id}/unignore` | Undo Ignore for the track behind this job |
 | `POST` | `/api/jobs/{id}/retry-next` | Append a Queue row and run the next automatic rescue cycle using the target's original identity, destination, conversion, and source allowlist |
 | `GET` | `/api/jobs/{id}/rescue-candidates` | List the stored automatic candidates available for explicit manual rescue |
 | `POST` | `/api/jobs/{id}/rescue-candidates/refresh` | Search the target's allowed sources again and refresh its stored rescue choices |
@@ -128,7 +131,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/api/jobs/{id}/musicbrainz-guess` | Get a MusicBrainz tag suggestion for the tag editor (`?artist=...&title=...&offset=0`) |
 | `GET` | `/api/jobs/{id}/score-rationale` | Explain why an automated search picked this result |
 | `DELETE` | `/api/jobs/{id}/file` | Move downloaded file to trash bin (was permanent delete before v2.5.3). Only the file recorded for the job is touched: `409` if it no longer sits inside your library, `500` if the bin refuses (the file stays put), and a `message` when it had already gone |
-| `DELETE` | `/api/jobs/cleanup?confirm=true` | Deliberately delete Queue history (`status=completed/failed/stale/both`; omitted means completed and failed). Admins clear all users' rows, standard users clear their own, and peons cannot clear it |
+| `DELETE` | `/api/jobs/cleanup?confirm=true` | Deliberately delete Queue history (`status=completed/failed/stale/both`; omitted means completed and failed, and failed includes cancelled). Admins clear all users' rows, standard users clear their own, and peons cannot clear it |
 
 ## Bulk Import
 
@@ -183,8 +186,10 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `PUT` | `/api/watched-playlists/{id}` | Update watched playlist settings. `custom_name` (up to 200 characters) gives it a name of its own, which its M3U takes too, while its folder keeps the source's; `""` goes back to the source's name. A rename that would land its M3U on a different existing file is refused with 409 |
 | `DELETE` | `/api/watched-playlists/{id}` | Remove a watched playlist and atomically cancel its active refresh/import; up to two active files may finish, untouched jobs are cancelled, and Queue history remains |
 | `POST` | `/api/watched-playlists/{id}/refresh` | Check playlist for new tracks. A fetch `warning` is returned when present. If the importer reports a partial tracklist, additions are queued, but existing tracks are kept until a complete refresh confirms departures. `total_tracks` counts fetched tracks; stored `last_track_count` includes retained active tracks during a partial refresh. Informational warnings do not block removals |
-| `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download, plus downloaded tracks whose file the last refresh could not find (those carry `file_missing_at`) |
-| `GET` | `/api/watched-playlists/{id}/tracks` | List all tracks with per-track status |
+| `GET` | `/api/watched-playlists/{id}/missing` | List tracks with no successful download, plus downloaded tracks whose file the last refresh could not find (those carry `file_missing_at`). Ignored tracks are left out; `gave_up` marks a track refreshes have stopped retrying after five failed cycles, with `cycle_count` |
+| `GET` | `/api/watched-playlists/{id}/tracks` | List all tracks with per-track status, `ignored_at`, `cycle_count` and `gave_up`; the summary adds an `ignored` count |
+| `POST` | `/api/watched-playlists/{id}/tracks/{track_hash}/ignore` | Stop fetching this track: its running job is cancelled and refreshes skip it |
+| `POST` | `/api/watched-playlists/{id}/tracks/{track_hash}/unignore` | Let refreshes fetch this track again |
 | `DELETE` | `/api/watched-playlists/{id}/tracks/{track_hash}/file` | Move a watched track's file to trash and mark it missing, independently of disposable Queue history |
 | `GET` | `/api/watched-playlists/{id}/track-candidates` | Search top candidate matches for a missing watched-playlist track (`?artist=...&title=...&limit=4`) |
 | `POST` | `/api/watched-playlists/{id}/queue-track-candidate` | Queue a specific watched-playlist candidate (`{artist, title, video_id, source, source_url?, slskd_username?, slskd_filename?}`) |
@@ -222,7 +227,9 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 | `GET` | `/api/watched-artists/{id}/tracks` | List all tracked singles with per-track status |
 | `GET` | `/api/watched-artists/{id}/missing` | List singles with no successful download |
 | `POST` | `/api/watched-artists/{id}/retry-track` | Retry a specific missing single (`{artist, title}`) |
-| `POST` | `/api/watched-artists/{id}/retry-all-missing` | Queue all missing singles as a bulk import |
+| `POST` | `/api/watched-artists/{id}/retry-all-missing` | Queue all missing singles as a bulk import, ignored ones excepted |
+| `POST` | `/api/watched-artists/{id}/tracks/{track_hash}/ignore` | Stop fetching this single: its running job is cancelled and refreshes skip it. `GET .../missing` still lists it, with `ignored_at` and `track_hash` |
+| `POST` | `/api/watched-artists/{id}/tracks/{track_hash}/unignore` | Let refreshes fetch this single again |
 | `POST` | `/api/watched-artists/check-all` | Check all watched artists |
 
 ## Track Upgrades

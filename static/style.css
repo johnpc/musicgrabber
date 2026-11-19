@@ -1770,6 +1770,7 @@ h1 {
 .job-status.completed { background: var(--accent); }
 .job-status.completed_with_errors { background: var(--warning); }
 .job-status.failed { background: var(--error); }
+.job-status.cancelled { background: var(--text-secondary); opacity: 0.5; }
 /* Hollow: not waiting its turn like queued, waiting on you. */
 .job-status.unsure { box-shadow: inset 0 0 0 2px var(--warning); }
 
@@ -1846,6 +1847,25 @@ h1 {
     margin-left: var(--space-1);
     font-size: 11px;
     color: var(--text-secondary);
+}
+
+.job-cancel-btn {
+    margin-left: var(--space-2);
+    padding: var(--space-0-5) var(--space-2);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.job-cancel-btn:hover {
+    color: var(--error);
+    border-color: var(--error);
 }
 
 .job-elapsed {

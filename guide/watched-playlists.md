@@ -176,11 +176,18 @@ find. Those are marked **not on disk**, and they are the tracks the card's "can 
 longer be found on disk" warning counts. Each has:
 
 - **Retry**, which searches again automatically
+- **Ignore**, which stops MusicGrabber fetching the track: any running job is cancelled and refreshes skip it. Ignored tracks drop off Missing and sit in their own section of **Tracks**, each with **Unignore**
 - **Search**, which shows candidate results to pick from by hand
 - **From Library**, which matches a missing track to a file already in your library, and is the way to tell MusicGrabber where another tool has moved a file. The chosen file is recorded as the track's file, exactly as a download would be, so it joins the M3U and later refreshes leave it alone. If its tags disagree with the playlist you are asked to confirm, not refused. The match takes effect straight away and the card's warning count drops with it; the M3U is rebuilt in the background a moment later
 
 **Tracks** shows the full list, with each track's status; a downloaded track whose
 file has gone shows **not on disk** rather than a tick.
+
+A track that has failed five automatic acquisition cycles is marked **gave up** and
+refreshes stop requeueing it, since every source has already tried and failed it five
+times and a sixth lap only wastes an evening. Retry still has another go whenever you
+like. Clearing the Queue does not reset the count; the track's history lives with
+the track, not the Queue row.
 
 A download whose artist or title disagrees with what the playlist asked for goes to
 the Trash rather than into the playlist, so you can listen before deciding; see
@@ -284,6 +291,8 @@ POST /api/watched-playlists
 GET  /api/watched-playlists/{id}/missing
 POST /api/watched-playlists/{id}/retry-track
 {"artist": "ABBA", "title": "Dancing Queen"}
+POST /api/watched-playlists/{id}/tracks/{track_hash}/ignore
+POST /api/watched-playlists/{id}/tracks/{track_hash}/unignore
 ```
 
 The full list is in [API Reference](api.md#watched-playlists).

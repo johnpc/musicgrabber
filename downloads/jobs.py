@@ -310,8 +310,17 @@ def _update_job(job_id: str, **fields) -> None:
                 fields["source_history"] = json.dumps(history)
         columns = ", ".join(f"{key} = ?" for key in fields)
         values = list(fields.values())
+        # Cancelled stays cancelled: a worker that was mid-flight when the user
+        # pulled the plug must not set it back to queued, downloading or failed,
+        # or the acquisition loop takes that as permission to try the next
+        # source. A file that finished landing anyway may still say completed.
+        guard = (
+            " AND status != 'cancelled'"
+            if "status" in fields and fields["status"] not in _INDEXABLE_JOB_STATUSES
+            else ""
+        )
         conn.execute(
-            f"UPDATE jobs SET {columns}, progress_at = datetime('now') WHERE id = ?",
+            f"UPDATE jobs SET {columns}, progress_at = datetime('now') WHERE id = ?{guard}",
             (*values, job_id),
         )
         conn.commit()

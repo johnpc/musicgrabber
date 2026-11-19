@@ -557,6 +557,16 @@
                 return;
             }
 
+            if (action === 'ignore-artist-track' || action === 'unignore-artist-track') {
+                setArtistTrackIgnored(
+                    btn.dataset.artistId || '',
+                    btn.dataset.trackHash || '',
+                    action === 'ignore-artist-track',
+                    btn
+                );
+                return;
+            }
+
             if (action === 'retry-artist-track') {
                 retryArtistTrack(
                     btn.dataset.artistId || '',
@@ -1322,9 +1332,11 @@
                     panel.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:8px 0;">No missing singles.</p>';
                     return;
                 }
+                const wanted = data.tracks.filter(t => !t.ignored_at).length;
+                const smallBtn = 'padding:3px 8px;font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;white-space:nowrap;';
                 panel.innerHTML = `
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                        <span style="font-size:12px;color:var(--text-secondary);">${data.tracks.length} missing single(s)</span>
+                        <span style="font-size:12px;color:var(--text-secondary);">${wanted} missing single(s)${wanted < data.tracks.length ? `, ${data.tracks.length - wanted} ignored` : ''}</span>
                         <button type="button"
                             data-action="retry-all-artist-missing"
                             data-artist-id="${escapeAttr(artistId)}"
@@ -1333,17 +1345,31 @@
                         </button>
                     </div>` +
                     data.tracks.map(t => `
-                        <div style="padding:4px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <div style="padding:4px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;${t.ignored_at ? 'opacity:0.6;' : ''}">
                             <span style="flex:1;min-width:0;font-size:12px;">${escapeHtml(t.artist || '')} &ndash; ${escapeHtml(t.title)}</span>
                             <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
                                 ${t.release_date ? `<span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">${t.release_date}</span>` : ''}
-                                <button type="button"
-                                    data-action="retry-artist-track"
-                                    data-artist-id="${escapeAttr(artistId)}"
-                                    data-artist="${escapeAttr(t.artist || '')}"
-                                    data-title="${escapeAttr(t.title)}"
-                                    style="padding:3px 8px;font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;white-space:nowrap;"
-                                    title="Auto-search and re-queue this track">Retry</button>
+                                ${t.ignored_at
+                                    ? `<span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">ignored</span>
+                                       <button type="button"
+                                        data-action="unignore-artist-track"
+                                        data-artist-id="${escapeAttr(artistId)}"
+                                        data-track-hash="${escapeAttr(t.track_hash)}"
+                                        style="${smallBtn}"
+                                        title="Let refreshes fetch this single again">Unignore</button>`
+                                    : `<button type="button"
+                                        data-action="retry-artist-track"
+                                        data-artist-id="${escapeAttr(artistId)}"
+                                        data-artist="${escapeAttr(t.artist || '')}"
+                                        data-title="${escapeAttr(t.title)}"
+                                        style="${smallBtn}"
+                                        title="Auto-search and re-queue this track">Retry</button>
+                                       <button type="button"
+                                        data-action="ignore-artist-track"
+                                        data-artist-id="${escapeAttr(artistId)}"
+                                        data-track-hash="${escapeAttr(t.track_hash)}"
+                                        style="${smallBtn}"
+                                        title="Stop trying: refreshes skip this single until you unignore it">Ignore</button>`}
                             </div>
                         </div>`).join('');
             } catch (e) {
@@ -1411,6 +1437,26 @@
                 panel.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">${total} single(s) tracked:</div>` + tracksHtml + pager;
             } catch (e) {
                 panel.innerHTML = '<p style="font-size:12px;color:var(--error);">Failed to load tracks.</p>';
+            }
+        }
+
+        async function setArtistTrackIgnored(artistId, trackHash, ignored, btn) {
+            btn.disabled = true;
+            try {
+                const res = await apiFetch(
+                    `/api/watched-artists/${artistId}/tracks/${encodeURIComponent(trackHash)}/${ignored ? 'ignore' : 'unignore'}`,
+                    { method: 'POST' }
+                );
+                if (!res.ok) throw new Error('Failed');
+                showToast(ignored ? 'Ignored: refreshes will leave it alone' : 'No longer ignored');
+                const panel = document.getElementById(`artist-missing-${artistId}`);
+                if (panel) {
+                    panel.style.display = 'none';
+                    toggleArtistMissingTracks(artistId);
+                }
+            } catch (e) {
+                btn.disabled = false;
+                showToast(ignored ? 'Could not ignore that single' : 'Could not unignore that single', true);
             }
         }
 

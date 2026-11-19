@@ -16,6 +16,9 @@ const RELEASE_NOTES = {
             heading: "Name your files your way",
             items: ["Settings, Library, Folders now has naming templates for singles and albums. Pick a ready-made layout, or build your own by clicking tokens like Artist, Album, Year and track number and typing whatever you like around them. A live preview shows exactly where a track will land. Coming from Lidarr? Paste your format straight in. Only new downloads use it, so nothing you already have moves."]
         }, {
+            heading: "Stop means stop",
+            items: ["Got a watched track that fails, gets fetched again, fails again, and will not take the hint? Downloads in the Queue now have a Cancel button, and a failed one from a watched playlist or artist can Ignore its track, so refreshes leave it alone until you Unignore it. Refreshes also give up by themselves after five failed tries, and Retry still has another go whenever you fancy.", "Tracks by artists with dotted initials, Fontaines D.C. or R.E.M. say, are no longer thrown out for being spelt DC or REM somewhere else."]
+        }, {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }, {

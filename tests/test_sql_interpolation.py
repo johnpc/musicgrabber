@@ -32,10 +32,13 @@ REVIEWED = {
     ('core/migrations.py', 'spec'),
     ('downloads/checks.py', 'match_sql'),
     ('downloads/jobs.py', 'columns'),
+    ('downloads/jobs.py', 'guard'),  # fixed "AND status != 'cancelled'" or nothing (2026-11-19)
     ('downloads/watched.py', 'placeholders'),
     ('ingest/bulk_import.py', 'placeholders'),
     ('ingest/bulk_import.py', 'selector'),
     ('ingest/longform_split.py', "', '.join(set_clauses)"),
+    ('ingest/job_control.py', 'table'),  # from the fixed _WATCHED_TABLES map, never a request (2026-11-19)
+    ('ingest/job_control.py', 'column'),  # likewise, playlist_id or artist_id (2026-11-19)
     ('ingest/watched_playlists.py', "'AND wpt.removed_at IS NULL' if disowns_departures else ''"),
     ('library/audio_provenance.py', 'where'),
     ('library/audio_provenance.py', 'field'),
