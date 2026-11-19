@@ -55,12 +55,12 @@
                     <table style="width:100%; border-collapse:collapse; font-size:12px;">
                         <thead>
                             <tr style="text-align:left; color:var(--text-secondary); border-bottom:1px solid var(--border);">
-                                <th style="padding:6px 8px;">Type</th>
-                                <th style="padding:6px 8px;">Value</th>
-                                <th style="padding:6px 8px;">Source</th>
-                                <th style="padding:6px 8px;">Reason</th>
-                                <th style="padding:6px 8px;">Date</th>
-                                <th style="padding:6px 8px;"></th>
+                                <th style="padding:var(--space-1-5) var(--space-2);">Type</th>
+                                <th style="padding:var(--space-1-5) var(--space-2);">Value</th>
+                                <th style="padding:var(--space-1-5) var(--space-2);">Source</th>
+                                <th style="padding:var(--space-1-5) var(--space-2);">Reason</th>
+                                <th style="padding:var(--space-1-5) var(--space-2);">Date</th>
+                                <th style="padding:var(--space-1-5) var(--space-2);"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -71,17 +71,17 @@
                                 const reasonLabel = _reasonLabels[e.reason] || e.reason || '';
                                 const dateStr = formatDateYmd(e.created_at);
                                 return `<tr style="border-bottom:1px solid var(--border);">
-                                    <td style="padding:6px 8px;"><span style="display:inline-block; padding:2px 6px; font-size:10px; font-weight:600; border-radius:4px; background:${isUploader ? 'var(--warning)' : 'var(--error)'}; color:#000;">${typeLabel}</span></td>
-                                    <td style="padding:6px 8px; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(value)}">${escapeHtml(value)}</td>
-                                    <td style="padding:6px 8px;">${escapeHtml(e.source || '')}</td>
-                                    <td style="padding:6px 8px;">${escapeHtml(reasonLabel)}</td>
-                                    <td style="padding:6px 8px;">${dateStr}</td>
-                                    <td style="padding:6px 8px;"><button ${uiAction('removeBlacklistEntry', [e.id])} style="padding:3px 8px; font-size:11px; font-family:inherit; font-weight:600; background:var(--bg-tertiary); color:var(--error); border:1px solid var(--border); border-radius:4px; cursor:pointer;">Remove</button></td>
+                                    <td style="padding:var(--space-1-5) var(--space-2);"><span style="display:inline-block; padding:var(--space-0-5) var(--space-1-5); font-size:10px; font-weight:600; border-radius:4px; background:${isUploader ? 'var(--warning)' : 'var(--error)'}; color:#000;">${typeLabel}</span></td>
+                                    <td style="padding:var(--space-1-5) var(--space-2); max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(value)}">${escapeHtml(value)}</td>
+                                    <td style="padding:var(--space-1-5) var(--space-2);">${escapeHtml(e.source || '')}</td>
+                                    <td style="padding:var(--space-1-5) var(--space-2);">${escapeHtml(reasonLabel)}</td>
+                                    <td style="padding:var(--space-1-5) var(--space-2);">${dateStr}</td>
+                                    <td style="padding:var(--space-1-5) var(--space-2);"><button ${uiAction('removeBlacklistEntry', [e.id])} style="padding:var(--space-1) var(--space-2); font-size:11px; font-family:inherit; font-weight:600; background:var(--bg-tertiary); color:var(--error); border:1px solid var(--border); border-radius:4px; cursor:pointer;">Remove</button></td>
                                 </tr>`;
                             }).join('')}
                         </tbody>
                     </table>
-                    <p style="margin-top:8px; color:var(--text-secondary); font-size:11px;">${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}</p>
+                    <p style="margin-top:var(--space-2); color:var(--text-secondary); font-size:11px;">${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}</p>
                 `;
             } catch (error) {
                 container.innerHTML = '<p style="color:var(--error);">Failed to load blacklist</p>';
@@ -1907,7 +1907,7 @@
                 }
 
                 listEl.innerHTML = data.users.map(u => `
-                    <div style="display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--border);">
+                    <div style="display:flex; align-items:center; gap:var(--space-3); padding:var(--space-2-5) 0; border-bottom:1px solid var(--border);">
                         <span style="flex:1; font-weight:${u.id === currentUser?.id ? '600' : '400'};">${escapeHtml(u.username)}</span>
                         <span style="color:var(--text-secondary); font-size:13px;">${u.role}</span>
                         ${u.id !== currentUser?.id

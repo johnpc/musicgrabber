@@ -136,21 +136,21 @@
             }
 
             let html = `
-                <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 12px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-3);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3);">
                         <div style="font-size: 14px; font-weight: 600;">Import Progress</div>
-                        <div style="display:flex;align-items:center;gap:8px;">
+                        <div style="display:flex;align-items:center;gap:var(--space-2);">
                             <div style="font-size: 12px; color: ${statusColor};">${statusText}</div>
-                            ${!isComplete && data.status !== 'cancelling' ? '<button type="button" class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" data-ui-click="cancelBulkImport">Cancel</button>' : ''}
+                            ${!isComplete && data.status !== 'cancelling' ? '<button type="button" class="btn btn-ghost" style="padding:var(--space-1) var(--space-2);font-size:11px;" data-ui-click="cancelBulkImport">Cancel</button>' : ''}
                         </div>
                     </div>
 
                     <!-- Progress bar -->
-                    <div style="background: var(--bg-tertiary); border-radius: 4px; height: 8px; margin-bottom: 12px; overflow: hidden;">
+                    <div style="background: var(--bg-tertiary); border-radius: 4px; height: 8px; margin-bottom: var(--space-3); overflow: hidden;">
                         <div style="background: ${data.rate_limited ? 'var(--warning)' : 'var(--accent)'}; height: 100%; width: ${percent}%; transition: width 0.3s ease;"></div>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center;">
+                    <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-1-5); text-align: center;">
                         <div>
                             <div style="font-size: 16px; font-weight: 600;">${data.searched}</div>
                             <div style="font-size: 10px; color: var(--text-secondary);">Searched</div>
@@ -178,7 +178,7 @@
             // Show error if any
             if (data.error) {
                 html += `
-                    <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--error); border-radius: 12px; margin-top: 12px;">
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--error); border-radius: 12px; margin-top: var(--space-3);">
                         <div style="font-size: 13px; color: var(--error);">${escapeHtml(data.error)}</div>
                     </div>
                 `;
@@ -490,7 +490,7 @@
             wrap.className = 'album-existing-warning';
 
             const p = document.createElement('p');
-            p.style.margin = '0 0 8px';
+            p.style.margin = '0 0 var(--space-2)';
             p.textContent = headerText;
             wrap.appendChild(p);
 
@@ -505,8 +505,8 @@
 
             const btnRow = document.createElement('div');
             btnRow.style.display = 'flex';
-            btnRow.style.gap = '8px';
-            btnRow.style.marginTop = '4px';
+            btnRow.style.gap = 'var(--space-2)';
+            btnRow.style.marginTop = 'var(--space-1)';
 
             const queueBtn = document.createElement('button');
             queueBtn.type = 'button';
@@ -1070,11 +1070,11 @@
 
             const wrap = document.createElement('div');
             wrap.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-2);">
                     <div style="font-weight:600;">${escapeHtml(data.video_title || 'Splitting video')}</div>
                     <div style="font-size:12px;color:${statusColor};">${escapeHtml(statusText)}</div>
                 </div>
-                <div style="background: var(--bg-tertiary); border-radius: 4px; height: 8px; margin-bottom: 10px; overflow: hidden;">
+                <div style="background: var(--bg-tertiary); border-radius: 4px; height: 8px; margin-bottom: var(--space-2-5); overflow: hidden;">
                     <div style="background: ${statusColor}; height: 100%; width: ${percent}%; transition: width 0.3s ease;"></div>
                 </div>
                 <div style="font-size:12px;color:var(--text-secondary);">${done} / ${total} segment${total === 1 ? '' : 's'} processed</div>
@@ -1085,7 +1085,7 @@
                 const cancelBtn = document.createElement('button');
                 cancelBtn.type = 'button';
                 cancelBtn.className = 'btn btn-ghost btn-sm';
-                cancelBtn.style.marginTop = '8px';
+                cancelBtn.style.marginTop = 'var(--space-2)';
                 cancelBtn.textContent = 'Cancel';
                 cancelBtn.addEventListener('click', async () => {
                     cancelBtn.disabled = true;
@@ -1101,7 +1101,7 @@
                 const dismissBtn = document.createElement('button');
                 dismissBtn.type = 'button';
                 dismissBtn.className = 'btn btn-ghost btn-sm';
-                dismissBtn.style.marginTop = '8px';
+                dismissBtn.style.marginTop = 'var(--space-2)';
                 dismissBtn.textContent = 'Dismiss';
                 dismissBtn.addEventListener('click', hideLongformPanel);
                 longformSplitPanel.appendChild(dismissBtn);

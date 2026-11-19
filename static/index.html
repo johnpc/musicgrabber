@@ -1174,7 +1174,7 @@
                             <span id="alacFormatNote" style="display:none;" class="mp3-format-note">ALAC (.m4a) is lossless. Lower bitrates here actually fall back to AAC inside the same .m4a container, so anything below "Lossless" is lossy.</span>
                             <span id="mp3FormatNote" style="display:none;" class="mp3-format-note">MP3 may cause quality loss if the source is already lossy (e.g. from YouTube).</span>
                             <span id="lossyConversionWarning" style="display:none;" class="lossy-conversion-warning"></span>
-                            <div id="mp3QualityRow" style="display:none;margin-top:6px;">
+                            <div id="mp3QualityRow" style="display:none;margin-top:var(--space-1-5);">
                                 <span class="settings-label-sub">MP3 Quality</span>
                                 <div class="format-btn-group">
                                     <button type="button" id="mp3QualityBtnV2"  class="format-option active" data-ui-click="setMp3BitrateV2">V2 ~192k</button>
@@ -1186,7 +1186,7 @@
                                 </div>
                                 <span class="settings-hint settings-hint-full">V0 and V2 are variable bitrate (VBR); the rest are constant bitrate (CBR). VBR is generally better quality per byte.</span>
                             </div>
-                            <div id="opusQualityRow" style="display:none;margin-top:6px;">
+                            <div id="opusQualityRow" style="display:none;margin-top:var(--space-1-5);">
                                 <span class="settings-label-sub">Opus Bitrate</span>
                                 <div class="format-btn-group">
                                     <button type="button" id="opusQualityBtn256" class="format-option active" data-ui-click="setOpusBitrate256k">256k</button>
@@ -1195,7 +1195,7 @@
                                     <button type="button" id="opusQualityBtn96"  class="format-option"        data-ui-click="setOpusBitrate96k">96k</button>
                                 </div>
                             </div>
-                            <div id="alacQualityRow" style="display:none;margin-top:6px;">
+                            <div id="alacQualityRow" style="display:none;margin-top:var(--space-1-5);">
                                 <span class="settings-label-sub">ALAC Quality</span>
                                 <div class="format-btn-group">
                                     <button type="button" id="alacQualityBtnLossless" class="format-option active" data-ui-click="setAlacBitrateLossless">Lossless</button>
@@ -1206,7 +1206,7 @@
                                 </div>
                                 <span class="settings-hint settings-hint-full">Lossless gives you proper Apple Lossless. The kbps options switch the encoder to AAC inside the same .m4a wrapper, so they are lossy but iPod-friendly.</span>
                             </div>
-                            <div id="convertLosslessOnlyRow" style="display:none;margin-top:6px;">
+                            <div id="convertLosslessOnlyRow" style="display:none;margin-top:var(--space-1-5);">
                                 <label class="settings-label settings-label-wrap" style="margin:0;">
                                     <span>Convert lossless sources only</span>
                                     <div class="toggle-switch">

@@ -206,14 +206,14 @@
                     const height = Math.max(4, Math.round((d.count / maxDaily) * 80));
                     const dayLabel = d.day;
                     return `
-                        <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 0;">
+                        <div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-1); flex: 1; min-width: 0;">
                             <div style="font-size: 10px; color: var(--text-secondary);">${d.count}</div>
                             <div style="width: 100%; max-width: 24px; height: ${height}px; background: var(--accent); border-radius: 3px;"></div>
                             <div style="font-size: 9px; color: var(--text-secondary); white-space: nowrap;">${dayLabel}</div>
                         </div>
                     `;
                 }).join('')
-                : '<div style="text-align: center; color: var(--text-secondary); font-size: 13px; padding: 20px;">No downloads yet</div>';
+                : '<div style="text-align: center; color: var(--text-secondary); font-size: 13px; padding: var(--space-4-5);">No downloads yet</div>';
 
             // Source breakdown: every source with downloads to its name, in the
             // registry's order, retired ones after; colours and names are the sources' own.
@@ -226,8 +226,8 @@
 
             let html = `
                 <!-- Summary cards -->
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px;">
-                    <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Total downloads that completed successfully">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4);">
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Total downloads that completed successfully">
                         <div style="font-size: 22px; font-weight: 600;">${data.completed}</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Completed</div>
                     </div>
@@ -236,31 +236,31 @@
                         <div style="font-size: 22px; font-weight: 600; color: var(--error);">${data.failed}</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Failed <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
                     </button>` : `
-                    <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Downloads that failed. None, at the moment.">
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Downloads that failed. None, at the moment.">
                         <div style="font-size: 22px; font-weight: 600; color: var(--error);">0</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Failed</div>
                     </div>`}
-                    <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Percentage of all download attempts that completed successfully">
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Percentage of all download attempts that completed successfully">
                         <div style="font-size: 22px; font-weight: 600;">${successRate}%</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Success rate</div>
                     </div>
-                    ${data.scope === 'own' ? '' : `<div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Number of audio files in your library and total disk space used">
+                    ${data.scope === 'own' ? '' : `<div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Number of audio files in your library and total disk space used">
                         <div style="font-size: 22px; font-weight: 600;">${data.file_count == null ? (data.storage_scan_state === 'error' ? 'Unavailable' : 'Scanning…') : data.file_count}</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">${data.storage_bytes == null ? (data.storage_scan_state === 'error' ? 'Scan failed; reopen Stats to retry' : 'Reading library storage') : formatBytes(data.storage_bytes)}${data.storage_bytes != null && data.storage_scan_state === 'refreshing' ? ' (refreshing)' : data.storage_bytes != null && data.storage_scan_state === 'error' ? ' (refresh failed)' : ''}</div>
                     </div>`}
-                    <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="${searchSuccessRate}% of searches returned at least one result">
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="${searchSuccessRate}% of searches returned at least one result">
                         <div style="font-size: 22px; font-weight: 600;">${data.total_searches || 0}</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Searches</div>
                     </div>
-                    <div style="padding: 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Percentage of searches that ended with you actually downloading something">
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Percentage of searches that ended with you actually downloading something">
                         <div style="font-size: 22px; font-weight: 600;">${searchToDownloadRate}%</div>
                         <div style="font-size: 11px; color: var(--text-secondary);">Search → Download</div>
                     </div>
                 </div>
 
                 <!-- Search quality -->
-                <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;">
-                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px;">Search Performance</div>
+                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
+                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-2);">Search Performance</div>
                     <div style="font-size: 13px; color: var(--text-secondary);">
                         Successful searches: <strong style="color: var(--text-primary);">${data.successful_searches || 0}</strong> /
                         ${data.total_searches || 0}
@@ -269,16 +269,16 @@
                 </div>
 
                 <!-- Daily downloads chart -->
-                <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;">
-                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px;">Downloads (last 14 days)</div>
-                    <div style="display: flex; align-items: flex-end; gap: 4px; min-height: 100px;">
+                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
+                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Downloads (last 14 days)</div>
+                    <div style="display: flex; align-items: flex-end; gap: var(--space-1); min-height: 100px;">
                         ${dailyBars}
                     </div>
                 </div>
 
                 <!-- Source breakdown -->
-                <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;">
-                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px;">Sources</div>
+                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
+                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Sources</div>
                     <div style="display: flex; gap: var(--space-2); height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: var(--space-2);">
                         ${sourceCounts.map(([id, count]) => `<div style="flex: ${count}; background: ${swatch(id)}; border-radius: 4px;"></div>`).join('')}
                     </div>
@@ -292,17 +292,17 @@
             if (data.top_artists.length > 0) {
                 const maxArtistCount = data.top_artists[0].count;
                 html += `
-                    <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;">
-                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px;">Top Artists</div>
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
+                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Top Artists</div>
                         ${data.top_artists.map((a, i) => `
-                            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+                            <div style="display: flex; align-items: center; gap: var(--space-2-5); margin-bottom: var(--space-2);">
                                 <span style="font-size: 11px; color: var(--text-secondary); width: 16px; text-align: right;">${i + 1}</span>
                                 <div style="flex: 1; min-width: 0;">
-                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                    <div style="display: flex; align-items: center; gap: var(--space-2);">
                                         <span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(a.artist)}</span>
                                         <span style="font-size: 11px; color: var(--text-secondary); flex-shrink: 0;">${a.count}</span>
                                     </div>
-                                    <div style="height: 4px; background: var(--bg-tertiary); border-radius: 2px; margin-top: 4px;">
+                                    <div style="height: 4px; background: var(--bg-tertiary); border-radius: 2px; margin-top: var(--space-1);">
                                         <div style="height: 100%; width: ${Math.round((a.count / maxArtistCount) * 100)}%; background: var(--accent); border-radius: 2px;"></div>
                                     </div>
                                 </div>
@@ -316,17 +316,17 @@
             if (data.top_searched_artists && data.top_searched_artists.length > 0) {
                 const maxSearchCount = data.top_searched_artists[0].count;
                 html += `
-                    <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;">
-                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px;">Most Searched Artists</div>
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
+                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Most Searched Artists</div>
                         ${data.top_searched_artists.map((a, i) => `
-                            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+                            <div style="display: flex; align-items: center; gap: var(--space-2-5); margin-bottom: var(--space-2);">
                                 <span style="font-size: 11px; color: var(--text-secondary); width: 16px; text-align: right;">${i + 1}</span>
                                 <div style="flex: 1; min-width: 0;">
-                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                    <div style="display: flex; align-items: center; gap: var(--space-2);">
                                         <span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(a.artist)}</span>
                                         <span style="font-size: 11px; color: var(--text-secondary); flex-shrink: 0;">${a.count}</span>
                                     </div>
-                                    <div style="height: 4px; background: var(--bg-tertiary); border-radius: 2px; margin-top: 4px;">
+                                    <div style="height: 4px; background: var(--bg-tertiary); border-radius: 2px; margin-top: var(--space-1);">
                                         <div style="height: 100%; width: ${Math.round((a.count / maxSearchCount) * 100)}%; background: #f59e0b; border-radius: 2px;"></div>
                                     </div>
                                 </div>
@@ -339,10 +339,10 @@
             // Recent downloads
             if (data.recent.length > 0) {
                 html += `
-                    <div style="padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px;">
-                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px;">Recent Downloads</div>
+                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px;">
+                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Recent Downloads</div>
                         ${data.recent.map(r => `
-                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px;">
+                            <div style="display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1-5); font-size: 12px;">
                                 <span class="source-badge ${escapeHtml(r.source || 'youtube')}" style="flex-shrink: 0;">${getSourceBadge(r.source || 'youtube')}</span>
                                 <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(r.artist ? `${r.artist} - ${r.title}` : r.title)}</span>
                                 <span style="margin-left: auto; color: var(--text-secondary); white-space: nowrap; flex-shrink: 0;">${r.completed_at ? formatDateYmd(r.completed_at) : ''}</span>

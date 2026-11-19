@@ -675,10 +675,10 @@
                     ? exactMatches
                     : data.artists.slice(0, 5);
                 resultsEl.innerHTML = candidates.map(a => `
-                    <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-bottom:4px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:8px;">
+                    <div style="display:flex;align-items:center;gap:var(--space-2-5);padding:var(--space-1-5) var(--space-2-5);margin-bottom:var(--space-1);background:var(--bg-tertiary);border:1px solid var(--border);border-radius:8px;">
                         <div style="flex:1;">
                             <span style="font-size:13px;font-weight:600;color:var(--text-primary);">${escapeHtml(a.name)}</span>
-                            ${a.disambiguation ? `<span style="font-size:11px;color:var(--text-secondary);margin-left:6px;">${escapeHtml(a.disambiguation)}</span>` : ''}
+                            ${a.disambiguation ? `<span style="font-size:11px;color:var(--text-secondary);margin-left:var(--space-1-5);">${escapeHtml(a.disambiguation)}</span>` : ''}
                         </div>
                         <button type="button" class="btn btn-sm" ${uiAction('selectArtist', [a.mbid, a.name])}>Select</button>
                     </div>
@@ -1026,7 +1026,7 @@
             const listEl = document.getElementById('watchedArtistList');
             if (!artists || artists.length === 0) {
                 stopArtistRefreshPolling();
-                listEl.innerHTML = '<div class="empty-state" style="padding: 1.5rem 0;"><div class="empty-state-icon"><i class="fa-solid fa-heart-circle-plus"></i></div><p>No artists followed yet</p></div>';
+                listEl.innerHTML = '<div class="empty-state" style="padding: var(--space-5) 0;"><div class="empty-state-icon"><i class="fa-solid fa-heart-circle-plus"></i></div><p>No artists followed yet</p></div>';
                 const albumPanel = document.getElementById('artistAlbumPanel');
                 if (albumPanel) albumPanel.style.display = 'none';
                 return;
@@ -1329,25 +1329,25 @@
                 const res = await apiFetch(`/api/watched-artists/${artistId}/missing`);
                 const data = await res.json();
                 if (!data.tracks || data.tracks.length === 0) {
-                    panel.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:8px 0;">No missing singles.</p>';
+                    panel.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:var(--space-2) 0;">No missing singles.</p>';
                     return;
                 }
                 const wanted = data.tracks.filter(t => !t.ignored_at).length;
-                const smallBtn = 'padding:3px 8px;font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;white-space:nowrap;';
+                const smallBtn = 'padding:var(--space-1) var(--space-2);font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;white-space:nowrap;';
                 panel.innerHTML = `
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-2);">
                         <span style="font-size:12px;color:var(--text-secondary);">${wanted} missing single(s)${wanted < data.tracks.length ? `, ${data.tracks.length - wanted} ignored` : ''}</span>
                         <button type="button"
                             data-action="retry-all-artist-missing"
                             data-artist-id="${escapeAttr(artistId)}"
-                            style="padding:4px 12px;font-size:12px;font-family:inherit;font-weight:600;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;">
+                            style="padding:var(--space-1) var(--space-3);font-size:12px;font-family:inherit;font-weight:600;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;">
                             Queue All
                         </button>
                     </div>` +
                     data.tracks.map(t => `
-                        <div style="padding:4px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;${t.ignored_at ? 'opacity:0.6;' : ''}">
+                        <div style="padding:var(--space-1) 0;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);flex-wrap:wrap;${t.ignored_at ? 'opacity:0.6;' : ''}">
                             <span style="flex:1;min-width:0;font-size:12px;">${escapeHtml(t.artist || '')} &ndash; ${escapeHtml(t.title)}</span>
-                            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+                            <div style="display:flex;gap:var(--space-1);align-items:center;flex-shrink:0;">
                                 ${t.release_date ? `<span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">${t.release_date}</span>` : ''}
                                 ${t.ignored_at
                                     ? `<span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">ignored</span>
@@ -1398,7 +1398,7 @@
                 const data = await res.json();
                 const total = data.total || 0;
                 if (total === 0) {
-                    panel.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:8px 0;">No tracks tracked yet.</p>';
+                    panel.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:var(--space-2) 0;">No tracks tracked yet.</p>';
                     return;
                 }
                 const tracksHtml = (data.tracks || []).map(t => {
@@ -1411,9 +1411,9 @@
                         ? `<button type="button"
                             data-action="save-job-to-device"
                             data-job-id="${escapeAttr(t.job_id)}"
-                            style="padding:2px 8px;font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;white-space:nowrap;"><i class="fa-solid fa-download"></i></button>`
+                            style="padding:var(--space-0-5) var(--space-2);font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;white-space:nowrap;"><i class="fa-solid fa-download"></i></button>`
                         : '';
-                    return `<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;">
+                    return `<div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-1) 0;font-size:12px;">
                         ${statusIcon}
                         <span style="flex:1;">${escapeHtml(t.artist || '')} &ndash; ${escapeHtml(t.title)}</span>
                         ${t.release_date ? `<span style="color:var(--text-secondary);font-size:11px;">${t.release_date}</span>` : ''}
@@ -1425,16 +1425,16 @@
                 const end = Math.min(offset + ARTIST_TRACKS_PAGE_SIZE, total);
                 const hasPrev = offset > 0;
                 const hasNext = end < total;
-                const btnStyle = 'padding:3px 10px;font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;cursor:pointer;';
+                const btnStyle = 'padding:var(--space-1) var(--space-2-5);font-size:11px;font-family:inherit;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;cursor:pointer;';
                 const pager = total > ARTIST_TRACKS_PAGE_SIZE
-                    ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;">
+                    ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-top:var(--space-2);">
                             <button type="button" ${hasPrev ? '' : 'disabled'} ${uiAction('loadArtistTrackPage', [artistId, offset - ARTIST_TRACKS_PAGE_SIZE])} style="${btnStyle}${hasPrev ? '' : 'opacity:0.4;cursor:default;'}">&larr; Prev</button>
                             <span style="font-size:11px;color:var(--text-secondary);">${start}&ndash;${end} of ${total}</span>
                             <button type="button" ${hasNext ? '' : 'disabled'} ${uiAction('loadArtistTrackPage', [artistId, offset + ARTIST_TRACKS_PAGE_SIZE])} style="${btnStyle}${hasNext ? '' : 'opacity:0.4;cursor:default;'}">Next &rarr;</button>
                         </div>`
                     : '';
 
-                panel.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">${total} single(s) tracked:</div>` + tracksHtml + pager;
+                panel.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:var(--space-2);">${total} single(s) tracked:</div>` + tracksHtml + pager;
             } catch (e) {
                 panel.innerHTML = '<p style="font-size:12px;color:var(--error);">Failed to load tracks.</p>';
             }
@@ -1593,13 +1593,13 @@
                 if (!res.ok) {
                     // Not landed on this deployment yet (or a genuine error) - degrade
                     // quietly rather than spamming the console, the browser below still works.
-                    el.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:4px 0;">Album status tracking isn’t available yet.</p>';
+                    el.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:var(--space-1) 0;">Album status tracking isn’t available yet.</p>';
                     return;
                 }
                 const data = await res.json();
                 const albums = data.albums || [];
                 if (!albums.length) {
-                    el.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:4px 0;">No albums seen yet.</p>';
+                    el.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:var(--space-1) 0;">No albums seen yet.</p>';
                     return;
                 }
                 const statusLabel = {
@@ -1615,7 +1615,7 @@
                     failed: 'Failed',
                 };
                 el.innerHTML = albums.map(a => `
-                    <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;">
+                    <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-1) 0;font-size:12px;">
                         <span style="flex:1;">${escapeHtml(a.title)}${a.year ? ` <span style="color:var(--text-secondary);">(${escapeHtml(String(a.year))})</span>` : ''}</span>
                         ${a.display_status === 'complete' || a.display_status === 'on_disk'
                             ? `<i class="fa-solid fa-check" style="color:var(--success);" title="${escapeHtml(a.status_detail || 'On disk')}"></i>`
@@ -1626,7 +1626,7 @@
                     </div>
                 `).join('');
             } catch (e) {
-                el.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:4px 0;">Album status tracking isn’t available yet.</p>';
+                el.innerHTML = '<p style="font-size:12px;color:var(--text-secondary);padding:var(--space-1) 0;">Album status tracking isn’t available yet.</p>';
             }
         }
 

@@ -208,7 +208,7 @@
                     <div class="empty-state">
                         <div class="empty-state-icon"><i class="fa-solid fa-eye"></i></div>
                         <p>No watched playlists yet</p>
-                        <p style="font-size: 12px; margin-top: 8px; opacity: 0.6;">Add a Spotify or YouTube playlist above</p>
+                        <p style="font-size: 12px; margin-top: var(--space-2); opacity: 0.6;">Add a Spotify or YouTube playlist above</p>
                     </div>
                 `;
                 return;
@@ -585,11 +585,11 @@
             const panel = document.getElementById('orphansResult');
             panel.style.display = 'block';
             if (!orphans.length) {
-                panel.innerHTML = '<p class="watched-panel-text" style="margin-top:10px;">No orphans found. Every file in your playlist folders is claimed by a playlist, as it should be.</p>';
+                panel.innerHTML = '<p class="watched-panel-text" style="margin-top:var(--space-2-5);">No orphans found. Every file in your playlist folders is claimed by a playlist, as it should be.</p>';
                 return;
             }
             const rows = orphans.map(o => `
-                <div class="orphan-row" data-file="${escapeAttr(o.file)}" style="display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px solid var(--border);">
+                <div class="orphan-row" data-file="${escapeAttr(o.file)}" style="display:flex; align-items:center; gap:var(--space-2-5); padding:var(--space-1-5) 0; border-bottom:1px solid var(--border);">
                     <div style="flex:1; min-width:0;">
                         <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeAttr(o.file)}">${escapeHtml(o.name)}</div>
                         <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(o.playlist)}${o.size_mb ? ` &middot; ${o.size_mb} MB` : ''}</div>
@@ -597,7 +597,7 @@
                     <button class="btn" data-ui-click="moveOrphan">Move to Singles</button>
                 </div>`).join('');
             panel.innerHTML = `
-                <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 4px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin:var(--space-2-5) 0 var(--space-1);">
                     <strong>${orphans.length} orphaned track${orphans.length === 1 ? '' : 's'}</strong>
                     <button class="btn btn-primary" data-ui-click="moveAllOrphans">Move All to Singles</button>
                 </div>
@@ -864,9 +864,9 @@
                 const rows = data.missing.map((t, i) => {
                     const removed = t.removed_at ? ' <span style="color: var(--text-secondary); font-size: 10px;">(removed upstream)</span>' : '';
                     const trackId = `missing-track-${playlistId}-${i}`;
-                    return `<div id="${trackId}" style="padding: 4px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    return `<div id="${trackId}" style="padding: var(--space-1) 0; display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap;">
                         <span style="flex: 1; min-width: 0;">${escapeHtml(t.artist)} &ndash; ${escapeHtml(t.title)}${removed}</span>
-                        <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
+                        <div style="display: flex; gap: var(--space-1); align-items: center; flex-shrink: 0;">
                             <span style="font-size: 10px; color: var(--text-secondary); white-space: nowrap;"${t.file_missing_at ? ' title="Downloaded once, but the file can no longer be found"' : ''}>${t.file_missing_at ? 'not on disk' : (t.gave_up ? `gave up after ${t.cycle_count} tries` : (t.job_status || 'not attempted'))}</span>
                             <button type="button"
                                 data-action="retry-missing-track"
@@ -874,7 +874,7 @@
                                 data-artist="${escapeAttr(t.artist)}"
                                 data-title="${escapeAttr(t.title)}"
                                 data-row-id="${escapeAttr(trackId)}"
-                                style="padding: 3px 8px; font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
+                                style="padding: var(--space-1) var(--space-2); font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
                                 title="Auto-search and re-queue this track">Retry</button>
                             <button type="button"
                                 data-action="search-missing-track"
@@ -882,7 +882,7 @@
                                 data-playlist-name="${escapeAttr(data.playlist_name)}"
                                 data-artist="${escapeAttr(t.artist)}"
                                 data-title="${escapeAttr(t.title)}"
-                                style="padding: 3px 8px; font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
+                                style="padding: var(--space-1) var(--space-2); font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
                                 title="Search manually and pick a result">Search</button>
                             <button type="button"
                                 data-action="match-missing-track-library"
@@ -891,19 +891,19 @@
                                 data-artist="${escapeAttr(t.artist)}"
                                 data-title="${escapeAttr(t.title)}"
                                 data-row-id="${escapeAttr(trackId)}"
-                                style="padding: 3px 8px; font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
+                                style="padding: var(--space-1) var(--space-2); font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
                                 title="Already own it? Pick the file from your library">From Library</button>
                             ${t.file_missing_at ? '' : `<button type="button"
                                 data-action="ignore-watched-track"
                                 data-playlist-id="${escapeAttr(playlistId)}"
                                 data-track-hash="${escapeAttr(t.track_hash)}"
-                                style="padding: 3px 8px; font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
+                                style="padding: var(--space-1) var(--space-2); font-size: 11px; font-family: inherit; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap;"
                                 title="Stop trying: refreshes skip this track until you unignore it">Ignore</button>`}
                         </div>
                     </div>`;
                 }).join('');
 
-                panel.innerHTML = `<div style="font-weight: 600; margin-bottom: 6px;">${data.count} missing track${data.count !== 1 ? 's' : ''}:</div>${rows}`;
+                panel.innerHTML = `<div style="font-weight: 600; margin-bottom: var(--space-1-5);">${data.count} missing track${data.count !== 1 ? 's' : ''}:</div>${rows}`;
             } catch (e) {
                 panel.textContent = 'Could not load missing tracks.';
             }
