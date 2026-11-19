@@ -28,8 +28,8 @@ const RELEASE_NOTES = {
             heading: "Zarz search is back",
             items: ["Zarz searches Tidal directly first. If direct search is unavailable, it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
         }, {
-            heading: "Winamp on iPhone",
-            items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen."]
+            heading: "Winamp and Native on iPhone",
+            items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen.", "The native player keeps playing behind a locked iPhone too."]
         }]
     },
     "4.6.1": {

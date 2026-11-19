@@ -17,6 +17,7 @@ Freshly unwrapped. Mind the polystyrene.
 
 ### Verified
 - **Winamp on iPhone Safari.** On a real iPhone, the scaled playlist window followed a finger drag, music kept playing while switching apps and with the screen locked, and the lock-screen controls paused and resumed playback.
+- **Native on iPhone Safari.** On a real iPhone, the native player kept playing when the screen locked. Both players can now claim to have survived lights out.
 
 ## v4.6.1 (2026-11-18)
 

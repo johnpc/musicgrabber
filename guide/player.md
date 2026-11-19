@@ -244,9 +244,9 @@ lasts until the page reloads, which puts the MusicGrabber skin back.
   which is what phones allow to keep playing behind a lock screen, and if the
   system stops it anyway the track waits where it was and carries on when you
   return, instead of starting again. Lock-screen playback has been confirmed
-  for Native in Android Chrome and for Winamp in iPhone Safari. In the iPhone
-  test, Winamp also kept playing while switching apps, and lock-screen pause
-  and resume worked.
+  for Native in Android Chrome, and for both Native and Winamp in iPhone
+  Safari. In the iPhone test, Winamp also kept playing while switching apps,
+  and lock-screen pause and resume worked.
 
 ## For the curious
 
