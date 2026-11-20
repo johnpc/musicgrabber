@@ -246,6 +246,109 @@ process.exit(0);
 """)
 
 
+def test_the_artists_filter_needs_every_word_and_can_hide_one_track_artists():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.location = { href: 'http://box/player2', search: '', pathname: '/player2' };
+globalThis.document = {
+    querySelector: () => null, getElementById: () => null, addEventListener() {},
+    createElement: () => ({ canPlayType: () => 'probably' }),
+};
+globalThis.window = globalThis;
+const { filterArtists } = await import('./static/js/player-library.js');
+const artists = [
+    { key: 'blur', name: 'Blur', tracks: 1 },
+    { key: 'fatboy slim', name: 'Fatboy Slim', tracks: 2 },
+    { key: 'slim smith', name: 'Slim Smith', tracks: 1 },
+    { key: 'the smiths', name: 'The Smiths', tracks: 30 },
+];
+const names = list => list.map(artist => artist.name);
+assert.deepEqual(names(filterArtists(artists)), names(artists), 'no filter, everyone stays');
+assert.deepEqual(names(filterArtists(artists, '  ', false)), names(artists), 'blank text is no filter');
+assert.deepEqual(names(filterArtists(artists, 'SLIM')), ['Fatboy Slim', 'Slim Smith'], 'case does not matter');
+assert.deepEqual(names(filterArtists(artists, 'smith slim')), ['Slim Smith'], 'every word, in any order');
+assert.deepEqual(names(filterArtists(artists, '', true)), ['Fatboy Slim', 'The Smiths'], 'one-track artists go');
+assert.deepEqual(names(filterArtists(artists, 'smith', true)), ['The Smiths'], 'the two combine');
+assert.deepEqual(filterArtists(artists, 'oasis'), []);
+process.exit(0); // the module's own timers would otherwise keep Node waiting
+""")
+
+
+def test_artist_controls_preserve_the_active_browse_view_and_sign_in_prompt():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+
+class Element extends EventTarget {
+    classList = { toggle() {} };
+    children = [];
+    value = '';
+    append(child) { this.children.push(child); }
+    replaceChildren(...children) { this.children = children; }
+    cloneNode() { return Object.assign(new Element(), this); }
+    setAttribute() {}
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+}
+
+const elements = new Map();
+globalThis.document = {
+    querySelector: () => null,
+    createElement: () => new Element(),
+    addEventListener() {},
+    getElementById(id) {
+        if (id === 'playerHistoryList') return null;
+        if (!elements.has(id)) elements.set(id, new Element());
+        return elements.get(id);
+    },
+};
+globalThis.window = new EventTarget();
+const store = new Map();
+globalThis.localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+globalThis.location = { pathname: '/player2' };
+let resolveFolder;
+const folderResponse = new Promise(resolve => { resolveFolder = resolve; });
+const artists = [{ key: 'blur', name: 'Blur', tracks: 1, albums: 1 }];
+globalThis.fetch = async path => {
+    if (path === '/api/player/artists') return { ok: true, json: async () => ({ index_ready: true, artists }) };
+    if (path === '/api/auth/stream-token') return { status: 401 };
+    return folderResponse;
+};
+
+const { $, ensurePlaybackCookie, initLibrary } = await import('./static/js/player-library.js');
+const library = initLibrary({ playTracks() {}, addTracks() {} });
+const folderLoad = library.loadFolder('Albums');
+$('playerBrowseArtists').dispatchEvent(new Event('click'));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal($('playerArtistFilter').hidden, false);
+const artistRow = $('playerBrowseList').children[0];
+assert.equal(artistRow.className, 'player-row is-folder');
+
+resolveFolder({ ok: true, json: async () => ({ index_ready: true, folders: [], tracks: [] }) });
+await folderLoad;
+assert.equal($('playerBrowseList').children[0], artistRow);
+assert.equal($('playerFolderActions').hidden, true);
+
+$('playerArtistSearch').value = 'Blur';
+$('playerArtistSearch').dispatchEvent(new Event('input'));
+$('playerHideSingles').dispatchEvent(new Event('click'));
+assert.equal(store.get('mg_player_hide_single_artists'), '1');
+const emptyRow = $('playerBrowseList').children[0];
+assert.equal(emptyRow.textContent, 'No artists match that.');
+await new Promise(resolve => setTimeout(resolve, 250));
+assert.equal($('playerBrowseList').children[0], emptyRow, 'the toggle already applied the text filter');
+
+$('playerArtistSearch').dispatchEvent(new Event('input'));
+await assert.rejects(ensurePlaybackCookie(), /Sign in to MusicGrabber first/);
+const signInRow = $('playerBrowseList').children[0];
+assert.equal(signInRow.children[0].textContent, 'Sign in to MusicGrabber');
+await new Promise(resolve => setTimeout(resolve, 250));
+assert.equal($('playerArtistFilter').hidden, true);
+assert.equal($('playerBrowseList').children[0], signInRow);
+process.exit(0);
+""")
+
+
 def test_every_player_module_import_is_versioned_by_the_import_map():
     # Without a map entry, a module imported by another keeps last release's
     # copy in the browser cache, and a page importing a new export dies on load.

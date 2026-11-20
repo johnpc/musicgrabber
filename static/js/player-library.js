@@ -142,6 +142,17 @@ function el(tag, props = {}, ...children) {
 const icon = (name) => el('i', { class: `fa-solid ${name}`, 'aria-hidden': 'true' });
 const empty = (text) => el('li', { class: 'player-empty', text });
 
+// The Artists list, narrowed: every typed word must appear in the name (as
+// Search does), and one-hit wonders can be shown the door on request.
+function filterArtists(artists, text = '', hideSingles = false) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    return artists.filter((artist) => {
+        if (hideSingles && artist.tracks <= 1) return false;
+        const name = String(artist.name || '').toLowerCase();
+        return words.every((word) => name.includes(word));
+    });
+}
+
 function formatTime(seconds) {
     const total = Math.round(seconds || 0);
     if (!total) return '';
@@ -176,6 +187,7 @@ function toast(message) {
 function showSignedOut() {
     if (signedOut) return;
     signedOut = true;
+    $('playerArtistFilter').hidden = true;
     const link = el('a', { href: withRoot('/'), text: 'Sign in to MusicGrabber' });
     for (const id of ['playerBrowseList', 'playerSearchList', 'playerPlaylistList']) {
         $(id).replaceChildren(el('li', { class: 'player-empty' }, link.cloneNode(true), ' first, then come back here.'));
@@ -213,6 +225,8 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     // =============================================================================
 
     let currentFolder = '';
+    // All Browse views write to the same list.
+    let browseSerial = 0;
 
     function renderCrumbs(folder) {
         const crumbs = [el('button', { type: 'button', text: 'Library', onclick: () => loadFolder('') })];
@@ -246,6 +260,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     async function loadFolder(folder) {
         showBrowseView('folders');
+        const serial = ++browseSerial;
         currentFolder = folder;
         actionTracks = () => folderTracks(folder);
         renderCrumbs(folder);
@@ -256,10 +271,10 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         try {
             data = await api(`/api/player/browse?folder=${encodeURIComponent(folder)}`);
         } catch (error) {
-            if (!signedOut) list.replaceChildren(empty(error.message));
+            if (!signedOut && serial === browseSerial) list.replaceChildren(empty(error.message));
             return;
         }
-        if (folder !== currentFolder) return;
+        if (serial !== browseSerial) return;
         if (!data.index_ready) {
             list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
             return;
@@ -283,11 +298,21 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     // Artists: the same library, by what the tags say rather than where it is filed
     // =============================================================================
 
-    let browseView = 'folders';
-    let artistSerial = 0;
+    let allArtists = [];
+    let artistFilterTimer = 0;
+    const HIDE_SINGLES_KEY = 'mg_player_hide_single_artists';
+    let hideSingles = storageGet(HIDE_SINGLES_KEY) === '1';
+
+    function updateHideSinglesButton() {
+        $('playerHideSingles').classList.toggle('btn-primary', hideSingles);
+        $('playerHideSingles').setAttribute('aria-pressed', String(hideSingles));
+    }
+    updateHideSinglesButton();
 
     function showBrowseView(view) {
-        browseView = view;
+        // Only the top-level Artists list wears the filter; loadArtists puts it back.
+        clearTimeout(artistFilterTimer);
+        $('playerArtistFilter').hidden = true;
         $('playerBrowseFolders').classList.toggle('btn-primary', view === 'folders');
         $('playerBrowseArtists').classList.toggle('btn-primary', view === 'artists');
         $('playerBrowseFolders').setAttribute('aria-pressed', String(view === 'folders'));
@@ -309,7 +334,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     async function loadArtists() {
         showBrowseView('artists');
-        const serial = ++artistSerial;
+        const serial = ++browseSerial;
         artistCrumbs();
         const list = $('playerBrowseList');
         $('playerFolderActions').hidden = true;
@@ -318,15 +343,23 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         try {
             data = await api('/api/player/artists');
         } catch (error) {
-            if (!signedOut && serial === artistSerial) list.replaceChildren(empty(error.message));
+            if (!signedOut && serial === browseSerial) list.replaceChildren(empty(error.message));
             return;
         }
-        if (serial !== artistSerial || browseView !== 'artists') return;
+        if (serial !== browseSerial) return;
         if (!data.index_ready) {
             list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
             return;
         }
-        const rows = data.artists.map((artist) => {
+        allArtists = data.artists;
+        $('playerArtistFilter').hidden = false;
+        renderArtists();
+    }
+
+    function renderArtists() {
+        const list = $('playerBrowseList');
+        const shown = filterArtists(allArtists, $('playerArtistSearch').value, hideSingles);
+        const rows = shown.map((artist) => {
             const tracks = async () => (await api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`)).tracks;
             const counts = [artist.albums ? `${artist.albums} ${artist.albums === 1 ? 'album' : 'albums'}` : '', `${artist.tracks} ${artist.tracks === 1 ? 'track' : 'tracks'}`].filter(Boolean).join(' · ');
             return el('li', { class: 'player-row is-folder' },
@@ -340,14 +373,15 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                 el('button', { type: 'button', class: 'player-row-btn', title: 'Add this artist to the playlist', 'aria-label': `Add ${artist.name} to the playlist`,
                     onclick: () => guarded(async () => addTracks(await tracks())) }, icon('fa-plus')));
         });
-        list.replaceChildren(...(rows.length ? rows : [empty('No artist tags in the library yet.')]));
+        const none = allArtists.length ? 'No artists match that.' : 'No artist tags in the library yet.';
+        list.replaceChildren(...(rows.length ? rows : [empty(none)]));
         list.scrollTop = 0;
     }
 
     // An artist opens as albums, with loose tracks (no album tag) listed after them.
     async function loadArtist(artist) {
         showBrowseView('artists');
-        const serial = ++artistSerial;
+        const serial = ++browseSerial;
         artistCrumbs(artist);
         const list = $('playerBrowseList');
         $('playerFolderActions').hidden = true;
@@ -356,10 +390,10 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         try {
             data = await api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`);
         } catch (error) {
-            if (!signedOut && serial === artistSerial) list.replaceChildren(empty(error.message));
+            if (!signedOut && serial === browseSerial) list.replaceChildren(empty(error.message));
             return;
         }
-        if (serial !== artistSerial || browseView !== 'artists') return;
+        if (serial !== browseSerial) return;
         if (data.truncated) toast(`A big one: the first ${data.tracks.length} tracks will have to do`);
         const albums = new Map();
         const loose = [];
@@ -386,7 +420,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     function showAlbum(artist, album) {
-        ++artistSerial;
+        ++browseSerial;
         artistCrumbs(artist, album);
         actionTracks = async () => album.tracks;
         $('playerFolderActions').hidden = false;
@@ -397,6 +431,19 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     $('playerBrowseFolders').addEventListener('click', () => loadFolder(currentFolder));
     $('playerBrowseArtists').addEventListener('click', () => loadArtists());
+    $('playerArtistSearch').addEventListener('input', () => {
+        clearTimeout(artistFilterTimer);
+        artistFilterTimer = setTimeout(() => {
+            if (!$('playerArtistFilter').hidden) renderArtists();
+        }, 250);
+    });
+    $('playerHideSingles').addEventListener('click', () => {
+        clearTimeout(artistFilterTimer);
+        hideSingles = !hideSingles;
+        storageSet(HIDE_SINGLES_KEY, hideSingles ? '1' : '0');
+        updateHideSinglesButton();
+        if (!$('playerArtistFilter').hidden) renderArtists();
+    });
 
 
     // =============================================================================
@@ -682,4 +729,4 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     };
 }
 
-export { $, withRoot, storageGet, storageSet, currentUser, api, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, formatTime, toast, getStreamQuality, setStreamQuality, streamedFormatOf };
+export { $, withRoot, storageGet, storageSet, currentUser, api, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, formatTime, toast, getStreamQuality, setStreamQuality, streamedFormatOf, filterArtists };
