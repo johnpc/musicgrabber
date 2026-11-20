@@ -104,9 +104,11 @@ def _find_track(release: dict, recording_mbid: str | None, track_title: str | No
 
 def release_tags(release: dict, *, recording_mbid: str | None = None, isrc: str | None = None,
                  track_title: str | None = None, track_number: int | None = None,
-                 disc_number: int | None = None, full: bool = False) -> dict:
+                 disc_number: int | None = None, full: bool = False,
+                 found: tuple[dict, dict] | None = None) -> dict:
     """The tags this release gives a track: its album IDs always, and the track's
-    own IDs when the track can be found on it."""
+    own IDs when the track can be found on it. *found* is (track, medium) when
+    the caller already knows which, such as a recording the release carries twice."""
     group = release.get("release-group") or {}
     tags = {
         "musicbrainz_albumid": release.get("id"),
@@ -115,7 +117,7 @@ def release_tags(release: dict, *, recording_mbid: str | None = None, isrc: str 
         "musicbrainz_trackid": recording_mbid,
         "isrc": isrc,
     }
-    track, medium = _find_track(release, recording_mbid, track_title, track_number, disc_number)
+    track, medium = found or _find_track(release, recording_mbid, track_title, track_number, disc_number)
     if track:
         recording = track.get("recording") or {}
         credits = track.get("artist-credit") or recording.get("artist-credit") or release.get("artist-credit")

@@ -2,9 +2,10 @@
 MusicGrabber - Retag routes
 
 Applying a MusicBrainz release to an album folder already in the library
-(GitLab #114 part 3): what the folder says about itself, the pressings of a
-release group to choose from, the old-against-new preview, and the apply.
-The work itself is metadata.retag; this is who may ask, and about which folder.
+(GitLab #114 part 3), or to one file of it: what the folder or file says about
+itself, the albums a recording is on, the pressings of a release group to
+choose from, the old-against-new preview, and the apply. The work itself is
+metadata.retag; this is who may ask, and about which folder or file.
 """
 
 import threading
@@ -21,7 +22,7 @@ from downloads.media_servers import trigger_jellyfin_scan, trigger_navidrome_sca
 from library import library_index
 from metadata import retag
 from metadata.mbtags import fetch_release_for_tags
-from metadata.musicbrainz import MusicBrainzUnavailable
+from metadata.musicbrainz import MusicBrainzUnavailable, recording_with_releases
 from metadata.releases import browse_release_pressings, parse_musicbrainz_release_url
 from routes.common import _forbid_peons
 from routes.player import _clean_rel
@@ -35,6 +36,12 @@ _APPLY_LOCK = threading.Lock()
 _NOT_FOR_PEONS = "Retagging the library is not available to this account"
 
 
+def _library_path(user_id: str | None, rel: str) -> tuple[Path, Path]:
+    """(music root, the vetted relative path beneath it). A 400 for one that tries anything."""
+    root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+    return root, root / _clean_rel(rel)
+
+
 def _album_folder(user_id: str | None, folder: str) -> tuple[Path, list[Path]]:
     """The folder a request names and the audio files directly in it, each vetted.
 
@@ -42,9 +49,7 @@ def _album_folder(user_id: str | None, folder: str) -> tuple[Path, list[Path]]:
     this user's library. Files that fail authoritative_audio_file (symlinks,
     anything resolving outside the library) are simply not part of the album.
     """
-    rel = _clean_rel(folder)
-    root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
-    path = root / rel
+    root, path = _library_path(user_id, folder)
     try:
         if path.is_symlink() or not path.is_dir() or root.resolve() not in path.resolve(strict=True).parents:
             raise HTTPException(status_code=404, detail="That folder is not in your library")
@@ -60,10 +65,49 @@ def _album_folder(user_id: str | None, folder: str) -> tuple[Path, list[Path]]:
     return path, files
 
 
-def _download_in_progress(folder: Path) -> bool:
+def _single_file(user_id: str | None, file: str) -> Path:
+    """The one audio file a request names, vetted as hard as the folder's files.
+
+    A 404 for anything that is not a real audio file in this user's library: a
+    symlink, a file in a symlinked folder, one resolving outside, or one with an
+    extension we do not deal in.
+    """
+    root, path = _library_path(user_id, file)
+    missing = HTTPException(status_code=404, detail="That file is not in your library")
+    try:
+        if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
+                or root.resolve() not in path.resolve(strict=True).parents):
+            raise missing
+    except OSError:
+        raise missing
+    if path.suffix.lower() not in AUDIO_EXTENSIONS or not authoritative_audio_file(str(path), user_id=user_id):
+        raise missing
+    return path
+
+
+def _resolve_target(user_id: str | None, folder: str | None, file: str | None) -> tuple[Path, list[Path], bool]:
+    """(the folder, the files to plan for, whether it is one file on its own)."""
+    if file:
+        path = _single_file(user_id, file)
+        return path.parent, [path], True
+    path, files = _album_folder(user_id, folder or "")
+    return path, files, False
+
+
+def _download_in_progress(folder: Path, file: Path | None = None) -> bool:
     """An album download still filling this folder would tag its newcomers from
-    the old neighbours, half way through us changing them."""
+    the old neighbours, half way through us changing them.
+
+    For one file, only a job writing that very file counts: a queued single has
+    no destination yet, so it cannot be this one, and another song by the same
+    artist downloading into Singles is no reason to wait.
+    """
     with db_conn() as conn:
+        if file is not None:
+            return conn.execute(
+                "SELECT 1 FROM jobs WHERE final_path = ? AND status IN ('queued', 'downloading') LIMIT 1",
+                (str(file),),
+            ).fetchone() is not None
         return conn.execute(
             """SELECT 1 FROM jobs WHERE override_dir = ? AND status IN ('queued', 'downloading')
                UNION ALL
@@ -82,14 +126,19 @@ def _release(release_mbid: str) -> dict:
     return release
 
 
-def _plan(body: RetagRequest, request: Request) -> tuple[Path, dict, dict]:
-    folder, files = _album_folder(request.state.user_id, body.folder)
+def _plan(body: RetagRequest, request: Request) -> tuple[Path, list[Path], dict, dict]:
+    folder, files, single = _resolve_target(request.state.user_id, body.folder, body.file)
     release = _release(body.release_mbid)
     try:
-        plan = retag.build_plan(files, release, body.policy)
+        plan = retag.build_plan(files, release, body.policy, single=single,
+                                track_mbid=body.track_mbid, disc=body.disc, position=body.position)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return folder, release, plan
+    return folder, files, release, plan
+
+
+def _target(body: RetagRequest) -> dict:
+    return {"file": _clean_rel(body.file)} if body.file else {"folder": _clean_rel(body.folder)}
 
 
 @router.get("/api/retag/folder")
@@ -106,6 +155,46 @@ def retag_folder(folder: str, request: Request):
         if release:
             summary["suggested_release"] = retag.release_summary(release)
     return summary
+
+
+@router.get("/api/retag/file")
+def retag_file(file: str, request: Request):
+    """What one file says about itself: title, artist, album, and the IDs it
+    carries, with the release its album ID names, if any."""
+    _forbid_peons(request, _NOT_FOR_PEONS)
+    path = _single_file(request.state.user_id, file)
+    summary = retag.file_summary(path)
+    summary["file"] = _clean_rel(file)
+    summary["suggested_release"] = None
+    if summary["suggested_release_mbid"]:
+        release = fetch_release_for_tags(summary["suggested_release_mbid"])
+        if release:
+            summary["suggested_release"] = retag.release_summary(release)
+    return summary
+
+
+@router.get("/api/retag/recordings")
+def retag_recordings(request: Request, file: str = "", artist: str = "", title: str = ""):
+    """The albums a recording is on, grouped by release group, studio albums first.
+
+    Takes a file, whose recording ID, ISRC, or artist and title find the
+    recording, or an artist and title. Picking a group then lists its pressings.
+    """
+    _forbid_peons(request, _NOT_FOR_PEONS)
+    recording_mbid = isrc = ""
+    if file:
+        info = retag.file_summary(_single_file(request.state.user_id, file))
+        recording_mbid, isrc = info["recording_mbid"], info["isrc"]
+        artist, title = artist or info["artist"], title or info["title"]
+    artist, title = artist.strip()[:256], title.strip()[:256]
+    if not (recording_mbid or isrc or (artist and title)):
+        raise HTTPException(status_code=400, detail="Give a file, or an artist and a title")
+    recording = recording_with_releases(recording_mbid, isrc, artist, title)
+    if not recording:
+        raise HTTPException(status_code=503, detail="MusicBrainz could not describe that recording just now. "
+                                                    "Try again in a moment, or search for the album by name.")
+    return {"recording_mbid": recording.get("id") or "", "title": recording.get("title") or "",
+            "groups": retag.group_recording_releases(recording)}
 
 
 @router.get("/api/retag/pressings")
@@ -147,8 +236,8 @@ def retag_preview(body: RetagRequest, request: Request):
     """What applying the release would do to every track, field by field.
     Writes nothing."""
     _forbid_peons(request, _NOT_FOR_PEONS)
-    _folder, _release_data, plan = _plan(body, request)
-    return {"folder": _clean_rel(body.folder), **retag.public_plan(plan)}
+    _folder, _files, _release_data, plan = _plan(body, request)
+    return {**_target(body), **retag.public_plan(plan)}
 
 
 @router.post("/api/retag/apply")
@@ -160,9 +249,11 @@ def retag_apply(body: RetagRequest, request: Request):
     if not _APPLY_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Another retag is still being written; try again when it finishes")
     try:
-        folder, release, plan = _plan(body, request)
-        if _download_in_progress(folder):
-            raise HTTPException(status_code=409, detail="This album has a download in progress; "
+        folder, files, release, plan = _plan(body, request)
+        single = plan["single"]
+        if _download_in_progress(folder, files[0] if single else None):
+            what = "file" if single else "album"
+            raise HTTPException(status_code=409, detail=f"This {what} has a download in progress; "
                                                         "wait for it to finish before retagging it")
         if plan["replaces_ids"] and not body.confirm_replace_ids:
             raise HTTPException(status_code=409, detail=f"{plan['replaces_ids']} file(s) already carry MusicBrainz IDs "
@@ -175,12 +266,14 @@ def retag_apply(body: RetagRequest, request: Request):
     for path in result["written"]:
         library_index.remove_file(path)
         library_index.index_file(path)
-    albuminfo = retag.update_albuminfo(folder, release) if result["written"] else False
+    # A single's folder is shared with songs from other albums, so its sidecar is none of our business.
+    albuminfo = retag.update_albuminfo(folder, release) if result["written"] and not single else False
     if result["written"]:
         spawn_daemon_thread(trigger_navidrome_scan, user_id=user_id)
         spawn_daemon_thread(trigger_jellyfin_scan, user_id=user_id)
         spawn_daemon_thread(trigger_plex_scan, user_id=user_id)
     return {
+        **_target(body),
         "success": not result["failed"],
         "written": len(result["written"]),
         "unchanged": result["unchanged"],

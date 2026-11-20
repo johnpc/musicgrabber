@@ -2928,14 +2928,20 @@
         }
 
         // -----------------------------------------------------------------------
-        // Retag pill: apply a MusicBrainz release to an album folder (GitLab #114)
+        // Retag pill: apply a MusicBrainz release to an album folder, or to one
+        // file of it (GitLab #114)
         //
-        // All that lives here is what was chosen: the folder, the release, and the
-        // per-field policy. The server works the plan out again on Apply rather
-        // than trusting this page's copy, which may be a coffee break out of date.
+        // All that lives here is what was chosen: the folder or the file, the
+        // release, and the per-field policy. The server works the plan out again
+        // on Apply rather than trusting this page's copy, which may be a coffee
+        // break out of date. A folder holding more than one album (Singles/Artist)
+        // is only ever offered one file at a time.
         // -----------------------------------------------------------------------
 
-        const retagState = { folder: '', releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0 };
+        const retagState = {
+            folder: '', file: '', mixed: false, files: [], folderQuery: '', folderRelease: '',
+            releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0,
+        };
         const RETAG_GROUP_NAMES = { album: 'Album', ids: 'MusicBrainz IDs', release: 'Release details' };
 
         function loadRetagMode() {
@@ -2945,12 +2951,14 @@
         function pickRetagFolder() {
             openLibraryPicker({
                 title: 'Pick any track from the album',
-                meta: 'The folder it lives in is the one that gets retagged.',
+                meta: 'The folder it lives in is the one that gets retagged, or just this track if that folder is a pile of singles.',
                 onPick: async (result) => {
                     const parts = (result.relative_path || '').split('/');
-                    parts.pop();
+                    const name = parts.pop();
                     document.getElementById('retagFolderInput').value = parts.join('/');
                     await loadRetagFolder();
+                    // A folder of singles has no album to retag; the track picked is the point.
+                    if (retagState.mixed && retagState.files.some(f => f.name === name)) await selectRetagFile(name);
                 },
             });
         }
@@ -2972,14 +2980,24 @@
                 return;
             }
             _resetRetagRelease();
-            Object.assign(retagState, { folder: '', policy: {} });
+            Object.assign(retagState, { folder: '', file: '', mixed: false, files: [], policy: {} });
             releaseStep.hidden = true;
+            document.getElementById('retagFilesBox').hidden = true;
             info.textContent = 'Reading the folder…';
             try {
                 const resp = await apiFetch(`/api/retag/folder?folder=${encodeURIComponent(folder)}`);
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const data = await resp.json();
-                retagState.folder = data.folder;
+                Object.assign(retagState, {
+                    folder: data.folder, mixed: Boolean(data.mixed), files: data.files || [],
+                    folderQuery: [data.artist, data.album].filter(Boolean).join(' '),
+                    folderRelease: data.mixed ? '' : (data.suggested_release_mbid || ''),
+                });
+                _renderRetagFiles();
+                if (data.mixed) {
+                    info.textContent = `${data.track_count} track(s) by ${data.artist}, from more than one album, so they are retagged one file at a time.`;
+                    return;
+                }
                 const ids = Object.keys(data.album_ids || {});
                 const idText = ids.length === 0 ? 'no MusicBrainz album ID yet'
                     : ids.length === 1 ? 'one MusicBrainz album ID' : `${ids.length} different MusicBrainz album IDs`;
@@ -2987,14 +3005,99 @@
                     ? ` Currently points at ${data.suggested_release.title}${data.suggested_release.date ? ` (${data.suggested_release.date})` : ''}.`
                     : '';
                 info.textContent = `${data.track_count} track(s), ${data.artist} – ${data.album}, ${idText}.${current}`;
-                document.getElementById('retagReleaseInput').value = [data.artist, data.album].filter(Boolean).join(' ');
-                releaseStep.hidden = false;
-                if (data.suggested_release_mbid) {
-                    await loadRetagPressings({ url: `https://musicbrainz.org/release/${data.suggested_release_mbid}` });
-                }
+                await _startRetagFolderRelease();
             } catch (e) {
                 info.textContent = `Could not open that folder: ${e.message}`;
             }
+        }
+
+        function _renderRetagFiles() {
+            const box = document.getElementById('retagFilesBox');
+            box.hidden = !retagState.files.length;
+            box.open = retagState.mixed || Boolean(retagState.file);
+            document.getElementById('retagFilesSummary').textContent = retagState.mixed
+                ? 'Pick the file to retag' : 'Or retag one file at a time';
+            const chosen = retagState.file.split('/').pop();
+            document.getElementById('retagFiles').innerHTML = retagState.files.map(f => {
+                const selected = retagState.file && f.name === chosen ? ' retag-selected' : '';
+                const sub = f.unsupported ? 'Cannot be tagged here'
+                    : [f.artist, f.album].filter(Boolean).join(' · ') || 'No tags to speak of';
+                return `<button type="button" class="library-picker-row${selected}" ${uiAction('selectRetagFile', [f.name])}${f.unsupported ? ' disabled' : ''}>
+                    <span class="library-picker-title">${escapeHtml(f.title || f.name)}</span>
+                    <span class="library-picker-sub">${escapeHtml(sub)}</span>
+                    <span class="library-picker-path">${escapeHtml(f.name)}</span>
+                </button>`;
+            }).join('');
+        }
+
+        function _showRetagTarget() {
+            const name = retagState.file.split('/').pop();
+            document.getElementById('retagTargetInfo').textContent = retagState.file
+                ? `Retagging one file: ${name}. It has to be on the release you pick; the rest of the folder is left alone.`
+                : 'Retagging the whole folder.';
+            document.getElementById('retagWholeFolder').hidden = !retagState.file || retagState.mixed;
+            document.getElementById('retagReleaseStep').hidden = false;
+        }
+
+        async function _startRetagFolderRelease() {
+            _showRetagTarget();
+            document.getElementById('retagReleaseInput').value = retagState.folderQuery;
+            if (retagState.folderRelease) {
+                await loadRetagPressings({ url: `https://musicbrainz.org/release/${retagState.folderRelease}` });
+            }
+        }
+
+        async function selectRetagFile(name) {
+            const row = retagState.files.find(f => f.name === name);
+            if (!row || !retagState.folder) return;
+            _resetRetagRelease();
+            retagState.file = `${retagState.folder}/${name}`;
+            _renderRetagFiles();
+            _showRetagTarget();
+            document.getElementById('retagReleaseInput').value = [row.artist, row.album].filter(Boolean).join(' ');
+            await loadRetagRecordings();
+        }
+
+        async function backToRetagFolder() {
+            if (retagState.mixed) return;
+            _resetRetagRelease();
+            retagState.file = '';
+            _renderRetagFiles();
+            await _startRetagFolderRelease();
+        }
+
+        async function loadRetagRecordings() {
+            const file = retagState.file;
+            const box = document.getElementById('retagGroups');
+            box.innerHTML = '<p class="watched-empty-text">Asking MusicBrainz which albums this song is on…</p>';
+            try {
+                const resp = await apiFetch(`/api/retag/recordings?file=${encodeURIComponent(file)}`);
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                const groups = ((await resp.json()).groups || []).filter(g => g.release_group_mbid);
+                if (file !== retagState.file) return;
+                if (!groups.length) {
+                    box.innerHTML = '<p class="watched-empty-text">MusicBrainz knows the song but not an album it is on. Search for the album by name, or paste a link.</p>';
+                    return;
+                }
+                box.innerHTML = '<p class="watched-schedule-info">This song is on these. Pick the one it came from; then the exact pressing.</p>'
+                    + groups.map(g => {
+                        const kind = [g.primary_type, ...(g.secondary_types || [])].filter(Boolean).join(', ');
+                        const sub = [g.artist, (g.first_release_date || '').slice(0, 4), kind,
+                            `${g.releases.length} release(s)`].filter(Boolean).join(' · ');
+                        return `<button type="button" class="library-picker-row" ${uiAction('loadRetagGroup', [g.release_group_mbid])}>
+                            <span class="library-picker-title">${escapeHtml(g.title)}</span>
+                            <span class="library-picker-sub">${escapeHtml(sub)}</span>
+                        </button>`;
+                    }).join('');
+            } catch (e) {
+                if (file === retagState.file) {
+                    box.innerHTML = `<p class="watched-empty-text">Could not look the song up: ${escapeHtml(e.message)} Search for the album by name instead.</p>`;
+                }
+            }
+        }
+
+        function _retagTarget() {
+            return retagState.file ? { file: retagState.file } : { folder: retagState.folder };
         }
 
         async function searchRetagRelease() {
@@ -3077,6 +3180,7 @@
 
         async function previewRetag() {
             if (!retagState.folder || !retagState.releaseMbid) return;
+            if (retagState.mixed && !retagState.file) return;
             const seq = ++retagState.seq;
             const step = document.getElementById('retagPreviewStep');
             const preview = document.getElementById('retagPreview');
@@ -3088,7 +3192,7 @@
                 const resp = await apiFetch('/api/retag/preview', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ folder: retagState.folder, release_mbid: retagState.releaseMbid, policy: retagState.policy }),
+                    body: JSON.stringify({ ..._retagTarget(), release_mbid: retagState.releaseMbid, policy: retagState.policy }),
                 });
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const plan = await resp.json();
@@ -3141,6 +3245,7 @@
             document.getElementById('retagPreview').innerHTML = plan.files.map(f => {
                 let track = 'Not on this release';
                 if (f.unsupported) track = 'Cannot be tagged here';
+                else if (f.skipped) track = 'Not on this release, left alone';
                 else if (f.clash) track = 'Matches the same track as another file';
                 else if (f.track) track = `Disc ${f.track.disc}, track ${f.track.position}: ${f.track.title}`;
                 const changes = plan.fields
@@ -3165,6 +3270,7 @@
             if (!plan || !plan.changes) return;
             const question = plan.replaces_ids
                 ? `${plan.replaces_ids} file(s) already carry MusicBrainz IDs that this replaces or removes. Navidrome identifies albums and tracks by those IDs, so play counts and stars may not follow. Write the tags anyway?`
+                : retagState.file ? 'Write these tags to this file? There is no undo.'
                 : `Write these tags to ${plan.changes} file(s)? There is no undo.`;
             if (!confirm(question)) return;
             const btn = document.getElementById('retagApplyBtn');
@@ -3175,7 +3281,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        folder: retagState.folder, release_mbid: retagState.releaseMbid,
+                        ..._retagTarget(), release_mbid: retagState.releaseMbid,
                         policy: retagState.policy, confirm_replace_ids: Boolean(plan.replaces_ids),
                     }),
                 });
