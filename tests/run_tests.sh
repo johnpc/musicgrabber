@@ -6,16 +6,29 @@
 #   ./run_tests.sh --all     - alias for --slow
 #   ./run_tests.sh --ui      - web UI tests only, if the change touches nothing else
 #   ./run_tests.sh --ui BASE - the same, judging only the commits since BASE (e.g. origin/dev)
+#   ./run_tests.sh --app     - fast suite minus unreachable download tests, if no download code changed
+#   ./run_tests.sh --app BASE
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VENV="$SCRIPT_DIR/.venv"
+CREDS="$SCRIPT_DIR/.test-credentials"
+
+# A Kangentic worktree has neither file, both being gitignored, and a review once
+# ran the whole suite into 65 failed logins before working that out. Borrow the
+# main checkout's: the credentials, and the venv rather than building another.
+MAIN_TESTS="$(dirname "$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent/.git)")/tests"
+if [ ! -f "$CREDS" ] && [ -f "$MAIN_TESTS/.test-credentials" ]; then
+    CREDS="$MAIN_TESTS/.test-credentials"
+fi
+if [ ! -d "$VENV" ] && [ -d "$MAIN_TESTS/.venv" ]; then
+    VENV="$MAIN_TESTS/.venv"
+fi
 
 # Load local credentials (MG_BASE_URL / MG_USERNAME / MG_PASSWORD) if present.
 # This file is gitignored; the suite authenticates with it when the target
 # instance is in multi-user mode. Without it, tests assume single-user mode.
-CREDS="$SCRIPT_DIR/.test-credentials"
 if [ -f "$CREDS" ]; then
     # shellcheck disable=SC1090
     source "$CREDS"
@@ -58,20 +71,30 @@ fi
 PYTEST="$VENV/bin/pytest"
 PYFLAKES="$VENV/bin/pyflakes"
 
-# --ui: a CSS tweak or a new button cannot break a download, so it does not need
-# the rebuild, the static analysis, the live tests, or the canary. This checks
-# that the change really is web UI and docs only (static/, guide/, docs/, assets/,
-# top-level .md files, and test files marked ui) and runs just the UI tests. Any
-# other file and it refuses with exit code 2, naming the culprits, so the caller
-# rebuilds and runs the suite properly. It never quietly runs the full suite
-# itself, because that would test a container that has not been rebuilt.
+# --ui and --app: tests in proportion to what changed. A CSS tweak or a new button
+# cannot break a download, and neither can a route nobody downloads through, so
+# neither needs the whole suite, --slow, or the canary.
 #
-# With no BASE it compares the working tree, uncommitted and untracked files
+#   --ui   web UI and docs only (static/, guide/, docs/, assets/, top-level .md
+#          files, and test files marked ui). Runs just the UI tests: no rebuild,
+#          no static analysis, no live tests.
+#   --app  nothing outside that, routes/ and tests/. Runs the static analysis and
+#          the fast suite, minus the tests of download code (sources, downloads,
+#          metadata, search, ingest, toolkit, platforms, library) that import none
+#          of the changed modules. The live tests are included, so rebuild first.
+#
+# Either refuses with exit code 2 if the change is bigger than that, naming the
+# files, so the caller rebuilds and runs the full suite. Neither quietly falls
+# back to the full suite itself: --ui because nobody rebuilt the container, and
+# both because the caller needs to know whether --slow and the canary are due.
+#
+# With no BASE they compare the working tree, uncommitted and untracked files
 # included, with where this branch left dev: a task worktree before Merge commits
-# it. With a BASE it looks at committed changes since BASE only, because on dev in
+# it. With a BASE they look at committed changes since BASE only, because on dev in
 # the main checkout the uncommitted files belong to other sessions and are not
 # being shipped.
-if [[ "$1" == "--ui" ]]; then
+if [[ "$1" == "--ui" || "$1" == "--app" ]]; then
+    MODE="${1#--}"
     shift
     REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
     if [[ -n "$1" && "$1" != -* ]]; then
@@ -79,7 +102,7 @@ if [[ "$1" == "--ui" ]]; then
         shift
         CHANGED=$(git -C "$REPO" diff --name-only "$BASE_REF...HEAD")
     else
-        BASE=$(git -C "$REPO" merge-base HEAD dev) || { echo "--ui: cannot find where this branch left dev"; exit 2; }
+        BASE=$(git -C "$REPO" merge-base HEAD dev) || { echo "--$MODE: cannot find where this branch left dev"; exit 2; }
         CHANGED=$( { git -C "$REPO" diff --name-only "$BASE"; git -C "$REPO" ls-files --others --exclude-standard; } | sort -u)
     fi
     OUTSIDE=()
@@ -95,16 +118,31 @@ if [[ "$1" == "--ui" ]]; then
         if [[ "$f" == tests/test_*.py && -f "$REPO/$f" ]] && grep -q '^pytestmark = pytest.mark.ui$' "$REPO/$f"; then
             continue
         fi
+        if [[ "$MODE" == "app" && ( "$f" == routes/* || "$f" == tests/* ) ]]; then
+            continue
+        fi
         OUTSIDE+=("$f")
     done <<< "$CHANGED"
     if (( ${#OUTSIDE[@]} )); then
-        echo "Not a UI-only change. These files need the full treatment:"
+        if [[ "$MODE" == "ui" ]]; then
+            echo "Not a UI-only change. These files need more than the UI tests:"
+        else
+            echo "Download code changed, or something it stands on. These files need the full suite:"
+        fi
         printf '  %s\n' "${OUTSIDE[@]}"
         echo "Rebuild the container and run the suite as usual (add --slow if downloads, routing, matching, metadata or sources changed)."
         exit 2
     fi
-    echo "UI-only change ($COUNT file(s)): running the web UI tests only. No rebuild, static analysis, live tests, or canary needed."
-    "$VENV/bin/pytest" "$SCRIPT_DIR" -m "ui and not slow" "$@"
+    if [[ "$MODE" == "ui" ]]; then
+        echo "UI-only change ($COUNT file(s)): running the web UI tests only. No rebuild, static analysis, live tests, or canary needed."
+        "$VENV/bin/pytest" "$SCRIPT_DIR" -m "ui and not slow" "$@"
+        exit $?
+    fi
+    echo "No download code changed ($COUNT file(s)): static analysis, then the fast suite without the download tests these changes cannot reach. No --slow or canary needed."
+    "$PYFLAKES" "$REPO"/*.py $(dirname "$REPO"/*/__init__.py)
+    (cd "$REPO" && "$VENV/bin/bandit" -q -r *.py $(dirname */__init__.py | grep -v '^tests$') -ll -s B608 2>/dev/null)
+    # conftest.py reads these and deselects the unreachable download tests.
+    MG_SCOPE_APP=1 MG_CHANGED_FILES="$CHANGED" "$VENV/bin/pytest" "$SCRIPT_DIR" -m "not slow" "$@"
     exit $?
 fi
 
