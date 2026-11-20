@@ -252,7 +252,8 @@ def _is_mixed(album_names, album_ids) -> bool:
 
 
 def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, single: bool = False,
-               track_mbid: str | None = None, disc: int | None = None, position: int | None = None) -> dict:
+               track_mbid: str | None = None, disc: int | None = None, position: int | None = None,
+               shared_folder: bool = False) -> dict:
     """What applying *release* to these files would do, field by field.
 
     *files* are already vetted (inside the library, real files, not symlinks).
@@ -281,10 +282,10 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         entry.update(_current=current, _basic=basic, _title=title)
         entries.append(entry)
     usable = [e for e in entries if not e.get("unsupported")]
-    mixed = not single and _is_mixed(
+    mixed = not single and (shared_folder or _is_mixed(
         (name for e in usable for name in e["_current"]["album"]),
         (mbid for e in usable for mbid in e["_current"]["musicbrainz_albumid"]),
-    )
+    ))
     for entry in usable:
         current, basic, title = entry["_current"], entry.pop("_basic"), entry["_title"]
         recording = (current.get("musicbrainz_trackid") or [None])[0]
@@ -365,7 +366,7 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         "policy": policy,
         "fields": [{"key": key, "label": label, "group": group} for key, label, group in FIELDS],
         "files": entries,
-        "warnings": _warnings(entries, summary, clashes, skipped, single=single),
+        "warnings": _warnings(entries, summary, clashes, skipped, single=single, mixed=mixed),
         "single": single,
         "mixed": mixed,
         "replaces_ids": sum(1 for e in entries if e["replaces_ids"]),
@@ -382,7 +383,8 @@ def _final_album_id(entry: dict) -> str:
     return field.get("old") or ""
 
 
-def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0, *, single: bool = False) -> list[str]:
+def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0, *,
+              single: bool = False, mixed: bool = False) -> list[str]:
     warnings = []
     usable = [e for e in entries if not e.get("unsupported")]
     unsupported = len(entries) - len(usable)
@@ -390,12 +392,12 @@ def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0
         warnings.append(f"{unsupported} file(s) are in a format that cannot be tagged here and will be left alone.")
     # One file of a shared folder: the folder's shape says nothing about it.
     if not single:
-        if summary["track_count"] and len(usable) != summary["track_count"]:
+        if not mixed and summary["track_count"] and len(usable) != summary["track_count"]:
             warnings.append(f"The folder has {len(usable)} track(s) and this release has {summary['track_count']}. "
                             "Check it is the right pressing.")
         if skipped:
-            warnings.append(f"{skipped} file(s) are not on this release and the folder holds more than one album, so "
-                            "they will be left alone. Retag them one file at a time.")
+            warnings.append(f"{skipped} file(s) in this shared folder do not match the release and will be left "
+                            "alone. Retag them one file at a time.")
         unmatched = sum(1 for e in usable if not e["matched"] and not e.get("skipped"))
         if unmatched:
             warnings.append(f"{unmatched} file(s) could not be matched to a track on this release. They get the "
@@ -403,7 +405,7 @@ def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0
         if clashes:
             warnings.append(f"{clashes} file(s) matched a track another file also matched, so none of them are "
                             "treated as that track. Duplicate copies in the folder are the usual cause.")
-        if len({_final_album_id(e) for e in usable if not e.get("skipped")}) > 1:
+        if not mixed and len({_final_album_id(e) for e in usable}) > 1:
             warnings.append("Afterwards the tracks would still carry different album IDs, which music servers show "
                             "as separate albums. Set Album ID to overwrite to put them back together.")
     replacing = sum(1 for e in usable if e["replaces_ids"])
@@ -469,7 +471,7 @@ def update_albuminfo(folder: Path, release: dict) -> bool:
         return False
 
 
-def folder_summary(files: list[Path], folder: Path) -> dict:
+def folder_summary(files: list[Path], folder: Path, *, shared_folder: bool = False) -> dict:
     """What the folder says about itself, to pre-fill the release picker."""
     album_ids: dict[str, int] = {}
     albums, artists = {}, {}
@@ -509,7 +511,7 @@ def folder_summary(files: list[Path], folder: Path) -> dict:
         "suggested_release_mbid": most(album_ids) or albuminfo_release,
         "files": rows,
         # Singles/{Artist} and friends: offered one file at a time, never the lot.
-        "mixed": _is_mixed(albums, album_ids),
+        "mixed": shared_folder or _is_mixed(albums, album_ids),
     }
 
 

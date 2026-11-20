@@ -16,6 +16,9 @@ touched exactly once, at the very end, by place_in_library.
 """
 
 import json
+import threading
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,6 +66,32 @@ from metadata.musicbrainz import lookup_musicbrainz_by_isrc
 from metadata import mbtags
 from metadata.tags import MB_ALL_TAGS, MB_ID_TAGS, apply_metadata_to_file, write_musicbrainz_tags
 
+_destination_lock = threading.Lock()
+_active_destinations: Counter[Path] = Counter()
+
+
+@contextmanager
+def _download_destination(path: Path):
+    # final_path in the Queue records where the file landed. Retag needs to
+    # know where an active download will land, without publishing it in Queue.
+    key = path.resolve()
+    with _destination_lock:
+        _active_destinations[key] += 1
+    try:
+        yield
+    finally:
+        with _destination_lock:
+            _active_destinations[key] -= 1
+            if not _active_destinations[key]:
+                del _active_destinations[key]
+
+
+@contextmanager
+def retag_download_destination(path: Path):
+    """Guard a single-file retag against downloads planning to write that file."""
+    key = path.resolve()
+    with _destination_lock:
+        yield bool(_active_destinations[key])
 
 
 class WrongRecording(Exception):
@@ -584,52 +613,53 @@ def _finish_track(
     if rejection:
         raise UnwantedVersion(rejection, final_path)
 
-    job.stage("Tagging file")
-    art_bytes, art_mime = job.art_bytes, job.art_mime
-    if not art_bytes:
-        cover = fetch_cover_art(
-            artist, title,
-            release_mbid=job.album.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
+    with _download_destination(final_path):
+        job.stage("Tagging file")
+        art_bytes, art_mime = job.art_bytes, job.art_mime
+        if not art_bytes:
+            cover = fetch_cover_art(
+                artist, title,
+                release_mbid=job.album.get("release_mbid") or (mb_metadata or {}).get("release_mbid"),
+            )
+            if cover:
+                art_bytes, art_mime = cover
+
+        apply_metadata_to_file(
+            audio_file, tag_artist, tag_title,
+            job.pl_album or tag_album,
+            year,
+            disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
+            track_number=tag_track_num,
+            track_total=tag_track_total,
+            album_art_bytes=art_bytes,
+            album_art_mime=art_mime,
+            # A single filed under an album's folder is that album's, by its artist.
+            album_artist=job.pl_album_artist or tag_album_artist or routed_album_artist,
+            source=source,
+            source_quality=audio_quality,
+            # A probable transcode is recorded as what the audio says it came from,
+            # not what the source said it was.
+            source_codec=check["codec"] if lossless_check.is_transcode(check) else None,
+            compilation=job.pl_compilation,
         )
-        if cover:
-            art_bytes, art_mime = cover
+        _write_musicbrainz_ids(
+            job, audio_file, final_path, album_dir, mb_metadata,
+            tag_album=tag_album, tag_title=tag_title, track_number=tag_track_num, isrc=isrc,
+        )
 
-    apply_metadata_to_file(
-        audio_file, tag_artist, tag_title,
-        job.pl_album or tag_album,
-        year,
-        disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
-        track_number=tag_track_num,
-        track_total=tag_track_total,
-        album_art_bytes=art_bytes,
-        album_art_mime=art_mime,
-        # A single filed under an album's folder is that album's, by its artist.
-        album_artist=job.pl_album_artist or tag_album_artist or routed_album_artist,
-        source=source,
-        source_quality=audio_quality,
-        # A probable transcode is recorded as what the audio says it came from,
-        # not what the source said it was.
-        source_codec=check["codec"] if lossless_check.is_transcode(check) else None,
-        compilation=job.pl_compilation,
-    )
-    _write_musicbrainz_ids(
-        job, audio_file, final_path, album_dir, mb_metadata,
-        tag_album=tag_album, tag_title=tag_title, track_number=tag_track_num, isrc=isrc,
-    )
+        job.stage("Fetching lyrics")
+        lyrics = fetch_lyrics(tag_artist, tag_title) if look_up else None
+        if lyrics:
+            save_lyrics_file(audio_file, lyrics)
+            print(f"Saved lyrics for {tag_artist} - {tag_title}")
+        elif look_up:
+            print(f"No lyrics found for {tag_artist} - {tag_title}")
 
-    job.stage("Fetching lyrics")
-    lyrics = fetch_lyrics(tag_artist, tag_title) if look_up else None
-    if lyrics:
-        save_lyrics_file(audio_file, lyrics)
-        print(f"Saved lyrics for {tag_artist} - {tag_title}")
-    elif look_up:
-        print(f"No lyrics found for {tag_artist} - {tag_title}")
+        _apply_replaygain(audio_file, user_id=user_id, job_id=progress_job_id)
 
-    _apply_replaygain(audio_file, user_id=user_id, job_id=progress_job_id)
-
-    # The one move into the library, and the first time anything is written there.
-    job.stage("Saving to library")
-    audio_file = place_in_library(audio_file, final_path, user_id=user_id)
+        # The one move into the library, and the first time anything is written there.
+        job.stage("Saving to library")
+        audio_file = place_in_library(audio_file, final_path, user_id=user_id)
     ensure_album_cover_files(job.override_dir, job.art_bytes, job.art_mime)
     if album_dir:
         _update_job(job_id, override_dir=str(album_dir))

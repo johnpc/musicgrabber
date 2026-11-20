@@ -307,6 +307,8 @@ def library(tmp_path, monkeypatch):
     music_dir = lambda key, default="", user_id=None: str(root) if key == "music_dir" else default
     monkeypatch.setattr(retag_routes, "get_setting", music_dir)
     monkeypatch.setattr(core_utils, "get_setting", music_dir)
+    monkeypatch.setattr(retag_routes, "get_singles_dir", lambda user_id: root / "Singles")
+    monkeypatch.setattr(retag_routes, "get_albums_dir", lambda user_id: root / "Albums")
     monkeypatch.setattr(retag_routes, "fetch_release_for_tags",
                         lambda mbid: copy.deepcopy(RELEASE) if mbid == RELEASE_ID else None)
     monkeypatch.setattr(retag_routes, "_download_in_progress", lambda folder, file=None: False)
@@ -616,6 +618,38 @@ def test_a_file_not_on_the_release_is_a_400_and_untouched(library, client, singl
     assert creep.read_bytes() == before
 
 
+@needs_ffmpeg
+def test_singles_with_the_same_fallback_album_are_a_shared_folder(library, client):
+    folder = library / SINGLES
+    airbag = _audio(folder, "Airbag", title="Airbag", album="Singles")
+    creep = _audio(folder, "Creep", title="Creep", track=1, album="Singles")
+    before = creep.read_bytes()
+    sidecar = folder / ".albuminfo"
+    sidecar.write_text('{"release_mbid": "untouched"}')
+
+    summary = client.get("/api/retag/folder", params={"folder": SINGLES})
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["mixed"]
+    applied = client.post("/api/retag/apply", json={"folder": SINGLES, "release_mbid": RELEASE_ID})
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["written"] == 1
+    assert not applied.json()["albuminfo_updated"]
+    assert read_basic_tags(airbag)["album"] == "OK Computer"
+    assert creep.read_bytes() == before
+    assert sidecar.read_text() == '{"release_mbid": "untouched"}'
+
+
+@needs_ffmpeg
+def test_a_file_directly_in_the_library_can_be_retagged(library, client):
+    file = _audio(library, "Airbag", title="Airbag")
+    summary = client.get("/api/retag/file", params={"file": file.name})
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["file"] == file.name
+    applied = client.post("/api/retag/apply", json={"file": file.name, "release_mbid": RELEASE_ID})
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["written"] == 1
+
+
 @pytest.mark.parametrize("body", [
     {},
     {"folder": ALBUM, "file": f"{ALBUM}/01.flac"},
@@ -660,6 +694,21 @@ def test_one_file_waits_only_for_a_download_of_that_file(library, client, single
     assert asked == [airbag]
 
 
+@needs_ffmpeg
+def test_single_file_retag_waits_only_for_an_active_download_to_its_path(library, client, singles):
+    from downloads.finish import _download_destination
+
+    _folder, airbag, creep = singles
+    body = {"file": f"{SINGLES}/Airbag.flac", "release_mbid": RELEASE_ID}
+    with _download_destination(airbag):
+        r = client.post("/api/retag/apply", json=body)
+        assert r.status_code == 409, r.text
+    with _download_destination(creep):
+        r = client.post("/api/retag/apply", json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["written"] == 1
+
+
 def test_the_download_check_for_a_file_looks_at_that_file_alone(tmp_path, monkeypatch):
     import contextlib
     import sqlite3
@@ -701,3 +750,29 @@ def test_the_albums_a_files_recording_is_on(library, client, singles, monkeypatc
     monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases", lambda *a: None)
     assert client.get("/api/retag/recordings", params={"artist": "Radiohead", "title": "Creep"}).status_code == 503
     assert client.get("/api/retag/recordings", params={"artist": "Radiohead"}).status_code == 400
+
+
+def test_recording_releases_browse_past_the_lookup_cap(monkeypatch):
+    from metadata import musicbrainz
+
+    recording_id = "44444444-0000-0000-0000-000000000001"
+    initial = [{"id": f"compilation-{n}"} for n in range(25)]
+    album = {"id": RELEASE_ID}
+    monkeypatch.setattr(musicbrainz, "get_setting_bool", lambda key, default: True)
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases",
+                        lambda mbid, headers: {"id": mbid, "releases": initial})
+    monkeypatch.setattr("time.sleep", lambda delay: None)
+    offsets = []
+
+    def browse(url, *, params, **kwargs):
+        import httpx
+
+        assert url.endswith("/release/") and params["recording"] == recording_id
+        offset = params["offset"]
+        offsets.append(offset)
+        return httpx.Response(200, json={"release-count": 26, "releases": [album] if offset else initial})
+
+    monkeypatch.setattr(musicbrainz, "_mb_get_with_retry", browse)
+    result = musicbrainz.recording_with_releases(recording_id)
+    assert offsets == [0, 25]
+    assert result["releases"] == initial + [album]

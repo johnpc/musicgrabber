@@ -897,7 +897,35 @@ def recording_with_releases(recording_mbid: str = "", isrc: str = "", artist: st
             print(f"MusicBrainz recording search for retag failed for '{artist} - {title}': {e}")
     if not recording_mbid:
         return None
-    return _mb_fetch_recording_with_releases(recording_mbid, headers)
+    recording = _mb_fetch_recording_with_releases(recording_mbid, headers)
+    if not recording or len(recording.get("releases") or []) < 25:
+        return recording
+
+    # A recording lookup returns at most 25 linked releases, by ID. Browse by
+    # recording so the original album is available even for popular recordings.
+    import time
+
+    releases = []
+    try:
+        while True:
+            time.sleep(1)
+            response = _mb_get_with_retry(
+                "https://musicbrainz.org/ws/2/release/",
+                params={"recording": recording_mbid, "inc": "media artist-credits release-groups",
+                        "fmt": "json", "limit": 100, "offset": len(releases)},
+                headers=headers, timeout=TIMEOUT_HTTP_REQUEST,
+            )
+            if response.status_code != 200:
+                return None
+            page = response.json()
+            batch = page.get("releases") or []
+            releases.extend(batch)
+            if not batch or len(releases) >= page["release-count"]:
+                break
+    except (MusicBrainzUnavailable, ValueError, KeyError) as exc:
+        print(f"MusicBrainz release browse for retag failed for {recording_mbid}: {exc}")
+        return None
+    return {**recording, "releases": releases}
 
 
 def fetch_mb_expected_duration(artist: str, title: str) -> Optional[float]:

@@ -9,6 +9,7 @@ metadata.retag; this is who may ask, and about which folder or file.
 """
 
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -16,8 +17,9 @@ from fastapi import APIRouter, HTTPException, Request
 from core.constants import AUDIO_EXTENSIONS, MUSIC_DIR
 from core.db import db_conn
 from core.models import _UUID_RE, RetagRequest
-from core.settings import get_setting
+from core.settings import get_albums_dir, get_setting, get_singles_dir
 from core.utils import authoritative_audio_file, spawn_daemon_thread
+from downloads.finish import retag_download_destination
 from downloads.media_servers import trigger_jellyfin_scan, trigger_navidrome_scan, trigger_plex_scan
 from library import library_index
 from metadata import retag
@@ -95,6 +97,16 @@ def _resolve_target(user_id: str | None, folder: str | None, file: str | None) -
     return path, files, False
 
 
+def _in_singles_folder(folder: Path, user_id: str | None) -> bool:
+    """Recognise a dedicated Singles tree even when every track has the same fallback album tag."""
+    root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)).resolve()
+    singles = get_singles_dir(user_id).resolve()
+    albums = get_albums_dir(user_id).resolve()
+    folder = folder.resolve()
+    return (singles != root and singles != albums and folder.is_relative_to(singles)
+            and not (albums.is_relative_to(singles) and folder.is_relative_to(albums)))
+
+
 def _download_in_progress(folder: Path, file: Path | None = None) -> bool:
     """An album download still filling this folder would tag its newcomers from
     the old neighbours, half way through us changing them.
@@ -127,15 +139,14 @@ def _release(release_mbid: str) -> dict:
     return release
 
 
-def _plan(body: RetagRequest, request: Request) -> tuple[Path, list[Path], dict, dict]:
-    folder, files, single = _resolve_target(request.state.user_id, body.folder, body.file)
-    release = _release(body.release_mbid)
+def _plan(body: RetagRequest, user_id: str | None, folder: Path, files: list[Path],
+          single: bool, release: dict) -> dict:
     try:
-        plan = retag.build_plan(files, release, body.policy, single=single,
-                                track_mbid=body.track_mbid, disc=body.disc, position=body.position)
+        return retag.build_plan(files, release, body.policy, single=single,
+                                track_mbid=body.track_mbid, disc=body.disc, position=body.position,
+                                shared_folder=not single and _in_singles_folder(folder, user_id))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return folder, files, release, plan
 
 
 def _target(body: RetagRequest) -> dict:
@@ -147,8 +158,9 @@ def retag_folder(folder: str, request: Request):
     """What an album folder says about itself: its tracks, album and artist
     tags, the album IDs it carries, and the release to suggest."""
     _forbid_peons(request, _NOT_FOR_PEONS)
-    path, files = _album_folder(request.state.user_id, folder)
-    summary = retag.folder_summary(files, path)
+    user_id = request.state.user_id
+    path, files = _album_folder(user_id, folder)
+    summary = retag.folder_summary(files, path, shared_folder=_in_singles_folder(path, user_id))
     summary["folder"] = _clean_rel(folder)
     summary["suggested_release"] = None
     if summary["suggested_release_mbid"]:
@@ -237,7 +249,9 @@ def retag_preview(body: RetagRequest, request: Request):
     """What applying the release would do to every track, field by field.
     Writes nothing."""
     _forbid_peons(request, _NOT_FOR_PEONS)
-    _folder, _files, _release_data, plan = _plan(body, request)
+    user_id = request.state.user_id
+    folder, files, single = _resolve_target(user_id, body.folder, body.file)
+    plan = _plan(body, user_id, folder, files, single, _release(body.release_mbid))
     return {**_target(body), **retag.public_plan(plan)}
 
 
@@ -250,16 +264,19 @@ def retag_apply(body: RetagRequest, request: Request):
     if not _APPLY_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Another retag is still being written; try again when it finishes")
     try:
-        folder, files, release, plan = _plan(body, request)
-        single = plan["single"]
-        if _download_in_progress(folder, files[0] if single else None):
-            what = "file" if single else "album"
-            raise HTTPException(status_code=409, detail=f"This {what} has a download in progress; "
-                                                        "wait for it to finish before retagging it")
-        if plan["replaces_ids"] and not body.confirm_replace_ids:
-            raise HTTPException(status_code=409, detail=f"{plan['replaces_ids']} file(s) already carry MusicBrainz IDs "
-                                                        "this would replace or remove; confirm to go ahead")
-        result = retag.apply_plan(plan)
+        folder, files, single = _resolve_target(user_id, body.folder, body.file)
+        release = _release(body.release_mbid)
+        guard = retag_download_destination(files[0]) if single else nullcontext(False)
+        with guard as downloading:
+            if downloading or _download_in_progress(folder, files[0] if single else None):
+                what = "file" if single else "album"
+                raise HTTPException(status_code=409, detail=f"This {what} has a download in progress; "
+                                                            "wait for it to finish before retagging it")
+            plan = _plan(body, user_id, folder, files, single, release)
+            if plan["replaces_ids"] and not body.confirm_replace_ids:
+                raise HTTPException(status_code=409, detail=f"{plan['replaces_ids']} file(s) already carry MusicBrainz IDs "
+                                                            "this would replace or remove; confirm to go ahead")
+            result = retag.apply_plan(plan)
     finally:
         _APPLY_LOCK.release()
 
@@ -267,8 +284,9 @@ def retag_apply(body: RetagRequest, request: Request):
     for path in result["written"]:
         library_index.remove_file(path)
         library_index.index_file(path)
-    # A single's folder is shared with songs from other albums, so its sidecar is none of our business.
-    albuminfo = retag.update_albuminfo(folder, release) if result["written"] and not single else False
+    albuminfo = False
+    if result["written"] and not single and not plan["mixed"]:
+        albuminfo = retag.update_albuminfo(folder, release)
     if result["written"]:
         spawn_daemon_thread(trigger_navidrome_scan, user_id=user_id)
         spawn_daemon_thread(trigger_jellyfin_scan, user_id=user_id)

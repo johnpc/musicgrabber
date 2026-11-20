@@ -184,19 +184,18 @@ track counts, and when the tracks would still carry different album IDs
 afterwards, which music servers show as separate albums. Folders with an album
 download still in progress are refused until it finishes.
 
-Different album names or release IDs in a folder, such as `Singles/Sade`
-with songs from *Diamond Life* and *Promise*, make Retag offer one file at a
-time. If you use the API to retag the whole folder, it matches by recording ID
-or unique title and skips any file it cannot match. Each file's existing
-track number may have come from a different release.
+Retag offers one file at a time in the configured Singles subfolder and in
+folders whose files carry different album names or release IDs. If you use the
+API to retag a shared folder, it matches by recording ID or unique title and
+skips files it cannot match. A shared folder's `.albuminfo` stays as it is.
 
 #### One file at a time
 
 Singles share a folder with unrelated songs, so they are retagged one file at a
 time. Open the folder, then pick the song from its file list underneath. For a
-folder of several albums, the list is all you get. **Find it in your library**
-goes straight to the track you picked when its folder is like that. For a single
-file:
+shared folder, the list is all you get. **Find it in your library** opens the
+track you picked when it lives in a shared folder, directly in the music
+folder, or in a folder too large to retag as one album. For a single file:
 
 - MusicGrabber asks MusicBrainz which albums the song is on, using the recording
   ID or ISRC the file already carries, otherwise its artist and title. Studio

@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from package_view import downloads
-from downloads.finish import TrackJob, UnwantedVersion, WrongRecording
+from downloads.finish import TrackJob, UnwantedVersion, WrongRecording, retag_download_destination
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
 
@@ -776,11 +776,21 @@ def test_the_unwanted_version_check_runs_before_any_tagging_or_routing(finish_en
     order = []
     monkeypatch.setattr(downloads, "_reject_if_unwanted_version", lambda *a, **k: order.append("reject") or None)
     monkeypatch.setattr(downloads, "fetch_cover_art", lambda *a, **k: order.append("cover") or None)
-    monkeypatch.setattr(downloads, "place_in_library", lambda staged, final, user_id=None: order.append("place") or final)
+    def place(staged, final, user_id=None):
+        with retag_download_destination(final) as downloading:
+            assert downloading
+        with retag_download_destination(final.with_stem("Another song")) as downloading:
+            assert not downloading
+        order.append("place")
+        return final
+
+    monkeypatch.setattr(downloads, "place_in_library", place)
     monkeypatch.setattr(downloads, "apply_metadata_to_file", lambda *a, **k: order.append("tag"))
     env.mb["value"] = _fingerprint("Wonderwall")
 
-    env.run()
+    done = env.run()
+    with retag_download_destination(done.path) as downloading:
+        assert not downloading
 
     assert order == ["reject", "cover", "tag", "place"]
 
