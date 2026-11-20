@@ -42,6 +42,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Winamp and Native on iPhone",
             items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen.", "The native player keeps playing behind a locked iPhone too."]
+        }, {
+            heading: "A little more room in Winamp",
+            items: ["The Winamp desktop now starts right under the top bar, so your player windows get 24 more pixels to roam about in. Treat them gently."]
         }]
     },
     "4.6.1": {
