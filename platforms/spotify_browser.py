@@ -14,6 +14,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from spotify_rows import row_details  # next to this script; it runs as a file, not a package
+
 spotify_type = os.environ["SPOTIFY_TYPE"]
 spotify_id = os.environ["SPOTIFY_ID"]
 url = f"https://open.spotify.com/{spotify_type}/{spotify_id}"
@@ -205,6 +207,7 @@ try:
         # Spotify uses virtualised scrolling; tracks get unloaded as you scroll.
         # Extract tracks incrementally while scrolling.
         seen_tracks_by_index = {}
+        seen_items_by_index = {}
         last_seen_count = 0
         last_progress_at = time.monotonic()
 
@@ -212,6 +215,11 @@ try:
             for row in page.query_selector_all(SELECTOR):
                 try:
                     text = row.inner_text().strip()
+                    try:  # extra detail only: a row without it is still a track
+                        link = row.query_selector('a[href*="/track/"]')
+                        href = link.get_attribute("href") if link else None
+                    except Exception:
+                        href = None
                     parts = text.split(chr(10))
                     parts = [pt.strip() for pt in parts if pt.strip()]
 
@@ -247,6 +255,7 @@ try:
                                 real_artist = parts[bullet_idx + 1].strip()
                                 if real_artist and real_artist.lower() != "music video":
                                     seen_tracks_by_index[track_index] = f"{real_artist} - {track_name}"
+                                    seen_items_by_index[track_index] = row_details(real_artist, track_name, parts, href)
                                     continue
                             # Fallback: try splitting title on a dash
                             dash = re.search(r"\s+[-\u2013\u2014]\s+", track_name)
@@ -255,8 +264,10 @@ try:
                                 salvaged_title = track_name[dash.end():].strip()
                                 if salvaged_artist and salvaged_title:
                                     seen_tracks_by_index[track_index] = f"{salvaged_artist} - {salvaged_title}"
+                                    seen_items_by_index[track_index] = row_details(salvaged_artist, salvaged_title, parts, href)
                             continue
                         seen_tracks_by_index[track_index] = f"{artist} - {track_name}"
+                        seen_items_by_index[track_index] = row_details(artist, track_name, parts, href)
                 except Exception:
                     continue
 
@@ -296,6 +307,7 @@ try:
                 last_progress_at = time.monotonic()
 
         tracks = [seen_tracks_by_index[idx] for idx in sorted(seen_tracks_by_index)]
+        items = [seen_items_by_index[idx] for idx in sorted(seen_tracks_by_index) if idx in seen_items_by_index]
         if expected_total and len(tracks) < expected_total:
             print(
                 f"DEBUG: Track extraction incomplete ({len(tracks)}/{expected_total})",
@@ -306,6 +318,7 @@ try:
     print(json.dumps({
         "success": True,
         "tracks": tracks,
+        "items": items,
         "playlist_name": playlist_name,
         "count": len(tracks),
         "expected_total": expected_total,

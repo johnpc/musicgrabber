@@ -282,6 +282,11 @@ def fetch_playlist(request: Request, body: PlaylistFetchRequest):
     playlist_name = sanitize_playlist_name(playlist_name, url)
     tracks = [f"{artist} - {title}" for artist, title in tracks_tuples]
     resp = {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks), "platform": platform}
+    # What the source also knew about each track (length, Spotify id), where it
+    # said; aligned with `tracks`. Clients that only want names ignore it.
+    details = getattr(fetched, "details", None)
+    if details and len(details) == len(tracks):
+        resp["items"] = details
     if any(original_video_ids):
         resp["original_youtube_video_ids"] = original_video_ids
     if warning:

@@ -29,7 +29,7 @@ from core.db import db_conn
 from ingest.bulk_import import start_bulk_import_for_tracks
 from library.library_mount import library_problem
 import platforms
-from platforms.base import PlaylistRead
+from platforms.base import PlaylistRead, with_details
 from downloads.m3u import rebuild_watched_playlist_m3u
 from core.settings import (
     get_playlists_dir, get_setting_bool, get_download_dir,
@@ -623,6 +623,7 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -
     result = reader(url, user_id)
     tracks, name, warning, video_ids = result[:4]
     partial = result[4] if len(result) > 4 else False
+    details = getattr(result, "details", None)
     # Some importers read names straight out of HTML and forget to decode it.
     # Tidal's embed fallback handed over "Guess I&#39;m Fallin In Love", which
     # then failed its own match check against the very file it asked for.
@@ -630,10 +631,11 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -
     def decode(text):
         return html.unescape(text) if text else text
 
-    return PlaylistRead(
+    return with_details(PlaylistRead(
         [(decode(artist), decode(title)) for artist, title in tracks],
         decode(name), warning, video_ids, partial=partial,
-    )
+    ), [{**d, "artist": decode(d.get("artist")), "title": decode(d.get("title"))} for d in details]
+        if details else None)
 
 
 def _deleted_mid_refresh(playlist_id: str, error: Exception) -> bool:

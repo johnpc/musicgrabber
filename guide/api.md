@@ -146,7 +146,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts). An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (an optional `items` array, aligned with `tracks`, adds `duration_seconds` and `spotify_id` per track for Spotify; Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts). An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting

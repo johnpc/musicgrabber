@@ -26,6 +26,27 @@ class PlaylistRead(NamedTuple):
     partial: bool = False
 
 
+class _DetailedRead(PlaylistRead):
+    """A PlaylistRead that also says what the source knew about each track.
+
+    An ordinary subclass, so it is still the same five-field tuple that every
+    caller already unpacks; the extra rides along as an attribute.
+    """
+
+    details: list[dict] | None = None
+
+
+def with_details(read: PlaylistRead, details: list[dict] | None) -> PlaylistRead:
+    """`read` plus per-track details ({"artist", "title", "duration_seconds",
+    "spotify_id", ...}, aligned with its tracks), or `read` itself when the
+    source had nothing beyond the names or the list does not line up."""
+    if not details or len(details) != len(read.tracks):
+        return read
+    detailed = _DetailedRead(*read)
+    detailed.details = details
+    return detailed
+
+
 @dataclass(frozen=True)
 class Platform:
     id: str
@@ -66,10 +87,11 @@ def split_tracks(track_strings: list[str]) -> list[tuple[str, str]]:
 def read_scraped(result: dict) -> PlaylistRead:
     """Adapt a scraper's dict, preserving its explicit partial-read flag."""
     tracks = split_tracks(result["tracks"])
-    return PlaylistRead(
+    items = result.get("items")
+    return with_details(PlaylistRead(
         tracks, result["playlist_name"], result.get("warning"),
         [None] * len(tracks), partial=bool(result.get("partial")),
-    )
+    ), items if isinstance(items, list) else None)
 
 
 def first_track_artist(tracks: list[str]) -> str | None:

@@ -202,6 +202,9 @@ def fetch_spotify_playlist_via_browser(
         "playlist_name": playlist_name,
         "count": len(tracks),
     }
+    items = data.get("items")
+    if isinstance(items, list) and len(items) == len(tracks):
+        result["items"] = items
     # The browser reports the count it read from the page; if we came up short, the
     # playlist is probably huge and ran out of scroll time. Flag it instead of silently
     # handing back a partial list.
@@ -235,6 +238,25 @@ def _flag_spotify_cookies_expired(user_id: str | None) -> None:
         set_user_setting(user_id, "spotify_cookies_expired", "true")
     else:
         set_setting("spotify_cookies_expired", "true")
+
+
+def embed_item(track: dict, artist: str, title: str) -> dict:
+    """What one embed trackList entry says besides its name.
+
+    The embed gives a duration in milliseconds and the track's Spotify uri, which
+    is what tells a radio edit from the album version and one release from another
+    of the same song. It has no ISRC.
+    """
+    duration = track.get("duration")
+    uri = track.get("uri") or ""
+    found = re.fullmatch(r"spotify:track:([A-Za-z0-9]{22})", uri)
+    return {
+        "artist": artist,
+        "title": title,
+        "duration_seconds": round(duration / 1000, 3) if isinstance(duration, (int, float)) and duration > 0 else None,
+        "spotify_id": found.group(1) if found else None,
+        "explicit": track.get("isExplicit") if isinstance(track.get("isExplicit"), bool) else None,
+    }
 
 
 def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: str | None = None) -> dict:
@@ -328,6 +350,7 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
     expected_total = None
     playlist_name = f"Spotify {spotify_type.title()}"
     tracks = []
+    items = []  # what the embed also says about each track, aligned with `tracks`
 
     # Primary: parse the __NEXT_DATA__ JSON blob Spotify embeds in the page.
     # Previously we scraped this with regexes, but Spotify added nested arrays
@@ -356,11 +379,14 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                     artist, title = extract_artist_title(raw_title, channel="")
                     if artist and title and artist.lower() not in ("unknown artist", ""):
                         tracks.append(f"{artist} - {title}")
+                        items.append(embed_item(track, artist, title))
                     continue
                 if raw_artist:
                     tracks.append(f"{raw_artist} - {raw_title}")
+                    items.append(embed_item(track, raw_artist, raw_title))
         except (KeyError, TypeError, json.JSONDecodeError):
             tracks = []
+            items = []
 
     # Fallback: old regex approach, kept in case Spotify ever drops __NEXT_DATA__
     if not tracks:
@@ -466,11 +492,14 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                 ),
             }
 
-    return {
+    result = {
         "tracks": tracks,
         "playlist_name": playlist_name,
         "count": len(tracks)
     }
+    if items and len(items) == len(tracks):
+        result["items"] = items
+    return result
 
 
 _LIKES_RE = re.compile(r'https?://open\.spotify\.com/collection/tracks')
