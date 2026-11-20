@@ -374,6 +374,8 @@
             if (!quality) return '';
             const q = quality.toUpperCase();
             if (q === 'HI_RES_LOSSLESS') return 'hires';
+            // "FLAC, 320kbps grade": a lossless box of lossy audio badges as the audio.
+            if (q.includes('KBPS GRADE')) return 'mp3-high';
             if (q === 'LOSSLESS' || q.includes('FLAC')) return 'flac';
             if (q === 'HIGH' || q.includes('320') || q.includes('256')) return 'mp3-high';
             return '';

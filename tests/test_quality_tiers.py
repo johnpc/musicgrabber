@@ -50,6 +50,9 @@ def _import_search_or_skip():
     ("HI_RES_LOSSLESS", TIER_LOSSLESS),
     ("LOSSLESS", TIER_LOSSLESS),
     ("HIGH", TIER_LOSSY_320),
+    # A lossless container that says what grade of audio it usually holds
+    ("FLAC, 320kbps grade", TIER_LOSSY_320),
+    ("AAC 320kbps", TIER_LOSSY_320),
     # zvu4no states a format and nothing else
     ("MP3", TIER_UNKNOWN),
 ])

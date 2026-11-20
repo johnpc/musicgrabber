@@ -252,13 +252,13 @@ def test_tracks_api_transport_failure_does_not_lose_the_track():
     assert any("unverified" in note for note in resolved[0]["score_breakdown"])
 
 
-def test_a_confirmed_track_is_lossless_and_not_marked_unverified():
+def test_a_confirmed_track_is_the_flac_and_not_marked_unverified():
     monochrome = _import_monochrome_or_skip()
 
     resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."],
                     _blues_and_hope(), lookup=({"trackId": "1", "isrc": "QMDA62229989"}, False))
 
-    assert resolved[0]["quality"] == "LOSSLESS"
+    assert resolved[0]["quality"] == "FLAC, 320kbps grade"
     assert not any("unverified" in note for note in resolved[0]["score_breakdown"])
 
 

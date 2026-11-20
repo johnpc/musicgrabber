@@ -6,8 +6,12 @@ The resolution ladder, in order of preference:
   Search:   Deezer (clean ISRCs, typo-tolerant, machine-readable version labels),
             each result checked against the tracks API
             -> tracks API search when Deezer comes back light or unavailable
-  Download: Monochrome tracks API -> Indiachrome guest relay
+  Download: Monochrome tracks API -> Indiachrome guest relay (AAC, then MP3)
             -> Deezer ISRC rescue -> fail honestly
+
+Quality: the tracks API serves a real FLAC container, but the lossless check found
+most of what is inside it to be lossy masters (2026-11-20), so its results are
+labelled and ranked "FLAC, 320kbps grade": a genuine lossless source wins on tier.
 
 Deezer:      a lookup, not a source; see deezer.py (ISRCs arrive inline, free of charge)
 Tracks API:  see monochrome_tracks.py (exact ISRC matching and FLAC validation)
@@ -32,7 +36,7 @@ import httpx
 
 from toolkit import deezer
 from core.constants import (
-    SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSLESS, TIER_LOSSY_320,
+    SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD,
 )
 from toolkit.matching import compute_match_confidence, fold_script, words_only
@@ -49,9 +53,13 @@ _ISRC_RE = re.compile(r"^[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}$")
 def _isrc_valid(isrc: str) -> bool:
     return bool(_ISRC_RE.fullmatch((isrc or "").strip()))
 
-# The official tracks endpoint serves CD-quality FLAC.
+# The official tracks endpoint serves CD-quality FLAC, usually of a lossy master.
 _QUALITY = "LOSSLESS"
-_QUALITY_BONUS = {_QUALITY: 160, "MP3 320kbps": 30}
+# What a result shows and ranks as. Every route is 320 grade now; the FLAC keeps a
+# small scoring nudge over the relay's own lossy files, since the odd one really is
+# lossless, but the rest of the score decides against other sources.
+_QUALITY_LABEL = {_QUALITY: "FLAC, 320kbps grade"}
+_QUALITY_BONUS = {_QUALITY: 35, "AAC 320kbps": 30, "MP3 320kbps": 30}
 
 
 def _track_quality(track: dict | None) -> str:
@@ -70,7 +78,7 @@ def monochrome_enabled() -> bool:
 
 
 def download_leg_healthy() -> tuple[bool, str]:
-    """Use the primary's real FLAC probe, or the backup's real MP3 probe.
+    """Use the primary's real FLAC probe, or the backup's real AAC or MP3 probe.
 
     Resolve a known recording through the tracks API, then fetch the first megabyte
     of the FLAC it serves. A resolver answering alone is not enough.
@@ -225,7 +233,7 @@ def _build_monochrome_result(track_id, isrc: str, quality: str, src: str,
         "video_count": None,
         "source": "monochrome",
         "source_url": source_url,
-        "quality": quality,
+        "quality": _QUALITY_LABEL.get(quality, quality),
         "relevance_score": relevance_score,
         "score_breakdown": score_breakdown,
         "slskd_username": None,
@@ -803,7 +811,7 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
         routes = [(monochrome_tracks, "Monochrome tracks API", "FLAC with exact catalogue ISRC")]
         if backup_only:
             routes.clear()
-        routes.append((monochrome_relay, "Indiachrome backup", "MP3 320kbps matched using metadata for ISRC"))
+        routes.append((monochrome_relay, "Indiachrome backup", "AAC or MP3 320kbps matched using metadata for ISRC"))
         for client, leg, description in routes:
             try:
                 url = client.resolve_stream_url(isrc, artist_hint, title_hint) or ""
@@ -842,10 +850,10 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
 
 def download_monochrome_track(source_url: str, output_path: Path,
                               artist_hint: str = "", title_hint: str = "") -> Path:
-    """Prefer official FLAC; fail over to Indiachrome MP3 if resolution or delivery fails.
+    """Prefer official FLAC; fail over to Indiachrome AAC or MP3 if resolution or delivery fails.
 
-    Return the actual path so a backup MP3 keeps its own extension and quality
-    throughout the common download pipeline.
+    Return the actual path so a backup AAC or MP3 keeps its own extension and
+    quality throughout the common download pipeline.
     """
     from toolkit import monochrome_tracks, monochrome_relay
     deadline = time.monotonic() + TIMEOUT_MONOCHROME_DOWNLOAD
@@ -855,9 +863,11 @@ def download_monochrome_track(source_url: str, output_path: Path,
     for route in range(2):
         backup = urlparse(cdn_url).path.startswith("/s/")
         client = monochrome_relay if backup else monochrome_tracks
-        actual_path = output_path.with_suffix(".mp3" if backup else ".flac")
+        actual_path = output_path.with_suffix(".flac")
         try:
             expected = client.stream_recording(cdn_url)
+            if backup:
+                actual_path = output_path.with_suffix(".m4a" if expected.get("format") == "aac" else ".mp3")
             _download_monochrome_stream(cdn_url, actual_path, expected, client.validate_download,
                                         urlparse(source_url).netloc, deadline)
             return actual_path
@@ -1155,10 +1165,9 @@ def _download(source_url: str, output_path: Path, artist: str = "", title: str =
 
 
 def _estimate_tier(result: dict) -> tuple[int, bool]:
-    """Rank the selected route honestly: official FLAC or guest MP3 backup."""
+    """Every route is 320 grade: the guest AAC or MP3, or the FLAC of a lossy master."""
     verified = not any(str(note).startswith("unverified") for note in (result.get("score_breakdown") or []))
-    quality = str(result.get("quality") or "").upper()
-    return (TIER_LOSSLESS if "LOSSLESS" in quality or "FLAC" in quality else TIER_LOSSY_320), verified
+    return TIER_LOSSY_320, verified
 
 
 SOURCE = Source(
