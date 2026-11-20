@@ -5,7 +5,6 @@ Reading and saving settings, and the maintenance actions on the Settings tab.
 """
 
 import sqlite3
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -20,6 +19,7 @@ from core.settings import (
 )
 from core.utils import iter_library_audio_files, sanitize_filename
 from downloads import name_templates
+from downloads.jobs import new_job_id
 from library import library_index
 from library.health import start_lossless_checks
 from toolkit.ytdlp import (
@@ -383,13 +383,15 @@ def _rebuild_library_index() -> int:
             if resolved in known or resolved in seen:
                 continue
             seen.add(resolved)
-            # Full UUID here, not the usual 8-char job ID. A rebuild can mint tens
-            # of thousands of rows in one batch, and 32 bits of birthday paradox
-            # says a collision around 50k is a coin toss  -  which would abort the
-            # whole insert. Nobody types these IDs, so the extra characters cost us
-            # nothing.
-            rebuilt.append((str(uuid.uuid4()), audio_path.stem, artist, resolved))
+            # A rebuild can mint tens of thousands of rows in one batch, and one
+            # collision aborts the whole insert. That is why this once used a
+            # full UUID; every job ID is now 64 bits, so the usual one will do.
+            rebuilt.append((new_job_id(), audio_path.stem, artist, resolved))
     if rebuilt:
+        # The one job insert that does not go through insert_job: tens of
+        # thousands of rows in one executemany, with SQLite stamping the times.
+        # user_id is left out on purpose; the rebuild cannot know whose files
+        # these were.
         with db_conn() as conn:
             conn.executemany(
                 """INSERT INTO jobs

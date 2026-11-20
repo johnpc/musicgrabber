@@ -6,7 +6,9 @@ with, which sources it may fall back to, and its source history.
 """
 
 import json
+import re
 import sqlite3
+import uuid
 from pathlib import Path
 
 from core.db import db_conn
@@ -287,6 +289,40 @@ def _next_source_history(existing: str | list | None, current_source: str | None
     if new_source and (not history or history[-1] != new_source):
         history.append(new_source)
     return history
+
+
+# A column name, as opposed to anything else someone might smuggle into an
+# f-string of SQL. SQLite turns away names that are not columns by itself.
+_JOB_COLUMN_SHAPE = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+def new_job_id() -> str:
+    """A fresh job ID: 16 hex characters of a uuid4.
+
+    It used to be 8, which is 32 bits and a birthday-paradox coin toss once a
+    jobs table passes about 50,000 rows, at which point an insert fails with
+    an IntegrityError. 64 bits puts that comfortably past the heat death of
+    anyone's music library, and it is still short enough to read in a log.
+    Older 8-character rows are left exactly as they are."""
+    return uuid.uuid4().hex[:16]
+
+
+def insert_job(conn: sqlite3.Connection, job_id: str, *, user_id: str | None, **fields) -> None:
+    """Insert one jobs row on the caller's connection. Does not commit.
+
+    ``user_id`` is required on purpose: a job nobody owns is invisible to its
+    owner's Queue, so writing ``user_id=None`` has to be a decision rather
+    than an oversight. Everything else is whichever columns the caller sets;
+    the schema's defaults (status 'queued', download_type 'single',
+    created_at) cover the rest."""
+    bad = [name for name in fields if not _JOB_COLUMN_SHAPE.match(name)]
+    if bad or "id" in fields:
+        raise ValueError(f"insert_job: bad column name(s): {bad or ['id']}")
+    columns = ["id", "user_id", *fields]
+    conn.execute(
+        f"INSERT INTO jobs ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        (job_id, user_id, *fields.values()),
+    )
 
 
 def _update_job(job_id: str, **fields) -> None:

@@ -6,7 +6,6 @@ Queueing a single download from a search result.
 
 import json
 import re
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -17,7 +16,7 @@ from core.models import DownloadRequest
 from core.settings import get_albums_dir, get_setting
 from core.utils import hash_track, sanitize_filename, spawn_daemon_thread
 from downloads.acquisition_cycle import process_acquisition_cycle
-from downloads.jobs import _get_job_album_context
+from downloads.jobs import _get_job_album_context, insert_job, new_job_id
 from downloads.naming import album_lock_title
 from downloads.worker_playlist import process_playlist_download
 from ingest.acquisition import (
@@ -38,7 +37,7 @@ router = APIRouter()
 def download(body: DownloadRequest, http_request: Request):
     """Queue a download job"""
     _enforce_peon_format(http_request, body)
-    job_id = str(uuid.uuid4())[:8]
+    job_id = new_job_id()
     user_id = http_request.state.user_id
 
     # Extract artist/title if not provided
@@ -160,27 +159,24 @@ def download(body: DownloadRequest, http_request: Request):
         )
 
         if body.download_type == "playlist":
-            conn.execute(
-                """INSERT INTO jobs
-                   (id, video_id, title, status, download_type, playlist_name, source, convert_audio, source_url, search_token, selected_duration_secs, user_id,
-                    override_dir, album_release_mbid, album_name, album_track_title, album_track_number, album_track_total)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    job_id, body.video_id, title, "queued", "playlist", title, "youtube", int(body.convert_audio), source_url, valid_search_token, None, user_id,
-                    None, None, None, None, None, None,
-                )
+            insert_job(
+                conn, job_id, user_id=user_id,
+                video_id=body.video_id, title=title, status="queued", download_type="playlist",
+                playlist_name=title, source="youtube", convert_audio=int(body.convert_audio),
+                source_url=source_url, search_token=valid_search_token,
             )
         else:
-            conn.execute(
-                """INSERT INTO jobs
-                   (id, video_id, title, artist, status, download_type, source, slskd_username, slskd_filename, slskd_size, convert_audio, source_url, search_token, selected_duration_secs, user_id,
-                    override_dir, album_release_mbid, album_name, album_track_title, album_track_number, album_track_total)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    job_id, body.video_id, title, artist or "", "queued", "single", source,
-                    body.slskd_username, body.slskd_filename, body.slskd_size, int(body.convert_audio), source_url, valid_search_token, selected_duration_secs, user_id,
-                    override_dir, album_release_mbid, album_name, album_track_title, album_track_number, album_track_total,
-                )
+            insert_job(
+                conn, job_id, user_id=user_id,
+                video_id=body.video_id, title=title, artist=artist or "", status="queued",
+                download_type="single", source=source,
+                slskd_username=body.slskd_username, slskd_filename=body.slskd_filename,
+                slskd_size=body.slskd_size, convert_audio=int(body.convert_audio),
+                source_url=source_url, search_token=valid_search_token,
+                selected_duration_secs=selected_duration_secs,
+                override_dir=override_dir, album_release_mbid=album_release_mbid,
+                album_name=album_name, album_track_title=album_track_title,
+                album_track_number=album_track_number, album_track_total=album_track_total,
             )
             if body.playlist_name:
                 # The manual Search route routes the file correctly via
