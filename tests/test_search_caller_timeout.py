@@ -15,6 +15,7 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
@@ -162,6 +163,30 @@ def test_a_limit_beyond_the_deadline_is_capped_and_counts_as_normal(monkeypatch,
     assert took < 2.5, f"took {took:.2f}s; the 0.5s deadline should have capped a 60s limit"
 
 
+def test_source_collection_uses_the_time_left_after_setup(monkeypatch):
+    active = {"quick": _quick("quick")}
+    strikes = _fanout(monkeypatch, active)
+    clock = SimpleNamespace(now=10.0)
+    real_as_completed = search.as_completed
+
+    def enabled_sources(**_kwargs):
+        clock.now += 2.0
+        return active
+
+    def as_completed(futures, timeout):
+        assert timeout == 1.0
+        return real_as_completed(futures, timeout=timeout)
+
+    monkeypatch.setattr(search, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(search, "_enabled_sources", enabled_sources)
+    monkeypatch.setattr(search, "as_completed", as_completed)
+
+    results, _, _ = _timed_search(timeout_secs=3, deadline_at=13.0)
+
+    assert [result["video_id"] for result in results] == ["quick-1"]
+    assert strikes == []
+
+
 # ---------------------------------------------------------------------------
 # Everyone else
 # ---------------------------------------------------------------------------
@@ -225,10 +250,126 @@ def test_the_search_route_passes_the_limit_through(monkeypatch):
     monkeypatch.setattr(search_routes, "_parked_enabled_sources", lambda: [])
     monkeypatch.setattr(search_routes, "slskd_enabled", lambda: False)
     monkeypatch.setattr(search_routes, "_search_duplicate_notice", lambda *a, **k: None)
+    monkeypatch.setattr(search_routes, "SEARCH_ALL_DEADLINE", 2)
     request = SimpleNamespace(state=SimpleNamespace(user_id=None))
 
+    started = time.monotonic()
     search_routes.search(SearchRequest(query="Artist - Track", timeout_secs=3), request)
     assert seen["timeout_secs"] == 3.0
+    assert started + 2 <= seen["deadline_at"] <= time.monotonic() + 2
 
     search_routes.search(SearchRequest(query="Artist - Track"), request)
     assert seen["timeout_secs"] is None
+    assert seen["deadline_at"] is None
+
+
+# ---------------------------------------------------------------------------
+# The rest of the request keeps to the caller's limit too
+# ---------------------------------------------------------------------------
+
+def _route_with_duplicate_notice(monkeypatch, notice):
+    """The search route with a quiet search and the given duplicate check."""
+    from routes import search as search_routes
+
+    monkeypatch.setattr(search_routes, "search_all", lambda q, n, **k: ([], None))
+    monkeypatch.setattr(search_routes, "search_source", lambda s, q, n, **k: [])
+    monkeypatch.setattr(search_routes, "_search_all_events",
+                        lambda q, n, **k: iter([{"type": "start", "query": q, "sources": []}, {"type": "done"}]))
+    monkeypatch.setattr(search_routes, "_log_search", lambda *a, **k: None)
+    monkeypatch.setattr(search_routes, "_parked_enabled_sources", lambda: [])
+    monkeypatch.setattr(search_routes, "slskd_enabled", lambda: False)
+    monkeypatch.setattr(search_routes, "_search_duplicate_notice", notice)
+    return search_routes, SimpleNamespace(state=SimpleNamespace(user_id=None))
+
+
+def _slow_notice(gate):
+    # Navidrome on a bad day: it answers, eventually.
+    def _notice(_query, user_id=None):
+        gate.wait(timeout=10)
+        return {"message": "already in Navidrome"}
+    return _notice
+
+
+def test_a_slow_duplicate_check_does_not_outlast_the_callers_limit(monkeypatch, dawdle):
+    search_routes, request = _route_with_duplicate_notice(monkeypatch, _slow_notice(dawdle))
+
+    started = time.perf_counter()
+    resp = search_routes.search(SearchRequest(query="Artist - Track", timeout_secs=0.3), request)
+    took = time.perf_counter() - started
+
+    assert took < 2
+    assert resp["duplicate_notice"] is None
+
+
+def test_a_prompt_duplicate_check_still_makes_it_within_the_limit(monkeypatch):
+    notice = {"message": "already in Navidrome"}
+    search_routes, request = _route_with_duplicate_notice(monkeypatch, lambda _q, user_id=None: notice)
+
+    resp = search_routes.search(SearchRequest(query="Artist - Track", timeout_secs=3), request)
+
+    assert resp["duplicate_notice"] == notice
+
+
+def test_a_notice_that_finishes_late_is_omitted_even_if_ready_at_collection(monkeypatch):
+    clock = SimpleNamespace(now=10.0)
+
+    def notice(_query, user_id=None):
+        clock.now += 2.0
+        return {"message": "already in Navidrome"}
+
+    class CompletedExecutor:
+        def __init__(self, max_workers):
+            pass
+
+        def submit(self, check):
+            future = Future()
+            future.set_result(check())
+            return future
+
+        def shutdown(self, wait):
+            pass
+
+    search_routes, request = _route_with_duplicate_notice(monkeypatch, notice)
+    monkeypatch.setattr(search_routes, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(search_routes, "ThreadPoolExecutor", CompletedExecutor)
+
+    resp = search_routes.search(SearchRequest(query="Artist - Track", timeout_secs=1), request)
+
+    assert resp["duplicate_notice"] is None
+
+
+def test_without_a_limit_the_duplicate_check_is_waited_for(monkeypatch):
+    # The search box sets no limit, and has always waited for the notice.
+    def _leisurely(_query, user_id=None):
+        time.sleep(0.4)
+        return {"message": "already in Lidarr"}
+    search_routes, request = _route_with_duplicate_notice(monkeypatch, _leisurely)
+    monkeypatch.setattr(search_routes.sources, "get", lambda _s: object())
+
+    # A single-source /api/search ignores timeout_secs, notice included.
+    for body in (SearchRequest(query="Artist - Track"),
+                 SearchRequest(query="Artist - Track", source="youtube", timeout_secs=0.1)):
+        resp = search_routes.search(body, request)
+        assert resp["duplicate_notice"] == {"message": "already in Lidarr"}
+
+
+@pytest.mark.parametrize("source", ["all", "youtube"])
+def test_the_stream_keeps_its_duplicate_check_to_the_limit(monkeypatch, dawdle, source):
+    import asyncio
+    import json
+
+    search_routes, request = _route_with_duplicate_notice(monkeypatch, _slow_notice(dawdle))
+    monkeypatch.setattr(search_routes.sources, "get", lambda _source: object())
+
+    async def drain(lines):
+        return [line async for line in lines]
+
+    started = time.perf_counter()
+    body = SearchRequest(query="Artist - Track", source=source, timeout_secs=0.3)
+    lines = asyncio.run(drain(search_routes.search_stream(body, request).body_iterator))
+    took = time.perf_counter() - started
+
+    done = json.loads(lines[-1])
+    assert done["type"] == "done"
+    assert done["duplicate_notice"] is None
+    assert took < 2

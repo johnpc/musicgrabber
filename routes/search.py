@@ -12,12 +12,16 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from core.constants import TIMEOUT_SLSKD_SEARCH, SEARCH_SLOT_WAIT_INTERACTIVE, PREVIEW_STREAM_TTL_SECONDS
+from core.constants import (
+    TIMEOUT_SLSKD_SEARCH, SEARCH_SLOT_WAIT_INTERACTIVE, PREVIEW_STREAM_TTL_SECONDS, SEARCH_ALL_DEADLINE,
+)
 from core.db import db_conn
 from core.models import SearchRequest, SearchResult
 from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
@@ -116,6 +120,41 @@ def _search_duplicate_notice(query: str, user_id: str | None = None) -> dict | N
             "You can still download it again if you want another copy."
         ),
     }
+
+
+def _start_duplicate_notice(
+    query: str, user_id: str | None, deadline_at: float | None,
+) -> Callable[[], dict | None]:
+    """Begin the library duplicate check, and return a callable that collects it.
+
+    Without a caller's limit the check simply runs when collected, as it always
+    has. With one, it starts now, alongside the search (it needs nothing the
+    search finds). Navidrome and Lidarr can make several requests. Collecting
+    the notice waits only until the deadline, and the check can finish in the
+    background.
+    """
+    if deadline_at is None:
+        return lambda: _search_duplicate_notice(query, user_id=user_id)
+
+    def _check():
+        notice = _search_duplicate_notice(query, user_id=user_id)
+        # Logging or streaming can delay collection until the check has already
+        # finished. Its completion still has to fall within the search deadline.
+        return notice if time.monotonic() <= deadline_at else None
+
+    # A context manager would wait for the worker before returning to the search.
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(_check)
+    pool.shutdown(wait=False)
+
+    def _collect():
+        try:
+            return future.result(timeout=max(0.0, deadline_at - time.monotonic()))
+        except FuturesTimeoutError:
+            print("search: duplicate notice missed the caller's deadline")
+            return None
+
+    return _collect
 
 
 @router.get("/api/preview/{video_id}")
@@ -218,6 +257,7 @@ def stream_hls_preview(key: str, http_request: Request):
 @router.post("/api/search")
 def search(request: SearchRequest, http_request: Request):
     """Search for music across configured sources."""
+    started = time.monotonic()
     try:
         source = request.source
         album_suggestion = None
@@ -225,13 +265,23 @@ def search(request: SearchRequest, http_request: Request):
         # the extra requests of a deep search would go out on every keystroke.
         deep = request.timeout_secs is None
         if source == "all":
+            # Only a multi-source search honours the caller's limit, so only
+            # that one holds the duplicate check to it too.
+            deadline_at = (
+                started + min(request.timeout_secs, SEARCH_ALL_DEADLINE)
+                if request.timeout_secs is not None else None
+            )
+            duplicate_notice = _start_duplicate_notice(
+                request.query, http_request.state.user_id, deadline_at,
+            )
             raw_results, album_suggestion = search_all(
                 request.query, request.limit, include_slow=False,
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
-                timeout_secs=request.timeout_secs, deep=deep,
+                timeout_secs=request.timeout_secs, deep=deep, deadline_at=deadline_at,
             )
         elif sources.get(source) is not None:
             raw_results = search_source(source, request.query, request.limit, deep=deep)
+            duplicate_notice = _start_duplicate_notice(request.query, http_request.state.user_id, None)
         else:
             raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
 
@@ -256,7 +306,7 @@ def search(request: SearchRequest, http_request: Request):
             "slskd_enabled": slskd_enabled(),
             "search_token": search_token,
             "unavailable_sources": parked,
-            "duplicate_notice": _search_duplicate_notice(request.query, user_id=http_request.state.user_id),
+            "duplicate_notice": duplicate_notice(),
         }
         if album_suggestion:
             resp["album_suggestion"] = album_suggestion
@@ -307,6 +357,13 @@ def search_stream(request: SearchRequest, http_request: Request):
 
     def _event_lines():
         try:
+            # The stream honours timeout_secs for a single source too, so the
+            # duplicate check keeps to it either way.
+            deadline_at = (
+                time.monotonic() + min(request.timeout_secs, SEARCH_ALL_DEADLINE)
+                if request.timeout_secs is not None else None
+            )
+            duplicate_notice = _start_duplicate_notice(request.query, user_id, deadline_at)
             for ev in _search_all_events(
                 request.query,
                 request.limit,
@@ -316,6 +373,7 @@ def search_stream(request: SearchRequest, http_request: Request):
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
                 timeout_secs=request.timeout_secs,
                 deep=request.timeout_secs is None,
+                deadline_at=deadline_at,
             ):
                 if ev["type"] == "source" and ev["status"] == "done":
                     ev = {**ev, "results": [project_search_result(r) for r in ev["results"]]}
@@ -333,7 +391,7 @@ def search_stream(request: SearchRequest, http_request: Request):
                         "search_token": search_token,
                         "unavailable_sources": parked,
                         "slskd_enabled": slskd_enabled(),
-                        "duplicate_notice": _search_duplicate_notice(request.query, user_id=user_id),
+                        "duplicate_notice": duplicate_notice(),
                     }
                 yield json.dumps(ev) + "\n"
         except Exception as e:
