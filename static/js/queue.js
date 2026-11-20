@@ -608,27 +608,27 @@
                             ${job.completed_at ? `<div class="job-details-row"><span class="job-details-label">Completed:</span> ${formatDateYmd(job.completed_at)}</div>` : ''}
                             ${job.completed_at && job.created_at ? `<div class="job-details-row"><span class="job-details-label">Took:</span> ${formatDuration(job.created_at, job.completed_at)}</div>` : ''}
                             ${['failed', 'completed_with_errors'].includes(job.status) || (job.error || '').includes('mismatch') ? `
-                            <div id="score-rationale-link-${escapeHtml(job.id || '')}" class="job-details-row" style="margin-top:var(--space-1);">
-                                <a href="#" ${uiAction('loadScoreRationaleStopped', [job.id || ''])} style="font-size:12px; color:var(--accent); text-decoration:none;">Why this result?</a>
-                                <button class="score-rationale-copy" ${uiAction('copyScoreRationaleStopped', [job.id || ''])} style="margin-left:var(--space-2);" title="Copy scoring rationale to clipboard"><i class="fa-solid fa-clipboard"></i> Copy</button>
+                            <div id="score-rationale-link-${escapeHtml(job.id || '')}" class="job-details-row score-rationale-link">
+                                <a href="#" ${uiAction('loadScoreRationaleStopped', [job.id || ''])} class="score-rationale-why">Why this result?</a>
+                                <button class="score-rationale-copy" ${uiAction('copyScoreRationaleStopped', [job.id || ''])} title="Copy scoring rationale to clipboard"><i class="fa-solid fa-clipboard"></i> Copy</button>
                             </div>
                             <div id="score-rationale-${escapeHtml(job.id || '')}" style="display:none;"></div>
                             ` : ''}
-                            <div style="display: flex; gap: var(--space-2); margin-top: var(--space-2); flex-wrap: wrap;">
-                                ${!noFile && !fileDeleted ? `<button class="library-play-btn" aria-label="Play or pause" title="Play or pause" ${uiAction('playJobAudioStopped', [job.id || ''])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>` : ''}
+                            <div class="job-detail-actions">
+                                ${!noFile && !fileDeleted ? `<button class="library-play-btn row-action-btn is-accent" aria-label="Play or pause" title="Play or pause" ${uiAction('playJobAudioStopped', [job.id || ''])}><i class="fa-solid fa-play"></i></button>` : ''}
                                 ${job.status === 'failed' && job.acquisition_mode === 'automatic'
-                                    ? `<button ${uiAction('retryNextJobStopped', [job.id || ''])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Retry next option</button>
-                                       <button ${uiAction('openJobRescueVersionsStopped', [job.id || ''])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Choose version</button>`
-                                    : (job.download_type === 'upgrade' || job.status === 'cancelled' ? '' : `<button ${uiAction('redownloadJobStopped', [job.id || ''])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Re-download</button>`)}
+                                    ? `<button class="row-action-btn is-accent" ${uiAction('retryNextJobStopped', [job.id || ''])}>Retry next option</button>
+                                       <button class="row-action-btn" ${uiAction('openJobRescueVersionsStopped', [job.id || ''])}>Choose version</button>`
+                                    : (job.download_type === 'upgrade' || job.status === 'cancelled' ? '' : `<button class="row-action-btn is-accent" ${uiAction('redownloadJobStopped', [job.id || ''])}>Re-download</button>`)}
                                 ${job.watched_track && job.status !== 'completed' ? (job.watched_track_ignored
-                                    ? `<button ${uiAction('setJobTrackIgnoredStopped', [job.id || '', false])} title="Let watched refreshes fetch this track again" style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Unignore track</button>`
-                                    : `<button ${uiAction('setJobTrackIgnoredStopped', [job.id || '', true])} title="Stop trying: watched refreshes will skip this track until you unignore it" style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-ban"></i> Ignore track</button>`) : ''}
-                                <button class="report-btn" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" data-ui-click="stopPropagation" style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--warning); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Report</button>
-                                ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" data-ui-click="stopPropagation" style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Edit Tags</button>` : ''}
+                                    ? `<button class="row-action-btn" ${uiAction('setJobTrackIgnoredStopped', [job.id || '', false])} title="Let watched refreshes fetch this track again">Unignore track</button>`
+                                    : `<button class="row-action-btn" ${uiAction('setJobTrackIgnoredStopped', [job.id || '', true])} title="Stop trying: watched refreshes will skip this track until you unignore it"><i class="fa-solid fa-ban"></i> Ignore track</button>`) : ''}
+                                <button class="report-btn row-action-btn is-warning" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" data-ui-click="stopPropagation">Report</button>
+                                ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn row-action-btn is-accent" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" data-ui-click="stopPropagation">Edit Tags</button>` : ''}
                                 ${!noFile ? (fileDeleted
-                                    ? `<button disabled style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-secondary); color: var(--text-muted); border: 1px solid var(--border); border-radius: 6px; cursor: not-allowed; opacity: 0.8;">Trashed</button>`
-                                    : `<button class="delete-file-btn" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation" style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-trash-can"></i> Trash</button>
-                                      <button ${uiAction('saveJobToDeviceStopped', [job.id || ''])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
+                                    ? `<button class="row-action-btn" disabled>Trashed</button>`
+                                    : `<button class="delete-file-btn row-action-btn is-danger" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation"><i class="fa-solid fa-trash-can"></i> Trash</button>
+                                      <button class="row-action-btn" ${uiAction('saveJobToDeviceStopped', [job.id || ''])}><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
                             </div>
                         </div>` : ''}
                     </div>
@@ -931,7 +931,7 @@
             html += '<div class="score-rationale-candidate score-rationale-picked">';
             html += '<div class="score-rationale-candidate-header">';
             html += `<span class="score-rationale-label">Picked</span>`;
-            html += `<span class="source-badge ${escapeHtml(selected.source || 'youtube')}" style="font-size:10px;padding:1px var(--space-1-5);">${getSourceBadge(selected.source || 'youtube')}</span>`;
+            html += `<span class="source-badge ${escapeHtml(selected.source || 'youtube')}">${getSourceBadge(selected.source || 'youtube')}</span>`;
             html += `<span class="score-rationale-title">${escapeHtml(selected.channel || '')}${selected.channel ? ' \u2013 ' : ''}${escapeHtml(selected.title || '')}</span>`;
             html += `<span class="score-rationale-score">score ${selected.score != null ? selected.score : '?'}</span>`;
             html += '</div>';
@@ -946,7 +946,7 @@
                 html += '<div class="score-rationale-candidate score-rationale-runnerup">';
                 html += '<div class="score-rationale-candidate-header">';
                 html += `<span class="score-rationale-label">#${i + 2}</span>`;
-                html += `<span class="source-badge ${escapeHtml(ru.source || 'youtube')}" style="font-size:10px;padding:1px var(--space-1-5);">${getSourceBadge(ru.source || 'youtube')}</span>`;
+                html += `<span class="source-badge ${escapeHtml(ru.source || 'youtube')}">${getSourceBadge(ru.source || 'youtube')}</span>`;
                 html += `<span class="score-rationale-title">${escapeHtml(ru.channel || '')}${ru.channel ? ' \u2013 ' : ''}${escapeHtml(ru.title || '')}</span>`;
                 html += `<span class="score-rationale-score">score ${ru.score != null ? ru.score : '?'}</span>`;
                 html += '</div>';
@@ -1143,20 +1143,20 @@
                 const sizeLabel = formatFileSize(data.total_size);
 
                 list.innerHTML = `
-                    <div style="margin-bottom: var(--space-2); font-size: 12px; color: var(--text-muted);">
+                    <div class="trash-summary">
                         ${data.files.length} file(s), ${sizeLabel} total
                     </div>
                     ${data.files.map(f => `
-                        <div class="job-item" style="cursor: default;">
+                        <div class="job-item is-static">
                             <div class="job-status completed"></div>
                             <div class="job-info">
                                 <div class="job-title">${escapeHtml(f.name)}</div>
                                 <div class="job-meta">${escapeHtml(f.path)} &middot; ${formatFileSize(f.size)}</div>
                             </div>
-                            <div style="display: flex; gap: var(--space-1-5); align-items: center; flex-shrink: 0;">
-                                <button class="library-play-btn" aria-label="Play or pause" title="Play or pause" ${uiAction('playTrashAudio', [f.path])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;"><i class="fa-solid fa-play"></i></button>
-                                <button ${uiAction('restoreTrashFile', [f.path])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--accent); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Restore</button>
-                                <button ${uiAction('deleteTrashFile', [f.path, f.name])} style="padding: var(--space-1-5) var(--space-3); font-size: 11px; font-family: inherit; font-weight: 600; background: var(--bg-tertiary); color: var(--error); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Delete</button>
+                            <div class="trash-actions">
+                                <button class="library-play-btn row-action-btn is-accent" aria-label="Play or pause" title="Play or pause" ${uiAction('playTrashAudio', [f.path])}><i class="fa-solid fa-play"></i></button>
+                                <button class="row-action-btn is-accent" ${uiAction('restoreTrashFile', [f.path])}>Restore</button>
+                                <button class="row-action-btn is-danger" ${uiAction('deleteTrashFile', [f.path, f.name])}>Delete</button>
                             </div>
                         </div>
                     `).join('')}
@@ -1164,7 +1164,7 @@
             } catch (e) {
                 console.error('Failed to load trash', e);
                 list.innerHTML = `
-                    <div class="job-item" style="cursor: default;">
+                    <div class="job-item is-static">
                         <div class="job-info">
                             <div class="job-title">Trash unavailable</div>
                             <div class="job-meta">${escapeHtml(e?.message || 'Failed to load trash')}</div>
@@ -1243,10 +1243,10 @@
                 listEl.innerHTML = data.jobs.map(job => {
                     const label = job.artist ? `${escapeHtml(job.artist)} \u2013 ${escapeHtml(job.title)}` : escapeHtml(job.title);
                     const date = job.completed_at ? formatTimeAgo(job.completed_at) : '';
-                    return `<div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-1-5) 0;border-bottom:1px solid var(--border);font-size:13px;">
-                        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(job.artist||'')} - ${escapeHtml(job.title)}">${label}</span>
-                        ${date ? `<span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;flex-shrink:0;">${date}</span>` : ''}
-                        <button ${uiAction('saveJobToDevice', [job.id || ''])} style="flex-shrink:0;padding:var(--space-1) var(--space-2-5);font-size:11px;font-family:inherit;font-weight:600;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border);border-radius:6px;cursor:pointer;white-space:nowrap;">
+                    return `<div class="saved-job-row">
+                        <span class="saved-job-label" title="${escapeHtml(job.artist||'')} - ${escapeHtml(job.title)}">${label}</span>
+                        ${date ? `<span class="saved-job-date">${date}</span>` : ''}
+                        <button class="row-action-btn is-compact" ${uiAction('saveJobToDevice', [job.id || ''])}>
                             <i class="fa-solid fa-download"></i> Save
                         </button>
                     </div>`;
