@@ -2940,7 +2940,7 @@
 
         const retagState = {
             folder: '', file: '', mixed: false, files: [], folderQuery: '', folderRelease: '',
-            releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0,
+            releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0, lookupSeq: 0,
         };
         const RETAG_GROUP_NAMES = { album: 'Album', ids: 'MusicBrainz IDs', release: 'Release details' };
 
@@ -2956,19 +2956,26 @@
                     const parts = (result.relative_path || '').split('/');
                     const name = parts.pop();
                     document.getElementById('retagFolderInput').value = parts.join('/');
-                    await loadRetagFolder();
+                    const data = await loadRetagFolder();
                     // A folder of singles has no album to retag; the track picked is the point.
-                    if (retagState.mixed && retagState.files.some(f => f.name === name)) await selectRetagFile(name);
+                    if (data?.mixed && data.folder === retagState.folder) await selectRetagFile(name);
                 },
             });
         }
 
-        function _resetRetagRelease() {
+        function _clearRetagPreview() {
             retagState.seq++;
-            Object.assign(retagState, { releaseMbid: '', plan: null, pressings: [] });
+            retagState.releaseMbid = '';
+            retagState.plan = null;
+            document.getElementById('retagPreviewStep').hidden = true;
+        }
+
+        function _resetRetagRelease() {
+            retagState.lookupSeq++;
+            _clearRetagPreview();
+            retagState.pressings = [];
             document.getElementById('retagGroups').innerHTML = '';
             document.getElementById('retagPressings').innerHTML = '';
-            document.getElementById('retagPreviewStep').hidden = true;
         }
 
         async function loadRetagFolder() {
@@ -2980,6 +2987,7 @@
                 return;
             }
             _resetRetagRelease();
+            const lookupSeq = retagState.lookupSeq;
             Object.assign(retagState, { folder: '', file: '', mixed: false, files: [], policy: {} });
             releaseStep.hidden = true;
             document.getElementById('retagFilesBox').hidden = true;
@@ -2988,6 +2996,7 @@
                 const resp = await apiFetch(`/api/retag/folder?folder=${encodeURIComponent(folder)}`);
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const data = await resp.json();
+                if (lookupSeq !== retagState.lookupSeq) return;
                 Object.assign(retagState, {
                     folder: data.folder, mixed: Boolean(data.mixed), files: data.files || [],
                     folderQuery: [data.artist, data.album].filter(Boolean).join(' '),
@@ -2995,8 +3004,8 @@
                 });
                 _renderRetagFiles();
                 if (data.mixed) {
-                    info.textContent = `${data.track_count} track(s) by ${data.artist}, from more than one album, so they are retagged one file at a time.`;
-                    return;
+                    info.textContent = `${data.track_count} track(s) with different album names or release IDs. Pick one file to retag.`;
+                    return data;
                 }
                 const ids = Object.keys(data.album_ids || {});
                 const idText = ids.length === 0 ? 'no MusicBrainz album ID yet'
@@ -3007,7 +3016,7 @@
                 info.textContent = `${data.track_count} track(s), ${data.artist} – ${data.album}, ${idText}.${current}`;
                 await _startRetagFolderRelease();
             } catch (e) {
-                info.textContent = `Could not open that folder: ${e.message}`;
+                if (lookupSeq === retagState.lookupSeq) info.textContent = `Could not open that folder: ${e.message}`;
             }
         }
 
@@ -3049,7 +3058,7 @@
 
         async function selectRetagFile(name) {
             const row = retagState.files.find(f => f.name === name);
-            if (!row || !retagState.folder) return;
+            if (!row || row.unsupported || !retagState.folder) return;
             _resetRetagRelease();
             retagState.file = `${retagState.folder}/${name}`;
             _renderRetagFiles();
@@ -3068,13 +3077,14 @@
 
         async function loadRetagRecordings() {
             const file = retagState.file;
+            const lookupSeq = ++retagState.lookupSeq;
             const box = document.getElementById('retagGroups');
             box.innerHTML = '<p class="watched-empty-text">Asking MusicBrainz which albums this song is on…</p>';
             try {
                 const resp = await apiFetch(`/api/retag/recordings?file=${encodeURIComponent(file)}`);
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const groups = ((await resp.json()).groups || []).filter(g => g.release_group_mbid);
-                if (file !== retagState.file) return;
+                if (lookupSeq !== retagState.lookupSeq) return;
                 if (!groups.length) {
                     box.innerHTML = '<p class="watched-empty-text">MusicBrainz knows the song but not an album it is on. Search for the album by name, or paste a link.</p>';
                     return;
@@ -3090,7 +3100,7 @@
                         </button>`;
                     }).join('');
             } catch (e) {
-                if (file === retagState.file) {
+                if (lookupSeq === retagState.lookupSeq) {
                     box.innerHTML = `<p class="watched-empty-text">Could not look the song up: ${escapeHtml(e.message)} Search for the album by name instead.</p>`;
                 }
             }
@@ -3103,18 +3113,19 @@
         async function searchRetagRelease() {
             const query = document.getElementById('retagReleaseInput').value.trim();
             if (!query || !retagState.folder) return;
+            _resetRetagRelease();
+            const lookupSeq = retagState.lookupSeq;
             if (/musicbrainz\.org\//i.test(query)) {
-                document.getElementById('retagGroups').innerHTML = '';
                 await loadRetagPressings({ url: query });
                 return;
             }
             const box = document.getElementById('retagGroups');
-            document.getElementById('retagPressings').innerHTML = '';
             box.innerHTML = '<p class="watched-empty-text">Asking MusicBrainz…</p>';
             try {
                 const resp = await apiFetch(`/api/albums/search-release?q=${encodeURIComponent(query)}`);
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const groups = (await resp.json()).releases || [];
+                if (lookupSeq !== retagState.lookupSeq) return;
                 if (!groups.length) {
                     box.innerHTML = '<p class="watched-empty-text">MusicBrainz has nothing by that name. Try fewer words, or paste a link.</p>';
                     return;
@@ -3125,7 +3136,9 @@
                         <span class="library-picker-sub">${escapeHtml([g.artist, g.year, g.primary_type].filter(Boolean).join(' · '))}</span>
                     </button>`).join('');
             } catch (e) {
-                box.innerHTML = `<p class="watched-empty-text">Search failed: ${escapeHtml(e.message)}</p>`;
+                if (lookupSeq === retagState.lookupSeq) {
+                    box.innerHTML = `<p class="watched-empty-text">Search failed: ${escapeHtml(e.message)}</p>`;
+                }
             }
         }
 
@@ -3153,17 +3166,23 @@
         }
 
         async function loadRetagPressings(params) {
+            const lookupSeq = ++retagState.lookupSeq;
+            _clearRetagPreview();
+            retagState.pressings = [];
             const box = document.getElementById('retagPressings');
             box.innerHTML = '<p class="watched-empty-text">Fetching the pressings…</p>';
             try {
                 const resp = await apiFetch(`/api/retag/pressings?${new URLSearchParams(params)}`);
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const data = await resp.json();
+                if (lookupSeq !== retagState.lookupSeq) return;
                 retagState.pressings = data.pressings || [];
                 _renderRetagPressings();
                 if (data.selected_release_mbid) await selectRetagPressing(data.selected_release_mbid);
             } catch (e) {
-                box.innerHTML = `<p class="watched-empty-text">Could not list the pressings: ${escapeHtml(e.message)}</p>`;
+                if (lookupSeq === retagState.lookupSeq) {
+                    box.innerHTML = `<p class="watched-empty-text">Could not list the pressings: ${escapeHtml(e.message)}</p>`;
+                }
             }
         }
 
@@ -3268,6 +3287,7 @@
         async function applyRetag() {
             const plan = retagState.plan;
             if (!plan || !plan.changes) return;
+            const seq = retagState.seq;
             const question = plan.replaces_ids
                 ? `${plan.replaces_ids} file(s) already carry MusicBrainz IDs that this replaces or removes. Navidrome identifies albums and tracks by those IDs, so play counts and stars may not follow. Write the tags anyway?`
                 : retagState.file ? 'Write these tags to this file? There is no undo.'
@@ -3295,5 +3315,5 @@
             } catch (e) {
                 showToast(`Could not retag: ${e.message}`, true);
             }
-            await previewRetag();
+            if (seq === retagState.seq) await previewRetag();
         }

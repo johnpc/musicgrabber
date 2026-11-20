@@ -475,8 +475,15 @@ def test_a_recording_on_the_release_twice_has_to_be_chosen(tmp_path):
     assert by_place["fields"]["musicbrainz_releasetrackid"]["new"] == "33333333-0000-0000-0000-000000000009"
     by_id = retag.build_plan([f], TWICE, single=True, track_mbid="33333333-0000-0000-0000-000000000001")
     assert by_id["files"][0]["track"]["disc"] == 1
-    with pytest.raises(ValueError):
-        retag.build_plan([f], TWICE, single=True, disc=3, position=1)
+    for selector in ({"disc": 3, "position": 1}, {"disc": 1, "position": 2},
+                     {"track_mbid": RELEASE["media"][0]["tracks"][1]["id"]}):
+        with pytest.raises(ValueError, match="does not match this file"):
+            retag.build_plan([f], TWICE, single=True, **selector)
+    title_only = _audio(tmp_path, "untagged-airbag", title="Airbag")
+    with pytest.raises(ValueError, match="2 tracks of this name"):
+        retag.build_plan([title_only], TWICE, single=True)
+    plan = retag.build_plan([title_only], TWICE, single=True, disc=2, position=1)
+    assert plan["files"][0]["track"]["disc"] == 2
 
 
 @needs_ffmpeg
@@ -510,16 +517,18 @@ def test_a_folder_of_several_albums_leaves_what_is_not_on_the_release_alone(tmp_
 
 
 @needs_ffmpeg
-def test_one_album_whose_tracks_disagree_on_the_id_is_still_one_album(tmp_path):
-    # Two album IDs, one album name: the very split a retag mends, not a pile of singles.
-    album = tmp_path / "OK Computer"
-    _audio(album, "01", title="Airbag", track=1)
-    stranger = _audio(album, "bonus", title="Lull")
-    write_musicbrainz_tags(stranger, {"musicbrainz_albumid": OTHER_ALBUM_ID})
-    plan = retag.build_plan(sorted(album.iterdir()), RELEASE)
-    assert not plan["mixed"]
-    assert _by_name(plan)["bonus.flac"]["fields"]["album"]["action"] in ("same", "write")
-    assert not _by_name(plan)["bonus.flac"].get("skipped")
+def test_different_release_ids_mark_a_folder_as_mixed_even_with_the_same_album_name(tmp_path):
+    folder = tmp_path / SINGLES
+    airbag = _audio(folder, "Airbag", title="Airbag", album="Singles")
+    creep = _audio(folder, "Creep", title="Creep", album="Singles", track=1)
+    write_musicbrainz_tags(airbag, {"musicbrainz_albumid": RELEASE_ID})
+    write_musicbrainz_tags(creep, {"musicbrainz_albumid": OTHER_ALBUM_ID})
+    files = sorted(folder.iterdir())
+    assert retag.folder_summary(files, folder)["mixed"]
+    plan = retag.build_plan(files, RELEASE)
+    assert plan["mixed"]
+    assert _by_name(plan)["Airbag.flac"]["matched"]
+    assert _by_name(plan)["Creep.flac"]["skipped"]
 
 
 @needs_ffmpeg
@@ -599,9 +608,11 @@ def test_one_file_previewed_then_applied_through_the_api(library, client, single
 def test_a_file_not_on_the_release_is_a_400_and_untouched(library, client, singles):
     _folder, _airbag, creep = singles
     before = creep.read_bytes()
-    r = client.post("/api/retag/apply", json={"file": f"{SINGLES}/Creep.flac", "release_mbid": RELEASE_ID})
-    assert r.status_code == 400
-    assert "isn't on that release" in r.json()["detail"]
+    body = {"file": f"{SINGLES}/Creep.flac", "release_mbid": RELEASE_ID}
+    for selector in ({}, {"disc": 1, "position": 1}, {"track_mbid": RELEASE["media"][0]["tracks"][0]["id"]}):
+        r = client.post("/api/retag/apply", json={**body, **selector})
+        assert r.status_code == 400
+        assert "isn't on that release" in r.json()["detail"]
     assert creep.read_bytes() == before
 
 
@@ -627,9 +638,10 @@ def test_nothing_but_a_real_audio_file_inside_the_library_is_accepted(library, c
     (real / "cover.jpg").write_bytes(b"jpeg")
     (real / "Linked.flac").symlink_to(outside / "01.flac")
     (library / "Singles" / "Linked").symlink_to(outside, target_is_directory=True)
+    (library / "Alias").symlink_to(library / "Singles", target_is_directory=True)
     for file in ("../elsewhere/01.flac", f"{SINGLES}/../../../elsewhere/01.flac", "/etc/passwd",
                  f"{SINGLES}/cover.jpg", f"{SINGLES}/Linked.flac", "Singles/Linked/01.flac",
-                 f"{SINGLES}/Missing.flac", f"{SINGLES}", f"{SINGLES}/Airbag.flac\x00"):
+                 "Alias/Radiohead/Airbag.flac", f"{SINGLES}/Missing.flac", f"{SINGLES}", f"{SINGLES}/Airbag.flac\x00"):
         for r in (client.get("/api/retag/file", params={"file": file}),
                   client.post("/api/retag/apply", json={"file": file, "release_mbid": RELEASE_ID})):
             assert r.status_code in (400, 404, 422), f"{file!r} answered {r.status_code}"
@@ -666,22 +678,26 @@ def test_the_download_check_for_a_file_looks_at_that_file_alone(tmp_path, monkey
 
 @needs_ffmpeg
 def test_the_albums_a_files_recording_is_on(library, client, singles, monkeypatch):
-    from routes import retag as retag_routes
+    from metadata import musicbrainz
     _folder, airbag, _creep = singles
-    write_musicbrainz_tags(airbag, {"musicbrainz_trackid": "44444444-0000-0000-0000-000000000001"})
-    asked = []
-    recording = {"id": "44444444-0000-0000-0000-000000000001", "title": "Airbag", "releases": [
+    recording_id = "44444444-0000-0000-0000-000000000001"
+    write_musicbrainz_tags(airbag, {"musicbrainz_trackid": recording_id})
+    fetched, searched = [], []
+    recording = {"id": recording_id, "title": "Airbag", "releases": [
         _release_on(GROUP_ID, "OK Computer", "Album", (), "1997-05-21", rid=RELEASE_ID)]}
-    monkeypatch.setattr(retag_routes, "recording_with_releases",
-                        lambda mbid, isrc, artist, title: asked.append((mbid, artist, title)) or recording)
+    monkeypatch.setattr(musicbrainz, "get_setting_bool", lambda key, default: True)
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases",
+                        lambda mbid, headers: fetched.append(mbid) or recording)
+    monkeypatch.setattr(musicbrainz, "_mb_find_best_recording",
+                        lambda artist, title, headers: searched.append((artist, title)) or recording)
     r = client.get("/api/retag/recordings", params={"file": f"{SINGLES}/Airbag.flac"})
     assert r.status_code == 200, r.text
-    assert asked[-1] == ("44444444-0000-0000-0000-000000000001", "Radiohead", "Airbag")
+    assert fetched == [recording_id] and not searched
     assert r.json()["groups"][0]["release_group_mbid"] == GROUP_ID
 
     assert client.get("/api/retag/recordings", params={"artist": "Radiohead", "title": "Creep"}).status_code == 200
-    assert asked[-1] == ("", "Radiohead", "Creep")
+    assert fetched == [recording_id, recording_id] and searched == [("Radiohead", "Creep")]
 
-    monkeypatch.setattr(retag_routes, "recording_with_releases", lambda *a: None)
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases", lambda *a: None)
     assert client.get("/api/retag/recordings", params={"artist": "Radiohead", "title": "Creep"}).status_code == 503
     assert client.get("/api/retag/recordings", params={"artist": "Radiohead"}).status_code == 400

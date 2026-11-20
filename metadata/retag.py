@@ -219,47 +219,36 @@ def _single_track(release: dict, recording: str | None, title: str | None, *, tr
 
     A single's own track number came from whatever release it was tagged from
     before, so it is no evidence of a place on this one: the recording ID is
-    proof, then a title that only appears once. The caller can name the track
-    outright, by its ID or its disc and position.
+    proof, then a title that only appears once. The caller can distinguish
+    matching tracks by ID or by disc and position.
     """
-    media = release.get("media") or []
-    entries = [(track, medium) for medium in media for track in medium.get("tracks") or []]
+    same, named = _by_identity(release, recording, title)
+    matches = same or named
+    if not matches:
+        raise ValueError("This recording isn't on that release")
     if track_mbid:
-        for track, medium in entries:
+        for track, medium in matches:
             if track.get("id") == track_mbid:
                 return track, medium
-        raise ValueError("That track is not on this release")
+        raise ValueError("That release track does not match this file")
     if position:
-        for track, medium in entries:
+        for track, medium in matches:
             if (medium.get("position") or 1) == (disc or 1) and track.get("position") == position:
                 return track, medium
-        raise ValueError(f"This release has no track {position} on disc {disc or 1}")
-    same, named = _by_identity(release, recording, title)
-    if len(same) == 1:
-        return same[0]
-    if len(same) > 1:
+        raise ValueError(f"Disc {disc or 1}, track {position} does not match this file")
+    if len(matches) == 1:
+        return matches[0]
+    if same:
         raise ValueError(f"This recording is on that release {len(same)} times ({_where(same)}); "
                          "say which with track_mbid, or disc and position")
-    if len(named) == 1:
-        return named[0]
-    if len(named) > 1:
-        raise ValueError(f"That release has {len(named)} tracks of this name ({_where(named)}); "
-                         "say which with track_mbid, or disc and position")
-    raise ValueError("This recording isn't on that release")
+    raise ValueError(f"That release has {len(named)} tracks of this name ({_where(named)}); "
+                     "say which with track_mbid, or disc and position")
 
 
-def _album_name(current: dict) -> str:
-    return normalise_string((current.get("album") or [""])[0])
-
-
-def is_mixed(album_names) -> bool:
-    """Whether a folder holds more than one album, going by the album tags.
-
-    Album IDs are deliberately not counted: one album whose tracks carry two IDs
-    is exactly the split a retag exists to mend, whereas Singles/Sade holding
-    Promise and Diamond Life is two albums however the IDs look.
-    """
-    return len({name for name in album_names if name}) > 1
+def _is_mixed(album_names, album_ids) -> bool:
+    """Whether the non-blank album names or release IDs disagree."""
+    return (len({name.strip().casefold() for name in album_names if name.strip()}) > 1
+            or len({mbid.strip().casefold() for mbid in album_ids if mbid.strip()}) > 1)
 
 
 def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, single: bool = False,
@@ -292,7 +281,10 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         entry.update(_current=current, _basic=basic, _title=title)
         entries.append(entry)
     usable = [e for e in entries if not e.get("unsupported")]
-    mixed = not single and is_mixed(_album_name(e["_current"]) for e in usable)
+    mixed = not single and _is_mixed(
+        (name for e in usable for name in e["_current"]["album"]),
+        (mbid for e in usable for mbid in e["_current"]["musicbrainz_albumid"]),
+    )
     for entry in usable:
         current, basic, title = entry["_current"], entry.pop("_basic"), entry["_title"]
         recording = (current.get("musicbrainz_trackid") or [None])[0]
@@ -517,7 +509,7 @@ def folder_summary(files: list[Path], folder: Path) -> dict:
         "suggested_release_mbid": most(album_ids) or albuminfo_release,
         "files": rows,
         # Singles/{Artist} and friends: offered one file at a time, never the lot.
-        "mixed": is_mixed(normalise_string(row["album"]) for row in rows),
+        "mixed": _is_mixed(albums, album_ids),
     }
 
 

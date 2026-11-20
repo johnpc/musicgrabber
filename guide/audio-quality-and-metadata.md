@@ -184,11 +184,11 @@ track counts, and when the tracks would still carry different album IDs
 afterwards, which music servers show as separate albums. Folders with an album
 download still in progress are refused until it finishes.
 
-A folder whose tracks carry more than one album name, such as `Singles/Sade`
-with songs from *Diamond Life* and *Promise* in it, is not treated as one album.
-A track that is not on the release you picked is left exactly as it is, rather
-than being told it belongs on *Promise*, and a track number counts for nothing
-in matching, because each came from some other release.
+Different album names or release IDs in a folder, such as `Singles/Sade`
+with songs from *Diamond Life* and *Promise*, make Retag offer one file at a
+time. If you use the API to retag the whole folder, it matches by recording ID
+or unique title and skips any file it cannot match. Each file's existing
+track number may have come from a different release.
 
 #### One file at a time
 

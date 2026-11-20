@@ -75,12 +75,13 @@ def _single_file(user_id: str | None, file: str) -> Path:
     root, path = _library_path(user_id, file)
     missing = HTTPException(status_code=404, detail="That file is not in your library")
     try:
-        if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
-                or root.resolve() not in path.resolve(strict=True).parents):
+        # The configured root may itself be a symlink. Below it the requested
+        # path must name the file directly, including every parent directory.
+        if path.resolve(strict=True) != root.resolve(strict=True) / path.relative_to(root):
             raise missing
-    except OSError:
+    except (OSError, RuntimeError):
         raise missing
-    if path.suffix.lower() not in AUDIO_EXTENSIONS or not authoritative_audio_file(str(path), user_id=user_id):
+    if not authoritative_audio_file(str(path), user_id=user_id):
         raise missing
     return path
 
