@@ -185,10 +185,10 @@ def test_an_importer_without_details_is_untouched():
 
 def _route(monkeypatch, read):
     from routes import bulk
-    monkeypatch.setattr(bulk, "fetch_playlist_tracks", lambda url, platform, user_id=None: read)
+    monkeypatch.setattr(bulk, "fetch_playlist_tracks", lambda url, platform, user_id=None, quick=False: read)
     monkeypatch.setattr(bulk, "detect_playlist_platform", lambda url: ("spotify", None))
     request = SimpleNamespace(state=SimpleNamespace(user_id="u1"))
-    return bulk.fetch_playlist(request, SimpleNamespace(url=URL))
+    return bulk.fetch_playlist(request, SimpleNamespace(url=URL, quick=False))
 
 
 def test_the_route_adds_items_beside_the_unchanged_tracks(monkeypatch):
@@ -218,3 +218,71 @@ def test_html_in_a_name_is_decoded_in_the_details_too(monkeypatch):
     read = watched_playlists.fetch_playlist_tracks(URL, "spotify")
     assert read.tracks == [("A", "Guess I'm Fallin")] and read.name == "P & Q"
     assert read.details == [{"artist": "A", "title": "Guess I'm Fallin", "duration_seconds": 1}]
+
+
+# ---- the quick read ------------------------------------------------------------
+
+def _hundred(monkeypatch, n=100):
+    _embed(monkeypatch, [_track(f"T{i}", "A", 200000 + i, f"spotify:track:{ID_A}") for i in range(n)])
+    monkeypatch.setattr(spotify, "_fetch_spotify_expected_total", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(spotify, "fetch_spotify_playlist_via_browser",
+                        lambda *a, **k: calls.append(a) or {"tracks": [f"A - T{i}" for i in range(222)], "playlist_name": "Mix", "count": 222})
+    return calls
+
+
+def test_a_quick_read_of_a_full_embed_does_not_start_the_browser(monkeypatch):
+    browser = _hundred(monkeypatch)
+    result = spotify._fetch_spotify_playlist_embed(URL, quick=True)
+    assert browser == []
+    assert result["count"] == 100 and result["partial"] is True and "100" in result["warning"]
+    assert len(result["items"]) == 100
+
+
+def test_the_same_read_without_quick_still_goes_on_to_the_browser(monkeypatch):
+    browser = _hundred(monkeypatch)
+    result = spotify._fetch_spotify_playlist_embed(URL)
+    assert len(browser) == 1 and result["count"] == 222
+
+
+def test_a_quick_read_of_a_short_playlist_is_complete_and_not_partial(monkeypatch):
+    browser = _hundred(monkeypatch, n=40)
+    result = spotify._fetch_spotify_playlist_embed(URL, quick=True)
+    assert browser == [] and result["count"] == 40 and "partial" not in result
+
+
+def test_the_quick_reader_of_the_importer_says_partial_in_the_playlist_read(monkeypatch):
+    _hundred(monkeypatch)
+    read = spotify._read_playlist_quick(URL, None)
+    assert read.partial is True and len(read.tracks) == 100 and len(read.details) == 100
+
+
+def test_fetch_playlist_tracks_uses_the_quick_reader_only_when_asked_and_present(monkeypatch):
+    import platforms
+    from platforms.base import Platform
+    from ingest import watched_playlists
+    seen = []
+    full = lambda url, uid: seen.append("full") or PlaylistRead([("A", "T")], "P", None, [None])
+    quick = lambda url, uid: seen.append("quick") or PlaylistRead([("A", "T")], "P", None, [None], partial=True)
+    monkeypatch.setitem(platforms.PLATFORMS, "x", Platform("x", read_playlist=full, read_playlist_quick=quick))
+    monkeypatch.setitem(platforms.PLATFORMS, "y", Platform("y", read_playlist=full))
+    watched_playlists.fetch_playlist_tracks("u", "x")
+    watched_playlists.fetch_playlist_tracks("u", "x", quick=True)
+    watched_playlists.fetch_playlist_tracks("u", "y", quick=True)  # no quick reader: read in full
+    assert seen == ["full", "quick", "full"]
+
+
+def test_the_route_reports_a_partial_read_and_defaults_to_a_full_one(monkeypatch):
+    from core.models import PlaylistFetchRequest
+    from routes import bulk
+    assert PlaylistFetchRequest(url="u").quick is False
+    asked = []
+    read = PlaylistRead([("A", "T")], "P", "short", [None], partial=True)
+    monkeypatch.setattr(bulk, "fetch_playlist_tracks", lambda url, platform, user_id=None, quick=False: asked.append(quick) or read)
+    monkeypatch.setattr(bulk, "detect_playlist_platform", lambda url: ("spotify", None))
+    request = SimpleNamespace(state=SimpleNamespace(user_id="u1"))
+    answer = bulk.fetch_playlist(request, SimpleNamespace(url=URL, quick=True))
+    assert asked == [True] and answer["partial"] is True and answer["warning"] == "short"
+    whole = PlaylistRead([("A", "T")], "P", None, [None])
+    monkeypatch.setattr(bulk, "fetch_playlist_tracks", lambda url, platform, user_id=None, quick=False: whole)
+    assert "partial" not in bulk.fetch_playlist(request, SimpleNamespace(url=URL, quick=False))

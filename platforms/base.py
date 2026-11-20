@@ -63,6 +63,11 @@ class Platform:
     # that judgement is a pattern match and not the network call.
     parse_album: Callable[[str], dict | None] | None = None
 
+    # read_playlist_quick(url, user_id): the same, but fast and possibly short; the
+    # PlaylistRead it returns says partial when it is. Optional: a service without
+    # one is simply read in full.
+    read_playlist_quick: Callable[[str, str | None], PlaylistRead] | None = None
+
     # A link naming several playlists at once: expand(matched id) -> a list of
     # {"playlist_url", "name", "tracks", ...}, one per playlist.
     expand: Callable[[str], list[dict]] | None = None

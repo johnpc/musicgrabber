@@ -276,7 +276,7 @@ def fetch_playlist(request: Request, body: PlaylistFetchRequest):
     # fetch_playlist_tracks returns (artist, title) tuples - reformat to the
     # "Artist - Title" strings the bulk import UI expects, plus a playlist name.
     user_id = request.state.user_id
-    fetched = fetch_playlist_tracks(url, platform, user_id=user_id)
+    fetched = fetch_playlist_tracks(url, platform, user_id=user_id, quick=body.quick)
     tracks_tuples, playlist_name, warning = fetched[:3]
     original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks_tuples)
     playlist_name = sanitize_playlist_name(playlist_name, url)
@@ -291,4 +291,6 @@ def fetch_playlist(request: Request, body: PlaylistFetchRequest):
         resp["original_youtube_video_ids"] = original_video_ids
     if warning:
         resp["warning"] = warning
+    if fetched[4] if len(fetched) > 4 else False:
+        resp["partial"] = True  # the list is short of the playlist (a quick read, or a scroll that ran out of time)
     return resp

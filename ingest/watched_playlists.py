@@ -610,14 +610,15 @@ def fetch_listenbrainz_createdfor(username: str) -> list[dict]:
     return platforms.require("listenbrainz_user").expand(username)
 
 
-def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None) -> PlaylistRead:
+def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None, quick: bool = False) -> PlaylistRead:
     """Fetch tracks from a playlist URL
 
     Returns tracks, playlist name, warning, aligned original YouTube IDs,
     and whether the tracklist is partial.
     An importer that would not load is a 503 for its playlists alone.
     """
-    reader = platforms.require(platform).read_playlist
+    importer = platforms.require(platform)
+    reader = (importer.read_playlist_quick if quick else None) or importer.read_playlist
     if reader is None:
         raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform}")
     result = reader(url, user_id)
