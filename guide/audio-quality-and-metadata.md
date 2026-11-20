@@ -127,10 +127,61 @@ track shows the album twice:
 - **Track Upgrades keep the original file's IDs**, so the upgrade stays in its album and Navidrome keeps its play count
 - **The tag editor** removes the IDs a change makes stale: a new album or album artist clears them all, and a new artist or title clears the track's own
 
-Files already in your library are not touched. With **Full MusicBrainz Tags**
-(`MUSICBRAINZ_FULL_TAGS`, off by default) a download also gets the release's
-label, catalogue number, barcode, country, type, status, media, original release
-date, and artist sort names. The year tag stays a plain year either way.
+Files already in your library are not touched by a download. To tag them, use
+[Apply a release to an album folder](#apply-a-release-to-an-album-folder). With
+**Full MusicBrainz Tags** (`MUSICBRAINZ_FULL_TAGS`, off by default) a download
+also gets the release's label, catalogue number, barcode, country, type, status,
+media, original release date, and artist sort names. The year tag stays a plain
+year either way.
+
+### Apply a release to an album folder
+
+Albums from before MusicBrainz IDs arrived, or ones Lidarr or you filed by hand,
+can be tagged in one go from **Watched, Retag** (not available to peon accounts):
+
+1. **Pick the folder.** Type its path inside your music folder (for example
+   `Albums/Radiohead/OK Computer`), or use **Find it in your library** and pick
+   any track from the album. Only the audio files directly in that folder are
+   included, and symlinks are skipped
+2. **Pick the release.** Search by album name, or paste a MusicBrainz release or
+   release-group link, then choose the exact pressing: date, country, format,
+   label, and track count are listed so you can tell the 12-track CD from the
+   3-disc anniversary box. If the folder's tracks or its `.albuminfo` already name
+   a release, that one is picked for you
+3. **Check the preview.** Every track shows the release track it was matched to
+   (by its recording ID, then its disc and track number, then a title that is
+   unique on the release) and each field that would change, old against new
+4. **Apply.** The tags are written, the library index re-reads the files, an
+   existing `.albuminfo` is pointed at the new release, and your media servers are
+   asked to rescan
+
+Each field has one setting for the whole folder, under **Which fields change,
+and how**:
+
+| Setting | What it does |
+|---|---|
+| **Keep** | Leaves a value the file already has, and only fills a blank |
+| **Overwrite** | Replaces it with the release's value. If the release has nothing for that field, the file's value stays |
+| **Clear** | Removes it |
+
+The fields are the album, album artist, year, track and disc numbers and totals,
+every MusicBrainz ID and the ISRC, and the full-tag set above (label, catalogue
+number, and so on), whether or not Full MusicBrainz Tags is on. The IDs default
+to **Keep** and everything else to **Overwrite**. Filenames are not changed.
+
+> **Navidrome and play counts.** Navidrome identifies albums and tracks by their
+> MusicBrainz IDs, so replacing IDs a file already carries can leave its play
+> counts and stars attached to the old album or track. That is why the IDs
+> default to Keep, why the preview counts the files whose IDs would be replaced
+> or removed, and why applying them asks you to confirm. There is no undo.
+
+A track that cannot be matched to the release still gets the album's details and
+IDs, so the album stays in one piece, but no track number or track IDs. Two files
+that match the same release track (usually a duplicate copy) are both treated as
+unmatched. The preview also warns when the folder and the release have different
+track counts, and when the tracks would still carry different album IDs
+afterwards, which music servers show as separate albums. Folders with an album
+download still in progress are refused until it finishes.
 
 ### Lyrics
 

@@ -7288,3 +7288,126 @@ h1 {
         height: 60px;
     }
 }
+
+/* --- Retag: apply a MusicBrainz release to an album folder ---------------- */
+
+.retag-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.retag-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+    margin-top: var(--space-3);
+}
+
+.retag-list:empty {
+    display: none;
+}
+
+.retag-selected {
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.retag-policy {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+}
+
+.retag-policy-title {
+    font-size: 13px;
+    margin-bottom: var(--space-1-5);
+}
+
+.retag-policy-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: 13px;
+    margin-bottom: var(--space-1);
+}
+
+.retag-warnings:empty {
+    display: none;
+}
+
+.retag-warnings {
+    margin: var(--space-3) 0;
+}
+
+.retag-warning {
+    font-size: 13px;
+    color: var(--warning);
+    margin-bottom: var(--space-1);
+}
+
+.retag-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+.retag-file {
+    padding: var(--space-2) var(--space-3);
+    background: var(--bg-tertiary);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+}
+
+.retag-unmatched {
+    border-left: 3px solid var(--warning);
+}
+
+.retag-file-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    margin-bottom: var(--space-1);
+}
+
+.retag-file-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.retag-file-track,
+.retag-nothing,
+.retag-kept {
+    color: var(--text-secondary);
+}
+
+.retag-changes {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
+}
+
+.retag-field {
+    display: inline-block;
+    min-width: 130px;
+    color: var(--text-secondary);
+}
+
+.retag-old {
+    text-decoration: line-through;
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+}
+
+.retag-new {
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}

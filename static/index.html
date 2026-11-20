@@ -558,6 +558,7 @@
                     <button type="button" class="pill" data-value="upgrades">Upgrades</button>
                     <button type="button" class="pill peon-hide" data-value="audit">Audit</button>
                     <button type="button" class="pill peon-hide" data-value="m3u">M3U Files</button>
+                    <button type="button" class="pill peon-hide" data-value="retag">Retag</button>
                     <span class="pill-indicator"></span>
                 </div>
                 <div class="mode-actions" data-mode="playlists">
@@ -832,6 +833,45 @@
                     <p id="m3uFolderInfo" class="watched-schedule-info"></p>
                 </div>
                 <div id="m3uFilesList" class="results"></div>
+            </div>
+
+            <!-- Retag: apply a MusicBrainz release to an album folder already in the library (GitLab #114) -->
+            <div id="retagPanel" class="mode-panel mode-hidden peon-hide" data-mode="retag">
+                <div class="watched-add-panel">
+                    <p class="watched-panel-text">
+                        Tag an album you already have from a MusicBrainz release: pick the folder, pick the exact pressing, check what would change, then apply. MusicBrainz IDs a file already carries are kept unless you say otherwise, because Navidrome files play counts and stars under them. Filenames are left alone.
+                    </p>
+                    <div class="input-action">
+                        <input type="text" id="retagFolderInput" class="panel-text-input" placeholder="Album folder, e.g. Albums/Artist/Album" autocomplete="off" data-ui-keydown="retagFolderKeydown">
+                        <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="loadRetagFolder">Open Folder</button>
+                    </div>
+                    <div class="retag-row">
+                        <button class="btn btn-ghost" data-ui-click="pickRetagFolder">Find it in your library</button>
+                    </div>
+                    <p id="retagFolderInfo" class="watched-schedule-info"></p>
+                </div>
+                <div id="retagReleaseStep" class="watched-add-panel" hidden>
+                    <p class="watched-panel-text">Which release is it? Search for the album, or paste a MusicBrainz release or release-group link.</p>
+                    <div class="input-action">
+                        <input type="text" id="retagReleaseInput" class="panel-text-input" placeholder="Album name, or a MusicBrainz link" autocomplete="off" data-ui-keydown="retagReleaseKeydown">
+                        <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="searchRetagRelease">Find</button>
+                    </div>
+                    <div id="retagGroups" class="retag-list"></div>
+                    <div id="retagPressings" class="retag-list"></div>
+                </div>
+                <div id="retagPreviewStep" class="watched-add-panel" hidden>
+                    <p id="retagReleaseInfo" class="watched-panel-text"></p>
+                    <details class="album-search-note retag-policy-note">
+                        <summary>Which fields change, and how</summary>
+                        <p>Keep leaves a value the file already has and only fills blanks. Overwrite replaces it with the release's. Clear removes it.</p>
+                        <div id="retagPolicy" class="retag-policy"></div>
+                    </details>
+                    <div id="retagWarnings" class="retag-warnings"></div>
+                    <div id="retagPreview" class="retag-preview"></div>
+                    <div class="retag-row">
+                        <button class="btn accent-btn" id="retagApplyBtn" data-ui-click="applyRetag" disabled>Apply</button>
+                    </div>
+                </div>
             </div>
         </div>
 
