@@ -626,6 +626,12 @@ class QueuePlaylistRequest(BaseModel):
     paths: list[str]
 
 
+class PlaylistAddRequest(BaseModel):
+    """One track (library-relative) for the end of an existing M3U (playlists-relative)."""
+    path: str
+    track: str
+
+
 class LibraryMatchRequest(BaseModel):
     """Absolute path of a library file chosen to stand in for a missing watched track."""
     path: str

@@ -140,6 +140,52 @@ def test_new_entries_must_be_library_audio(library, tmp_path):
     assert err.value.status == 400
 
 
+def test_append_adds_one_track_to_the_end_and_keeps_the_rest(library):
+    m3u = write(library / "Playlists" / "Mix.m3u", "#EXTM3U\n#EXTINF:200,A - One\nRock/One.flac\nRock/Gone.flac\n")
+    made = pf.append_to_playlist(None, "Playlists/Mix.m3u", str(library / "Singles" / "Artist" / "Two.mp3"))
+    assert (made["added"], made["entries"], made["name"]) == (True, 3, "Mix")
+    assert m3u.read_text() == "#EXTM3U\n#EXTINF:200,A - One\nRock/One.flac\nRock/Gone.flac\n../Singles/Artist/Two.mp3\n"
+    assert made["mtime_ns"] == str(m3u.stat().st_mtime_ns)
+
+
+def test_append_works_on_an_empty_playlist(library):
+    m3u = write(library / "Playlists" / "Empty.m3u", "#EXTM3U\n")
+    assert pf.append_to_playlist(None, "Playlists/Empty.m3u", str(library / "Playlists" / "Rock" / "One.flac"))["added"]
+    assert m3u.read_text() == "#EXTM3U\nRock/One.flac\n"
+
+
+def test_append_leaves_a_track_that_is_already_there_alone(library):
+    m3u = write(library / "Playlists" / "Mix.m3u", "#EXTM3U\nRock/One.flac\n")
+    os.utime(m3u, ns=(1, 1))
+    made = pf.append_to_playlist(None, "Playlists/Mix.m3u", str(library / "Playlists" / "Rock" / "One.flac"))
+    assert (made["added"], made["entries"], made["mtime_ns"]) == (False, 1, "1")
+    assert m3u.read_text() == "#EXTM3U\nRock/One.flac\n"
+    assert m3u.stat().st_mtime_ns == 1
+
+
+def test_append_refuses_watched_playlists_and_strays(library, tmp_path, monkeypatch):
+    m3u = write(library / "Playlists" / "Daily.m3u", "#EXTM3U\n")
+    stray = tmp_path / "elsewhere.mp3"
+    stray.write_bytes(b"x")
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.append_to_playlist(None, "Playlists/Daily.m3u", str(stray))
+    assert err.value.status == 400
+
+    monkeypatch.setattr(pf, "watched_m3u_paths", lambda user_id: {pf._norm(m3u)})
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.append_to_playlist(None, "Playlists/Daily.m3u", str(library / "Playlists" / "Rock" / "One.flac"))
+    assert err.value.status == 403
+    assert m3u.read_text() == "#EXTM3U\n"
+
+
+def test_append_refuses_when_the_file_changed_since_it_was_read(library):
+    m3u = write(library / "Playlists" / "Mix.m3u", "#EXTM3U\n")
+    os.utime(m3u, ns=(1, 1))
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.append_to_playlist(None, "Playlists/Mix.m3u", str(library / "Playlists" / "Rock" / "One.flac"), mtime_ns="2")
+    assert err.value.status == 409
+
+
 def test_list_counts_missing_but_not_external(library):
     write(library / "Playlists" / "Mix.m3u",
           "#EXTM3U\nRock/One.flac\nRock/Gone.flac\n/navidrome/X.flac\n")

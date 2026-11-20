@@ -136,6 +136,75 @@ async function saveQueueAsPlaylist() {
     } catch (error) { toast(error.message || 'Could not save the playlist'); }
 }
 
+// The track that is playing, into an existing playlist. The track is pinned
+// when the picker opens, so a song ending mid-choice cannot swap itself in.
+let picking = null;
+
+function closePlaylistPicker() {
+    if (!picking) return;
+    picking = null;
+    $('nativePlaylistPicker').hidden = true;
+    $('nativeAddToPlaylist')?.focus();
+}
+
+function pickPlaylist(playlist, button) {
+    picking.choice = playlist;
+    for (const other of $('nativePlaylistPickerList').querySelectorAll('[aria-pressed]')) other.setAttribute('aria-pressed', String(other === button));
+    $('nativePlaylistPickerOk').disabled = false;
+}
+
+function pickerRow(playlist) {
+    const bits = playlist.watched
+        ? ['Watched, so rebuilt on every refresh']
+        : [`${playlist.entries} ${playlist.entries === 1 ? 'track' : 'tracks'}`, playlist.folder].filter(Boolean);
+    const button = el('button', { type: 'button', class: 'player-row-main', 'aria-pressed': 'false', disabled: playlist.watched,
+        title: playlist.watched ? 'A watched playlist is rewritten on every refresh, so it cannot take extra tracks' : undefined },
+        el('span', { class: 'player-row-icon' }, icon(playlist.watched ? 'fa-eye' : 'fa-list')),
+        el('span', { class: 'player-row-text' },
+            el('span', { class: 'player-row-title', text: playlist.name }),
+            el('span', { class: 'player-row-sub', text: bits.join(' · ') })));
+    button.addEventListener('click', () => pickPlaylist(playlist, button));
+    button.addEventListener('dblclick', () => { if (!playlist.watched) confirmAddToPlaylist(); });
+    return el('li', { class: 'player-row' }, button);
+}
+
+async function openPlaylistPicker() {
+    const track = queue.current;
+    if (!track || picking) return;
+    picking = { track, choice: null };
+    const list = $('nativePlaylistPickerList');
+    $('nativePlaylistPickerTrack').textContent = `${trackName(track)}${track.artist ? ` · ${track.artist}` : ''}`;
+    $('nativePlaylistPickerOk').disabled = true;
+    list.replaceChildren(el('li', { class: 'player-empty', text: 'Fetching playlists...' }));
+    $('nativePlaylistPicker').hidden = false;
+    $('nativePlaylistPickerCancel').focus();
+    let data;
+    try { data = await api('/api/player/playlists'); } catch (error) {
+        if (picking?.track === track) list.replaceChildren(el('li', { class: 'player-empty', text: error.message || 'Could not fetch the playlists' }));
+        return;
+    }
+    if (picking?.track !== track) return;
+    list.replaceChildren(...(data.playlists.length
+        ? data.playlists.map(pickerRow)
+        : [el('li', { class: 'player-empty', text: 'No playlists yet. Save the queue as one first, then come back.' })]));
+    list.querySelector('.player-row-main:not(:disabled)')?.focus();
+}
+
+async function confirmAddToPlaylist() {
+    if (!picking?.choice || $('nativePlaylistPickerOk').disabled) return;
+    const { track, choice } = picking;
+    $('nativePlaylistPickerOk').disabled = true;
+    try {
+        const made = await api('/api/player/playlist-add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: choice.path, track: track.path }) });
+        toast(made.added ? `Added ${trackName(track)} to ${made.name}` : `${trackName(track)} is already in ${made.name}`);
+        if (made.added) library.refreshPlaylists();
+        closePlaylistPicker();
+    } catch (error) {
+        toast(error.message || 'Could not add to the playlist');
+        if (picking) $('nativePlaylistPickerOk').disabled = false;
+    }
+}
+
 function clock(seconds) {
     const value = Math.max(0, Math.floor(seconds || 0));
     const hours = Math.floor(value / 3600);
@@ -419,6 +488,7 @@ function renderCurrent() {
     const track = queue.current;
     $('nativeIdle').hidden = !!track;
     $('nativeNow').hidden = !track;
+    if ($('nativeAddToPlaylist')) $('nativeAddToPlaylist').disabled = !track;
     if (track) {
         $('nativeTitle').textContent = trackName(track);
         $('nativeTitle').title = trackName(track);
@@ -775,6 +845,13 @@ $('nativeRepeat').addEventListener('click', () => {
 });
 $('nativeQueueSave').addEventListener('click', saveQueueAsPlaylist);
 if (user?.role === 'peon') $('nativeQueueSave').remove();
+$('nativeAddToPlaylist').addEventListener('click', openPlaylistPicker);
+if (user?.role === 'peon') $('nativeAddToPlaylist').remove();
+$('nativePlaylistPickerOk').addEventListener('click', confirmAddToPlaylist);
+$('nativePlaylistPickerCancel').addEventListener('click', closePlaylistPicker);
+$('nativePlaylistPickerClose').addEventListener('click', closePlaylistPicker);
+$('nativePlaylistPicker').addEventListener('click', event => { if (event.target === event.currentTarget) closePlaylistPicker(); });
+$('nativePlaylistPicker').addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); closePlaylistPicker(); } });
 $('nativeQueueClear').addEventListener('click', () => { queue.replace([]); loadCurrent(false); });
 $('nativeQueueToggle').addEventListener('click', () => {
     const visible = $('nativeQueuePanel').hidden;

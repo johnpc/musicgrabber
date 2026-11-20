@@ -22,6 +22,9 @@ const RELEASE_NOTES = {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }, {
+            heading: "Keep the song you just fell for",
+            items: ["The native player has a new button beside Shuffle and Repeat. Tap it, pick one of your playlists, press OK, and the song that is playing goes on the end. If it is already in there, it stays put rather than turning up twice."]
+        }, {
             heading: "No more queueing behind a big playlist",
             items: ["Checking a long watched playlist against your library could leave everything else waiting its turn, logging in included. It now does its looking first and its saving afterwards, so the rest of MusicGrabber carries on while it rummages."]
         }, {

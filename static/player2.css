@@ -70,6 +70,18 @@
 .np-volume input { width: clamp(60px, 8vw, 120px); }
 .np-volume output { width: 26px; text-align: right; font: 10px var(--font-mono); color: var(--text-secondary); }
 #nativeRepeatOne { position: absolute; right: 3px; top: 2px; font: 9px var(--font-mono); }
+#nativeAddToPlaylist:disabled { opacity: .4; cursor: default; }
+#nativeAddToPlaylist:disabled:hover { color: var(--text-secondary); background: transparent; }
+/* The add-to-playlist picker: the shared modal, with the library's rows inside. */
+.np-playlist-picker { display: flex; padding: var(--space-4); }
+.np-playlist-picker .modal-card { width: min(440px, 100%); }
+.np-playlist-picker .modal-header > div { min-width: 0; }
+.np-picker-track { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
+.np-picker-list { min-height: 120px; padding: 0; line-height: normal; }
+.np-picker-list .player-row-main[aria-pressed="true"] { color: var(--accent); }
+.np-picker-list .player-row:has([aria-pressed="true"]) { background: var(--bg-tertiary); box-shadow: inset 2px 0 0 var(--accent); }
+.np-picker-list .player-row-main[aria-pressed="true"] .player-row-icon { color: var(--accent); }
+.np-picker-list .player-row-main:disabled { cursor: not-allowed; opacity: .5; }
 .np-queue, .np-equaliser { flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); overflow: hidden; }
 /* Underneath, the queue and the display share whatever height is spare. */
 .np-queue { display: flex; flex-direction: column; flex: 1 0 200px; }

@@ -396,6 +396,36 @@ def save_playlist(user_id: str | None, rel: str, mtime_ns: str, entries: list[di
     return {"path": _rel(user_id, path), "mtime_ns": str(new_mtime), "entries": len(new_entries)}
 
 
+def append_to_playlist(user_id: str | None, rel: str, file: str, mtime_ns: str | None = None) -> dict:
+    """One library track on the end of an existing playlist, unless it is already in it.
+
+    The read, the duplicate check, and the write all happen here, so a client
+    adding one track never has to send the whole list back and hope.
+    """
+    path = resolve_m3u(user_id, rel)
+    if _norm(path) in watched_m3u_paths(user_id):
+        raise PlaylistFileError(403, "A watched playlist rebuilds this file on every refresh, so it cannot take extra tracks.")
+    audio = authoritative_audio_file(file, user_id)
+    if audio is None:
+        raise PlaylistFileError(400, f"Not a track in your library: {file}")
+    raw, current_mtime = _load(path)
+    _check_mtime(mtime_ns, current_mtime)
+    header, old_entries, trailer = parse_m3u(raw)
+    result = {"path": _rel(user_id, path), "name": path.stem}
+
+    music_dir = _music_dir(user_id)
+    already = {_norm(target) for target, _state in
+               (resolve_entry(e["line"], path.parent, music_dir) for e in old_entries) if target is not None}
+    if _norm(audio) in already:
+        return {**result, "mtime_ns": str(current_mtime), "entries": len(old_entries), "added": False}
+
+    picks = [{"index": i} for i in range(len(old_entries))] + [{"file": str(audio)}]
+    new_entries = _build_entries(user_id, path.parent, old_entries, picks)
+    new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
+    _invalidate_routing_list(user_id)
+    return {**result, "mtime_ns": str(new_mtime), "entries": len(new_entries), "added": True}
+
+
 def create_playlist(
     user_id: str | None, name: str, copy_from: str | None = None,
     mtime_ns: str | None = None, entries: list[dict] | None = None,

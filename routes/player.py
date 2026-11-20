@@ -23,7 +23,7 @@ from core.constants import MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
-from core.models import PlayedRequest, QueuePlaylistRequest
+from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest
 from library import library_index, play_history, player_transcode, playlist_files
 from routes.basic import page_shell
 from core.db import db_conn
@@ -201,7 +201,7 @@ def playlists(http_request: Request):
         raise HTTPException(status_code=e.status, detail=e.detail)
     return {"playlists": [
         {"path": p["path"], "name": p["name"], "folder": p["folder"],
-         "entries": p["entries"], "missing": p["missing"]}
+         "entries": p["entries"], "missing": p["missing"], "watched": p["watched"]}
         for p in found
     ]}
 
@@ -253,6 +253,20 @@ def save_queue_as_playlist(body: QueuePlaylistRequest, http_request: Request):
     except playlist_files.PlaylistFileError as e:
         raise HTTPException(status_code=e.status, detail=e.detail)
     return {**made, "skipped": len(body.paths) - len(entries)}
+
+
+@router.post("/api/player/playlist-add")
+def add_to_playlist(body: PlaylistAddRequest, http_request: Request):
+    """The track that is playing, added to the end of an existing M3U.
+
+    `added` is false when it was already there; a second copy helps nobody."""
+    _forbid_peons(http_request, _NO_PLAYLISTS)
+    user_id = http_request.state.user_id
+    track = _indexed_file(user_id, body.track)
+    try:
+        return playlist_files.append_to_playlist(user_id, body.path, str(track))
+    except playlist_files.PlaylistFileError as e:
+        raise HTTPException(status_code=e.status, detail=e.detail)
 
 
 @router.get("/api/player/job-track")

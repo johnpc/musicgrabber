@@ -55,7 +55,7 @@
             <section class="np-transport" aria-label="Playback controls">
                 <div class="np-seek-row"><span id="nativeElapsed">0:00</span><input type="range" id="nativeSeek" min="0" max="1000" value="0" aria-label="Seek through track" disabled><span id="nativeDuration">0:00</span></div>
                 <div class="np-control-row">
-                    <div class="np-control-group"><button type="button" class="np-icon-btn" id="nativeShuffle" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeRepeat" title="Repeat off" aria-label="Repeat off"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span id="nativeRepeatOne" hidden>1</span></button></div>
+                    <div class="np-control-group"><button type="button" class="np-icon-btn" id="nativeShuffle" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeRepeat" title="Repeat off" aria-label="Repeat off"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span id="nativeRepeatOne" hidden>1</span></button><button type="button" class="np-icon-btn" id="nativeAddToPlaylist" title="Add this track to a playlist" aria-label="Add this track to a playlist" aria-haspopup="dialog" disabled><i class="fa-solid fa-circle-plus" aria-hidden="true"></i></button></div>
                     <div class="np-control-group np-primary-controls"><button type="button" class="np-icon-btn" id="nativePrevious" title="Previous track" aria-label="Previous track"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button><button type="button" class="np-play" id="nativePlay" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeNext" title="Next track" aria-label="Next track"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button></div>
                     <div class="np-volume"><button type="button" class="np-icon-btn" id="nativeMute" title="Mute" aria-label="Mute"><i class="fa-solid fa-volume-high" aria-hidden="true"></i></button><input type="range" id="nativeVolume" min="0" max="100" value="80" aria-label="Volume"><output id="nativeVolumeValue" for="nativeVolume">80</output></div>
                 </div>
@@ -120,6 +120,13 @@
     </div>
 
     <div class="player-toast" id="playerToast" role="status" aria-live="polite"></div>
+    <div class="modal-overlay np-playlist-picker" id="nativePlaylistPicker" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nativePlaylistPickerTitle">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativePlaylistPickerTitle">Add to playlist</h3><span class="np-picker-track" id="nativePlaylistPickerTrack"></span></div><button type="button" class="modal-close-btn" id="nativePlaylistPickerClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <ul class="player-list modal-body np-picker-list" id="nativePlaylistPickerList"></ul>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativePlaylistPickerCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativePlaylistPickerOk" disabled>OK</button></div>
+        </div>
+    </div>
     <audio id="nativeAudio" preload="metadata"></audio>
     <!-- A module's own imports ('./player-library.js') cannot carry ?v= the way
          the page's script tags do, so the browser kept last release's copy and
