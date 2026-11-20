@@ -15,7 +15,12 @@ Cleaned a file? Lower its number here. The test will not do it for you, and
 it will not thank you either, but it will stop the number creeping back.
 """
 
+import pytest
+
 from app_source import ROOT, app_js_files
+
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
 
 CEILINGS = {
     # Cleaned: only runtime values and display toggles left.

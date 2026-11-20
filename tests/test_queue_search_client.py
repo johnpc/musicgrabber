@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
+
 
 @pytest.mark.parametrize("outcome", ["success", "failure"])
 @pytest.mark.parametrize("next_term,next_status", [("new", ""), ("", ""), ("old", "failed"), ("new", "failed")])

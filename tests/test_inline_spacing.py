@@ -12,7 +12,12 @@ style.css exists, so it cannot lean on the scale.
 
 import re
 
+import pytest
+
 from app_source import ROOT, app_js_files
+
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
 
 # A margin/padding/gap declaration in a style string: `padding: 6px 12px`.
 DECLARATION = re.compile(r"\b(?:margin|padding|gap)[a-zA-Z-]*\s*:\s*([^;'\"`}]*)")

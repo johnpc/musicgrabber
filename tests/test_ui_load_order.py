@@ -15,6 +15,9 @@ import pytest
 
 from app_source import ROOT, app_js, app_js_files
 
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
+
 NODE = shutil.which("node")
 PAGE_SCRIPTS = [ROOT / "static" / "release-notes.js", ROOT / "static" / "quips.js"]
 

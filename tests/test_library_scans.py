@@ -312,6 +312,7 @@ def test_new_library_without_optional_folders_has_zero_storage(tmp_path):
     }
 
 
+@pytest.mark.ui
 def test_playlist_refresh_preserves_new_playlist_choice():
     import shutil
     import subprocess
@@ -340,6 +341,7 @@ def test_playlist_refresh_preserves_new_playlist_choice():
     subprocess.run([node, '-e', script], check=True, capture_output=True, text=True)
 
 
+@pytest.mark.ui
 def test_late_unauthorised_response_preserves_new_session():
     import shutil
     import subprocess
