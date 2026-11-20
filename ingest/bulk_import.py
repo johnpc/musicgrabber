@@ -26,6 +26,7 @@ from core.db import db_conn, upsert_album_track_lock
 from downloads import silence
 from downloads.acquisition_cycle import process_acquisition_cycle
 from downloads.finish import find_owned_copy
+from downloads.jobs import insert_job, new_job_id
 from downloads.m3u import _tag_track_comment, create_bulk_playlist, rebuild_watched_playlist_m3u
 from downloads.naming import album_lock_title
 from ingest.acquisition import (
@@ -811,7 +812,7 @@ def _ask_the_library_first(
                     if real:
                         to_tag.append((real, artist, song))
             elif near:
-                job_id = str(uuid.uuid4())[:8]
+                job_id = new_job_id()
                 if not conn.execute(
                     "UPDATE bulk_import_tracks SET status = 'unsure', job_id = ? WHERE id = ? AND status = 'pending'",
                     (job_id, track_id),
@@ -819,15 +820,13 @@ def _ask_the_library_first(
                     continue
                 # final_path is the library's file, not this job's: it is what
                 # Play plays, so "is it the same?" can be answered by ear.
-                conn.execute(
-                    """INSERT INTO jobs
-                       (id, video_id, title, artist, status, download_type, playlist_name, source,
-                        convert_audio, user_id, acquisition_target_id, final_path, error)
-                       VALUES (?, '', ?, ?, 'unsure', 'single', ?, NULL, ?, ?, ?, ?, ?)""",
-                    (
-                        job_id, song, artist, import_id if create_playlist else None,
-                        int(convert_audio), user_id, target_id, str(near["path"]), _unsure_note(near),
-                    ),
+                insert_job(
+                    conn, job_id, user_id=user_id,
+                    video_id="", title=song, artist=artist, status="unsure",
+                    download_type="single",
+                    playlist_name=import_id if create_playlist else None, source=None,
+                    convert_audio=int(convert_audio), acquisition_target_id=target_id,
+                    final_path=str(near["path"]), error=_unsure_note(near),
                 )
                 conn.execute(
                     "UPDATE bulk_imports SET searched = searched + 1, progress_at = datetime('now') WHERE id = ?",
@@ -1390,36 +1389,25 @@ def process_bulk_import_worker(import_id: str):
                     )
 
                 # Create download job and update tracking
-                job_id = str(uuid.uuid4())[:8]
+                job_id = new_job_id()
 
                 with db_conn() as conn:
-                    if sources.pipeline_of(source) == "slskd":
-                        conn.execute(
-                            """INSERT INTO jobs
-                               (id, video_id, title, artist, status, download_type, playlist_name, source,
-                                slskd_username, slskd_filename, slskd_size, source_url, convert_audio, user_id,
-                                acquisition_target_id, acquisition_cycle)
-                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                            (
-                                job_id, video_id, song, artist, "queued", "single",
-                                import_id if create_playlist else None,
-                                source, slskd_username, slskd_filename, slskd_size,
-                                source_url, int(convert_audio), user_id, target_id,
-                                acquisition_cycle,
-                            )
-                        )
-                    elif create_playlist:
-                        conn.execute(
-                            "INSERT INTO jobs (id, video_id, title, artist, status, download_type, playlist_name, source, source_url, convert_audio, user_id, acquisition_target_id, acquisition_cycle) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                            (job_id, video_id, song, artist, "queued", "single", import_id, source, source_url, int(convert_audio), user_id, target_id, acquisition_cycle)
-                        )
-                    else:
-                        conn.execute(
-                            "INSERT INTO jobs (id, video_id, title, artist, status, download_type, source, source_url, convert_audio, user_id, acquisition_target_id, acquisition_cycle) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                            (job_id, video_id, song, artist, "queued", "single", source, source_url, int(convert_audio), user_id, target_id, acquisition_cycle)
-                        )
+                    # The three shapes this used to come in differed only in
+                    # which columns they bothered to mention.
+                    slskd_fields = (
+                        {"slskd_username": slskd_username, "slskd_filename": slskd_filename,
+                         "slskd_size": slskd_size}
+                        if sources.pipeline_of(source) == "slskd" else {}
+                    )
+                    insert_job(
+                        conn, job_id, user_id=user_id,
+                        video_id=video_id, title=song, artist=artist, status="queued",
+                        download_type="single",
+                        playlist_name=import_id if create_playlist else None,
+                        source=source, source_url=source_url, convert_audio=int(convert_audio),
+                        acquisition_target_id=target_id, acquisition_cycle=acquisition_cycle,
+                        **slskd_fields,
+                    )
 
                     conn.execute(
                         "UPDATE bulk_import_tracks SET status = 'queued', job_id = ?, video_id = ? WHERE id = ?",

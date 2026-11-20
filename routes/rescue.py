@@ -9,7 +9,6 @@ is not and the track is fetched the way its import would have fetched it.
 
 import json
 import sqlite3
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,6 +18,7 @@ from core.db import db_conn, save_search_decision
 from core.models import QueueRescueCandidateRequest, ResolveUnsureRequest
 from core.utils import hash_track, spawn_daemon_thread
 from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.jobs import insert_job, new_job_id as mint_job_id
 from downloads.m3u import create_bulk_playlist
 from downloads.naming import _display_path
 from downloads.watched import _mark_watched_track_downloaded
@@ -173,7 +173,7 @@ def _search_rescue_candidates(job: dict, slot_wait: float) -> list[dict]:
 def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = None) -> tuple[str, int]:
     """Append a new Queue row without erasing the failed attempt it rescues."""
     target_id = job["acquisition_target_id"]
-    new_job_id = str(uuid.uuid4())[:8]
+    new_job_id = mint_job_id()
     candidate = candidate or {}
     source = (candidate.get("source") or job.get("source") or "youtube").strip().lower()
     video_id = candidate.get("video_id") or ""
@@ -207,29 +207,24 @@ def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = No
         # Claiming the cycle inside the same transaction means a rescue that
         # loses the race does not quietly burn a cycle on its way out.
         cycle = begin_acquisition_cycle(target_id, conn=conn)
-        conn.execute(
-            """INSERT INTO jobs
-               (id, video_id, title, artist, status, download_type, playlist_name,
-                source, slskd_username, slskd_filename, slskd_size, convert_audio,
-                source_url, user_id, override_dir, album_release_mbid, album_name,
-                album_track_title, album_track_number, album_track_total,
-                acquisition_target_id, acquisition_cycle, progress_stage)
-               VALUES (?, ?, ?, ?, 'queued', 'single', ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, 'Finding next option')""",
-            (
-                new_job_id, video_id, job.get("target_title") or job.get("title") or "",
-                job.get("target_artist") or job.get("artist") or "",
-                job.get("playlist_name"), source,
-                candidate.get("slskd_username"), candidate.get("slskd_filename"),
-                candidate.get("slskd_size") or candidate.get("size"),
-                int(bool(job.get("target_convert_audio"))), source_url,
-                job.get("target_user_id") or job.get("user_id"),
-                destination.get("override_dir") or job.get("override_dir"),
-                destination.get("album_release_mbid") or job.get("album_release_mbid"),
-                job.get("album_name"), job.get("album_track_title"),
-                job.get("album_track_number"), job.get("album_track_total"),
-                target_id, cycle,
-            ),
+        insert_job(
+            conn, new_job_id, user_id=job.get("target_user_id") or job.get("user_id"),
+            video_id=video_id,
+            title=job.get("target_title") or job.get("title") or "",
+            artist=job.get("target_artist") or job.get("artist") or "",
+            status="queued", download_type="single",
+            playlist_name=job.get("playlist_name"), source=source,
+            slskd_username=candidate.get("slskd_username"),
+            slskd_filename=candidate.get("slskd_filename"),
+            slskd_size=candidate.get("slskd_size") or candidate.get("size"),
+            convert_audio=int(bool(job.get("target_convert_audio"))), source_url=source_url,
+            override_dir=destination.get("override_dir") or job.get("override_dir"),
+            album_release_mbid=destination.get("album_release_mbid") or job.get("album_release_mbid"),
+            album_name=job.get("album_name"), album_track_title=job.get("album_track_title"),
+            album_track_number=job.get("album_track_number"),
+            album_track_total=job.get("album_track_total"),
+            acquisition_target_id=target_id, acquisition_cycle=cycle,
+            progress_stage="Finding next option",
         )
         if job.get("album_context"):
             conn.execute("UPDATE jobs SET album_context = ? WHERE id = ?", (job["album_context"], new_job_id))

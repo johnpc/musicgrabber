@@ -25,6 +25,7 @@ from core.utils import (
     authoritative_audio_file, hash_track, sanitize_filename, sanitize_playlist_name, spawn_daemon_thread,
 )
 from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.jobs import insert_job, new_job_id
 from downloads.m3u import (
     rebuild_watched_playlist_m3u, rebuild_watched_playlist_m3u_soon, watched_playlist_m3u_path,
 )
@@ -1032,7 +1033,7 @@ def queue_watched_playlist_track_candidate(
         if not track:
             raise HTTPException(status_code=404, detail="Watched playlist track not found")
 
-        job_id = str(uuid.uuid4())[:8]
+        job_id = new_job_id()
 
         target_id = ensure_acquisition_target(
             owner_type="watched_playlist",
@@ -1052,25 +1053,13 @@ def queue_watched_playlist_track_candidate(
             conn=conn,
         )
 
-        conn.execute(
-            """INSERT INTO jobs
-               (id, video_id, title, artist, status, download_type, source, slskd_username, slskd_filename,
-                slskd_size, convert_audio, source_url, user_id, acquisition_target_id)
-               VALUES (?, ?, ?, ?, 'queued', 'single', ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                job_id,
-                request.video_id,
-                title,
-                artist,
-                source,
-                request.slskd_username,
-                request.slskd_filename,
-                request.slskd_size,
-                int(bool(playlist["convert_audio"])),
-                source_url,
-                user_id,
-                target_id,
-            ),
+        insert_job(
+            conn, job_id, user_id=user_id,
+            video_id=request.video_id, title=title, artist=artist, status="queued",
+            download_type="single", source=source,
+            slskd_username=request.slskd_username, slskd_filename=request.slskd_filename,
+            slskd_size=request.slskd_size, convert_audio=int(bool(playlist["convert_audio"])),
+            source_url=source_url, acquisition_target_id=target_id,
         )
         conn.execute(
             "UPDATE watched_playlist_tracks SET job_id = ?, downloaded_at = NULL WHERE playlist_id = ? AND track_hash = ?",

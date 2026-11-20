@@ -797,7 +797,7 @@ def _download_candidate_to_staging(user_id: str | None, row, staging_dir: Path) 
     fate once it knows whether the swap actually went ahead, so a genuine upgrade leaves
     a normal Queue history entry instead of vanishing without a trace.
     """
-    import uuid as _uuid
+    from downloads.jobs import insert_job, new_job_id
     from downloads.worker_slskd import process_slskd_download
     from downloads.worker_ytdlp import process_download
 
@@ -807,19 +807,19 @@ def _download_candidate_to_staging(user_id: str | None, row, staging_dir: Path) 
     artist = row["artist"] or ""
     title = row["title"] or Path(row["path"]).stem
     convert = get_setting_bool("default_convert_audio", False, user_id=user_id)
-    job_id = str(_uuid.uuid4())[:8]
+    job_id = new_job_id()
     staging_dir.mkdir(parents=True, exist_ok=True)
 
     with db_conn() as conn:
-        conn.execute(
-            """INSERT INTO jobs
-               (id, video_id, title, artist, status, download_type, source,
-                slskd_username, slskd_filename, slskd_size, convert_audio, source_url,
-                user_id, override_dir)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (job_id, video_id, title, artist, "queued", "upgrade", source,
-             row["found_slskd_username"], row["found_slskd_filename"], row["found_slskd_size"],
-             int(convert), source_url, user_id, str(staging_dir)),
+        insert_job(
+            conn, job_id, user_id=user_id,
+            video_id=video_id, title=title, artist=artist, status="queued",
+            download_type="upgrade", source=source,
+            slskd_username=row["found_slskd_username"],
+            slskd_filename=row["found_slskd_filename"],
+            slskd_size=row["found_slskd_size"],
+            convert_audio=int(convert), source_url=source_url,
+            override_dir=str(staging_dir),
         )
         conn.commit()
 

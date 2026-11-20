@@ -494,9 +494,13 @@ class TestAuthoritativePathValidation:
 # CR-009 - Maintenance rebuild uses collision-prone job IDs
 # ---------------------------------------------------------------------------
 
-def test_library_rebuild_uses_full_uuids():
-    """8 hex chars is a coin toss for collisions once a rebuild passes ~50k rows."""
+def test_library_rebuild_uses_long_job_ids():
+    """8 hex chars is a coin toss for collisions once a rebuild passes ~50k rows.
+
+    The rebuild used a full UUID to dodge that; since D7 every job ID comes
+    from new_job_id(), which is 64 bits."""
     body = _app_source()
-    marker = "rebuilt.append((str(uuid.uuid4())"
+    marker = "rebuilt.append((new_job_id(),"
     assert marker in body, "library rebuild row construction moved; update this guard"
-    assert "rebuilt.append((str(uuid.uuid4())[:8]" not in body
+    jobs = (Path(__file__).resolve().parent.parent / "downloads" / "jobs.py").read_text(encoding="utf-8")
+    assert "uuid.uuid4().hex[:16]" in jobs

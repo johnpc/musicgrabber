@@ -7,6 +7,9 @@ import pytest
 
 from app_source import ROOT
 
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
+
 
 def test_queue_order_history_duplicates_and_end_of_playback():
     node = shutil.which("node")

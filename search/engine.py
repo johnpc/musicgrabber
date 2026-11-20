@@ -181,7 +181,7 @@ def _mb_album_lookup(query: str) -> dict | None:
 #   Soulseek     "FLAC", "FLAC 24bit/96kHz", "MP3 320", "AAC 256", "WAV", ...
 #   FreeMp3Cloud "320kbps" or "128kbps"
 #   JioSaavn     "AAC 320kbps" or "AAC 160kbps"
-#   Monochrome   "MP3 320kbps"
+#   Monochrome   "FLAC, 320kbps grade", "AAC 320kbps" or "MP3 320kbps"
 #   zvu4no       "MP3"                                  (format only, no bitrate)
 #   YouTube      nothing at all
 #   SoundCloud   nothing at all
@@ -204,6 +204,11 @@ def quality_tier_of_result(result: dict) -> int:
         return TIER_UNKNOWN
 
     lowered = label.lower()
+    # A source that knows its lossless container usually holds lossy audio says so
+    # ("FLAC, 320kbps grade"), and the grade outranks the container's good name.
+    graded = re.search(r"(\d{2,4})\s*kbps grade", lowered)
+    if graded:
+        return kbps_to_tier(int(graded.group(1)))
     if any(word in lowered for word in _LOSSLESS_QUALITY_WORDS):
         return TIER_LOSSLESS
 

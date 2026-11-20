@@ -6,7 +6,12 @@ from disappearing; computed behaviour is also exercised in the container's
 installed Chromium during review.
 """
 
+import pytest
+
 from app_source import app_js
+
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
 
 
 APP_JS = app_js()

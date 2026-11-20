@@ -28,11 +28,17 @@ const RELEASE_NOTES = {
             heading: "No more queueing behind a big playlist",
             items: ["Checking a long watched playlist against your library could leave everything else waiting its turn, logging in included. It now does its looking first and its saving afterwards, so the rest of MusicGrabber carries on while it rummages."]
         }, {
+            heading: "Monochrome, honestly labelled",
+            items: ["We ran our lossless check over Monochrome's FLACs, and most turned out to be MP3s in a nice frock. They now show as \"FLAC, 320kbps grade\" and rank alongside other 320 kbps sources, so a genuinely lossless copy wins. When Monochrome's main route is down, its backup now grabs the same 320 kbps AAC that Indiachrome plays in your browser."]
+        }, {
             heading: "Zarz search is back",
             items: ["Zarz searches Tidal directly first. If direct search is unavailable, it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
         }, {
             heading: "Quicker to say you haven't got it",
             items: ["Before every download, MusicGrabber checks whether the track is already in your library. With plenty of playlists, that check used to read each folder sixteen times over. Now it reads each one once, so tracks you don't have yet get going sooner. A folder or a broken shortcut that happens to share a track's name no longer counts as having it, either."]
+        }, {
+            heading: "One less reason for a download not to start",
+            items: ["Every download in the Queue gets a short ID, and with enough of them two could end up with the same one, so the second simply never started. New downloads get IDs twice as long, which makes that about as likely as a playlist with no filler. The ones already in your Queue keep theirs."]
         }, {
             heading: "Winamp and Native on iPhone",
             items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen.", "The native player keeps playing behind a locked iPhone too."]

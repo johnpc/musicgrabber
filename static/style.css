@@ -1916,6 +1916,84 @@ h1 {
     text-decoration: underline;
 }
 
+/* A job card with nothing to expand (Trash rows): no pointer, no hover. */
+.job-item.is-static { cursor: default; }
+
+.job-detail-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    flex-wrap: wrap;
+}
+
+/* The small buttons in a job's details, the Trash list, and Saved downloads.
+   Grey by default; is-accent, is-warning, and is-danger tint the text. */
+.row-action-btn {
+    padding: var(--space-1-5) var(--space-3);
+    font-size: 11px;
+    font-family: inherit;
+    font-weight: 600;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.row-action-btn.is-accent { color: var(--accent); }
+.row-action-btn.is-warning { color: var(--warning); }
+.row-action-btn.is-danger { color: var(--error); }
+
+.row-action-btn:disabled {
+    background: var(--bg-secondary);
+    color: var(--text-muted);
+    cursor: not-allowed;
+    opacity: 0.8;
+}
+
+.row-action-btn.is-compact {
+    padding: var(--space-1) var(--space-2-5);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.trash-summary {
+    margin-bottom: var(--space-2);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.trash-actions {
+    display: flex;
+    gap: var(--space-1-5);
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.saved-job-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1-5) 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+}
+
+.saved-job-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.saved-job-date {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
 .job-details {
     margin-top: var(--space-2);
     padding-top: var(--space-2);
@@ -2256,6 +2334,173 @@ h1 {
 .stats-card-link:focus-visible {
     border-color: var(--error);
     transform: translateY(-1px);
+}
+
+/* Stats tab. Used to be one inline style per div; now it is classes, and the
+   only inline styles left are the numbers (bar heights, widths, source colours). */
+.stats-tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.stats-tile,
+.stats-panel {
+    padding: var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.stats-tile { text-align: center; }
+.stats-tile-value { font-size: 22px; font-weight: 600; }
+.stats-tile-value.is-error { color: var(--error); }
+.stats-tile-label { font-size: 11px; color: var(--text-secondary); }
+
+.stats-panel { margin-bottom: var(--space-4); }
+.stats-panel:last-child { margin-bottom: 0; }
+
+.stats-panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: var(--space-3);
+}
+
+.stats-panel-title.is-tight { margin-bottom: var(--space-2); }
+.stats-panel-text { font-size: 13px; color: var(--text-secondary); }
+.stats-panel-strong { color: var(--text-primary); }
+
+.stats-empty {
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+    padding: var(--space-4-5);
+}
+
+.stats-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-1);
+    min-height: 100px;
+}
+
+.stats-bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    flex: 1;
+    min-width: 0;
+}
+
+.stats-bar-count { font-size: 10px; color: var(--text-secondary); }
+.stats-bar-day { font-size: 9px; color: var(--text-secondary); white-space: nowrap; }
+
+.stats-bar {
+    width: 100%;
+    max-width: 24px;
+    background: var(--accent);
+    border-radius: 3px;
+}
+
+.stats-source-strip {
+    display: flex;
+    gap: var(--space-2);
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: var(--space-2);
+}
+
+.stats-source-segment { border-radius: 4px; }
+
+.stats-source-legend {
+    display: flex;
+    gap: var(--space-4);
+    font-size: 12px;
+    flex-wrap: wrap;
+}
+
+.stats-source-item { color: var(--text-secondary); }
+
+.stats-swatch {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: var(--space-1);
+}
+
+/* Top Artists and Most Searched Artists: the same ranked bar, two colours. */
+.stats-rank-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    margin-bottom: var(--space-2);
+}
+
+.stats-rank-index {
+    font-size: 11px;
+    color: var(--text-secondary);
+    width: 16px;
+    text-align: right;
+}
+
+.stats-rank-body { flex: 1; min-width: 0; }
+
+.stats-rank-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.stats-rank-name {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stats-rank-count { font-size: 11px; color: var(--text-secondary); flex-shrink: 0; }
+
+.stats-rank-track {
+    height: 4px;
+    background: var(--bg-tertiary);
+    border-radius: 2px;
+    margin-top: var(--space-1);
+}
+
+.stats-rank-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+}
+
+.stats-rank-fill.is-searched { background: #f59e0b; }
+
+.stats-recent-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-1-5);
+    font-size: 12px;
+}
+
+.stats-recent-row .source-badge { flex-shrink: 0; }
+
+.stats-recent-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stats-recent-date {
+    margin-left: auto;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 @media (max-width: 768px) {
@@ -2919,6 +3164,191 @@ h1 {
     font-size: 13px;
     color: var(--text-secondary);
 }
+
+/* Colour-only helpers for status icons and labels. */
+.tone-ok { color: var(--success); }
+.tone-warn { color: var(--warning); }
+.tone-bad { color: var(--error); }
+.tone-muted { color: var(--text-secondary); }
+
+/* Small grey status line: "Searching...", "No missing singles.", and so on. */
+.muted-note { font-size: 12px; color: var(--text-secondary); }
+.muted-note.is-error { color: var(--error); }
+.muted-note.is-roomy { padding: var(--space-2) 0; }
+.muted-note.is-snug { padding: var(--space-1) 0; }
+
+.empty-state.is-compact { padding: var(--space-5) 0; }
+
+.empty-state-hint {
+    font-size: 12px;
+    margin-top: var(--space-2);
+    opacity: 0.6;
+}
+
+/* Platform marks on a watched playlist card. */
+.source-logo {
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+}
+
+.source-text-logo { font-size: 0.75em; font-weight: 700; }
+
+/* The small grey buttons on missing and tracked rows. Smaller again than
+   .watched-action-btn, because they sit four to a row beside a track name. */
+.mini-btn {
+    padding: var(--space-1) var(--space-2);
+    font-size: 11px;
+    font-family: inherit;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.mini-btn.is-slim { padding: var(--space-0-5) var(--space-2); }
+
+.mini-btn.is-pager {
+    padding: var(--space-1) var(--space-2-5);
+    color: var(--text-primary);
+}
+
+.mini-btn.is-pager:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.mini-btn-primary {
+    padding: var(--space-1) var(--space-3);
+    font-size: 12px;
+    font-family: inherit;
+    font-weight: 600;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Missing tracks, for watched playlists and (is-small) watched artists. */
+.missing-track-heading {
+    font-weight: 600;
+    margin-bottom: var(--space-1-5);
+}
+
+.missing-track-row {
+    padding: var(--space-1) 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.missing-track-row.is-small { font-size: 12px; }
+.missing-track-row.is-ignored { opacity: 0.6; }
+.missing-track-name { flex: 1; min-width: 0; }
+
+.missing-track-actions {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.missing-track-status {
+    font-size: 10px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.missing-track-row.is-small .missing-track-status { font-size: 11px; }
+.missing-track-removed { color: var(--text-secondary); font-size: 10px; }
+
+/* Orphan finder. */
+.orphans-empty { margin-top: var(--space-2-5); }
+
+.orphans-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: var(--space-2-5) 0 var(--space-1);
+}
+
+.orphan-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-1-5) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.orphan-info { flex: 1; min-width: 0; }
+
+.orphan-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orphan-meta { font-size: 12px; color: var(--text-secondary); }
+
+/* Watched artists: MusicBrainz search results, missing singles, and the
+   tracked-singles and album lists. */
+.artist-candidate {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-1-5) var(--space-2-5);
+    margin-bottom: var(--space-1);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.artist-candidate-body { flex: 1; }
+
+.artist-candidate-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.artist-candidate-note {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-left: var(--space-1-5);
+}
+
+.artist-missing-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-2);
+}
+
+.artist-list-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    font-size: 12px;
+}
+
+.artist-list-title { flex: 1; }
+.artist-list-meta { font-size: 11px; color: var(--text-secondary); }
+
+.artist-track-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.artist-tracks-heading { margin-bottom: var(--space-2); }
 
 .toggle-switch {
     position: relative;
@@ -5450,6 +5880,23 @@ h1 {
 .score-rationale-copy:hover {
     background: var(--border);
     color: var(--text-primary);
+}
+
+.score-rationale-link { margin-top: var(--space-1); }
+.score-rationale-link .score-rationale-copy { margin-left: var(--space-2); }
+
+/* Scoped under .job-details so it outranks `.job-details a:hover`, which
+   would otherwise underline it; the inline style it replaced always won. */
+.job-details .score-rationale-why,
+.job-details .score-rationale-why:hover {
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.score-rationale-candidate-header .source-badge {
+    font-size: 10px;
+    padding: 1px var(--space-1-5);
 }
 
 /* Six columns do not fit on a phone. Scroll the table, not the whole page. */

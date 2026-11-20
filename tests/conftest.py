@@ -11,6 +11,8 @@ MG_ALLOW_HISTORY_DELETION=1 only when the target is a disposable test instance.
 """
 
 import os
+import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -25,8 +27,61 @@ MG_PASSWORD = os.environ.get("MG_PASSWORD", "")
 ALLOW_HISTORY_DELETION = os.environ.get("MG_ALLOW_HISTORY_DELETION") == "1"
 
 
-def pytest_collection_modifyitems(items):
+# run_tests.sh --app: the packages a download runs through. A test importing one
+# of them tests download code, which an --app change did not touch.
+_DOWNLOAD_PACKAGES = re.compile(
+    r"^\s*(?:from|import)\s+(?:sources|downloads|metadata|search|ingest|toolkit|platforms|library)\b", re.M)
+
+
+def _changed_module_patterns(changed: list[str]) -> list[re.Pattern]:
+    """An import of each changed module, as `from routes.retag import`,
+    `import routes.retag`, or `from routes import retag`."""
+    patterns = []
+    for name in changed:
+        if not name.endswith(".py") or "/" not in name or name.startswith("tests/"):
+            continue
+        package, _, module = name[:-3].rpartition("/")
+        dotted = f"{package.replace('/', '.')}.{module}"
+        patterns.append(re.compile(
+            rf"^\s*(?:from|import)\s+{re.escape(dotted)}\b"
+            rf"|^\s*from\s+{re.escape(package.replace('/', '.'))}\s+import\s+[^\n]*\b{re.escape(module)}\b", re.M))
+    return patterns
+
+
+def _deselect_unreachable_download_tests(config, items):
+    """Drop the tests of download code that imports none of the changed modules.
+
+    The change touched only routes/, tests/ and the web UI (run_tests.sh has
+    already checked), so download code is as it was. A test of it still runs if
+    it imports a changed module, or is itself one of the changed files.
+    """
+    changed = [line.strip() for line in os.environ.get("MG_CHANGED_FILES", "").splitlines() if line.strip()]
+    changed_tests = {name for name in changed if name.startswith("tests/")}
+    patterns = _changed_module_patterns(changed)
+    verdicts: dict[Path, bool] = {}
+
+    def unreachable(path: Path) -> bool:
+        if path not in verdicts:
+            source = path.read_text(encoding="utf-8")
+            verdicts[path] = (
+                f"tests/{path.name}" not in changed_tests
+                and bool(_DOWNLOAD_PACKAGES.search(source))
+                and not any(p.search(source) for p in patterns)
+            )
+        return verdicts[path]
+
+    keep, drop = [], []
+    for item in items:
+        (drop if unreachable(Path(item.path)) else keep).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
+def pytest_collection_modifyitems(config, items):
     """Give the live Monochrome checks as much time apart as the suite allows."""
+    if os.environ.get("MG_SCOPE_APP") == "1":
+        _deselect_unreachable_download_tests(config, items)
 
     def live_check_order(item):
         if (

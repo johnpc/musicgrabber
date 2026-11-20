@@ -3,8 +3,10 @@
 Deezer identifies the requested ISRC. The relay matches its title, artist,
 album, duration, and explicit flag, then issues a temporary stream URL. Unlike
 the retired tracks API, it does not expose the matched recording's ISRC, so
-we also check the real MP3 header, bitrate, and duration before offering the
-result. Anonymous playback uses the relay's 320 kbps MP3 rendition.
+we also check the real audio header, bitrate, and duration before offering the
+result. Anonymous playback prefers the 320 kbps AAC its own player streams
+(`/catalog-resolve`, an MP4 with its index up front) and falls back to the
+320 kbps MP3 rendition (`/match` then `/resolve`).
 """
 
 from collections import OrderedDict
@@ -17,6 +19,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 from mutagen.mp3 import MP3, BitrateMode
+from mutagen.mp4 import MP4
 
 from core.constants import (
     MONOCHROME_RELAY_API_URL,
@@ -36,6 +39,7 @@ _HEADERS = {
 _ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}\d{7}\Z")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,4096}\Z")
 _RETRY_STATUSES = {429, 502, 503, 504}
+_AAC_PROBE_BYTES = 524288
 _cache_lock = threading.Lock()
 _streams: OrderedDict[str, tuple[dict, float]] = OrderedDict()
 
@@ -95,8 +99,25 @@ def _check_mp3(audio: MP3, size: int, duration: float) -> None:
     _check_duration((size - info.frame_offset) * 8 / info.bitrate, duration)
 
 
-def _probe(url: str, duration: float, required: int = 65536) -> tuple[int, float]:
-    """Read bounded MP3 audio and check its encoding and complete stream size."""
+def _check_aac(audio: MP4, size: int, duration: float) -> None:
+    """Check the codec, bitrate and duration, and that the body is all there."""
+    info = audio.info
+    if not str(info.codec or "").startswith("mp4a") or info.bitrate < 300000:
+        raise RecordingMismatch("Relay stream is not a 320 kbps AAC")
+    _check_duration(info.length, duration)
+    # The index states the full length even when the body has been cut down to a
+    # preview, so the bytes have to add up as well. Container overhead only adds.
+    if size * 8 < info.bitrate * duration * 0.95:
+        raise RecordingMismatch(f"Relay AAC is {size // 1024} KB, too short for {duration:.0f}s")
+
+
+def _probe(url: str, duration: float, required: int = 65536, fmt: str = "mp3") -> tuple[int, float]:
+    """Read bounded audio and check its encoding and complete stream size."""
+    # An MP4's index grows with the track (about 45 KB for four minutes), so the
+    # AAC probe reads enough to hold it whole for anything under three-quarters
+    # of an hour.
+    keep = _AAC_PROBE_BYTES if fmt == "aac" else 65536
+    required = max(required, keep)
     started = time.monotonic()
     received = 0
     prefix = b""
@@ -110,8 +131,8 @@ def _probe(url: str, duration: float, required: int = 65536) -> tuple[int, float
                 int(response.headers.get("content-length", "0")) if response.status_code == 200 else 0)
         for chunk in response.iter_bytes(chunk_size=65536):
             received += len(chunk)
-            if len(prefix) < 65536:
-                prefix = (prefix + chunk)[:65536]
+            if len(prefix) < keep:
+                prefix = (prefix + chunk)[:keep]
             if time.monotonic() - started > TIMEOUT_MONOCHROME_STREAM_PROBE:
                 raise TimeoutError(f"Monochrome audio too slow: {received // 1024} KB received")
             if received >= required:
@@ -119,26 +140,40 @@ def _probe(url: str, duration: float, required: int = 65536) -> tuple[int, float
     if received < required:
         raise RecordingMismatch(f"Monochrome audio broke off after {received // 1024} KB")
     try:
-        _check_mp3(MP3(BytesIO(prefix)), size, duration)
+        if fmt == "aac":
+            _check_aac(MP4(BytesIO(prefix)), size, duration)
+        else:
+            _check_mp3(MP3(BytesIO(prefix)), size, duration)
     except RecordingMismatch:
         raise
     except Exception as exc:
-        raise RecordingMismatch("Relay stream is not a usable MP3") from exc
+        raise RecordingMismatch(f"Relay stream is not a usable {fmt.upper()}") from exc
     return received, time.monotonic() - started
 
 
-def _normalise(track: dict, url: str) -> dict:
+def _normalise(track: dict, url: str, fmt: str = "mp3") -> dict:
     album = track.get("album") or {}
     return {
         "id": str(track.get("id") or ""), "isrc": track["isrc"].strip().upper(),
         "title": track["title"], "artistNames": [track["artist"]["name"]],
         "artwork": album.get("cover_big") or album.get("cover") or "",
-        "duration": track["duration"] * 1000, "playable": True, "_stream_url": url, "_quality": "MP3 320kbps", "_provider": "indiachrome",
+        "duration": track["duration"] * 1000, "playable": True, "_stream_url": url, "_quality": f"{fmt.upper()} 320kbps", "_provider": "indiachrome", "_format": fmt,
     }
 
 
+def _resolve_aac(track: dict, payload: dict) -> dict | None:
+    """Ask for the 320 kbps AAC the relay's own player streams; None if it has none."""
+    resolved = _request("POST", "/catalog-resolve", json={**payload, "isrc": track["isrc"].strip().upper()})
+    url = _stream_url(resolved.get("url"))
+    if (str(resolved.get("format") or "").lower() != "aac"
+            or str(resolved.get("bitrate")) != "320000" or not url):
+        return None
+    _probe(url, payload["duration"], fmt="aac")
+    return _normalise(track, url, "aac")
+
+
 def _resolve_track(track: dict) -> dict | None:
-    """Request anonymous 320 kbps MP3, trying the secondary match when necessary."""
+    """Request anonymous 320 kbps AAC, then MP3, trying the secondary match when necessary."""
     artist = (track.get("artist") or {}).get("name") or ""
     duration = track.get("duration") or 0
     if not (track.get("title") and artist and duration > 0):
@@ -149,8 +184,19 @@ def _resolve_track(track: dict) -> dict | None:
     }
     if isinstance(track.get("explicit_lyrics"), bool):
         payload["explicit"] = track["explicit_lyrics"]
-    match = _request("POST", "/match", json=payload)
     failure = None
+    try:
+        aac = _resolve_aac(track, payload)
+        if aac:
+            return aac
+    except (RecordingMismatch, RuntimeError):
+        pass  # no usable AAC, or an error body saying so; the MP3 may still be there
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (403, 404, 410, 422):
+            failure = exc
+    except (httpx.TransportError, TimeoutError) as exc:
+        failure = exc
+    match = _request("POST", "/match", json=payload)
     tokens = [value for value in (match.get("id"), match.get("fallbackId")) if isinstance(value, str)]
     for token in dict.fromkeys(tokens):
         if not _TOKEN_RE.fullmatch(token):
@@ -178,7 +224,7 @@ def _resolve_track(track: dict) -> dict | None:
 
 
 def find_track(isrc: str, artist: str, title: str) -> dict | None:
-    """Identify an ISRC, then prove that the relay serves a matching 320 kbps MP3."""
+    """Identify an ISRC, then prove that the relay serves a matching 320 kbps AAC or MP3."""
     isrc = (isrc or "").strip().upper()
     if not (_ISRC_RE.fullmatch(isrc) and title):
         return None
@@ -238,11 +284,15 @@ def stream_recording(stream_url: str) -> dict:
                          if row[0]["_stream_url"] == stream_url), None)
     if not expected:
         raise RecordingMismatch("Stream metadata expired; resolve the recording again")
-    return {"isrc": expected["isrc"], "duration": expected["duration"]}
+    return {"isrc": expected["isrc"], "duration": expected["duration"],
+            "format": expected.get("_format", "mp3")}
 
 
 def validate_download(path: Path, expected: dict) -> None:
     """Recheck the complete file before the pipeline can retag it as requested."""
+    if path.suffix == ".m4a":
+        _check_aac(MP4(path), path.stat().st_size, expected["duration"] / 1000)
+        return
     audio = MP3(path)
     _check_mp3(audio, path.stat().st_size, expected["duration"] / 1000)
     _check_duration(audio.info.length, expected["duration"] / 1000)
@@ -265,14 +315,15 @@ def fetch_release_info(release_id: str) -> dict:
 
 
 def health() -> tuple[bool, str]:
-    """Prove the current resolver and the first megabyte of actual MP3 audio."""
+    """Prove the current resolver and the first megabyte of actual AAC or MP3 audio."""
     try:
-        track = find_track("GBAYE9200070", "Radiohead", "Creep")
+        # Creep has no AAC on the relay, and its MP3 wants a sign-in these days.
+        track = find_track("USGF19942505", "Nirvana", "Lithium")
         if not track:
-            return False, "Indiachrome relay has no matching 320 kbps MP3 for the probe track"
+            return False, "Indiachrome relay has no matching 320 kbps AAC or MP3 for the probe track"
         received, elapsed = _probe(track["_stream_url"], track["duration"] / 1000,
-                                   MONOCHROME_STREAM_PROBE_BYTES)
+                                   MONOCHROME_STREAM_PROBE_BYTES, track.get("_format", "mp3"))
     except Exception as exc:
         # Never include a temporary stream token in logs or the source-health API.
         return False, f"Indiachrome relay audio failed: {type(exc).__name__}"
-    return True, f"Indiachrome relay answering, first {received // 1024} KB of MP3 320kbps in {elapsed:.1f}s"
+    return True, f"Indiachrome relay answering, first {received // 1024} KB of {track['_quality']} in {elapsed:.1f}s"

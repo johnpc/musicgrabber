@@ -18,6 +18,9 @@ from app_source import app_js
 from core.constants import STREAM_COOKIE_NAME
 from routes import auth as auth_routes
 
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

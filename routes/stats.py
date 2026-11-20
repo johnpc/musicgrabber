@@ -6,7 +6,6 @@ was asked for.
 """
 
 import sqlite3
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -18,6 +17,7 @@ from core.settings import get_setting, get_setting_bool, get_singles_dir, get_pl
 from core.utils import (
     authoritative_audio_file, hash_track, move_to_trash, restore_from_trash, trash_restore_target,
 )
+from downloads.jobs import insert_job, new_job_id
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
 from library.library_scans import snapshots, scan_storage
 from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _require_admin
@@ -370,17 +370,17 @@ def retry_mismatch(mismatch_id: int, http_request: Request):
         # asked for, as the failed download it was, and retry that.
         artist = mismatch["expected_artist"] or ""
         title = mismatch["expected_title"] or ""
-        job_id = str(uuid.uuid4())[:8]
+        job_id = new_job_id()
         with db_conn() as conn:
             owner_row = conn.execute(
                 "SELECT user_id FROM watched_playlists WHERE id = ?", (mismatch["playlist_id"],)
             ).fetchone()
             owner = owner_row[0] if owner_row else http_request.state.user_id
             convert_audio = get_setting_bool("default_convert_audio", False, user_id=owner)
-            conn.execute(
-                """INSERT INTO jobs (id, title, artist, status, download_type, source, convert_audio, user_id)
-                   VALUES (?, ?, ?, 'failed', 'single', 'youtube', ?, ?)""",
-                (job_id, title, artist, int(convert_audio), owner),
+            insert_job(
+                conn, job_id, user_id=owner,
+                title=title, artist=artist, status="failed", download_type="single",
+                source="youtube", convert_audio=int(convert_audio),
             )
             if mismatch["playlist_id"]:
                 conn.execute(

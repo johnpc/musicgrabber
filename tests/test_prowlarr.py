@@ -964,6 +964,7 @@ def test_the_queue_lists_albums_busy_before_their_tracks_have_jobs():
     ]
 
 
+@pytest.mark.ui
 def test_the_queue_keeps_polling_briskly_and_draws_the_notice_while_an_album_is_fetched():
     from app_source import app_js_files
 
