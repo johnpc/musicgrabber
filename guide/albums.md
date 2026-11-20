@@ -150,6 +150,10 @@ keep their plain titles except where noted below.
 - The `.albuminfo` sidecar records the chosen pressing, for later browsing and repairs
 - Tags carry the album artist, release year, disc and track numbers, and track totals
 
+An album already on disk from before MusicBrainz IDs (or from Lidarr, or filed by
+hand) can be tagged from a chosen release afterwards, with a preview first; see
+[Apply a release to an album folder](audio-quality-and-metadata.md#apply-a-release-to-an-album-folder).
+
 ## Repairing an album track
 
 Open the album track list in **Artists** or **Bulk Import**, then choose **Search

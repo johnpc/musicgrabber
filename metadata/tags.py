@@ -895,3 +895,184 @@ def read_musicbrainz_album_id(file_path: Path) -> str | None:
     """The MusicBrainz release (album) ID a file carries, or None."""
     values = read_musicbrainz_tags(file_path).get("musicbrainz_albumid") or []
     return values[0] if values else None
+
+
+# The album-level tags a release decides, read and written as a set so a field
+# can be cleared as well as filled. apply_metadata_to_file treats blank as
+# "leave it alone", which is right for a download and useless for "remove this".
+# Numbers and totals are paired because ID3 and MP4 keep them in one frame:
+# change a track total and the track number has to be written again with it.
+BASIC_TAGS = ("album", "albumartist", "date", "tracknumber", "tracktotal", "discnumber", "disctotal")
+_BASIC_VORBIS = {
+    "album": ("ALBUM",),
+    "albumartist": ("ALBUMARTIST", "ALBUM ARTIST"),
+    "date": ("DATE",),
+    "tracknumber": ("TRACKNUMBER",),
+    "tracktotal": ("TRACKTOTAL", "TOTALTRACKS"),
+    "discnumber": ("DISCNUMBER",),
+    "disctotal": ("DISCTOTAL", "TOTALDISCS"),
+}
+_BASIC_PAIRS = {"track": ("tracknumber", "tracktotal"), "disc": ("discnumber", "disctotal")}
+_BASIC_ID3 = {"album": "TALB", "albumartist": "TPE2", "date": "TDRC", "track": "TRCK", "disc": "TPOS"}
+_BASIC_MP4 = {"album": "\xa9alb", "albumartist": "aART", "date": "\xa9day", "track": "trkn", "disc": "disk"}
+
+
+def _open_id3(file_path: Path, create: bool):
+    """(container to save, or None for a plain MP3; the ID3 tags). Tags may be None when not creating."""
+    from mutagen.id3 import ID3, ID3NoHeaderError
+    if file_path.suffix.lower() == ".mp3":
+        try:
+            return None, ID3(str(file_path))
+        except ID3NoHeaderError:
+            return None, (ID3() if create else None)
+    from mutagen.aiff import AIFF
+    container = AIFF(str(file_path))
+    if container.tags is None and create:
+        container.add_tags()
+    return container, container.tags
+
+
+def read_basic_tags(file_path: Path) -> dict:
+    """Album, album artist, date, and track and disc numbers with totals, as strings.
+
+    Missing is "", and the date comes back as the file has it, a full date
+    included, so a retag can tell "2003-05-12" from a year it would replace it with.
+    """
+    found = {key: "" for key in BASIC_TAGS}
+    suffix = file_path.suffix.lower()
+    try:
+        if suffix in (".flac", ".ogg", ".opus"):
+            import mutagen
+            audio = mutagen.File(str(file_path))
+            if audio is None:
+                return found
+            for key, names in _BASIC_VORBIS.items():
+                for name in names:
+                    value = str((audio.get(name) or [""])[0] or "").strip()
+                    if value:
+                        found[key] = value
+                        break
+        elif suffix in (".mp3", ".aif", ".aiff"):
+            _container, id3 = _open_id3(file_path, create=False)
+            if id3 is None:
+                return found
+            for key in ("album", "albumartist", "date"):
+                frame = id3.get(_BASIC_ID3[key])
+                found[key] = str(frame.text[0]).strip() if frame and frame.text else ""
+            for pair, (number_key, total_key) in _BASIC_PAIRS.items():
+                frame = id3.get(_BASIC_ID3[pair])
+                number, total = _split_track_field(str(frame.text[0]) if frame and frame.text else "")
+                found[number_key] = str(number or "").strip()
+                found[total_key] = str(total or "").strip()
+        elif suffix in (".m4a", ".mp4"):
+            from mutagen.mp4 import MP4
+            audio = MP4(str(file_path))
+            for key in ("album", "albumartist", "date"):
+                found[key] = str((audio.get(_BASIC_MP4[key]) or [""])[0] or "").strip()
+            for pair, (number_key, total_key) in _BASIC_PAIRS.items():
+                number, total = ((audio.get(_BASIC_MP4[pair]) or [(0, 0)])[0] + (0, 0))[:2]
+                found[number_key] = str(number) if number else ""
+                found[total_key] = str(total) if total else ""
+    except Exception:
+        return {key: "" for key in BASIC_TAGS}
+    # "02/11" in a Vorbis TRACKNUMBER is legal and common; split it like everyone else.
+    for number_key, total_key in _BASIC_PAIRS.values():
+        number, total = _split_track_field(found[number_key])
+        found[number_key] = _plain_number(number)
+        if total and not found[total_key]:
+            found[total_key] = _plain_number(total)
+    return found
+
+
+def _plain_number(value) -> str:
+    """"02" is 2; anything that is not a plain number is left as it was found."""
+    text = str(value or "").strip()
+    return str(int(text)) if text.isdigit() else text
+
+
+def write_basic_tags(file_path: Path, values: dict, clear=()) -> bool:
+    """Set the BASIC_TAGS in *values*, remove those in *clear*, leave the rest alone.
+
+    Returns True when the file was written; failures are logged, never raised.
+    """
+    values = {key: str(value).strip() for key, value in (values or {}).items()
+              if key in BASIC_TAGS and value not in (None, "")}
+    clear = {key for key in clear or () if key in BASIC_TAGS and key not in values}
+    touched = set(values) | clear
+    if not touched:
+        return True
+    merged = read_basic_tags(file_path)
+    merged.update(values)
+    merged.update({key: "" for key in clear})
+    pairs = {pair for pair, keys in _BASIC_PAIRS.items() if touched & set(keys)}
+    singles = [key for key in ("album", "albumartist", "date") if key in touched]
+
+    def as_int(text: str) -> int:
+        return _positive_int_or_none(text) or 0
+
+    suffix = file_path.suffix.lower()
+    try:
+        if suffix in (".flac", ".ogg", ".opus"):
+            import mutagen
+            audio = mutagen.File(str(file_path))
+            if audio is None:
+                return False
+            keys = singles + [key for pair in pairs for key in _BASIC_PAIRS[pair]]
+            for key in keys:
+                for name in _BASIC_VORBIS[key]:
+                    if name in audio:
+                        del audio[name]
+                if merged[key]:
+                    # Both spellings where the downloads write both, so a reader
+                    # that only knows one of them is not left with a stale copy.
+                    names = _BASIC_VORBIS[key] if key in ("albumartist", "tracktotal") else _BASIC_VORBIS[key][:1]
+                    for name in names:
+                        audio[name] = merged[key]
+            audio.save()
+
+        elif suffix in (".mp3", ".aif", ".aiff"):
+            from mutagen.id3 import Frames
+            container, id3 = _open_id3(file_path, create=True)
+            for key in singles:
+                id3.delall(_BASIC_ID3[key])
+                if merged[key]:
+                    id3.add(Frames[_BASIC_ID3[key]](encoding=3, text=[merged[key]]))
+            for pair in pairs:
+                number_key, total_key = _BASIC_PAIRS[pair]
+                frame = _BASIC_ID3[pair]
+                id3.delall(frame)
+                # A total without its number has nowhere to go in "n/t".
+                if as_int(merged[number_key]):
+                    text = str(as_int(merged[number_key]))
+                    if as_int(merged[total_key]):
+                        text += f"/{as_int(merged[total_key])}"
+                    id3.add(Frames[frame](encoding=3, text=[text]))
+            if container is not None:
+                container.save(v2_version=3)
+            else:
+                id3.save(str(file_path), v2_version=3)
+
+        elif suffix in (".m4a", ".mp4"):
+            from mutagen.mp4 import MP4
+            audio = MP4(str(file_path))
+            for key in singles:
+                atom = _BASIC_MP4[key]
+                if atom in audio:
+                    del audio[atom]
+                if merged[key]:
+                    audio[atom] = [merged[key]]
+            for pair in pairs:
+                number_key, total_key = _BASIC_PAIRS[pair]
+                atom = _BASIC_MP4[pair]
+                if atom in audio:
+                    del audio[atom]
+                if as_int(merged[number_key]):
+                    audio[atom] = [(as_int(merged[number_key]), as_int(merged[total_key]))]
+            audio.save()
+
+        else:
+            return False
+        return True
+    except Exception as e:
+        print(f"Album tag write failed for {file_path.name}: {e}")
+        return False

@@ -1,5 +1,5 @@
-        // Watched tab: playlists, Upgrades, the provenance Audit, M3U files and the
-        // library picker.
+        // Watched tab: playlists, Upgrades, the provenance Audit, M3U files, Retag and
+        // the library picker.
 
         const watchedRefreshPending = new Map();
         let watchedRefreshPollInterval = null;
@@ -2344,7 +2344,7 @@
         // through setAudioFormat() - no direct sync needed here.
 
         // =============================================================================
-        // Watched tab pills: Playlists / Upgrades / Audit / M3U Files
+        // Watched tab pills: Playlists / Upgrades / Audit / M3U Files / Retag
         //
         // Same switch as the Artists tab. Each panel loads when you look at it
         // rather than all three firing every time the tab opens, which mattered
@@ -2362,6 +2362,8 @@
                 loadAudioAudit();
             } else if (mode === 'm3u') {
                 loadM3uFiles();
+            } else if (mode === 'retag') {
+                loadRetagMode();
             }
         }
 
@@ -2923,4 +2925,269 @@
                     return true;
                 },
             });
+        }
+
+        // -----------------------------------------------------------------------
+        // Retag pill: apply a MusicBrainz release to an album folder (GitLab #114)
+        //
+        // All that lives here is what was chosen: the folder, the release, and the
+        // per-field policy. The server works the plan out again on Apply rather
+        // than trusting this page's copy, which may be a coffee break out of date.
+        // -----------------------------------------------------------------------
+
+        const retagState = { folder: '', releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0 };
+        const RETAG_GROUP_NAMES = { album: 'Album', ids: 'MusicBrainz IDs', release: 'Release details' };
+
+        function loadRetagMode() {
+            if (!retagState.folder) document.getElementById('retagFolderInput')?.focus();
+        }
+
+        function pickRetagFolder() {
+            openLibraryPicker({
+                title: 'Pick any track from the album',
+                meta: 'The folder it lives in is the one that gets retagged.',
+                onPick: async (result) => {
+                    const parts = (result.relative_path || '').split('/');
+                    parts.pop();
+                    document.getElementById('retagFolderInput').value = parts.join('/');
+                    await loadRetagFolder();
+                },
+            });
+        }
+
+        function _resetRetagRelease() {
+            retagState.seq++;
+            Object.assign(retagState, { releaseMbid: '', plan: null, pressings: [] });
+            document.getElementById('retagGroups').innerHTML = '';
+            document.getElementById('retagPressings').innerHTML = '';
+            document.getElementById('retagPreviewStep').hidden = true;
+        }
+
+        async function loadRetagFolder() {
+            const folder = document.getElementById('retagFolderInput').value.trim().replace(/^\/+|\/+$/g, '');
+            const info = document.getElementById('retagFolderInfo');
+            const releaseStep = document.getElementById('retagReleaseStep');
+            if (!folder) {
+                showToast('Choose an album folder first', true);
+                return;
+            }
+            _resetRetagRelease();
+            Object.assign(retagState, { folder: '', policy: {} });
+            releaseStep.hidden = true;
+            info.textContent = 'Reading the folder…';
+            try {
+                const resp = await apiFetch(`/api/retag/folder?folder=${encodeURIComponent(folder)}`);
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                const data = await resp.json();
+                retagState.folder = data.folder;
+                const ids = Object.keys(data.album_ids || {});
+                const idText = ids.length === 0 ? 'no MusicBrainz album ID yet'
+                    : ids.length === 1 ? 'one MusicBrainz album ID' : `${ids.length} different MusicBrainz album IDs`;
+                const current = data.suggested_release
+                    ? ` Currently points at ${data.suggested_release.title}${data.suggested_release.date ? ` (${data.suggested_release.date})` : ''}.`
+                    : '';
+                info.textContent = `${data.track_count} track(s), ${data.artist} – ${data.album}, ${idText}.${current}`;
+                document.getElementById('retagReleaseInput').value = [data.artist, data.album].filter(Boolean).join(' ');
+                releaseStep.hidden = false;
+                if (data.suggested_release_mbid) {
+                    await loadRetagPressings({ url: `https://musicbrainz.org/release/${data.suggested_release_mbid}` });
+                }
+            } catch (e) {
+                info.textContent = `Could not open that folder: ${e.message}`;
+            }
+        }
+
+        async function searchRetagRelease() {
+            const query = document.getElementById('retagReleaseInput').value.trim();
+            if (!query || !retagState.folder) return;
+            if (/musicbrainz\.org\//i.test(query)) {
+                document.getElementById('retagGroups').innerHTML = '';
+                await loadRetagPressings({ url: query });
+                return;
+            }
+            const box = document.getElementById('retagGroups');
+            document.getElementById('retagPressings').innerHTML = '';
+            box.innerHTML = '<p class="watched-empty-text">Asking MusicBrainz…</p>';
+            try {
+                const resp = await apiFetch(`/api/albums/search-release?q=${encodeURIComponent(query)}`);
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                const groups = (await resp.json()).releases || [];
+                if (!groups.length) {
+                    box.innerHTML = '<p class="watched-empty-text">MusicBrainz has nothing by that name. Try fewer words, or paste a link.</p>';
+                    return;
+                }
+                box.innerHTML = groups.map(g => `
+                    <button type="button" class="library-picker-row" ${uiAction('loadRetagGroup', [g.release_group_mbid])}>
+                        <span class="library-picker-title">${escapeHtml(g.title)}</span>
+                        <span class="library-picker-sub">${escapeHtml([g.artist, g.year, g.primary_type].filter(Boolean).join(' · '))}</span>
+                    </button>`).join('');
+            } catch (e) {
+                box.innerHTML = `<p class="watched-empty-text">Search failed: ${escapeHtml(e.message)}</p>`;
+            }
+        }
+
+        function _retagPressingRow(p) {
+            const head = [p.date || 'No date', p.country, (p.formats || []).filter(Boolean).join(' + '),
+                `${p.track_count} tracks`].filter(Boolean).join(' · ');
+            const label = [(p.labels || []).join(', '), (p.catalogue_numbers || []).join(', ')].filter(Boolean).join(' ');
+            const sub = [label, p.status, p.disambiguation].filter(Boolean).join(' · ');
+            const selected = p.release_mbid === retagState.releaseMbid ? ' retag-selected' : '';
+            return `<button type="button" class="library-picker-row${selected}" ${uiAction('selectRetagPressing', [p.release_mbid])}>
+                <span class="library-picker-title">${escapeHtml(head)}</span>
+                <span class="library-picker-sub">${escapeHtml(p.title)}${p.artist ? ` by ${escapeHtml(p.artist)}` : ''}</span>
+                ${sub ? `<span class="library-picker-path">${escapeHtml(sub)}</span>` : ''}
+            </button>`;
+        }
+
+        function _renderRetagPressings() {
+            const box = document.getElementById('retagPressings');
+            if (!retagState.pressings.length) {
+                box.innerHTML = '<p class="watched-empty-text">MusicBrainz lists no releases there.</p>';
+                return;
+            }
+            box.innerHTML = '<p class="watched-schedule-info">Pick the pressing your files are. The track count is usually the giveaway.</p>'
+                + retagState.pressings.map(_retagPressingRow).join('');
+        }
+
+        async function loadRetagPressings(params) {
+            const box = document.getElementById('retagPressings');
+            box.innerHTML = '<p class="watched-empty-text">Fetching the pressings…</p>';
+            try {
+                const resp = await apiFetch(`/api/retag/pressings?${new URLSearchParams(params)}`);
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                const data = await resp.json();
+                retagState.pressings = data.pressings || [];
+                _renderRetagPressings();
+                if (data.selected_release_mbid) await selectRetagPressing(data.selected_release_mbid);
+            } catch (e) {
+                box.innerHTML = `<p class="watched-empty-text">Could not list the pressings: ${escapeHtml(e.message)}</p>`;
+            }
+        }
+
+        async function selectRetagPressing(mbid) {
+            retagState.releaseMbid = mbid;
+            _renderRetagPressings();
+            await previewRetag();
+        }
+
+        function setRetagPolicy(key, value) {
+            retagState.policy[key] = value;
+            previewRetag();
+        }
+
+        async function previewRetag() {
+            if (!retagState.folder || !retagState.releaseMbid) return;
+            const seq = ++retagState.seq;
+            const step = document.getElementById('retagPreviewStep');
+            const preview = document.getElementById('retagPreview');
+            const applyBtn = document.getElementById('retagApplyBtn');
+            step.hidden = false;
+            applyBtn.disabled = true;
+            preview.innerHTML = '<p class="watched-empty-text">Comparing every track with the release…</p>';
+            try {
+                const resp = await apiFetch('/api/retag/preview', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ folder: retagState.folder, release_mbid: retagState.releaseMbid, policy: retagState.policy }),
+                });
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                const plan = await resp.json();
+                if (seq !== retagState.seq) return;
+                retagState.plan = plan;
+                renderRetagPlan(plan);
+            } catch (e) {
+                if (seq === retagState.seq) {
+                    retagState.plan = null;
+                    preview.innerHTML = `<p class="watched-empty-text">Could not preview: ${escapeHtml(e.message)}</p>`;
+                }
+            }
+        }
+
+        function _retagChange(label, field) {
+            const old = escapeHtml(field.old || '(blank)');
+            const now = escapeHtml(field.new);
+            const name = `<span class="retag-field">${escapeHtml(label)}</span>`;
+            if (field.action === 'write') {
+                return `<li>${name} <span class="retag-old">${old}</span> &rarr; <span class="retag-new">${now}</span></li>`;
+            }
+            if (field.action === 'clear') {
+                return `<li>${name} <span class="retag-old">${old}</span> &rarr; <span class="retag-new">removed</span></li>`;
+            }
+            // Kept, although the release says otherwise: worth seeing, not doing.
+            return `<li class="retag-kept">${name} kept ${old}${field.new ? `, release says ${now}` : ''}</li>`;
+        }
+
+        function renderRetagPlan(plan) {
+            const r = plan.release;
+            document.getElementById('retagReleaseInfo').textContent =
+                `${r.title} by ${r.artist}: ${[r.date, r.country, (r.formats || []).filter(Boolean).join(' + '), `${r.track_count} tracks`].filter(Boolean).join(', ')}.`;
+
+            const labels = Object.fromEntries(plan.fields.map(f => [f.key, f.label]));
+            document.getElementById('retagPolicy').innerHTML = Object.entries(RETAG_GROUP_NAMES).map(([group, title]) => `
+                <div class="retag-policy-group">
+                    <h4 class="retag-policy-title">${escapeHtml(title)}</h4>
+                    ${plan.fields.filter(f => f.group === group).map(f => `
+                        <label class="retag-policy-field">
+                            <span>${escapeHtml(f.label)}</span>
+                            <select class="watched-select" ${uiAction('setRetagPolicy', [f.key], 'change')}>
+                                ${['keep', 'overwrite', 'clear'].map(v => `<option value="${v}"${plan.policy[f.key] === v ? ' selected' : ''}>${v[0].toUpperCase() + v.slice(1)}</option>`).join('')}
+                            </select>
+                        </label>`).join('')}
+                </div>`).join('');
+
+            document.getElementById('retagWarnings').innerHTML = (plan.warnings || [])
+                .map(w => `<p class="retag-warning">${escapeHtml(w)}</p>`).join('');
+
+            document.getElementById('retagPreview').innerHTML = plan.files.map(f => {
+                let track = 'Not on this release';
+                if (f.unsupported) track = 'Cannot be tagged here';
+                else if (f.clash) track = 'Matches the same track as another file';
+                else if (f.track) track = `Disc ${f.track.disc}, track ${f.track.position}: ${f.track.title}`;
+                const changes = plan.fields
+                    .filter(field => ['write', 'clear', 'keep'].includes(f.fields?.[field.key]?.action))
+                    .map(field => _retagChange(labels[field.key], f.fields[field.key]));
+                return `<div class="retag-file${f.matched ? '' : ' retag-unmatched'}">
+                    <div class="retag-file-head">
+                        <span class="retag-file-name">${escapeHtml(f.name)}</span>
+                        <span class="retag-file-track">${escapeHtml(track)}</span>
+                    </div>
+                    ${changes.length ? `<ul class="retag-changes">${changes.join('')}</ul>` : '<p class="retag-nothing">Nothing to change.</p>'}
+                </div>`;
+            }).join('');
+
+            const applyBtn = document.getElementById('retagApplyBtn');
+            applyBtn.disabled = !plan.changes;
+            applyBtn.textContent = plan.changes ? `Apply to ${plan.changes} file(s)` : 'Nothing to apply';
+        }
+
+        async function applyRetag() {
+            const plan = retagState.plan;
+            if (!plan || !plan.changes) return;
+            const question = plan.replaces_ids
+                ? `${plan.replaces_ids} file(s) already carry MusicBrainz IDs that this replaces or removes. Navidrome identifies albums and tracks by those IDs, so play counts and stars may not follow. Write the tags anyway?`
+                : `Write these tags to ${plan.changes} file(s)? There is no undo.`;
+            if (!confirm(question)) return;
+            const btn = document.getElementById('retagApplyBtn');
+            btn.disabled = true;
+            btn.textContent = 'Writing…';
+            try {
+                const resp = await apiFetch('/api/retag/apply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        folder: retagState.folder, release_mbid: retagState.releaseMbid,
+                        policy: retagState.policy, confirm_replace_ids: Boolean(plan.replaces_ids),
+                    }),
+                });
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                const data = await resp.json();
+                if (data.failed.length) {
+                    showToast(`Tagged ${data.written} file(s), but ${data.failed.length} would not take it: ${data.failed.join(', ')}`, true);
+                } else {
+                    showToast(`Tagged ${data.written} file(s) from ${data.release.title}`);
+                }
+            } catch (e) {
+                showToast(`Could not retag: ${e.message}`, true);
+            }
+            await previewRetag();
         }

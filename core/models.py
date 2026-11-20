@@ -492,6 +492,21 @@ class AlbumResolveRequest(BaseModel):
     _validate_release_group_mbid = field_validator("release_group_mbid")(_validate_mbid)
 
 
+class RetagRequest(BaseModel):
+    """Apply a MusicBrainz release to one album folder (GitLab #114 part 3).
+
+    folder is relative to the music folder. policy maps a field to keep,
+    overwrite, or clear; fields left out take the defaults. Replacing IDs a file
+    already carries also needs confirm_replace_ids, because Navidrome files play
+    counts under them.
+    """
+    folder: str = Field(..., min_length=1, max_length=1024)
+    release_mbid: str
+    policy: dict[str, str] = Field(default_factory=dict)
+    confirm_replace_ids: bool = False
+    _validate_release_mbid = field_validator("release_mbid")(_validate_mbid)
+
+
 class RetryMissingTrackRequest(BaseModel):
     artist: str
     title: str

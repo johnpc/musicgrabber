@@ -326,6 +326,32 @@ def _browse_group_releases(group_mbid: str, headers: dict) -> list[dict]:
     return []
 
 
+def browse_release_pressings(group_mbid: str) -> list[dict]:
+    """Every release (pressing) in a release group, labels and media included,
+    oldest first, for someone choosing exactly which one their files are.
+
+    Unlike the album download, which picks a pressing for you, this is the whole
+    list, so a failure is a failure: MusicBrainzUnavailable, not an empty list
+    that looks like a group with no releases.
+    """
+    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    response = _mb_get_with_retry(
+        "https://musicbrainz.org/ws/2/release/",
+        params={"release-group": group_mbid, "inc": "media artist-credits release-groups labels",
+                "limit": 100, "fmt": "json"},
+        headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
+    )
+    if response.status_code == 404:
+        return []
+    if response.status_code != 200:
+        raise MusicBrainzUnavailable(f"HTTP {response.status_code}")
+    try:
+        releases = response.json().get("releases") or []
+    except ValueError as exc:
+        raise MusicBrainzUnavailable(str(exc))
+    return sorted((r for r in releases if r.get("id")), key=_sortable_date)
+
+
 def fetch_release_summary(kind: str, mbid: str) -> dict | None:
     """Resolve a MusicBrainz release or release-group MBID to album basics.
 
