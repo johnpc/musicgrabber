@@ -1,4 +1,4 @@
-"""FreeMp3Cloud sometimes serves an empty results page; one more go usually fixes it."""
+"""Check FreeMp3Cloud's one-off retry after an empty results page."""
 
 import os
 import sys
