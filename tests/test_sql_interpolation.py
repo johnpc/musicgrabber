@@ -33,6 +33,10 @@ REVIEWED = {
     ('downloads/checks.py', 'match_sql'),
     ('downloads/jobs.py', 'columns'),
     ('downloads/jobs.py', 'guard'),  # fixed "AND status != 'cancelled'" or nothing (2026-11-19)
+    # insert_job: keyword names written by callers as literals (never a request's keys), each
+    # also checked against a column-name regex; the VALUES run is only `?`s (2026-11-20)
+    ('downloads/jobs.py', "', '.join(columns)"),
+    ('downloads/jobs.py', "', '.join('?' * len(columns))"),
     ('downloads/watched.py', 'placeholders'),
     ('ingest/bulk_import.py', 'placeholders'),
     ('ingest/bulk_import.py', 'selector'),
