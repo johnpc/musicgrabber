@@ -50,6 +50,9 @@ and Native adds a fourth.
   track to play its folder from that track; **+** adds just that one to the end of
   the playlist. **Artists** lists everyone your tags name; an artist opens into
   their albums, in track order, with tracks that have no album listed after them.
+  Above the list, **Filter artists** keeps only the names containing every word
+  you type, and **Hide one-track artists** drops anyone with a single track. The
+  toggle is off by default, and the player remembers your choice on each device.
   Either way, **Play all** and **Add all** take everything you are looking at and
   below it, up to 2,000 tracks.
 - **Search** finds tracks whose artist, title, album or path contain every word you

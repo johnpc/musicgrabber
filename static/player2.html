@@ -87,6 +87,10 @@
                     <button type="button" class="btn btn-sm" id="playerBrowseArtists" aria-pressed="false">Artists</button>
                 </div>
                 <nav class="player-crumbs" id="playerCrumbs" aria-label="Where you are"></nav>
+                <div class="player-artist-filter" id="playerArtistFilter" hidden>
+                    <input type="search" class="player-search" id="playerArtistSearch" placeholder="Filter artists" autocomplete="off" spellcheck="false" aria-label="Filter artists">
+                    <button type="button" class="btn btn-sm" id="playerHideSingles" aria-pressed="false">Hide one-track artists</button>
+                </div>
                 <div class="player-actions" id="playerFolderActions" hidden>
                     <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play all</button>
                     <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add all</button>
