@@ -69,17 +69,26 @@ def _seed(db_conn):
         conn.commit()
 
 
+_probe_gate = threading.Lock()
+
+
 def _write_lock_is_free() -> bool:
-    """Can a separate connection take the write lock right now, without waiting?"""
-    probe = sqlite3.connect(db.DB_PATH, timeout=0, isolation_level=None)
-    try:
-        probe.execute("BEGIN IMMEDIATE")
-        probe.execute("ROLLBACK")
-        return True
-    except sqlite3.OperationalError:
-        return False
-    finally:
-        probe.close()
+    """Can a separate connection take the write lock right now, without waiting?
+
+    The refresh runs its lookups on a thread pool, and a probe's own BEGIN IMMEDIATE
+    holds the lock for a moment, so two probes at once would see each other and cry
+    wolf. One probe at a time; a write transaction the refresh left open still shows.
+    """
+    with _probe_gate:
+        probe = sqlite3.connect(db.DB_PATH, timeout=0, isolation_level=None)
+        try:
+            probe.execute("BEGIN IMMEDIATE")
+            probe.execute("ROLLBACK")
+            return True
+        except sqlite3.OperationalError:
+            return False
+        finally:
+            probe.close()
 
 
 def _downloaded_at(title):
