@@ -164,7 +164,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert len(results) == 1
     r = results[0]
     assert r["source"] == "monochrome"
-    assert r["quality"] == "LOSSLESS"          # verified guest MP3 is offered
+    assert r["quality"] == "FLAC, 320kbps grade"  # a FLAC, ranked for what is usually inside
     assert r["channel"] == "Daft Punk"         # the lead artist; features are in the title
     assert r["title"].startswith("Get Lucky")
     assert r["duration"] == "6:09"
@@ -252,12 +252,14 @@ def test_isrc_valid():
     assert not monochrome._isrc_valid("GB28K110003X") # designation must be digits
 
 
-@pytest.mark.parametrize("quality,winner", [("LOSSLESS", "monochrome"), ("MP3 320kbps", "jiosaavn")])
-def test_monochrome_route_quality_controls_ranking_against_jiosaavn(monkeypatch, quality, winner):
+@pytest.mark.parametrize("quality", ["LOSSLESS", "AAC 320kbps", "MP3 320kbps"])
+def test_every_monochrome_route_ranks_as_320_grade_against_jiosaavn(monkeypatch, quality):
+    """The FLAC usually holds a lossy master (lossless check, 2026-11-20), so no route outranks JioSaavn."""
+    winner = "jiosaavn"
     from sources import monochrome, jiosaavn
     from ingest.acquisition import rank_automatic_candidates
     from search.engine import quality_tier_of_result
-    from core.constants import TIER_LOSSLESS, TIER_LOSSY_320
+    from core.constants import TIER_LOSSY_320
 
     item = _make_deezer_item(isrc="GBAYE9200070", artist="Radiohead", title="Creep", duration=238,
                              rank=1000000)
@@ -281,7 +283,7 @@ def test_monochrome_route_quality_controls_ranking_against_jiosaavn(monkeypatch,
 
     for mono in mono_picks:
         assert (mono["relevance_score"] > js["relevance_score"]) == (winner == "monochrome")
-        assert quality_tier_of_result(mono) == (TIER_LOSSLESS if quality == "LOSSLESS" else TIER_LOSSY_320)
+        assert quality_tier_of_result(mono) == TIER_LOSSY_320
         ranked, rejected = rank_automatic_candidates([mono, js], "Radiohead", "Creep")
         assert not rejected
         assert ranked[0]["source"] == winner
@@ -307,7 +309,7 @@ def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
     results = monochrome._deezer_search_leg("david guetta titanium", 5)
 
     assert len(results) == 2  # the clean miss was dropped
-    assert {r["quality"] for r in results} == {"LOSSLESS"}
+    assert {r["quality"] for r in results} == {"FLAC, 320kbps grade"}
     assert all("src=deezer" in r["source_url"] for r in results)
     assert all(r["source"] == "monochrome" for r in results)
     assert all(any("via=deezer-isrc" in b for b in r["score_breakdown"]) for r in results)
@@ -637,6 +639,26 @@ def test_delivery_failure_uses_backup_and_returns_its_mp3_path(monkeypatch, tmp_
     assert actual == requested.with_suffix(".mp3")
     assert actual.read_bytes() == b"MP3 audio" and not requested.exists()
     assert calls == ["https://tracks.test/track/1", "https://relay.test/s/audio"]
+
+
+def test_delivery_failure_keeps_the_aac_backup_as_an_m4a(monkeypatch, tmp_path):
+    from sources import monochrome
+    from toolkit import monochrome_tracks, monochrome_relay
+    monkeypatch.setattr(monochrome_tracks, "resolve_stream_url", lambda *a: "https://tracks.test/track/1")
+    monkeypatch.setattr(monochrome_relay, "resolve_stream_url", lambda *a: "https://relay.test/s/audio")
+    monkeypatch.setattr(monochrome_tracks, "stream_recording", lambda *a: {})
+    monkeypatch.setattr(monochrome_relay, "stream_recording", lambda *a: {"format": "aac"})
+    def fetch(url, path, expected, validate, track_ref, deadline):
+        path.write_bytes(b"partial" if "/track/" in url else b"AAC audio")
+        if "/track/" in url:
+            raise httpx.RemoteProtocolError("primary dropped")
+    monkeypatch.setattr(monochrome, "_download_monochrome_stream", fetch)
+    requested = tmp_path / "track.flac"
+    actual = monochrome.download_monochrome_track(
+        "monochrome://1?isrc=GBAYE9200070&quality=LOSSLESS", requested,
+        artist_hint="Radiohead", title_hint="Creep")
+    assert actual == requested.with_suffix(".m4a")
+    assert actual.read_bytes() == b"AAC audio" and not requested.exists()
 
 
 @pytest.mark.parametrize("reply", ["resume", "restart", "changed-etag", "wrong-range"])

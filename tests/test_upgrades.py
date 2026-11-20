@@ -224,18 +224,13 @@ def test_effective_tier_lossy_falls_back_to_source_quality_kbps():
 
 # --- _estimate_result_tier (verified vs needs-download) ----------------------
 
-def test_estimate_monochrome_lossless_is_verified():
-    tier, verified = _estimate_result_tier({"source": "monochrome", "quality": "LOSSLESS"})
-    assert tier == TIER_LOSSLESS and verified is True
-
-
-def test_estimate_monochrome_old_hires_uses_current_flac_quality():
-    tier, verified = _estimate_result_tier({"source": "monochrome", "quality": "HI_RES_LOSSLESS"})
-    assert tier == TIER_LOSSLESS and verified is True
-
-
-def test_estimate_monochrome_backup_high_is_lossy():
-    tier, verified = _estimate_result_tier({"source": "monochrome", "quality": "HIGH"})
+@pytest.mark.parametrize("quality", [
+    "FLAC, 320kbps grade", "LOSSLESS", "HI_RES_LOSSLESS", "AAC 320kbps", "MP3 320kbps", "HIGH",
+])
+def test_estimate_monochrome_is_320_grade_whatever_the_route(quality):
+    # Candidates saved before 2026-11-20 still say LOSSLESS; the same FLAC route
+    # mostly serves lossy masters, so they rank as 320 grade like everything else.
+    tier, verified = _estimate_result_tier({"source": "monochrome", "quality": quality})
     assert tier == TIER_LOSSY_320 and verified is True
 
 
