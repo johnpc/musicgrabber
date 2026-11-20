@@ -51,10 +51,10 @@ _RE_HQ     = re.compile(r'class="s-hq"')
 def search_freemp3cloud(query: str, limit: int) -> list[dict]:
     """Search FreeMp3Cloud, asking a second time if the first page is empty.
 
-    The site load-balances across subdomains and now and then one of them
-    serves a results page with nothing on it, for a query that has nine results
-    a moment before and after (seen three times on 2026-11-16). A fresh session
-    is a fresh roll of that dice, and one retry costs a second.
+    On 2026-11-20, the site served empty results for two to three minutes at a
+    time, for queries that found tracks before and after. The subdomains tested
+    all ended up on the same host. A fresh session and an immediate retry still
+    came back empty during those spells. The retry can catch a one-off blip.
     """
     results = _search_once(query, limit)
     if not results:
@@ -75,10 +75,9 @@ def _search_once(query: str, limit: int) -> list[dict]:
             follow_redirects=True,
         ) as client:
             # Step 1: landing page hands us the session cookie + antiforgery token.
-            # g2 currently 301s to a2 (load-balanced subdomain, changes without
-            # warning), and a POST to the pre-redirect URL gets silently downgraded
-            # to a GET by the redirect follow, so post to wherever we actually
-            # landed rather than back to _BASE_URL.
+            # The landing host can change. Post to the final URL because
+            # following the site's 301 from the original URL turns a POST into
+            # a GET and returns the front page instead of the results.
             landing = client.get(_BASE_URL + "/")
             landing.raise_for_status()
             token_m = _RE_TOKEN.search(landing.text)
