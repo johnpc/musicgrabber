@@ -202,6 +202,9 @@ def fetch_spotify_playlist_via_browser(
         "playlist_name": playlist_name,
         "count": len(tracks),
     }
+    items = data.get("items")
+    if isinstance(items, list) and len(items) == len(tracks):
+        result["items"] = items
     # The browser reports the count it read from the page; if we came up short, the
     # playlist is probably huge and ran out of scroll time. Flag it instead of silently
     # handing back a partial list.
@@ -237,12 +240,35 @@ def _flag_spotify_cookies_expired(user_id: str | None) -> None:
         set_setting("spotify_cookies_expired", "true")
 
 
-def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: str | None = None) -> dict:
+def embed_item(track: dict, artist: str, title: str) -> dict:
+    """What one embed trackList entry says besides its name.
+
+    The embed gives a duration in milliseconds and the track's Spotify uri, which
+    is what tells a radio edit from the album version and one release from another
+    of the same song. It has no ISRC.
+    """
+    duration = track.get("duration")
+    uri = track.get("uri") or ""
+    found = re.fullmatch(r"spotify:track:([A-Za-z0-9]{22})", uri)
+    return {
+        "artist": artist,
+        "title": title,
+        "duration_seconds": round(duration / 1000, 3) if isinstance(duration, (int, float)) and duration > 0 else None,
+        "spotify_id": found.group(1) if found else None,
+        "explicit": track.get("isExplicit") if isinstance(track.get("isExplicit"), bool) else None,
+    }
+
+
+def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: str | None = None, quick: bool = False) -> dict:
     """Fetch Spotify playlist tracks via embed endpoint.
     This is the fast path that works for playlists with <100 tracks.
 
     sp_dc is the Spotify session cookie. When provided it enables access to
     private playlists. Without it only public playlists are accessible.
+
+    The embed holds at most 100 tracks. Past that this goes on to the headless
+    browser, which scrolls the whole playlist and takes about a minute for 200
+    tracks; `quick` stops at the embed and marks the answer partial instead.
     """
     # Extract ID and type from URL
     playlist_match = re.match(r'https?://open\.spotify\.com/playlist/([a-zA-Z0-9]+)', url)
@@ -328,6 +354,7 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
     expected_total = None
     playlist_name = f"Spotify {spotify_type.title()}"
     tracks = []
+    items = []  # what the embed also says about each track, aligned with `tracks`
 
     # Primary: parse the __NEXT_DATA__ JSON blob Spotify embeds in the page.
     # Previously we scraped this with regexes, but Spotify added nested arrays
@@ -356,11 +383,14 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                     artist, title = extract_artist_title(raw_title, channel="")
                     if artist and title and artist.lower() not in ("unknown artist", ""):
                         tracks.append(f"{artist} - {title}")
+                        items.append(embed_item(track, artist, title))
                     continue
                 if raw_artist:
                     tracks.append(f"{raw_artist} - {raw_title}")
+                    items.append(embed_item(track, raw_artist, raw_title))
         except (KeyError, TypeError, json.JSONDecodeError):
             tracks = []
+            items = []
 
     # Fallback: old regex approach, kept in case Spotify ever drops __NEXT_DATA__
     if not tracks:
@@ -422,6 +452,16 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
     # If at the embed limit, attempt the headless browser to get the full playlist.
     # The browser path works for public playlists without sp_dc; only private
     # playlists actually need the cookie.
+    if len(tracks) >= 95 and quick:
+        return {
+            "tracks": tracks,
+            "playlist_name": playlist_name,
+            "count": len(tracks),
+            "partial": True,
+            "warning": f"Quick read: the first {len(tracks)} tracks only; the playlist may have more.",
+            **({"items": items} if items and len(items) == len(tracks) else {}),
+        }
+
     if len(tracks) >= 95:
         print(
             f"Spotify embed returned {len(tracks)} tracks (at limit), trying headless browser"
@@ -466,11 +506,14 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                 ),
             }
 
-    return {
+    result = {
         "tracks": tracks,
         "playlist_name": playlist_name,
         "count": len(tracks)
     }
+    if items and len(items) == len(tracks):
+        result["items"] = items
+    return result
 
 
 _LIKES_RE = re.compile(r'https?://open\.spotify\.com/collection/tracks')
@@ -511,6 +554,10 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     return read_scraped(_fetch_spotify_playlist_embed(url, sp_dc=_sp_dc_for(user_id), user_id=user_id))
 
 
+def _read_playlist_quick(url: str, user_id: str | None) -> PlaylistRead:
+    return read_scraped(_fetch_spotify_playlist_embed(url, sp_dc=_sp_dc_for(user_id), user_id=user_id, quick=True))
+
+
 def _parse_album(url: str) -> dict | None:
     found = _ALBUM_PAGE_RE.match(url)
     if not found:
@@ -527,5 +574,6 @@ def _parse_album(url: str) -> dict | None:
 
 PLATFORMS = (
     Platform("spotify_likes", match_playlist=_match_likes, read_playlist=_read_likes),
-    Platform("spotify", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album),
+    Platform("spotify", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album,
+             read_playlist_quick=_read_playlist_quick),
 )

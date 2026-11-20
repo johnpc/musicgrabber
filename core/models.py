@@ -147,6 +147,9 @@ class DownloadRequest(BaseModel):
 
 class PlaylistFetchRequest(BaseModel):
     url: str  # Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, etc. playlist URL
+    # Answer fast with what the quick read gives (Spotify: the first 100 tracks, in under a
+    # second, instead of scrolling the whole playlist in a browser) and say so with partial.
+    quick: bool = False
 
 
 class LongformDetectRequest(BaseModel):
