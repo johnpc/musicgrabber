@@ -214,6 +214,19 @@ def test_peons_get_no_playlists(library, client, monkeypatch):
     monkeypatch.setattr(common, "_is_peon", lambda request: True)
     assert client.get("/api/player/playlists").status_code == 403
     assert client.get("/api/player/playlist", params={"path": "Playlists/Mix.m3u"}).status_code == 403
+    assert client.post("/api/player/playlist-add", json={"path": "Playlists/Mix.m3u", "track": SONG_2}).status_code == 403
+
+
+def test_the_playlist_list_says_which_ones_are_watched(library, client, monkeypatch):
+    monkeypatch.setattr(player.playlist_files, "list_playlists", lambda user_id: [
+        {"path": "Playlists/Mix.m3u", "name": "Mix", "folder": "Playlists", "entries": 0,
+         "missing": 0, "watched": False, "mtime_ns": "1"},
+        {"path": "Playlists/Daily.m3u", "name": "Daily", "folder": "Playlists", "entries": 4,
+         "missing": 1, "watched": True, "mtime_ns": "2"},
+    ])
+    listed = client.get("/api/player/playlists").json()["playlists"]
+    assert [(p["name"], p["watched"]) for p in listed] == [("Mix", False), ("Daily", True)]
+    assert "mtime_ns" not in listed[0]
 
 
 # --- the page -------------------------------------------------------------------
@@ -426,6 +439,43 @@ def test_the_queue_saves_as_a_playlist_of_what_the_library_holds(library, client
     assert made["entries"] == [{"file": str(library / SONG_2)}, {"file": str(library / RIGHT_HERE)}]
     assert (data["entries"], data["skipped"]) == (2, 1)
     assert client.post("/api/player/queue-playlist", json={"name": "Empty", "paths": ["Singles/Gone.flac"]}).status_code == 400
+
+
+# --- adding the current track to a playlist -------------------------------------
+
+def test_the_current_track_is_added_to_a_playlist_as_a_library_file(library, client, monkeypatch):
+    asked = {}
+
+    def fake_append(user_id, rel, file, mtime_ns=None):
+        asked.update(rel=rel, file=file)
+        return {"path": rel, "name": "Mix", "mtime_ns": "2", "entries": 3, "added": True}
+
+    monkeypatch.setattr(player.playlist_files, "append_to_playlist", fake_append)
+    data = client.post("/api/player/playlist-add", json={"path": "Playlists/Mix.m3u", "track": SONG_2}).json()
+
+    assert asked == {"rel": "Playlists/Mix.m3u", "file": str(library / SONG_2)}
+    assert (data["added"], data["entries"]) == (True, 3)
+
+
+def test_only_indexed_tracks_can_be_added_to_a_playlist(library, client, monkeypatch):
+    def never(*_args, **_kwargs):
+        raise AssertionError("nothing should reach the playlist")
+
+    monkeypatch.setattr(player.playlist_files, "append_to_playlist", never)
+    add = lambda track: client.post("/api/player/playlist-add", json={"path": "Playlists/Mix.m3u", "track": track})
+    assert add("Singles/Gone.flac").status_code == 404
+    assert add("notes.txt").status_code == 404
+    assert add("Singles/../../etc/passwd").status_code == 400
+
+
+def test_a_playlist_refusal_is_passed_on(library, client, monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise player.playlist_files.PlaylistFileError(403, "A watched playlist rebuilds this file")
+
+    monkeypatch.setattr(player.playlist_files, "append_to_playlist", refuse)
+    response = client.post("/api/player/playlist-add", json={"path": "Playlists/Daily.m3u", "track": SONG_2})
+    assert response.status_code == 403
+    assert "watched" in response.json()["detail"]
 
 
 # --- converted copies -----------------------------------------------------------

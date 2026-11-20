@@ -106,6 +106,11 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
   remembered per account in this browser: after a reload the player comes back
   paused where it was, and Play carries on. **Save** writes the queue out as a new
   M3U in your playlists folder (not available to peons); **Clear** empties it.
+  The **Add to playlist** button beside Shuffle and Repeat puts the playing track
+  on the end of a playlist you already have: pick one from the list and press
+  **OK**. A track already in that playlist is not added twice. Watched playlists
+  are listed but cannot be picked, because every refresh rewrites them. Not
+  available to peons.
   In a window at least 1280 px wide (960 px with the library hidden), the queue
   has a full-height column of its own between the player and the library. The
   button at the top right of the queue moves it underneath the player and back.
