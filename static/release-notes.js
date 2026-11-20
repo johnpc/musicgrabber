@@ -34,6 +34,9 @@ const RELEASE_NOTES = {
             heading: "Zarz search is back",
             items: ["Zarz searches Tidal directly first. If direct search is unavailable, it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
         }, {
+            heading: "Faster replies for search integrations",
+            items: ["When a Jellyfin plugin like Plunderfin asks for a quick search, MusicGrabber can send the results even if Navidrome or Lidarr is still checking whether you already own the song."]
+        }, {
             heading: "Quicker to say you haven't got it",
             items: ["Before every download, MusicGrabber checks whether the track is already in your library. With plenty of playlists, that check used to read each folder sixteen times over. Now it reads each one once, so tracks you don't have yet get going sooner. A folder or a broken shortcut that happens to share a track's name no longer counts as having it, either."]
         }, {

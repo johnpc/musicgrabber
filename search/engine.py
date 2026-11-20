@@ -446,6 +446,8 @@ def _search_all_events(
     slot_wait: float = 0.0,
     timeout_secs: float | None = None,
     deep: bool = False,
+    *,
+    deadline_at: float | None = None,
 ):
     """Run the multi-source fan-out, yielding progress events as sources land.
 
@@ -481,7 +483,8 @@ def _search_all_events(
     deadline, so it gets no timeout strike: otherwise three impatient searches
     would park a merely leisurely source for everyone. Queueing for a source's
     admission slot stops at the same limit, so a search nobody is waiting for
-    never starts.
+    never starts. `deadline_at` lets the API share its monotonic cutoff with
+    the library duplicate check.
 
     *deep* says a person typed this into the search box, and nobody is searching
     as they type: sources may use their search_deep, and a pasted link to a
@@ -544,6 +547,12 @@ def _search_all_events(
         yield {"type": "done"}
         return
 
+    if deadline_at is not None and time.monotonic() >= deadline_at:
+        for name in active:
+            yield {"type": "source", "source": name, "status": "timeout"}
+        yield {"type": "done"}
+        return
+
     # NOTE: do NOT wrap this pool in a `with` block. Exiting a ThreadPoolExecutor
     # context manager calls shutdown(wait=True), which blocks until every source
     # has finished, slowest included, which would defeat the whole point of the
@@ -559,6 +568,9 @@ def _search_all_events(
     try:
         alone = len(active) == 1
         for name, source in active.items():
+            source_slot_wait = slot_wait
+            if deadline_at is not None:
+                source_slot_wait = min(slot_wait, max(0.0, deadline_at - time.monotonic()))
             futures[
                 pool.submit(
                     _run_source_search,
@@ -566,7 +578,7 @@ def _search_all_events(
                     query,
                     limit,
                     alone,
-                    slot_wait=slot_wait,
+                    slot_wait=source_slot_wait,
                     deep=deep,
                 )
             ] = name
@@ -576,7 +588,8 @@ def _search_all_events(
 
         timed_out = False
         try:
-            for future in as_completed(futures, timeout=deadline):
+            remaining = deadline if deadline_at is None else max(0.0, deadline_at - time.monotonic())
+            for future in as_completed(futures, timeout=remaining):
                 source_name = futures[future]
                 # Grab the MB duration the instant it's ready so this and every
                 # later batch gets the duration score, and catch up the batches
@@ -646,7 +659,8 @@ def _search_all_events(
         # downloads picking the top result very much want the right order. Give
         # MB what is left of the deadline, then catch up what went out unscored.
         if not mb_settled and unscored:
-            remaining = max(0.0, deadline - (time.monotonic() - started))
+            cutoff = started + deadline if deadline_at is None else deadline_at
+            remaining = max(0.0, cutoff - time.monotonic())
             try:
                 expected_dur = mb_future.result(timeout=remaining)
             except Exception:
@@ -676,7 +690,9 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
                status_out: dict | None = None,
                return_all_source_results: bool = False,
                timeout_secs: float | None = None,
-               deep: bool = False) -> tuple[list[dict], dict | None]:
+               deep: bool = False,
+               *,
+               deadline_at: float | None = None) -> tuple[list[dict], dict | None]:
     """Search enabled sources in parallel, merge by relevance score.
 
     Thin blocking consumer of _search_all_events: it drains the progress events
@@ -702,7 +718,7 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     timed_out: list[str] = []
     for ev in _search_all_events(query, limit, sources=sources,
                                  include_slow=include_slow, slot_wait=slot_wait,
-                                 timeout_secs=timeout_secs, deep=deep):
+                                 timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at):
         if ev["type"] == "source" and ev["status"] == "done":
             all_results.extend(ev["results"])
         elif ev["type"] == "source" and ev["status"] == "busy":
