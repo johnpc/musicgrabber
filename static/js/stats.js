@@ -206,14 +206,14 @@
                     const height = Math.max(4, Math.round((d.count / maxDaily) * 80));
                     const dayLabel = d.day;
                     return `
-                        <div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-1); flex: 1; min-width: 0;">
-                            <div style="font-size: 10px; color: var(--text-secondary);">${d.count}</div>
-                            <div style="width: 100%; max-width: 24px; height: ${height}px; background: var(--accent); border-radius: 3px;"></div>
-                            <div style="font-size: 9px; color: var(--text-secondary); white-space: nowrap;">${dayLabel}</div>
+                        <div class="stats-bar-col">
+                            <div class="stats-bar-count">${d.count}</div>
+                            <div class="stats-bar" style="height: ${height}px;"></div>
+                            <div class="stats-bar-day">${dayLabel}</div>
                         </div>
                     `;
                 }).join('')
-                : '<div style="text-align: center; color: var(--text-secondary); font-size: 13px; padding: var(--space-4-5);">No downloads yet</div>';
+                : '<div class="stats-empty">No downloads yet</div>';
 
             // Source breakdown: every source with downloads to its name, in the
             // registry's order, retired ones after; colours and names are the sources' own.
@@ -226,64 +226,64 @@
 
             let html = `
                 <!-- Summary cards -->
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4);">
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Total downloads that completed successfully">
-                        <div style="font-size: 22px; font-weight: 600;">${data.completed}</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">Completed</div>
+                <div class="stats-tile-grid">
+                    <div class="stats-tile" title="Total downloads that completed successfully">
+                        <div class="stats-tile-value">${data.completed}</div>
+                        <div class="stats-tile-label">Completed</div>
                     </div>
                     ${data.failed > 0 ? `
                     <button type="button" class="stats-card-link" ${uiAction('showQueueFailures', [Number(data.failed)])} title="Open the Queue showing only failed downloads, with their error details">
-                        <div style="font-size: 22px; font-weight: 600; color: var(--error);">${data.failed}</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">Failed <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
+                        <div class="stats-tile-value is-error">${data.failed}</div>
+                        <div class="stats-tile-label">Failed <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
                     </button>` : `
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Downloads that failed. None, at the moment.">
-                        <div style="font-size: 22px; font-weight: 600; color: var(--error);">0</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">Failed</div>
+                    <div class="stats-tile" title="Downloads that failed. None, at the moment.">
+                        <div class="stats-tile-value is-error">0</div>
+                        <div class="stats-tile-label">Failed</div>
                     </div>`}
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Percentage of all download attempts that completed successfully">
-                        <div style="font-size: 22px; font-weight: 600;">${successRate}%</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">Success rate</div>
+                    <div class="stats-tile" title="Percentage of all download attempts that completed successfully">
+                        <div class="stats-tile-value">${successRate}%</div>
+                        <div class="stats-tile-label">Success rate</div>
                     </div>
-                    ${data.scope === 'own' ? '' : `<div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Number of audio files in your library and total disk space used">
-                        <div style="font-size: 22px; font-weight: 600;">${data.file_count == null ? (data.storage_scan_state === 'error' ? 'Unavailable' : 'Scanning…') : data.file_count}</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">${data.storage_bytes == null ? (data.storage_scan_state === 'error' ? 'Scan failed; reopen Stats to retry' : 'Reading library storage') : formatBytes(data.storage_bytes)}${data.storage_bytes != null && data.storage_scan_state === 'refreshing' ? ' (refreshing)' : data.storage_bytes != null && data.storage_scan_state === 'error' ? ' (refresh failed)' : ''}</div>
+                    ${data.scope === 'own' ? '' : `<div class="stats-tile" title="Number of audio files in your library and total disk space used">
+                        <div class="stats-tile-value">${data.file_count == null ? (data.storage_scan_state === 'error' ? 'Unavailable' : 'Scanning…') : data.file_count}</div>
+                        <div class="stats-tile-label">${data.storage_bytes == null ? (data.storage_scan_state === 'error' ? 'Scan failed; reopen Stats to retry' : 'Reading library storage') : formatBytes(data.storage_bytes)}${data.storage_bytes != null && data.storage_scan_state === 'refreshing' ? ' (refreshing)' : data.storage_bytes != null && data.storage_scan_state === 'error' ? ' (refresh failed)' : ''}</div>
                     </div>`}
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="${searchSuccessRate}% of searches returned at least one result">
-                        <div style="font-size: 22px; font-weight: 600;">${data.total_searches || 0}</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">Searches</div>
+                    <div class="stats-tile" title="${searchSuccessRate}% of searches returned at least one result">
+                        <div class="stats-tile-value">${data.total_searches || 0}</div>
+                        <div class="stats-tile-label">Searches</div>
                     </div>
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; text-align: center;" title="Percentage of searches that ended with you actually downloading something">
-                        <div style="font-size: 22px; font-weight: 600;">${searchToDownloadRate}%</div>
-                        <div style="font-size: 11px; color: var(--text-secondary);">Search → Download</div>
+                    <div class="stats-tile" title="Percentage of searches that ended with you actually downloading something">
+                        <div class="stats-tile-value">${searchToDownloadRate}%</div>
+                        <div class="stats-tile-label">Search → Download</div>
                     </div>
                 </div>
 
                 <!-- Search quality -->
-                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
-                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-2);">Search Performance</div>
-                    <div style="font-size: 13px; color: var(--text-secondary);">
-                        Successful searches: <strong style="color: var(--text-primary);">${data.successful_searches || 0}</strong> /
+                <div class="stats-panel">
+                    <div class="stats-panel-title is-tight">Search Performance</div>
+                    <div class="stats-panel-text">
+                        Successful searches: <strong class="stats-panel-strong">${data.successful_searches || 0}</strong> /
                         ${data.total_searches || 0}
                         (${searchSuccessRate}% found at least one result)
                     </div>
                 </div>
 
                 <!-- Daily downloads chart -->
-                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
-                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Downloads (last 14 days)</div>
-                    <div style="display: flex; align-items: flex-end; gap: var(--space-1); min-height: 100px;">
+                <div class="stats-panel">
+                    <div class="stats-panel-title">Downloads (last 14 days)</div>
+                    <div class="stats-bars">
                         ${dailyBars}
                     </div>
                 </div>
 
                 <!-- Source breakdown -->
-                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
-                    <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Sources</div>
-                    <div style="display: flex; gap: var(--space-2); height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: var(--space-2);">
-                        ${sourceCounts.map(([id, count]) => `<div style="flex: ${count}; background: ${swatch(id)}; border-radius: 4px;"></div>`).join('')}
+                <div class="stats-panel">
+                    <div class="stats-panel-title">Sources</div>
+                    <div class="stats-source-strip">
+                        ${sourceCounts.map(([id, count]) => `<div class="stats-source-segment" style="flex: ${count}; background: ${swatch(id)};"></div>`).join('')}
                     </div>
-                    <div style="display: flex; gap: var(--space-4); font-size: 12px; flex-wrap: wrap;">
-                        ${sourceCounts.map(([id, count]) => `<span style="color: var(--text-secondary);"><span style="display: inline-block; width: 8px; height: 8px; background: ${swatch(id)}; border-radius: 2px; margin-right: var(--space-1);"></span>${escapeHtml(getSourceLabel(id))}: ${count}</span>`).join('')}
+                    <div class="stats-source-legend">
+                        ${sourceCounts.map(([id, count]) => `<span class="stats-source-item"><span class="stats-swatch" style="background: ${swatch(id)};"></span>${escapeHtml(getSourceLabel(id))}: ${count}</span>`).join('')}
                     </div>
                 </div>
             `;
@@ -292,18 +292,18 @@
             if (data.top_artists.length > 0) {
                 const maxArtistCount = data.top_artists[0].count;
                 html += `
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
-                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Top Artists</div>
+                    <div class="stats-panel">
+                        <div class="stats-panel-title">Top Artists</div>
                         ${data.top_artists.map((a, i) => `
-                            <div style="display: flex; align-items: center; gap: var(--space-2-5); margin-bottom: var(--space-2);">
-                                <span style="font-size: 11px; color: var(--text-secondary); width: 16px; text-align: right;">${i + 1}</span>
-                                <div style="flex: 1; min-width: 0;">
-                                    <div style="display: flex; align-items: center; gap: var(--space-2);">
-                                        <span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(a.artist)}</span>
-                                        <span style="font-size: 11px; color: var(--text-secondary); flex-shrink: 0;">${a.count}</span>
+                            <div class="stats-rank-row">
+                                <span class="stats-rank-index">${i + 1}</span>
+                                <div class="stats-rank-body">
+                                    <div class="stats-rank-head">
+                                        <span class="stats-rank-name">${escapeHtml(a.artist)}</span>
+                                        <span class="stats-rank-count">${a.count}</span>
                                     </div>
-                                    <div style="height: 4px; background: var(--bg-tertiary); border-radius: 2px; margin-top: var(--space-1);">
-                                        <div style="height: 100%; width: ${Math.round((a.count / maxArtistCount) * 100)}%; background: var(--accent); border-radius: 2px;"></div>
+                                    <div class="stats-rank-track">
+                                        <div class="stats-rank-fill" style="width: ${Math.round((a.count / maxArtistCount) * 100)}%;"></div>
                                     </div>
                                 </div>
                             </div>
@@ -316,18 +316,18 @@
             if (data.top_searched_artists && data.top_searched_artists.length > 0) {
                 const maxSearchCount = data.top_searched_artists[0].count;
                 html += `
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-4);">
-                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Most Searched Artists</div>
+                    <div class="stats-panel">
+                        <div class="stats-panel-title">Most Searched Artists</div>
                         ${data.top_searched_artists.map((a, i) => `
-                            <div style="display: flex; align-items: center; gap: var(--space-2-5); margin-bottom: var(--space-2);">
-                                <span style="font-size: 11px; color: var(--text-secondary); width: 16px; text-align: right;">${i + 1}</span>
-                                <div style="flex: 1; min-width: 0;">
-                                    <div style="display: flex; align-items: center; gap: var(--space-2);">
-                                        <span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(a.artist)}</span>
-                                        <span style="font-size: 11px; color: var(--text-secondary); flex-shrink: 0;">${a.count}</span>
+                            <div class="stats-rank-row">
+                                <span class="stats-rank-index">${i + 1}</span>
+                                <div class="stats-rank-body">
+                                    <div class="stats-rank-head">
+                                        <span class="stats-rank-name">${escapeHtml(a.artist)}</span>
+                                        <span class="stats-rank-count">${a.count}</span>
                                     </div>
-                                    <div style="height: 4px; background: var(--bg-tertiary); border-radius: 2px; margin-top: var(--space-1);">
-                                        <div style="height: 100%; width: ${Math.round((a.count / maxSearchCount) * 100)}%; background: #f59e0b; border-radius: 2px;"></div>
+                                    <div class="stats-rank-track">
+                                        <div class="stats-rank-fill is-searched" style="width: ${Math.round((a.count / maxSearchCount) * 100)}%;"></div>
                                     </div>
                                 </div>
                             </div>
@@ -339,13 +339,13 @@
             // Recent downloads
             if (data.recent.length > 0) {
                 html += `
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px;">
-                        <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: var(--space-3);">Recent Downloads</div>
+                    <div class="stats-panel">
+                        <div class="stats-panel-title">Recent Downloads</div>
                         ${data.recent.map(r => `
-                            <div style="display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1-5); font-size: 12px;">
-                                <span class="source-badge ${escapeHtml(r.source || 'youtube')}" style="flex-shrink: 0;">${getSourceBadge(r.source || 'youtube')}</span>
-                                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(r.artist ? `${r.artist} - ${r.title}` : r.title)}</span>
-                                <span style="margin-left: auto; color: var(--text-secondary); white-space: nowrap; flex-shrink: 0;">${r.completed_at ? formatDateYmd(r.completed_at) : ''}</span>
+                            <div class="stats-recent-row">
+                                <span class="source-badge ${escapeHtml(r.source || 'youtube')}">${getSourceBadge(r.source || 'youtube')}</span>
+                                <span class="stats-recent-title">${escapeHtml(r.artist ? `${r.artist} - ${r.title}` : r.title)}</span>
+                                <span class="stats-recent-date">${r.completed_at ? formatDateYmd(r.completed_at) : ''}</span>
                             </div>
                         `).join('')}
                     </div>
