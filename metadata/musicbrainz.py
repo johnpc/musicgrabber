@@ -861,6 +861,73 @@ def lookup_musicbrainz_by_isrc(isrc: str, expected_artist: str = "", expected_ti
         return None
 
 
+def recording_with_releases(recording_mbid: str = "", isrc: str = "", artist: str = "",
+                            title: str = "") -> Optional[dict]:
+    """A recording with every release it appears on, for Retag's "which album is this single from".
+
+    Found by the recording ID a file carries, then its ISRC (the most canonical
+    of the recordings sharing it, as lookup_musicbrainz_by_isrc chooses), then
+    artist and title. None when MusicBrainz is switched off, cannot be reached,
+    or has never heard of it.
+    """
+    if not get_setting_bool("enable_musicbrainz", True):
+        return None
+    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    # Both come out of file tags and go into a URL path, so they must look the part.
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", recording_mbid or ""):
+        recording_mbid = ""
+    isrc = (isrc or "").replace("-", "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{12}", isrc):
+        isrc = ""
+    if not recording_mbid and isrc:
+        try:
+            with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
+                response = client.get(f"https://musicbrainz.org/ws/2/isrc/{isrc}",
+                                      params={"inc": "artist-credits", "fmt": "json"}, headers=headers)
+            recordings = (response.json().get("recordings") or []) if response.status_code == 200 else []
+        except Exception as e:
+            print(f"MusicBrainz ISRC lookup for retag failed for {isrc}: {e}")
+            recordings = []
+        if recordings:
+            recording_mbid = max(recordings, key=lambda rec: _score_recording_canonicity(rec, artist, title)).get("id") or ""
+    if not recording_mbid and artist and title:
+        try:
+            recording_mbid = (_mb_find_best_recording(artist, title, headers) or {}).get("id") or ""
+        except Exception as e:
+            print(f"MusicBrainz recording search for retag failed for '{artist} - {title}': {e}")
+    if not recording_mbid:
+        return None
+    recording = _mb_fetch_recording_with_releases(recording_mbid, headers)
+    if not recording or len(recording.get("releases") or []) < 25:
+        return recording
+
+    # A recording lookup returns at most 25 linked releases, by ID. Browse by
+    # recording so the original album is available even for popular recordings.
+    import time
+
+    releases = []
+    try:
+        while True:
+            time.sleep(1)
+            response = _mb_get_with_retry(
+                "https://musicbrainz.org/ws/2/release/",
+                params={"recording": recording_mbid, "inc": "media artist-credits release-groups",
+                        "fmt": "json", "limit": 100, "offset": len(releases)},
+                headers=headers, timeout=TIMEOUT_HTTP_REQUEST,
+            )
+            if response.status_code != 200:
+                return None
+            page = response.json()
+            batch = page.get("releases") or []
+            releases.extend(batch)
+            if not batch or len(releases) >= page["release-count"]:
+                break
+    except (MusicBrainzUnavailable, ValueError, KeyError) as exc:
+        print(f"MusicBrainz release browse for retag failed for {recording_mbid}: {exc}")
+        return None
+    return {**recording, "releases": releases}
+
+
 def fetch_mb_expected_duration(artist: str, title: str) -> Optional[float]:
     """Quick MusicBrainz lookup to get the canonical duration for a track.
 

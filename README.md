@@ -73,6 +73,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Nothing half-made** ever reaches the library, and nothing is deleted outright: it goes to the Trash, one click from restored
 - **Duplicate checks** against your files, Navidrome and Lidarr before anything downloads
 - **Track upgrades** find better copies of what you have, and a daily **library health scan** tells you which "lossless" files really are, and bins the empty ones
+- **Retag** a whole album or one file from MusicBrainz, with a preview before writing. [How to retag](guide/audio-quality-and-metadata.md#apply-a-release-to-an-album-folder)
 - **A lossless check**, by FraysKosher's [FLAC Verifier](https://github.com/FraysKosher/flac-verifier), reads the audio to catch an MP3 dressed up as a FLAC, and offers it an upgrade
 - **ReplayGain**, loudness normalisation, and synced lyrics, all optional
 - **A player built in:** a spacious native player with gapless playback, an equaliser, Milkdrop, and its own play history, or Winamp at the flick of a toggle, in a window of its own or a tab on a phone

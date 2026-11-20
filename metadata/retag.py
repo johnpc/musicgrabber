@@ -5,6 +5,8 @@ GitLab #114 part 3. Downloads have carried MusicBrainz IDs since 4.6.2, and an
 album folder of older tracks deliberately keeps newcomers ID-less too, so that
 one tagged track does not become an album of its own. This is the other half:
 pick the release a folder is, see what would change, and tag the lot at once.
+Or one file of it: a single lives in a folder of unrelated songs, so it is
+tagged on its own, and only from a release it is actually on.
 
 A plan is worked out from the files and the release, shown, and worked out
 again from scratch when applied, so nothing the browser sends back is trusted
@@ -29,6 +31,7 @@ from metadata.tags import (
     BASIC_TAGS, MB_ALL_TAGS, MB_ID_TAGS, read_artist_title, read_basic_tags, read_musicbrainz_tags,
     write_basic_tags, write_musicbrainz_tags,
 )
+from toolkit.matching import normalise_string
 
 # Where both writers can put tags. webm and friends belong to yt-dlp.
 WRITABLE_EXTENSIONS = (".flac", ".ogg", ".opus", ".mp3", ".aif", ".aiff", ".m4a", ".mp4")
@@ -187,28 +190,114 @@ def _int_or_none(text) -> int | None:
     return number if number > 0 else None
 
 
-def build_plan(files: list[Path], release: dict, policy: dict | None = None) -> dict:
+def _where(entries: list[tuple[dict, dict]]) -> str:
+    return ", ".join(f"disc {(m.get('position') or 1)} track {t.get('position')}" for t, m in entries)
+
+
+def _by_identity(release: dict, recording: str | None, title: str | None) -> tuple[list, list]:
+    """(tracks carrying this recording, tracks of this title) on the release."""
+    entries = [(track, medium) for medium in release.get("media") or [] for track in medium.get("tracks") or []]
+    same = [(t, m) for t, m in entries if recording and (t.get("recording") or {}).get("id") == recording]
+    wanted = normalise_string(title or "")
+    named = [(t, m) for t, m in entries
+             if wanted and normalise_string((t.get("recording") or {}).get("title") or t.get("title") or "") == wanted]
+    return same, named
+
+
+def _loose_track(release: dict, recording: str | None, title: str | None) -> tuple[dict | None, dict | None]:
+    """A file from a folder of several albums: its track number belongs to some
+    other release, so only the recording or a title found once will do."""
+    same, named = _by_identity(release, recording, title)
+    if same:
+        return same[0] if len(same) == 1 else (None, None)
+    return named[0] if len(named) == 1 else (None, None)
+
+
+def _single_track(release: dict, recording: str | None, title: str | None, *, track_mbid: str | None = None,
+                  disc: int | None = None, position: int | None = None) -> tuple[dict, dict]:
+    """(track, medium) for one file on *release*, or ValueError saying why not.
+
+    A single's own track number came from whatever release it was tagged from
+    before, so it is no evidence of a place on this one: the recording ID is
+    proof, then a title that only appears once. The caller can distinguish
+    matching tracks by ID or by disc and position.
+    """
+    same, named = _by_identity(release, recording, title)
+    matches = same or named
+    if not matches:
+        raise ValueError("This recording isn't on that release")
+    if track_mbid:
+        for track, medium in matches:
+            if track.get("id") == track_mbid:
+                return track, medium
+        raise ValueError("That release track does not match this file")
+    if position:
+        for track, medium in matches:
+            if (medium.get("position") or 1) == (disc or 1) and track.get("position") == position:
+                return track, medium
+        raise ValueError(f"Disc {disc or 1}, track {position} does not match this file")
+    if len(matches) == 1:
+        return matches[0]
+    if same:
+        raise ValueError(f"This recording is on that release {len(same)} times ({_where(same)}); "
+                         "say which with track_mbid, or disc and position")
+    raise ValueError(f"That release has {len(named)} tracks of this name ({_where(named)}); "
+                     "say which with track_mbid, or disc and position")
+
+
+def _is_mixed(album_names, album_ids) -> bool:
+    """Whether the non-blank album names or release IDs disagree."""
+    return (len({name.strip().casefold() for name in album_names if name.strip()}) > 1
+            or len({mbid.strip().casefold() for mbid in album_ids if mbid.strip()}) > 1)
+
+
+def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, single: bool = False,
+               track_mbid: str | None = None, disc: int | None = None, position: int | None = None,
+               shared_folder: bool = False) -> dict:
     """What applying *release* to these files would do, field by field.
 
     *files* are already vetted (inside the library, real files, not symlinks).
-    Keys beginning with an underscore are for apply_plan; public_plan drops them.
+    *single* is one file on its own, which has to be on the release: ValueError
+    if it is not, rather than an album it does not belong to. In a folder that
+    holds more than one album, a file that matches nothing is left alone for the
+    same reason, and track numbers are no evidence, since each came from some
+    other release. Keys beginning with an underscore are for apply_plan;
+    public_plan drops them.
     """
     policy = normalise_policy(policy)
     summary = release_summary(release)
+    if single and len(files) != 1:
+        raise ValueError("A single-file retag takes exactly one file")
     entries = []
     for path in files:
         entry = {"name": path.name, "_path": path, "matched": False, "track": None,
                  "fields": {}, "replaces_ids": False, "changes": 0}
         if path.suffix.lower() not in WRITABLE_EXTENSIONS:
+            if single:
+                raise ValueError("That file is in a format that cannot be tagged here")
             entry["unsupported"] = True
             entries.append(entry)
             continue
         current, basic, title = _file_values(path)
-        recording = (current.get("musicbrainz_trackid") or [None])[0]
-        track, medium = _find_track(release, recording, title,
-                                    _int_or_none(basic.get("tracknumber")), _int_or_none(basic.get("discnumber")))
-        entry.update(_current=current, _track=track, _medium=medium, _title=title)
+        entry.update(_current=current, _basic=basic, _title=title)
         entries.append(entry)
+    usable = [e for e in entries if not e.get("unsupported")]
+    mixed = not single and (shared_folder or _is_mixed(
+        (name for e in usable for name in e["_current"]["album"]),
+        (mbid for e in usable for mbid in e["_current"]["musicbrainz_albumid"]),
+    ))
+    for entry in usable:
+        current, basic, title = entry["_current"], entry.pop("_basic"), entry["_title"]
+        recording = (current.get("musicbrainz_trackid") or [None])[0]
+        if single:
+            track, medium = _single_track(release, recording, title,
+                                          track_mbid=track_mbid, disc=disc, position=position)
+        elif mixed:
+            track, medium = _loose_track(release, recording, title)
+        else:
+            track, medium = _find_track(release, recording, title, _int_or_none(basic.get("tracknumber")),
+                                        _int_or_none(basic.get("discnumber")))
+        entry.update(_track=track, _medium=medium)
 
     # Two files claiming one track on the release: neither can be trusted with
     # that track's IDs, so both are treated as unmatched.
@@ -224,10 +313,17 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None) -> 
             entry["clash"] = True
             clashes += 1
 
+    skipped = 0
     for entry in entries:
         if entry.get("unsupported"):
             continue
         track, medium, current = entry["_track"], entry["_medium"], entry["_current"]
+        if mixed and not track:
+            # Not on this release, in a folder of several albums: whichever
+            # album it is, it is not this one.
+            entry.update(skipped=True, _mb_write={}, _mb_clear=[], _basic_write={}, _basic_clear=[])
+            skipped += 1
+            continue
         recording = (track or {}).get("recording") or {}
         if track:
             entry["matched"] = True
@@ -241,7 +337,7 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None) -> 
             release, recording_mbid=recording.get("id") if track else None, isrc=isrc,
             track_number=track.get("position") if track else None,
             disc_number=(medium or {}).get("position") if track else None,
-            full=True,
+            full=True, found=(track, medium) if track else None,
         ).items()}
         new.update({key: _as_list(value) for key, value in _release_album_values(release, track, medium).items()})
         if not track:
@@ -270,7 +366,9 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None) -> 
         "policy": policy,
         "fields": [{"key": key, "label": label, "group": group} for key, label, group in FIELDS],
         "files": entries,
-        "warnings": _warnings(entries, summary, clashes),
+        "warnings": _warnings(entries, summary, clashes, skipped, single=single, mixed=mixed),
+        "single": single,
+        "mixed": mixed,
         "replaces_ids": sum(1 for e in entries if e["replaces_ids"]),
         "changes": sum(1 for e in entries if e["changes"]),
     }
@@ -285,25 +383,31 @@ def _final_album_id(entry: dict) -> str:
     return field.get("old") or ""
 
 
-def _warnings(entries: list[dict], summary: dict, clashes: int) -> list[str]:
+def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0, *,
+              single: bool = False, mixed: bool = False) -> list[str]:
     warnings = []
     usable = [e for e in entries if not e.get("unsupported")]
     unsupported = len(entries) - len(usable)
     if unsupported:
         warnings.append(f"{unsupported} file(s) are in a format that cannot be tagged here and will be left alone.")
-    if summary["track_count"] and len(usable) != summary["track_count"]:
-        warnings.append(f"The folder has {len(usable)} track(s) and this release has {summary['track_count']}. "
-                        "Check it is the right pressing.")
-    unmatched = sum(1 for e in usable if not e["matched"])
-    if unmatched:
-        warnings.append(f"{unmatched} file(s) could not be matched to a track on this release. They get the album's "
-                        "details and IDs but no track numbers or track IDs.")
-    if clashes:
-        warnings.append(f"{clashes} file(s) matched a track another file also matched, so none of them are treated as "
-                        "that track. Duplicate copies in the folder are the usual cause.")
-    if len({_final_album_id(e) for e in usable}) > 1:
-        warnings.append("Afterwards the tracks would still carry different album IDs, which music servers show as "
-                        "separate albums. Set Album ID to overwrite to put them back together.")
+    # One file of a shared folder: the folder's shape says nothing about it.
+    if not single:
+        if not mixed and summary["track_count"] and len(usable) != summary["track_count"]:
+            warnings.append(f"The folder has {len(usable)} track(s) and this release has {summary['track_count']}. "
+                            "Check it is the right pressing.")
+        if skipped:
+            warnings.append(f"{skipped} file(s) in this shared folder do not match the release and will be left "
+                            "alone. Retag them one file at a time.")
+        unmatched = sum(1 for e in usable if not e["matched"] and not e.get("skipped"))
+        if unmatched:
+            warnings.append(f"{unmatched} file(s) could not be matched to a track on this release. They get the "
+                            "album's details and IDs but no track numbers or track IDs.")
+        if clashes:
+            warnings.append(f"{clashes} file(s) matched a track another file also matched, so none of them are "
+                            "treated as that track. Duplicate copies in the folder are the usual cause.")
+        if not mixed and len({_final_album_id(e) for e in usable}) > 1:
+            warnings.append("Afterwards the tracks would still carry different album IDs, which music servers show "
+                            "as separate albums. Set Album ID to overwrite to put them back together.")
     replacing = sum(1 for e in usable if e["replaces_ids"])
     if replacing:
         warnings.append(f"{replacing} file(s) already carry MusicBrainz IDs this would replace or remove. Navidrome "
@@ -367,12 +471,14 @@ def update_albuminfo(folder: Path, release: dict) -> bool:
         return False
 
 
-def folder_summary(files: list[Path], folder: Path) -> dict:
+def folder_summary(files: list[Path], folder: Path, *, shared_folder: bool = False) -> dict:
     """What the folder says about itself, to pre-fill the release picker."""
     album_ids: dict[str, int] = {}
     albums, artists = {}, {}
+    rows = []
     for path in files:
         if path.suffix.lower() not in WRITABLE_EXTENSIONS:
+            rows.append({"name": path.name, "title": "", "artist": "", "album": "", "unsupported": True})
             continue
         mb = read_musicbrainz_tags(path)
         for album_id in mb.get("musicbrainz_albumid") or []:
@@ -380,9 +486,12 @@ def folder_summary(files: list[Path], folder: Path) -> dict:
         basic = read_basic_tags(path)
         if basic["album"]:
             albums[basic["album"]] = albums.get(basic["album"], 0) + 1
-        artist = basic["albumartist"] or (read_artist_title(path)[0] or "")
+        track_artist, title = read_artist_title(path)
+        artist = basic["albumartist"] or (track_artist or "")
         if artist:
             artists[artist] = artists.get(artist, 0) + 1
+        rows.append({"name": path.name, "title": title or "", "artist": track_artist or basic["albumartist"] or "",
+                     "album": basic["album"]})
     albuminfo_release = ""
     with contextlib.suppress(OSError, ValueError, AttributeError):
         info_path = folder / ".albuminfo"
@@ -400,4 +509,70 @@ def folder_summary(files: list[Path], folder: Path) -> dict:
         "albuminfo_release_mbid": albuminfo_release,
         # The tracks win over the sidecar: they are what the music server reads.
         "suggested_release_mbid": most(album_ids) or albuminfo_release,
+        "files": rows,
+        # Singles/{Artist} and friends: offered one file at a time, never the lot.
+        "mixed": shared_folder or _is_mixed(albums, album_ids),
     }
+
+
+def file_summary(path: Path) -> dict:
+    """What one file says about itself, to pre-fill the recording lookup."""
+    basic = read_basic_tags(path)
+    mb = read_musicbrainz_tags(path) if path.suffix.lower() in WRITABLE_EXTENSIONS else {}
+    artist, title = read_artist_title(path)
+    album_id = (mb.get("musicbrainz_albumid") or [""])[0]
+    return {
+        "name": path.name,
+        "title": title or path.stem,
+        "artist": artist or basic["albumartist"] or path.parent.name,
+        "album": basic["album"],
+        "recording_mbid": (mb.get("musicbrainz_trackid") or [""])[0],
+        "isrc": (mb.get("isrc") or [""])[0],
+        "album_id": album_id,
+        "suggested_release_mbid": album_id,
+        "writable": path.suffix.lower() in WRITABLE_EXTENSIONS,
+    }
+
+
+# Studio albums first, compilations last: someone retagging a single nearly
+# always wants the album it came from, not the 2004 Now That's What I Call.
+_TYPE_ORDER = {"Album": 0, "EP": 1, "Single": 2}
+
+
+def _group_rank(group: dict) -> tuple:
+    primary = group.get("primary_type") or ""
+    rank = _TYPE_ORDER.get(primary, 3)
+    if group.get("secondary_types"):
+        rank = 4  # compilation, live, soundtrack, remix: still offered, just later
+    return rank, group.get("first_release_date") or "9999", group.get("title") or ""
+
+
+def group_recording_releases(recording: dict) -> list[dict]:
+    """The releases a recording appears on, grouped by release group, albums first.
+
+    *recording* is MusicBrainz's recording with its releases attached. Each
+    group carries its releases in release_summary's shape, oldest first; the
+    pressings list fills in the details once a group is picked.
+    """
+    groups: dict[str, dict] = {}
+    for release in recording.get("releases") or []:
+        group = release.get("release-group") or {}
+        key = group.get("id") or release.get("id")
+        if not key:
+            continue
+        entry = groups.setdefault(key, {
+            "release_group_mbid": group.get("id") or "",
+            "title": group.get("title") or release.get("title") or "",
+            "artist": _credit_name(group.get("artist-credit") or release.get("artist-credit")
+                                   or recording.get("artist-credit")),
+            "primary_type": group.get("primary-type") or "",
+            "secondary_types": list(group.get("secondary-types") or []),
+            "first_release_date": group.get("first-release-date") or "",
+            "releases": [],
+        })
+        entry["releases"].append(release_summary(release))
+    for entry in groups.values():
+        entry["releases"].sort(key=lambda r: r["date"] or "9999")
+        if not entry["first_release_date"] and entry["releases"]:
+            entry["first_release_date"] = entry["releases"][0]["date"]
+    return sorted(groups.values(), key=_group_rank)

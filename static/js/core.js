@@ -87,6 +87,8 @@
             selectRetagPressing: function(event, args) { selectRetagPressing(args[0]); },
             setRetagPolicy: function(event, args) { setRetagPolicy(args[0], this.value); },
             applyRetag: function(event, args) { applyRetag(); },
+            selectRetagFile: function(event, args) { selectRetagFile(args[0]); },
+            backToRetagFolder: function(event, args) { backToRetagFolder(); },
             deleteM3uFile: function(event, args) { deleteM3uFile(); },
             saveM3uAsCopy: function(event, args) { saveM3uAsCopy(); },
             saveM3uFile: function(event, args) { saveM3uFile(); },

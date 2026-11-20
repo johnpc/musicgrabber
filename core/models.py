@@ -6,7 +6,7 @@ import re
 from pathlib import PurePosixPath
 from datetime import date as _date
 from typing import Literal, Optional
-from pydantic import AliasChoices, BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 from core.constants import DEFAULT_CONVERT_AUDIO, MAX_SEARCH_QUERY_LENGTH
 
 _UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
@@ -493,18 +493,36 @@ class AlbumResolveRequest(BaseModel):
 
 
 class RetagRequest(BaseModel):
-    """Apply a MusicBrainz release to one album folder (GitLab #114 part 3).
+    """Apply a MusicBrainz release to one album folder, or to one file (GitLab #114 part 3).
 
-    folder is relative to the music folder. policy maps a field to keep,
-    overwrite, or clear; fields left out take the defaults. Replacing IDs a file
-    already carries also needs confirm_replace_ids, because Navidrome files play
-    counts under them.
+    Exactly one of folder or file, each relative to the music folder. A file is
+    a single, usually in a folder of unrelated songs, so it must be on the
+    release; track_mbid (a release track ID), or disc and position, pick the
+    track when the same recording appears on it twice. policy maps a field to
+    keep, overwrite, or clear; fields left out take the defaults. Replacing IDs
+    a file already carries also needs confirm_replace_ids, because Navidrome
+    files play counts under them.
     """
-    folder: str = Field(..., min_length=1, max_length=1024)
+    folder: str | None = Field(None, min_length=1, max_length=1024)
+    file: str | None = Field(None, min_length=1, max_length=1024)
     release_mbid: str
     policy: dict[str, str] = Field(default_factory=dict)
     confirm_replace_ids: bool = False
+    track_mbid: str | None = None
+    disc: int | None = Field(None, ge=1, le=999)
+    position: int | None = Field(None, ge=1, le=9999)
     _validate_release_mbid = field_validator("release_mbid")(_validate_mbid)
+    _validate_track_mbid = field_validator("track_mbid")(_validate_mbid)
+
+    @model_validator(mode="after")
+    def _one_target(self):
+        if bool(self.folder) == bool(self.file):
+            raise ValueError("Give exactly one of folder or file")
+        if self.folder and (self.track_mbid or self.disc or self.position):
+            raise ValueError("track_mbid, disc and position only apply to a single file")
+        if self.disc and not self.position:
+            raise ValueError("A disc needs a position too")
+        return self
 
 
 class RetryMissingTrackRequest(BaseModel):

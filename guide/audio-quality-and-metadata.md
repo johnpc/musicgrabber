@@ -142,7 +142,8 @@ can be tagged in one go from **Watched, Retag** (not available to peon accounts)
 1. **Pick the folder.** Type its path inside your music folder (for example
    `Albums/Radiohead/OK Computer`), or use **Find it in your library** and pick
    any track from the album. Only the audio files directly in that folder are
-   included, and symlinks are skipped
+   included, and symlinks are skipped. To do one song on its own, see
+   [One file at a time](#one-file-at-a-time)
 2. **Pick the release.** Search by album name, or paste a MusicBrainz release or
    release-group link, then choose the exact pressing: date, country, format,
    label, and track count are listed so you can tell the 12-track CD from the
@@ -182,6 +183,34 @@ unmatched. The preview also warns when the folder and the release have different
 track counts, and when the tracks would still carry different album IDs
 afterwards, which music servers show as separate albums. Folders with an album
 download still in progress are refused until it finishes.
+
+Retag offers one file at a time in the configured Singles subfolder and in
+folders whose files carry different album names or release IDs. If you use the
+API to retag a shared folder, it matches by recording ID or unique title and
+skips files it cannot match. A shared folder's `.albuminfo` stays as it is.
+
+#### One file at a time
+
+Singles share a folder with unrelated songs, so they are retagged one file at a
+time. Open the folder, then pick the song from its file list underneath. For a
+shared folder, the list is all you get. **Find it in your library** opens the
+track you picked when it lives in a shared folder, directly in the music
+folder, or in a folder too large to retag as one album. For a single file:
+
+- MusicGrabber asks MusicBrainz which albums the song is on, using the recording
+  ID or ISRC the file already carries, otherwise its artist and title. Studio
+  albums come first, then EPs and singles, with compilations last. Pick the album,
+  then the exact pressing as usual. Searching by album name or pasting a link
+  still works
+- The file must be on the release you pick. It is matched by its recording ID,
+  then by a title that appears once on the release; its own track number is
+  ignored, since that came from wherever it was last tagged. If it is not on the
+  release, nothing is written
+- The other files in the folder and the folder's `.albuminfo` are not touched, and
+  the track-count and album-ID warnings are skipped, since the folder was never
+  one album. The warning about replacing MusicBrainz IDs, and its second yes, stay
+- Only a download writing to that very file holds it up, so another song by the
+  same artist landing in `Singles` is no reason to wait
 
 ### Lyrics
 
