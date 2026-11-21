@@ -239,10 +239,10 @@ Lossy responses and short clips are refused. See
 
 ### A track went straight to the Trash after downloading
 
-It was turned away as the wrong recording: the wrong length for what MusicBrainz
-expects, a version you asked to reject, or a watched-playlist track whose artist or
-title did not match. Play it from **Queue, Trash**. If it is right after all,
-**Restore** keeps it and marks the job completed; if not, delete it and retry. See
+It was turned away as the wrong recording. It may be the wrong length for the
+playlist or MusicBrainz, a version you asked to reject, or a watched-playlist track
+whose artist or title did not match. Play it from **Queue, Trash**. If it is right
+after all, **Restore** keeps it and marks the job completed; if not, delete it and retry. See
 [Checks every download passes](audio-quality-and-metadata.md#checks-every-download-passes).
 
 ### Metadata quality issues

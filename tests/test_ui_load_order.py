@@ -46,6 +46,26 @@ def test_the_check_notices_a_file_that_never_arrived():
     assert any("is not defined" in error["message"] for error in report["errors"])
 
 
+def test_bulk_import_omits_ambiguous_playlist_lengths(tmp_path):
+    check = tmp_path / "check-playlist-durations.js"
+    check.write_text("""
+        const lengths = playlistDurationsByLine(
+            ['Artist - Track', 'Artist - Other', 'Artist - Track', 'Artist - Track', 'Artist - Other'],
+            [200, 180.5, 270, 200, 180.5].map(duration_seconds => ({ duration_seconds }))
+        );
+        if (JSON.stringify(lengths) !== '{"Artist - Other":180.5}') {
+            throw new Error('Conflicting durations must not be attached to an editable line');
+        }
+        if (Object.keys(playlistDurationsByLine(['Artist - Other'], [])).length) {
+            throw new Error('Misaligned items must not supply durations');
+        }
+    """, encoding="utf-8")
+
+    report = _load(PAGE_SCRIPTS + app_js_files() + [check])
+
+    assert report["errors"] == []
+
+
 def test_boot_comes_last_and_is_what_starts_the_app():
     files = app_js_files()
     assert files[0].name == "core.js" and files[-1].name == "boot.js"

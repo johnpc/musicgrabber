@@ -27,7 +27,8 @@ from core.constants import (
     TIDAL_API_TOKEN,
     TIMEOUT_HTTP_SPOTIFY,
 )
-from platforms.base import Platform, PlaylistRead, read_scraped
+from platforms.base import Platform, PlaylistRead, length_item, read_scraped
+from toolkit.scoring import positive_seconds
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
 _HEADERS = {
@@ -97,10 +98,12 @@ def fetch_tidal_playlist(uuid: str) -> dict:
     warning when the returned tracklist may be incomplete.
     """
     warning = None
+    items: list = []
     try:
         print(f"[Tidal] Fetching playlist {uuid} from the API")
-        tracks, playlist_name, warning = _fetch_playlist_via_api(uuid)
+        tracks, playlist_name, warning = _fetch_playlist_via_api(uuid, items=items)
     except _ApiUnavailable as exc:
+        items = []  # the embed says nothing about lengths, and a half list is worse
         print(
             f"[Tidal] API unavailable ({exc}); falling back to the embed scrape, "
             f"which only ever shows the first 50 tracks"
@@ -124,14 +127,20 @@ def fetch_tidal_playlist(uuid: str) -> dict:
 
     print(f"[Tidal] Found {len(tracks)} tracks from '{playlist_name}'")
     result = {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks)}
+    if items:
+        result["items"] = items
     if warning:
         result["warning"] = warning
         result["partial"] = True
     return result
 
 
-def _fetch_playlist_via_api(uuid: str) -> tuple[list[str], str, str | None]:
-    """Read a whole playlist from api.tidal.com, 100 tracks at a time."""
+def _fetch_playlist_via_api(uuid: str, items: list | None = None) -> tuple[list[str], str, str | None]:
+    """Read a whole playlist from api.tidal.com, 100 tracks at a time.
+
+    Pass a list as *items* to have each track's length (Tidal's `duration`, in
+    seconds) appended to it, aligned with the tracks returned.
+    """
     meta = _api_get(f"/playlists/{uuid}", {"countryCode": TIDAL_API_COUNTRY}, uuid)
     playlist_name = (meta.get("title") or "").strip() or "Tidal Playlist"
     expected = meta.get("numberOfTracks") or 0
@@ -148,11 +157,11 @@ def _fetch_playlist_via_api(uuid: str) -> tuple[list[str], str, str | None]:
             },
             uuid,
         )
-        items = page.get("items") or []
-        if not items:
+        page_items = page.get("items") or []
+        if not page_items:
             break
 
-        for wrapper in items:
+        for wrapper in page_items:
             # Playlists can hold videos as well; we are only after the audio.
             if wrapper.get("type") != "track":
                 continue
@@ -161,8 +170,10 @@ def _fetch_playlist_via_api(uuid: str) -> tuple[list[str], str, str | None]:
             title = _track_title(item)
             if artist and title:
                 tracks.append(f"{artist} - {title}")
+                if items is not None:
+                    items.append(length_item(artist, title, positive_seconds(item.get("duration"))))
 
-        offset += len(items)
+        offset += len(page_items)
         if offset >= (page.get("totalNumberOfItems") or 0):
             break
 

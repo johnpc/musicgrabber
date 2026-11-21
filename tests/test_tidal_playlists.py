@@ -167,7 +167,7 @@ def test_embed_warning_reaches_the_watched_playlist_reader(monkeypatch):
     tidal = _import_or_skip("platforms.tidal")
     wp = _import_or_skip("ingest.watched_playlists")
 
-    def _dead(uuid):
+    def _dead(uuid, **_kw):
         raise tidal._ApiUnavailable("simulated outage")
 
     monkeypatch.setattr(tidal, "_fetch_playlist_via_api", _dead)

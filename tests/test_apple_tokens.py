@@ -173,7 +173,7 @@ def test_a_401_moves_on_to_the_next_candidate(monkeypatch):
     monkeypatch.setattr(apple, "_extract_web_bundle_url", lambda *_a: "https://x/b.js")
     tried = []
 
-    def fake_fetch_all(_sf, _kind, _id, token, _lang, _mut=None):
+    def fake_fetch_all(_sf, _kind, _id, token, _lang, _mut=None, **_kw):
         tried.append(token)
         if token == dud:
             raise RuntimeError("Apple amp-api returned HTTP 401: ")

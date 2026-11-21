@@ -43,6 +43,7 @@ from core.settings import get_setting_bool, get_setting_int
 from core.utils import check_duplicate, check_near_miss, hash_track, spawn_daemon_thread
 from library.library_mount import wait_for_library
 from toolkit.matching import clean_artist, fold_script, normalise_string
+from toolkit.scoring import positive_seconds
 
 # Limits concurrent downloads spawned by bulk imports to avoid overwhelming
 # YouTube with simultaneous requests and starving the DB connection pool.
@@ -345,6 +346,7 @@ def start_bulk_import_for_tracks(
     track_isrcs: Optional[list[str | None]] = None,
     original_youtube_video_ids: Optional[list[str | None]] = None,
     track_positions: Optional[list[dict | None]] = None,
+    track_seconds: Optional[list[float | None]] = None,
     album_title: Optional[str] = None,
     album_artist: Optional[str] = None,
     album_release_title: Optional[str] = None,
@@ -366,6 +368,10 @@ def start_bulk_import_for_tracks(
     disc_total}), so tags and filenames follow the record, not the import order,
     and its length in seconds where MusicBrainz knows it, so a downloaded
     release can be checked against it.
+
+    track_seconds, aligned the same way, is the exact length a playlist states
+    for each track. Search scores candidates against it and the finished file
+    is held to it; None (or a missing entry) falls back to MusicBrainz.
     """
     import_id = str(uuid.uuid4())[:8]
 
@@ -407,6 +413,11 @@ def start_bulk_import_for_tracks(
                 if track_positions and line_num - 1 < len(track_positions)
                 else None
             ) or {}
+            _playlist_seconds = positive_seconds(
+                track_seconds[line_num - 1]
+                if track_seconds and line_num - 1 < len(track_seconds)
+                else None
+            )
             track_hash = hash_track(artist, song)
             if watch_playlist_id:
                 owner_type = "watched_playlist"
@@ -446,12 +457,12 @@ def start_bulk_import_for_tracks(
                    (import_id, line_num, artist, song, status, isrc,
                     original_youtube_video_id, acquisition_target_id,
                     album_track_number, album_track_total, album_disc_number, album_disc_total,
-                    album_track_seconds)
-                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    album_track_seconds, playlist_seconds)
+                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (import_id, line_num, artist, song, _isrc, _original_video_id, target_id,
                  _position.get("track_number"), _position.get("track_total"),
                  _position.get("disc_number"), _position.get("disc_total"),
-                 _position.get("seconds"))
+                 _position.get("seconds"), _playlist_seconds)
             )
 
         conn.commit()
@@ -1078,6 +1089,10 @@ def process_bulk_import_worker(import_id: str):
             track_id = track["id"]
             artist = track["artist"]
             song = track["song"]
+            # The exact length the playlist gives for this track, if it gave one.
+            # Search, ranking and the post-download check all prefer it to a
+            # MusicBrainz guess.
+            playlist_seconds = positive_seconds(track.get("playlist_seconds"))
             # A track MusicBrainz says is pure silence is made, not searched for.
             # Never asked of the library either: Broken's 91 share one title, and
             # the first one made would answer for all the rest.
@@ -1216,6 +1231,7 @@ def process_bulk_import_worker(import_id: str):
                             include_slow=True,
                             status_out=search_status,
                             return_all_source_results=True,
+                            expected_duration_secs=playlist_seconds,
                         )
                         if search_results or pinned_candidate or attempt >= BULK_IMPORT_SEARCH_ATTEMPTS:
                             break
@@ -1246,6 +1262,7 @@ def process_bulk_import_worker(import_id: str):
                         artist or "",
                         song or "",
                         priority_source=priority_source,
+                        expected_seconds=playlist_seconds,
                     )
 
                     log_ranked_results(f"Bulk import {import_id}", search_query, search_results)
@@ -1394,11 +1411,14 @@ def process_bulk_import_worker(import_id: str):
                 with db_conn() as conn:
                     # The three shapes this used to come in differed only in
                     # which columns they bothered to mention.
-                    slskd_fields = (
+                    job_extras = (
                         {"slskd_username": slskd_username, "slskd_filename": slskd_filename,
                          "slskd_size": slskd_size}
                         if sources.pipeline_of(source) == "slskd" else {}
                     )
+                    if playlist_seconds:
+                        # The finished file is held to this, not to MusicBrainz.
+                        job_extras["playlist_duration_secs"] = playlist_seconds
                     insert_job(
                         conn, job_id, user_id=user_id,
                         video_id=video_id, title=song, artist=artist, status="queued",
@@ -1406,7 +1426,7 @@ def process_bulk_import_worker(import_id: str):
                         playlist_name=import_id if create_playlist else None,
                         source=source, source_url=source_url, convert_audio=int(convert_audio),
                         acquisition_target_id=target_id, acquisition_cycle=acquisition_cycle,
-                        **slskd_fields,
+                        **job_extras,
                     )
 
                     conn.execute(

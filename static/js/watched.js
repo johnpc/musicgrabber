@@ -1434,17 +1434,74 @@
             }
         }
 
+        function openWatchedNameDialog({ title, hint, initialName, allowBlank = false }, saveName) {
+            const dialog = document.getElementById('watchedNameDialog');
+            if (dialog.open) return;
+            const form = dialog.querySelector('form');
+            const input = document.getElementById('watchedNameInput');
+            const save = document.getElementById('watchedNameSave');
+            const error = document.getElementById('watchedNameError');
+            const cancelButtons = dialog.querySelectorAll('[data-name-cancel]');
+            const updateSave = () => {
+                save.disabled = input.readOnly || (!allowBlank && !input.value.trim());
+            };
+            const showError = message => {
+                error.textContent = message;
+                error.hidden = !message;
+            };
+
+            document.getElementById('watchedNameTitle').textContent = title;
+            document.getElementById('watchedNameHint').textContent = hint;
+            input.value = initialName;
+            showError('');
+            updateSave();
+            input.oninput = updateSave;
+            dialog.onclick = event => {
+                if (!input.readOnly && (event.target === dialog || event.target.closest('[data-name-cancel]'))) {
+                    dialog.close();
+                }
+            };
+            dialog.oncancel = event => {
+                if (input.readOnly) event.preventDefault();
+            };
+            form.onsubmit = async event => {
+                event.preventDefault();
+                if (save.disabled) return;
+                input.readOnly = true;
+                cancelButtons.forEach(button => { button.disabled = true; });
+                updateSave();
+                showError('');
+                try {
+                    await saveName(input.value.trim());
+                    dialog.close();
+                } catch (error) {
+                    showError(error.message || 'Could not save the playlist name');
+                } finally {
+                    input.readOnly = false;
+                    cancelButtons.forEach(button => { button.disabled = false; });
+                    updateSave();
+                    if (dialog.open) input.focus();
+                }
+            };
+            dialog.showModal();
+            input.select();
+        }
+
         // A name of your own (GitLab #110): the card and the M3U take it, the folder
         // keeps the source's. Empty goes back to the original.
-        async function renameWatchedPlaylist(playlistId, sourceName, customName) {
+        function renameWatchedPlaylist(playlistId, sourceName, customName) {
             const current = customName || sourceName;
-            const answer = prompt(`Name this playlist (leave it empty to go back to "${sourceName}"):`, current);
-            if (answer === null || answer.trim() === current) return;
-            try {
+            openWatchedNameDialog({
+                title: 'Rename watched playlist',
+                hint: `Leave the name blank to restore "${sourceName}".`,
+                initialName: current,
+                allowBlank: true,
+            }, async name => {
+                if (name === current) return;
                 const response = await apiFetch(`/api/watched-playlists/${playlistId}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ custom_name: answer.trim() })
+                    body: JSON.stringify({ custom_name: name })
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
@@ -1455,9 +1512,7 @@
                 showToast(p.custom_name ? `Renamed to "${p.custom_name}"` : `Back to "${p.name || sourceName}"`);
                 loadWatchedPlaylists(false);
                 if (typeof loadPlaylists === 'function') loadPlaylists();
-            } catch (error) {
-                showToast(error.message || 'Failed to rename playlist', true);
-            }
+            });
         }
 
         async function deleteWatchedPlaylist(playlistId, name) {
@@ -2728,20 +2783,23 @@
             }
         }
 
-        async function saveM3uAsCopy() {
-            const name = prompt('Name for the copy:', `${m3uEditor.name} (copy)`);
-            if (!name || !name.trim()) return;
-            _setM3uError('');
-            try {
+        function saveM3uAsCopy() {
+            // A pending editor load can finish whilst the name is being entered.
+            const copy = {
+                copy_from: m3uEditor.path,
+                mtime_ns: m3uEditor.mtime,
+                entries: _m3uEntryPicks(),
+            };
+            openWatchedNameDialog({
+                title: 'Save playlist as copy',
+                hint: 'Choose a name for the new playlist.',
+                initialName: `${m3uEditor.name} (copy)`,
+            }, async name => {
+                _setM3uError('');
                 const resp = await apiFetch('/api/m3u', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        name: name.trim(),
-                        copy_from: m3uEditor.path,
-                        mtime_ns: m3uEditor.mtime,
-                        entries: _m3uEntryPicks(),
-                    }),
+                    body: JSON.stringify({ name, ...copy }),
                 });
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const data = await resp.json();
@@ -2749,9 +2807,7 @@
                 m3uEditor.dirty = false;
                 loadM3uFiles();
                 openM3uEditor(data.path);
-            } catch (e) {
-                _setM3uError(e.message);
-            }
+            });
         }
 
         async function deleteM3uFile() {

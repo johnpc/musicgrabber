@@ -146,6 +146,38 @@ def test_a_track_from_a_whole_release_is_not_held_to_the_recordings_length(stage
     assert calls["trash"] == [] and calls["blacklist"] == []
 
 
+def test_a_playlist_mismatch_rejects_the_download_without_globally_blocking_it(stages, monkeypatch):
+    calls, _mb, audio = stages
+    asked = {"mb": 0, "playlist": []}
+
+    def mb_check(*a, **k):
+        asked["mb"] += 1
+        return True, ""
+
+    def playlist_check(secs, expected, *a, **k):
+        asked["playlist"].append((secs, expected))
+        return False, "Duration mismatch: the playlist says 240s"
+
+    monkeypatch.setattr(downloads, "_check_duration_against_mb", mb_check)
+    monkeypatch.setattr(downloads, "_check_duration_against_playlist", playlist_check)
+    job = TrackJob(job_id="job-1", convert_audio=False, playlist_duration_secs=240.0)
+
+    with pytest.raises(WrongRecording, match="the playlist says"):
+        _finish(audio, job=job)
+
+    assert asked == {"mb": 0, "playlist": [(284.0, 240.0)]}
+    assert calls["trash"] == [audio]
+    assert calls["blacklist"] == []
+
+
+def test_without_a_playlist_length_musicbrainz_still_decides(stages, monkeypatch):
+    _calls, _mb, audio = stages
+    monkeypatch.setattr(downloads, "_check_duration_against_playlist",
+                        lambda *a, **k: pytest.fail("there is no playlist length to hold it to"))
+    with pytest.raises(WrongRecording):
+        _finish(audio, duration_secs=1200.0)
+
+
 def test_wrong_length_without_a_result_id_blacklists_nobody(stages):
     """No id would mean an uploader-wide entry: a Soulseek peer, or worse, an artist."""
     calls, _mb, audio = stages

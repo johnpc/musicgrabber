@@ -180,6 +180,10 @@ class AsyncBulkImportRequest(BaseModel):
     preferred_sources: Optional[str] = None  # Comma-separated source IDs or "all"
     priority_source: Optional[str] = None  # Tie-breaker within the same automatic quality tier
     original_youtube_video_ids: Optional[list[Optional[str]]] = None
+    # A playlist read's own lengths in seconds, keyed by the "Artist - Title"
+    # line as the read gave it. Keyed by text rather than position so a line the
+    # user edits or deletes, or the server skips, cannot shift every length after it.
+    playlist_durations: Optional[dict[str, Optional[float]]] = None
 
 class WatchedPlaylistRequest(BaseModel):
     url: str  # Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, etc. playlist URL

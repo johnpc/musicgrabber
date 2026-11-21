@@ -52,6 +52,14 @@ supported URL in the Bulk Import tab to fetch the track list, then import them v
 the enabled search sources. To keep a playlist topped up instead of importing it
 once, watch it; see [Watched Playlists](watched-playlists.md).
 
+When a playlist supplies a track length, MusicGrabber uses it to favour the
+version you saved. A plausible match comes before a clearly different length,
+even if the latter is lossless. The downloaded file then has to fit the
+[playlist's duration check](audio-quality-and-metadata.md#checks-every-download-passes).
+Bulk Import keeps the lengths for unchanged lines after you edit or reorder the
+list. If two identical lines have conflicting lengths, those lines use the
+usual matching rules.
+
 **How it works by source:**
 
 - **Spotify small playlists (under ~100 tracks)**: Uses Spotify's embed endpoint to quickly fetch track data
@@ -221,3 +229,8 @@ curl http://localhost:38274/api/bulk-import/{import_id}/status
 curl http://localhost:38274/api/bulk-imports
 curl -X POST http://localhost:38274/api/bulk-import/{import_id}/cancel
 ```
+
+To carry lengths over from a playlist read, include a `playlist_durations`
+object with each trimmed `Artist - Title` line as a key and its length in
+seconds as the value. Use the order of `tracks` and `items` from
+`/api/fetch-playlist` to pair each line with its length.

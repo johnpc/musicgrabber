@@ -22,7 +22,8 @@ from fastapi import HTTPException
 
 from core.constants import TIMEOUT_HTTP_SPOTIFY
 from core.settings import get_setting
-from platforms.base import Platform, PlaylistRead, first_track_artist, read_scraped
+from platforms.base import Platform, PlaylistRead, first_track_artist, length_item, read_scraped
+from toolkit.scoring import positive_seconds
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
 _HEADERS = {
@@ -113,8 +114,9 @@ def _fetch_library_playlist(url: str, music_user_token: str) -> dict:
     item_id = urllib.parse.urlparse(url).path.rstrip("/").split("/")[-1]
     for index, token in enumerate(_fetch_web_tokens_for_library(), start=1):
         auth_headers = _auth_headers(token, music_user_token)
+        items: list = []  # fresh per attempt, so a refused token leaves no half list
         try:
-            tracks = _fetch_library_tracks(item_id, auth_headers)
+            tracks = _fetch_library_tracks(item_id, auth_headers, items=items)
         except RuntimeError as exc:
             if not _is_refusal(exc):
                 raise
@@ -122,7 +124,7 @@ def _fetch_library_playlist(url: str, music_user_token: str) -> dict:
         if index > 1:
             print(f"[Apple] Token candidate {index} worked for the library; earlier ones were refused")
         playlist_name = _fetch_library_playlist_name(item_id, auth_headers)
-        return {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks)}
+        return {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks), "items": items}
 
     raise HTTPException(
         status_code=401,
@@ -159,7 +161,9 @@ def _fetch_library_playlist_name(item_id: str, auth_headers: dict) -> str:
     return "Apple Music Playlist"
 
 
-def _fetch_library_tracks(item_id: str, auth_headers: dict) -> list[str]:
+def _fetch_library_tracks(item_id: str, auth_headers: dict, items: list | None = None) -> list[str]:
+    """A library playlist's "Artist - Title" strings. Pass a list as *items* to
+    have each track's length (amp-api durationInMillis) appended, aligned."""
     query = {"offset": "0", "limit": str(_LIBRARY_PAGE_LIMIT)}
     next_url = (
         f"{_AMP_API_ORIGIN}/v1/me/library/playlists/"
@@ -175,6 +179,8 @@ def _fetch_library_tracks(item_id: str, auth_headers: dict) -> list[str]:
             title = (attrs.get("name") or "").strip()
             if artist and title:
                 tracks.append(f"{artist} - {title}")
+                if items is not None:
+                    items.append(_length_item(artist, title, attrs))
         next_path = payload.get("next")
         next_url = urllib.parse.urljoin(_AMP_API_ORIGIN, next_path) if next_path else None
 
@@ -207,13 +213,15 @@ def _fetch_via_api(
     # while carrying one, go round once more without it. An expired token in
     # Settings should not be the reason a public playlist gets cut off at 300.
     tracks = None
+    items: list = []
     last_error = None
     tokens = _extract_web_tokens(bundle_url)
     for user_token in dict.fromkeys([music_user_token, None]):
         for index, token in enumerate(tokens, start=1):
+            items = []  # fresh per attempt, so a refused token leaves no half list
             try:
                 tracks = _fetch_all_tracks(
-                    storefront, item_type, item_id, token, language, user_token
+                    storefront, item_type, item_id, token, language, user_token, items=items,
                 )
                 if index > 1:
                     print(f"[Apple] Token candidate {index} worked; earlier ones were refused")
@@ -235,6 +243,7 @@ def _fetch_via_api(
         "tracks": tracks,
         "playlist_name": playlist_name,
         "count": len(tracks),
+        "items": items,
     }
 
 
@@ -323,7 +332,10 @@ def _fetch_all_tracks(
     token: str,
     language: str | None,
     music_user_token: str | None = None,
+    items: list | None = None,
 ) -> list[str]:
+    """A catalogue playlist's "Artist - Title" strings. Pass a list as *items*
+    to have each track's length (amp-api durationInMillis) appended, aligned."""
     query = {
         "offset": "0",
         "limit": str(_AMP_PAGE_LIMIT),
@@ -349,6 +361,8 @@ def _fetch_all_tracks(
             title = (attrs.get("name") or "").strip()
             if artist and title:
                 tracks.append(f"{artist} - {title}")
+                if items is not None:
+                    items.append(_length_item(artist, title, attrs))
 
         next_path = payload.get("next")
         next_url = urllib.parse.urljoin(_AMP_API_ORIGIN, next_path) if next_path else None
@@ -357,6 +371,11 @@ def _fetch_all_tracks(
         raise RuntimeError("Apple amp-api returned no tracks")
 
     return tracks
+
+
+def _length_item(artist: str, title: str, attrs: dict) -> dict:
+    """One amp-api song's details: Apple counts its length in milliseconds."""
+    return length_item(artist, title, positive_seconds(attrs.get("durationInMillis"), scale=1000))
 
 
 # ---------------------------------------------------------------------------

@@ -22,6 +22,9 @@ const RELEASE_NOTES = {
             heading: "Find an artist without the scrolling",
             items: ["The Artists list in the player now has a filter box: type a few letters of a name and everyone else steps aside. There is also a Hide one-track artists button, for when you would rather not wade through every act a playlist ever dragged in. The player remembers that one for next time."]
         }, {
+            heading: "The version you saved",
+            items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
+        }, {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }, {
@@ -29,7 +32,7 @@ const RELEASE_NOTES = {
             items: ["The native player has a new button beside Shuffle and Repeat. Tap it, pick one of your playlists, press OK, and the song that is playing goes on the end. If it is already in there, it stays put rather than turning up twice."]
         }, {
             heading: "Give the queue a name",
-            items: ["Save in the native player's queue now shows how many tracks will go into your new playlist. If the name is already taken, you can edit it and try again without starting from scratch."]
+            items: ["Save in the native player's queue now shows how many tracks will go into your new playlist. If the name is already taken, you can edit it and try again without starting from scratch.", "Watched playlist renames and M3U copies now have their own naming dialog too. Clear the name when renaming to bring back the original."]
         }, {
             heading: "Playlists for everyone",
             items: ["Peon accounts can now see your playlists in the player and press play on them, watched playlists included. They still cannot save new ones or add songs to yours, so the Friday mix stays exactly as you left it."]

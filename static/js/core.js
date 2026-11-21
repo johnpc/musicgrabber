@@ -435,6 +435,9 @@
         // =============================================================================
 
         function showLoginScreen() {
+            // A modal dialog sits above the sign-in screen and blocks its controls.
+            const watchedNameDialog = document.getElementById('watchedNameDialog');
+            if (watchedNameDialog?.open) watchedNameDialog.close();
             document.getElementById('loginScreen').style.display = 'flex';
             document.getElementById('app').style.display = 'none';
             document.getElementById('loginError').style.display = 'none';

@@ -78,6 +78,12 @@ playlist's name, does not prevent confirmed departures from being recorded.
 4. New tracks are queued for download, searching only the selected sources for the best quality available
 5. If "Generate M3U" is enabled, a `.m3u` file is created and updated on every refresh as new tracks are downloaded
 
+When the source supplies a track length, MusicGrabber saves it and uses it to
+match the recording during automatic downloads and **Retry**. Existing watched
+tracks pick up missing lengths on refresh, including when a ListenBrainz weekly
+playlist rotates. If two versions share the same watched track identity, the
+first occurrence supplies its initial length.
+
 Each card shows live refresh state and stage: starting, fetching, diffing,
 reconciling history, queueing, finalising, rebuilding the M3U, and done.
 
@@ -244,7 +250,8 @@ appending a track, the save is refused; reopen it and redo the edit.
 
 M3Us that a watched playlist with **Generate M3U** switched on writes are rebuilt
 from the database on every refresh, so they open **read-only**. **Save as Copy**
-makes an editable copy beside the original. To stop MusicGrabber writing the
+makes an editable copy beside the original. Edit the suggested name in the
+dialog and choose **Save**. To stop MusicGrabber writing the
 original at all, switch off Generate M3U on the watched playlist. Album-local M3Us
 and `.m3u8` files are not listed.
 
@@ -260,7 +267,8 @@ follow several DJs' playlists and want to know whose is whose. The card, the Tra
 tab's playlist picker, and its M3U take the new name, and so do its Comment tags from
 the next refresh if comment tagging is on. Its folder keeps the original name, so
 nothing already downloaded moves, and a refresh never puts the old name back. Hover
-over the name on the card to see the original; rename it to nothing to go back to it.
+over the name on the card to see the original. To restore it, clear the name in the
+**Rename watched playlist** dialog and choose **Save**.
 
 With **Generate M3U** on, the existing `.m3u` is renamed to match, its entries
 untouched, since the folder they point into has not moved. If a file of the new name
