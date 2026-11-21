@@ -7,7 +7,7 @@ Webamp tracks it can actually play, and the page carries the one CSP
 relaxation Milkdrop needs and nothing more.
 
 A real temporary library and index, a fake probe, and the app's real
-middleware in open single-user mode.
+middleware.
 """
 
 import sys
@@ -79,6 +79,18 @@ def client(monkeypatch):
     monkeypatch.setattr(middleware, "get_setting", lambda key, default="": default)
     monkeypatch.setattr(middleware, "_check_rate_limit", lambda ip: (True, 1))
     return TestClient(app.app, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def peon_client(client, monkeypatch):
+    from core import auth
+
+    monkeypatch.setattr(middleware, "_check_users_exist", lambda: True)
+    monkeypatch.setattr(auth, "get_session_user", lambda token: {
+        "id": "playlist-listener", "role": "peon",
+    } if token == "peon-session" else None)
+    client.headers["Authorization"] = "Bearer peon-session"
+    return client
 
 
 # --- the stream ---------------------------------------------------------------
@@ -209,12 +221,43 @@ def test_a_playlist_plays_what_the_index_holds_and_counts_the_rest(library, clie
     assert data["skipped"] == 3
 
 
-def test_peons_get_no_playlists(library, client, monkeypatch):
-    from routes import common
-    monkeypatch.setattr(common, "_is_peon", lambda request: True)
-    assert client.get("/api/player/playlists").status_code == 403
-    assert client.get("/api/player/playlist", params={"path": "Playlists/Mix.m3u"}).status_code == 403
-    assert client.post("/api/player/playlist-add", json={"path": "Playlists/Mix.m3u", "track": SONG_2}).status_code == 403
+def test_peons_can_see_and_play_playlists(library, peon_client, monkeypatch):
+    playlists_dir = library / "Playlists"
+    playlists_dir.mkdir()
+    mix = playlists_dir / "Mix.m3u"
+    mix.write_text(f"#EXTM3U\n../{SONG_2}\n", encoding="utf-8")
+    playlist_path = mix.relative_to(library).as_posix()
+
+    files = player.playlist_files
+    monkeypatch.setattr(files, "_music_dir", lambda user_id: library)
+    monkeypatch.setattr(files, "get_playlists_dir", lambda user_id: playlists_dir)
+    monkeypatch.setattr(files, "get_singles_dir", lambda user_id: library / "Singles")
+
+    def watched_paths(user_id):
+        assert user_id == "playlist-listener"
+        return {str(mix)}
+
+    monkeypatch.setattr(files, "watched_m3u_paths", watched_paths)
+    listed = peon_client.get("/api/player/playlists")
+    assert listed.status_code == 200
+    assert [(p["path"], p["watched"]) for p in listed.json()["playlists"]] == [(playlist_path, True)]
+    played = peon_client.get("/api/player/playlist", params={"path": playlist_path})
+    assert played.status_code == 200
+    assert [t["path"] for t in played.json()["tracks"]] == [SONG_2]
+    streamed = peon_client.get("/api/player/stream", params={"path": SONG_2}, headers={"Range": "bytes=0-5"})
+    assert streamed.status_code == 206
+    assert streamed.content == b"audio:"
+
+
+def test_peons_still_cannot_save_playlists_or_open_the_editor(library, peon_client, monkeypatch):
+    def must_not_write(*args, **kwargs):
+        raise AssertionError("a peon reached the playlist writer")
+
+    monkeypatch.setattr(player.playlist_files, "create_playlist", must_not_write)
+    monkeypatch.setattr(player.playlist_files, "append_to_playlist", must_not_write)
+    assert peon_client.post("/api/player/playlist-add", json={"path": "Playlists/Mix.m3u", "track": SONG_2}).status_code == 403
+    assert peon_client.post("/api/player/queue-playlist", json={"name": "Friday", "paths": [SONG_2]}).status_code == 403
+    assert peon_client.get("/api/m3u").status_code == 403
 
 
 def test_the_playlist_list_says_which_ones_are_watched(library, client, monkeypatch):

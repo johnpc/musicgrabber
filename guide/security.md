@@ -22,12 +22,13 @@ key, single-user mode is open to anyone who can reach it.
 |------|----------------|
 | `admin` | Full access, global settings, users, stats reset, and blacklist management |
 | `user` | Own queue, watched playlists/artists, album workflows, personal credentials, notifications, and password |
-| `peon` | Search, Bulk Import, Artists, Queue, and Watched. No Settings or Stats, and conversion/source settings are inherited from admin |
+| `peon` | Search, Bulk Import, Artists, Queue, and Watched, plus the player with its playlists (read only). No Settings or Stats, and conversion/source settings are inherited from admin |
 
 Peons get the stripped-back tabs and inherit global conversion and source settings,
 for when you want "download this song", not "reconfigure the mothership". They
 cannot use track upgrades, the provenance audit or the M3U editor, or clear Queue
-history. Single-user installs are admin-equivalent.
+history. They can see and play playlists in the player, but not save or add to
+them, since a Playlists folder is often shared with everyone else. Single-user installs are admin-equivalent.
 
 Standard users and peons see their own queue and watch lists, not anyone else's.
 The library on disk is still one shared library, not a copy per account. Every

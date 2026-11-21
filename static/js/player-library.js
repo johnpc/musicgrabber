@@ -707,8 +707,6 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     window.addEventListener('resize', moveIndicator);
 
-    if (currentUser()?.role === 'peon') $('playerPlaylistsPill').remove();
-
     function setLibraryVisible(visible) {
         shell.classList.toggle('library-hidden', !visible);
         $('playerLibraryToggle').setAttribute('aria-pressed', String(visible));
