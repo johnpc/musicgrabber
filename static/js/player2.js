@@ -125,15 +125,70 @@ setInterval(() => {
         .catch(() => { /* a missed scrobble is not worth interrupting the music for */ });
 }, 1000);
 
-async function saveQueueAsPlaylist() {
-    if (!queue.tracks.length) return;
-    const name = (prompt('Name for the new playlist') || '').trim();
-    if (!name) return;
+// The queue, saved as a new playlist. The paths are taken when the dialog
+// opens, so the queue moving on whilst a name is typed changes nothing, which
+// is what the browser's own prompt box used to give us by freezing the page.
+let savingQueue = null;
+
+function showQueueSaveError(message) {
+    $('nativeQueueSaveError').textContent = message;
+    $('nativeQueueSaveError').hidden = !message;
+}
+
+function saveQueueAsPlaylist() {
+    const dialog = $('nativeQueueSaveDialog');
+    if (dialog.open || !queue.tracks.length) return;
+    if (!savingQueue) {
+        savingQueue = { paths: queue.tracks.map(track => track.path), busy: false };
+        const count = savingQueue.paths.length;
+        $('nativeQueueSaveCount').textContent = `${count} ${count === 1 ? 'track' : 'tracks'}`;
+        showQueueSaveError('');
+        $('nativeQueueSaveName').value = '';
+        $('nativeQueueSaveOk').disabled = true;
+    }
+    dialog.showModal();
+}
+
+function closeQueueSave() {
+    if (!savingQueue?.busy) savingQueue = null;
+    const dialog = $('nativeQueueSaveDialog');
+    if (dialog.open) {
+        dialog.close();
+        $('nativeQueueSave')?.focus();
+    }
+}
+
+async function confirmSaveQueue() {
+    const dialog = $('nativeQueueSaveDialog');
+    const input = $('nativeQueueSaveName');
+    const submit = $('nativeQueueSaveOk');
+    const name = input.value.trim();
+    if (!dialog.open || !savingQueue || savingQueue.busy || !name) return;
+    savingQueue.busy = true;
+    input.readOnly = true;
+    submit.disabled = true;
+    showQueueSaveError('');
+    let made;
     try {
-        const made = await api('/api/player/queue-playlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, paths: queue.tracks.map(track => track.path) }) });
-        toast(`Saved ${made.name} with ${made.entries} ${made.entries === 1 ? 'track' : 'tracks'}${made.skipped ? `; ${made.skipped} no longer in the library` : ''}`);
-        library.refreshPlaylists();
-    } catch (error) { toast(error.message || 'Could not save the playlist'); }
+        made = await api('/api/player/queue-playlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, paths: savingQueue.paths }) });
+    } catch (error) {
+        const message = error.message || 'Could not save the playlist';
+        if (dialog.open) {
+            showQueueSaveError(message);
+            submit.disabled = false;
+            input.focus();
+        } else {
+            toast(message);
+        }
+        return;
+    } finally {
+        savingQueue.busy = false;
+        input.readOnly = false;
+        if (!dialog.open) savingQueue = null;
+    }
+    closeQueueSave();
+    toast(`Saved ${made.name} with ${made.entries} ${made.entries === 1 ? 'track' : 'tracks'}${made.skipped ? `; ${made.skipped} no longer in the library` : ''}`);
+    library.refreshPlaylists();
 }
 
 // The track that is playing, into an existing playlist. The track is pinned
@@ -845,6 +900,15 @@ $('nativeRepeat').addEventListener('click', () => {
 });
 $('nativeQueueSave').addEventListener('click', saveQueueAsPlaylist);
 if (user?.role === 'peon') $('nativeQueueSave').remove();
+$('nativeQueueSaveForm').addEventListener('submit', event => { event.preventDefault(); confirmSaveQueue(); });
+$('nativeQueueSaveName').addEventListener('input', () => {
+    $('nativeQueueSaveOk').disabled = savingQueue?.busy || !$('nativeQueueSaveName').value.trim();
+    showQueueSaveError('');
+});
+$('nativeQueueSaveCancel').addEventListener('click', closeQueueSave);
+$('nativeQueueSaveClose').addEventListener('click', closeQueueSave);
+$('nativeQueueSaveDialog').addEventListener('click', event => { if (event.target === event.currentTarget) closeQueueSave(); });
+$('nativeQueueSaveDialog').addEventListener('cancel', event => { event.preventDefault(); closeQueueSave(); });
 $('nativeAddToPlaylist').addEventListener('click', openPlaylistPicker);
 if (user?.role === 'peon') $('nativeAddToPlaylist').remove();
 $('nativePlaylistPickerOk').addEventListener('click', confirmAddToPlaylist);

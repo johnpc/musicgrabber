@@ -131,6 +131,16 @@
             <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativePlaylistPickerCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativePlaylistPickerOk" disabled>OK</button></div>
         </div>
     </div>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeQueueSaveDialog" aria-labelledby="nativeQueueSaveTitle" aria-describedby="nativeQueueSaveCount">
+        <form class="modal-card" id="nativeQueueSaveForm">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeQueueSaveTitle">Save queue as playlist</h3><span class="np-picker-track" id="nativeQueueSaveCount"></span></div><button type="button" class="modal-close-btn" id="nativeQueueSaveClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-queue-save-body">
+                <input type="text" class="form-input" id="nativeQueueSaveName" autocomplete="off" spellcheck="false" placeholder="Playlist name" aria-label="Playlist name" autofocus>
+                <p class="np-queue-save-error" id="nativeQueueSaveError" role="alert" hidden></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeQueueSaveCancel">Cancel</button><button type="submit" class="btn btn-primary" id="nativeQueueSaveOk" disabled>Save</button></div>
+        </form>
+    </dialog>
     <audio id="nativeAudio" preload="metadata"></audio>
     <!-- A module's own imports ('./player-library.js') cannot carry ?v= the way
          the page's script tags do, so the browser kept last release's copy and
