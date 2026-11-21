@@ -414,3 +414,108 @@ process.exit(0);
 """
     result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
+
+
+def test_saving_the_queue_asks_for_a_name_in_our_own_dialog():
+    """prompt() froze the page and looked like 1998; the dialog keeps the name if the save fails."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for native player checks")
+    source = (ROOT / "static" / "js" / "player2.js").read_text()
+    html = (ROOT / "static" / "player2.html").read_text()
+    assert "prompt(" not in source
+    assert re.search(r'<dialog\b[^>]*id="nativeQueueSaveDialog"', html)
+    assert re.search(r'<input\b[^>]*id="nativeQueueSaveName"[^>]*\bautofocus\b', html)
+    for element in ("nativeQueueSaveDialog", "nativeQueueSaveForm", "nativeQueueSaveName", "nativeQueueSaveOk", "nativeQueueSaveCancel", "nativeQueueSaveClose", "nativeQueueSaveError", "nativeQueueSaveCount"):
+        assert f'id="{element}"' in html, element
+    functions = "\n".join(
+        re.search(rf"^(?:async )?function {name}\(.*?^\}}", source, re.S | re.M).group(0)
+        for name in ("showQueueSaveError", "saveQueueAsPlaylist", "closeQueueSave", "confirmSaveQueue"))
+    binding_start = source.index("$('nativeQueueSave').addEventListener")
+    binding_end = source.index("$('nativeAddToPlaylist').addEventListener", binding_start)
+    bindings = source[binding_start:binding_end]
+    script = r"""
+import assert from 'node:assert/strict';
+const elements = {};
+const $ = id => elements[id] ||= {
+    hidden: false, open: false, disabled: false, value: '', textContent: '', listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    focus() { focused = id; },
+    showModal() { this.open = true; $('nativeQueueSaveName').focus(); },
+    close() { this.open = false; },
+};
+const dispatch = (id, type, target = $(id)) => {
+    const event = { currentTarget: $(id), target, preventDefault() { this.defaultPrevented = true; } };
+    $(id).listeners[type](event);
+    return event;
+};
+const dialog = $('nativeQueueSaveDialog');
+let focused = null, toasts = [], refreshed = 0, posted = [], reply = null;
+const toast = message => toasts.push(message);
+const library = { refreshPlaylists: () => refreshed++ };
+const api = async (url, options) => { posted.push({ url, body: JSON.parse(options.body) }); return reply(); };
+const queue = { tracks: [{ path: 'a.flac' }, { path: 'b.flac' }] };
+const user = { role: 'user' };
+let savingQueue = null;
+""" + functions + "\n" + bindings + r"""
+dispatch('nativeQueueSave', 'click');
+assert.equal(dialog.open, true);
+assert.equal(focused, 'nativeQueueSaveName');
+assert.equal($('nativeQueueSaveCount').textContent, '2 tracks');
+assert.equal($('nativeQueueSaveOk').disabled, true); // No name, no save.
+queue.tracks = [{ path: 'c.flac' }]; // The queue moves on whilst the name is typed...
+$('nativeQueueSaveName').value = '   ';
+dispatch('nativeQueueSaveName', 'input');
+assert.equal($('nativeQueueSaveOk').disabled, true);
+assert.equal(dispatch('nativeQueueSaveForm', 'submit').defaultPrevented, true);
+assert.equal(posted.length, 0); // A blank name is not a name.
+$('nativeQueueSaveName').value = '  Friday  ';
+dispatch('nativeQueueSaveName', 'input');
+assert.equal($('nativeQueueSaveOk').disabled, false);
+reply = () => { throw new Error('A playlist called Friday already exists'); };
+await confirmSaveQueue();
+assert.deepEqual(posted[0], { url: '/api/player/queue-playlist', body: { name: 'Friday', paths: ['a.flac', 'b.flac'] } }); // ...but the snapshot is saved.
+assert.equal(dialog.open, true); // A failure keeps the dialog and the typed name.
+assert.equal($('nativeQueueSaveName').value, '  Friday  ');
+assert.equal($('nativeQueueSaveError').hidden, false);
+assert.match($('nativeQueueSaveError').textContent, /already exists/);
+assert.equal($('nativeQueueSaveOk').disabled, false);
+assert.equal(toasts.length, 0);
+let finishSaving;
+reply = () => new Promise(resolve => { finishSaving = resolve; });
+assert.equal(dispatch('nativeQueueSaveForm', 'submit').defaultPrevented, true);
+assert.equal($('nativeQueueSaveName').readOnly, true);
+assert.equal($('nativeQueueSaveOk').disabled, true);
+assert.equal(dispatch('nativeQueueSaveDialog', 'cancel').defaultPrevented, true);
+assert.equal(dialog.open, false);
+dispatch('nativeQueueSave', 'click');
+assert.equal(dialog.open, true);
+assert.equal($('nativeQueueSaveName').value, '  Friday  ');
+dispatch('nativeQueueSaveForm', 'submit');
+assert.equal(posted.length, 2); // Reopening during a save cannot start another request.
+finishSaving({ name: 'Friday', entries: 2, skipped: 0 });
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(dialog.open, false);
+assert.equal($('nativeQueueSaveName').readOnly, false);
+assert.equal(focused, 'nativeQueueSave');
+assert.deepEqual(toasts, ['Saved Friday with 2 tracks']);
+assert.equal(refreshed, 1);
+dispatch('nativeQueueSave', 'click');
+assert.equal($('nativeQueueSaveName').value, ''); // Opens fresh next time.
+assert.equal($('nativeQueueSaveError').hidden, true);
+dispatch('nativeQueueSaveDialog', 'click', $('nativeQueueSaveForm'));
+assert.equal(dialog.open, true);
+dispatch('nativeQueueSaveDialog', 'click');
+assert.equal(dialog.open, false);
+for (const button of ['nativeQueueSaveCancel', 'nativeQueueSaveClose']) {
+    dispatch('nativeQueueSave', 'click');
+    dispatch(button, 'click');
+    assert.equal(dialog.open, false);
+}
+queue.tracks = [];
+dispatch('nativeQueueSave', 'click');
+assert.equal(dialog.open, false); // Nothing to save, nothing to name.
+process.exit(0);
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr

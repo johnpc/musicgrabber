@@ -28,6 +28,9 @@ const RELEASE_NOTES = {
             heading: "Keep the song you just fell for",
             items: ["The native player has a new button beside Shuffle and Repeat. Tap it, pick one of your playlists, press OK, and the song that is playing goes on the end. If it is already in there, it stays put rather than turning up twice."]
         }, {
+            heading: "Give the queue a name",
+            items: ["Save in the native player's queue now shows how many tracks will go into your new playlist. If the name is already taken, you can edit it and try again without starting from scratch."]
+        }, {
             heading: "Playlists for everyone",
             items: ["Peon accounts can now see your playlists in the player and press play on them, watched playlists included. They still cannot save new ones or add songs to yours, so the Friday mix stays exactly as you left it."]
         }, {

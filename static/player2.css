@@ -82,6 +82,13 @@
 .np-picker-list .player-row:has([aria-pressed="true"]) { background: var(--bg-tertiary); box-shadow: inset 2px 0 0 var(--accent); }
 .np-picker-list .player-row-main[aria-pressed="true"] .player-row-icon { color: var(--accent); }
 .np-picker-list .player-row-main:disabled { cursor: not-allowed; opacity: .5; }
+/* Save the queue: the same modal, holding a name box instead of a list. */
+.np-queue-save-dialog { width: 100%; height: 100%; max-width: none; max-height: none; border: 0; }
+.np-queue-save-dialog:not([open]) { display: none; }
+.np-queue-save-dialog::backdrop { background: transparent; }
+.np-queue-save-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.np-queue-save-body .form-input { width: 100%; }
+.np-queue-save-error { margin: 0; font-size: 12px; color: var(--error); }
 .np-queue, .np-equaliser { flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); overflow: hidden; }
 /* Underneath, the queue and the display share whatever height is spare. */
 .np-queue { display: flex; flex-direction: column; flex: 1 0 200px; }
