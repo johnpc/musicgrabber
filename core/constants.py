@@ -104,10 +104,16 @@ SPOTIFY_EMBED_RETRY_BACKOFF = 1.5  # Seconds, multiplied by attempt number for a
 # embed's own JS bundle; if Tidal ever rotates it we re-scrape it on a 401.
 TIDAL_API_BASE = "https://api.tidal.com/v1"
 TIDAL_API_TOKEN = "TPIsV0A9lyiqKl9u"   # Public embed-player token, not a credential
-# Zarz tries these for direct catalogue search and lookups. Keep the newest working token first.
+# Zarz tries these for catalogue lookups. Keep the newest working token first.
 TIDAL_API_TOKENS = ("CzET4vdadNUFQ5JU", TIDAL_API_TOKEN, "49YxDN9a2aFV6RTG")
 TIDAL_API_PAGE_SIZE = 100              # Tidal 400s on anything larger; it is not negotiable
 TIDAL_API_COUNTRY = "GB"               # Required param; totals are the same whichever you pick
+# Tidal's developer API searches the catalogue with credentials for a registered app.
+TIDAL_CATALOGUE_URL = "https://openapi.tidal.com/v2"
+TIDAL_AUTH_URL = "https://auth.tidal.com/v1/oauth2/token"
+TIDAL_CLIENT_ID = os.getenv("TIDAL_CLIENT_ID", "").strip()
+TIDAL_CLIENT_SECRET = os.getenv("TIDAL_CLIENT_SECRET", "").strip()
+TIDAL_AUTH_RETRY_DELAY = 60  # Seconds before trying again after a failed grant
 TIMEOUT_SLSKD_SEARCH = 12        # Soulseek search polling
 TIMEOUT_SLSKD_ALBUM_SEARCH = 30  # Album folder search: more peers worth hearing from than for one track
 SLSKD_STOP_GRACE = 5             # A search stopped at its deadline files its responses in about a second; this is the most we wait

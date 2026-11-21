@@ -44,7 +44,7 @@ const RELEASE_NOTES = {
             items: ["We ran our lossless check over Monochrome's FLACs, and most turned out to be MP3s in a nice frock. They now show as \"FLAC, 320kbps grade\" and rank alongside other 320 kbps sources, so a genuinely lossless copy wins. When Monochrome's main route is down, its backup now grabs the same 320 kbps AAC that Indiachrome plays in your browser."]
         }, {
             heading: "Zarz search is back",
-            items: ["Zarz searches Tidal directly first. If direct search is unavailable, it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
+            items: ["Zarz can search Tidal directly when you configure a Tidal developer app. Otherwise it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
         }, {
             heading: "Faster replies for search integrations",
             items: ["When a Jellyfin plugin like Plunderfin asks for a quick search, MusicGrabber can send the results even if Navidrome or Lidarr is still checking whether you already own the song."]

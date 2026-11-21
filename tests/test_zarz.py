@@ -32,6 +32,19 @@ def state(monkeypatch, tmp_path):
     return data
 
 
+@pytest.fixture(autouse=True)
+def tidal_auth_offline(monkeypatch):
+    """Local tests never send a developer grant to Tidal."""
+    def offline(*args, **kwargs):
+        pytest.fail("unexpected Tidal grant")
+
+    monkeypatch.setattr(source, "TIDAL_CLIENT_ID", "")
+    monkeypatch.setattr(source, "TIDAL_CLIENT_SECRET", "")
+    monkeypatch.setattr(source, "_catalogue_token", ("", 0.0))
+    monkeypatch.setattr(source, "_catalogue_retry_at", 0.0)
+    monkeypatch.setattr(source.httpx, "post", offline)
+
+
 def test_session_survives_reload_with_private_permissions(state):
     session._save(state)
     assert session._load() == state
@@ -210,9 +223,9 @@ def test_only_numeric_tidal_handles_are_owned(handle):
 def test_search_keeps_recording_versions_and_declares_quality_unverified(monkeypatch):
     track = {"id": 123, "title": "Get Lucky", "version": "Radio Edit", "duration": 248,
              "artist": {"name": "Daft Punk"}, "audioQuality": "LOSSLESS"}
-    monkeypatch.setattr(source, "_get", lambda *args, **kwargs: {
-        "items": [track, {**track, "id": 124, "audioQuality": "HIGH"}],
-    })
+    monkeypatch.setattr(source, "_catalogue_api_search", lambda *args, **kwargs: (
+        [track, {**track, "id": 124, "audioQuality": "HIGH"}], [],
+    ))
     monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: pytest.fail("API search answered"))
     results = source.search("Daft Punk Get Lucky", 5)
     assert len(results) == 1
@@ -321,79 +334,6 @@ def test_every_token_closed_still_reports_the_401(monkeypatch):
     assert asked == list(source.TIDAL_API_TOKENS)
 
 
-@pytest.mark.parametrize(("mode", "path"), [("search", "/search/tracks"), ("search_deep", "/search")])
-def test_search_tries_all_tokens_before_opening_a_browser(monkeypatch, mode, path):
-    asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
-    track = _track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana")
-
-    def browser(query, *, timeout):
-        assert query == "nirvana lithium"
-        assert timeout == source.TIMEOUT_TIDAL_BROWSER_SEARCH
-        assert asked == list(source.TIDAL_API_TOKENS)
-        return {"tracks": {"items": [track]}, "albums": {"items": []}}
-
-    get = source.httpx.get
-
-    def catalogue(url, **kwargs):
-        assert url.endswith(path)
-        return get(url, **kwargs)
-
-    monkeypatch.setattr(source.httpx, "get", catalogue)
-    monkeypatch.setattr(tidal_search, "search", browser)
-    assert [item["video_id"] for item in getattr(source, mode)("nirvana lithium", 5)] == ["zarz_1"]
-
-
-def test_token_attempts_share_the_direct_search_budget(monkeypatch):
-    asked = _tidal_closed_to(monkeypatch, set(source.TIDAL_API_TOKENS))
-    get = source.httpx.get
-    now = 100.0
-    timeouts = []
-
-    def catalogue(url, **kwargs):
-        nonlocal now
-        timeouts.append(kwargs["timeout"])
-        now += min(2, kwargs["timeout"])
-        return get(url, **kwargs)
-
-    def browser(query, *, timeout):
-        assert asked == list(source.TIDAL_API_TOKENS[:2])
-        assert timeout == 7
-        return {"tracks": {"items": []}, "albums": {"items": []}}
-
-    monkeypatch.setattr(source, "time", SimpleNamespace(monotonic=lambda: now))
-    monkeypatch.setattr(source.httpx, "get", catalogue)
-    monkeypatch.setattr(tidal_search, "search", browser)
-    assert source._catalogue_items("nirvana lithium", 5, deadline=110) == ([], [])
-    assert timeouts == [3, 1]
-
-
-@pytest.mark.parametrize("reply", [None, [], {"error": "unavailable"}, {"items": "unavailable"}])
-def test_invalid_direct_reply_uses_the_browser(monkeypatch, reply):
-    def browser(query, *, timeout):
-        assert query == "nirvana lithium"
-        return {"tracks": {"items": [
-            None, _track_on(3, "Lithium", 2, "Nevermind", artist="Nirvana", quality="HIGH"),
-            _track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana"),
-        ]}, "albums": {"items": []}}
-
-    monkeypatch.setattr(source, "_get", lambda *args, **kwargs: reply)
-    monkeypatch.setattr(tidal_search, "search", browser)
-    assert [item["video_id"] for item in source.search("  nirvana\n lithium ", 1)] == ["zarz_1"]
-
-
-@pytest.mark.parametrize("status", [200, 429])
-def test_empty_or_rate_limited_search_does_not_open_a_browser(monkeypatch, status):
-    def catalogue(path, **params):
-        if status == 429:
-            request = httpx.Request("GET", "https://api.tidal.com" + path)
-            httpx.Response(429, request=request).raise_for_status()
-        return {"items": []}
-
-    monkeypatch.setattr(source, "_get", catalogue)
-    monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: pytest.fail("unexpected browser"))
-    assert source.search("nirvana lithium", 5) == []
-
-
 def test_an_answer_other_than_401_is_not_asked_again_with_another_token(monkeypatch):
     calls = []
     def get(url, headers=None, **kwargs):
@@ -406,16 +346,185 @@ def test_an_answer_other_than_401_is_not_asked_again_with_another_token(monkeypa
     assert calls == [source.TIDAL_API_TOKENS[0]]
 
 
+@pytest.fixture
+def developer_api(monkeypatch):
+    """Tidal's documented token and JSON:API search responses, with no network."""
+    calls = []
+    api = SimpleNamespace(calls=calls, lifetime=3600, status=200)
+    monkeypatch.setattr(source, "TIDAL_CLIENT_ID", "example-app")
+    monkeypatch.setattr(source, "TIDAL_CLIENT_SECRET", "example-secret")
+
+    def identifier(kind, resource_id):
+        return {"type": kind, "id": resource_id}
+
+    artist = {**identifier("artists", "10"), "attributes": {"name": "Nirvana"}}
+    cover = {**identifier("artworks", "11"), "attributes": {"files": [
+        {"href": "https://resources.tidal.com/images/example/320x320.jpg"},
+    ]}}
+    album = {**identifier("albums", "12"), "attributes": {"title": "Nevermind", "releaseDate": "1991-09-24"},
+             "relationships": {"artists": {"data": [identifier("artists", "10")]},
+                               "coverArt": {"data": [identifier("artworks", "11")]}}}
+    track = {**identifier("tracks", "13"), "attributes": {
+        "title": "Lithium", "version": "Remastered", "duration": "PT4M17.25S", "mediaTags": ["HIRES_LOSSLESS"],
+    }, "relationships": {"artists": {"data": [identifier("artists", "10")]},
+                         "albums": {"data": [identifier("albums", "12")]}}}
+    api.document = {
+        "data": [{**identifier("searchResults", "opaque-id"), "relationships": {
+            "tracks": {"data": [identifier("tracks", "13")]},
+            "albums": {"data": [identifier("albums", "12")]},
+        }}],
+        "included": [cover, artist, album, track],
+    }
+
+    def post(url, *, auth, data, timeout):
+        request = httpx.Request("POST", url)
+        assert url == source.TIDAL_AUTH_URL
+        assert auth == ("example-app", "example-secret")
+        assert data == {"grant_type": "client_credentials"}
+        token = f"token-{len(calls)}"
+        calls.append(("grant", token, timeout))
+        return httpx.Response(200, request=request, json={"access_token": token, "expires_in": api.lifetime})
+
+    def get(url, *, params, headers, timeout):
+        request = httpx.Request("GET", url)
+        assert url == source.TIDAL_CATALOGUE_URL + "/searchResults"
+        assert params["filter[query]"] == "nirvana lithium"
+        assert params["countryCode"] == source.TIDAL_API_COUNTRY
+        assert headers["Accept"] == "application/vnd.api+json"
+        calls.append(("search", headers["Authorization"], timeout))
+        api.include = params["include"]
+        status = api.status() if callable(api.status) else api.status
+        return httpx.Response(status, request=request, json=api.document)
+
+    monkeypatch.setattr(source.httpx, "post", post)
+    monkeypatch.setattr(source.httpx, "get", get)
+    return api
+
+
+def test_developer_api_is_primary_and_preserves_search_metadata(developer_api, monkeypatch):
+    monkeypatch.setattr(tidal_search, "search", lambda *a, **kw: pytest.fail("unexpected browser search"))
+    results = source.search("nirvana lithium", 5)
+    assert len(results) == 1
+    result = results[0]
+    assert result["source_url"] == "zarz://tidal/13"
+    assert result["title"] == "Lithium (Remastered)" and result["channel"] == "Nirvana"
+    assert result["duration"] == "4:17" and result["album"] == "Nevermind"
+    assert result["thumbnail"] == "https://resources.tidal.com/images/example/320x320.jpg"
+    assert developer_api.include == "tracks.artists,tracks.albums.coverArt"
+
+    tracks, albums = source._catalogue_items("nirvana lithium", 5, deep=True)
+    assert tracks[0]["id"] == 13 and tracks[0]["album"]["id"] == 12
+    assert albums[0]["artists"] == [{"name": "Nirvana"}]
+    assert developer_api.include.endswith(",albums.artists")
+    assert [call[0] for call in developer_api.calls] == ["grant", "search", "search"]
+
+
+def test_short_lived_catalogue_token_is_replaced_before_expiry(developer_api, monkeypatch):
+    developer_api.lifetime = 30
+    now = 100
+    monkeypatch.setattr(source, "time", SimpleNamespace(monotonic=lambda: now))
+    source.search("nirvana lithium", 5)
+    now += 14
+    source.search("nirvana lithium", 5)
+    now += 2
+    source.search("nirvana lithium", 5)
+    assert [call[0] for call in developer_api.calls] == ["grant", "search", "search", "grant", "search"]
+
+
+@pytest.mark.parametrize("status, browser_expected", [(401, True), (200, False)])
+def test_developer_api_renews_once_after_401(developer_api, monkeypatch, status, browser_expected):
+    replies = iter((401, status))
+    developer_api.status = lambda: next(replies)
+    browser_calls = []
+    monkeypatch.setattr(tidal_search, "search", lambda query, **kw: browser_calls.append(query) or {
+        "tracks": {"items": []}, "albums": {"items": []},
+    })
+    source.search("nirvana lithium", 5)
+    assert bool(browser_calls) is browser_expected
+    assert [call[:2] for call in developer_api.calls] == [
+        ("grant", "token-0"), ("search", "Bearer token-0"),
+        ("grant", "token-2"), ("search", "Bearer token-2"),
+    ]
+
+
+def test_developer_api_auth_and_search_share_the_direct_search_budget(developer_api, monkeypatch):
+    post = source.httpx.post
+    now = 100
+
+    def slow_post(url, **kwargs):
+        nonlocal now
+        now += 2
+        return post(url, **kwargs)
+
+    monkeypatch.setattr(source, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(source.httpx, "post", slow_post)
+    source.search("nirvana lithium", 5)
+    assert [call[2] for call in developer_api.calls] == [3, 1]
+
+
+def test_refused_developer_app_uses_browser_and_pauses_grant_retries(developer_api, monkeypatch):
+    posts = []
+    browser_calls = []
+    now = 100
+
+    def post(url, **kwargs):
+        posts.append(url)
+        return httpx.Response(400, request=httpx.Request("POST", url), json={"error": "invalid_client"})
+
+    monkeypatch.setattr(source, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(source.httpx, "post", post)
+    monkeypatch.setattr(tidal_search, "search", lambda query, **kw: browser_calls.append(query) or {
+        "tracks": {"items": []}, "albums": {"items": []},
+    })
+    source.search("nirvana lithium", 5)
+    source.search("nirvana lithium", 5)
+    assert len(posts) == 1 and len(browser_calls) == 2
+    now += source.TIDAL_AUTH_RETRY_DELAY
+    source.search("nirvana lithium", 5)
+    assert len(posts) == 2 and len(browser_calls) == 3
+    assert developer_api.calls == []
+
+
+@pytest.mark.parametrize("status, document", [
+    (200, {"data": [{"type": "searchResults", "relationships": {"tracks": {"data": []}}}]}),
+    (429, {}),
+])
+def test_empty_or_rate_limited_search_does_not_open_a_browser(developer_api, monkeypatch, status, document):
+    developer_api.status = status
+    developer_api.document = document
+    monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: pytest.fail("unexpected browser"))
+    assert source.search("nirvana lithium", 5) == []
+
+
+@pytest.mark.parametrize("status, document", [(200, {}), (200, []), (503, {})])
+def test_unavailable_developer_api_uses_browser(developer_api, monkeypatch, status, document):
+    developer_api.status = status
+    developer_api.document = document
+    monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: {
+        "tracks": {"items": [_track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana")]},
+        "albums": {"items": []},
+    })
+    assert [item["video_id"] for item in source.search("nirvana lithium", 1)] == ["zarz_1"]
+
+
+@pytest.mark.parametrize("mode", ["search", "search_deep"])
+def test_without_developer_credentials_search_uses_the_browser(monkeypatch, mode):
+    monkeypatch.setattr(source.httpx, "get", lambda *a, **kw: pytest.fail("unexpected catalogue request"))
+
+    def browser(query, *, timeout):
+        assert query == "nirvana lithium"
+        assert timeout == source.TIMEOUT_TIDAL_BROWSER_SEARCH
+        return {"tracks": {"items": [_track_on(1, "Lithium", 2, "Nevermind", artist="Nirvana")]},
+                "albums": {"items": []}}
+
+    monkeypatch.setattr(tidal_search, "search", browser)
+    assert [item["video_id"] for item in getattr(source, mode)("nirvana lithium", 5)] == ["zarz_1"]
+
+
 def test_health_fails_when_search_is_closed_even_though_lookups_live(monkeypatch):
     monkeypatch.setattr(source.httpx, "get", lambda *a, **k: httpx.Response(
         200, json={"services": {"tidal": {"ok": True}}}, request=httpx.Request("GET", "https://x")))
-    def catalogue(path, **params):
-        if path == "/search/tracks":
-            request = httpx.Request("GET", "https://api.tidal.com" + path)
-            httpx.Response(401, request=request).raise_for_status()
-        return {"id": 1}
-
-    monkeypatch.setattr(source, "_get", catalogue)
+    monkeypatch.setattr(source, "_get", lambda *a, **kw: {"id": 1})
 
     def blocked(query, **params):
         raise tidal_search.TidalSearchError("Tidal blocked the search browser")
@@ -602,15 +711,17 @@ def tidal(monkeypatch):
             _album(149575150, "Lovers Rock"),
         ]},
     }
+    def search(query, limit, *, deep, deadline):
+        calls.append("/search" if deep else "/search/tracks")
+        return answer["tracks"]["items"], answer["albums"]["items"] if deep else []
+
     def catalogue(path, timeout=None, **params):
         calls.append(path)
-        if path == "/search":
-            return answer
-        if path == "/search/tracks":
-            return {"items": answer["tracks"]["items"]}
         if path.startswith("/albums/"):
             return {"items": ALBUM_TRACKS.get(int(path.split("/")[2]), [])}
         raise AssertionError(f"unexpected request {path}")
+
+    monkeypatch.setattr(source, "_catalogue_api_search", search)
     monkeypatch.setattr(source, "_get", catalogue)
     yield SimpleNamespace(calls=calls, answer=answer)
     source._album_tracks.cache_clear()
@@ -627,14 +738,10 @@ def test_deep_search_finds_the_album_release_the_track_search_leaves_out(tidal):
 
 
 def test_deep_search_opens_album_results_from_the_browser(tidal, monkeypatch):
-    get = source._get
+    def unavailable(*args, **kwargs):
+        raise ValueError("Unexpected Tidal response")
 
-    def catalogue(path, **params):
-        if path == "/search":
-            return {"tracks": {"items": []}, "albums": []}
-        return get(path, **params)
-
-    monkeypatch.setattr(source, "_get", catalogue)
+    monkeypatch.setattr(source, "_catalogue_api_search", unavailable)
     monkeypatch.setattr(tidal_search, "search", lambda *args, **kwargs: tidal.answer)
     results = source.search_deep("Sade - Is It A Crime", 5)
     assert "zarz_149575175" in {item["video_id"] for item in results}
@@ -677,8 +784,6 @@ def test_album_track_lists_are_asked_for_once(tidal):
 def test_a_429_switches_album_lookups_off_for_the_cool_down(tidal, monkeypatch):
     def limited(path, timeout=None, **params):
         tidal.calls.append(path)
-        if path == "/search":
-            return tidal.answer
         response = httpx.Response(429, request=httpx.Request("GET", "https://api.tidal.com" + path))
         raise httpx.HTTPStatusError("429", request=response.request, response=response)
     monkeypatch.setattr(source, "_get", limited)
@@ -693,8 +798,6 @@ def test_a_429_switches_album_lookups_off_for_the_cool_down(tidal, monkeypatch):
 def test_a_slow_album_ends_the_lookups(tidal, monkeypatch):
     def slow(path, timeout=None, **params):
         tidal.calls.append(path)
-        if path == "/search":
-            return tidal.answer
         raise httpx.ReadTimeout("slow")
     monkeypatch.setattr(source, "_get", slow)
     assert source.search_deep("Sade - Is It A Crime", 30)
