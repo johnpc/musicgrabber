@@ -516,14 +516,14 @@
                     const atmosNote = data.atmos_import_id
                         ? `Also looking for the Dolby Atmos version, into <code>${escapeHtml(data.atmos_dir)}</code>; it has its own line in the Queue.`
                         : (data.atmos_warning ? escapeHtml(data.atmos_warning) : '');
-                    const atmosLine = atmosNote ? `<p class="settings-hint-sm" style="margin:0 0 var(--space-2);">${atmosNote}</p>` : '';
+                    const atmosLine = atmosNote ? `<p class="settings-hint-sm album-saving-hint">${atmosNote}</p>` : '';
                     if (els.progress) {
                         els.progress.style.display = 'block';
                         const warningLine = data.warning
-                            ? `<p class="settings-hint-sm" style="margin:0 0 var(--space-2);">${escapeHtml(data.warning)}</p>`
+                            ? `<p class="settings-hint-sm album-saving-hint">${escapeHtml(data.warning)}</p>`
                             : '';
                         els.progress.innerHTML =
-                            `${warningLine}<p class="settings-hint-sm" style="margin:0 0 var(--space-2);">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>${atmosLine}`;
+                            `${warningLine}<p class="settings-hint-sm album-saving-hint">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>${atmosLine}`;
                     }
 
                     if (onQueued) { try { onQueued(data); } catch (e) {} }
@@ -535,7 +535,7 @@
                     }
 
                     if (state.pollInterval) clearInterval(state.pollInterval);
-                    const albumDirHint = `<p class="settings-hint-sm" style="margin:0 0 var(--space-2);">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>${atmosLine}`;
+                    const albumDirHint = `<p class="settings-hint-sm album-saving-hint">Saving to: <code>${escapeHtml(data.album_dir)}</code></p>${atmosLine}`;
                     state.pollInterval = setInterval(async () => {
                         try {
                             const statusResp = await apiFetch(`/api/bulk-import/${data.import_id}/status`);
