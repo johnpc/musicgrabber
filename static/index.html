@@ -2172,6 +2172,24 @@
         </div>
     </div>
 
+    <dialog id="watchedNameDialog" class="modal-overlay watched-name-dialog" aria-labelledby="watchedNameTitle" aria-describedby="watchedNameHint">
+        <form class="modal-card">
+            <div class="modal-header">
+                <h3 id="watchedNameTitle" class="modal-title"></h3>
+                <button type="button" class="modal-close-btn" data-name-cancel aria-label="Close">&#x2715;</button>
+            </div>
+            <div class="modal-body watched-name-body">
+                <div id="watchedNameHint"></div>
+                <input type="text" id="watchedNameInput" class="form-input" aria-label="Playlist name" autocomplete="off" spellcheck="false" autofocus>
+                <div id="watchedNameError" role="alert" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-name-cancel>Cancel</button>
+                <button type="submit" id="watchedNameSave" class="btn btn-primary">Save</button>
+            </div>
+        </form>
+    </dialog>
+
     <!-- Library picker: find a file you already own. Used by the M3U editor and missing-track matching. -->
     <div id="libraryPickerOverlay" style="display:none;" class="modal-overlay" data-ui-click="closeLibraryPicker">
         <div class="library-picker-card" data-ui-click="stopPropagation">
