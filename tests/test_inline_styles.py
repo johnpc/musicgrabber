@@ -5,15 +5,18 @@ the other half: an inline style is a rule that style.css cannot see, a skin
 cannot override, and the next person cannot reuse, so each file has a ceiling
 and new markup reaches for a class instead.
 
-What is allowed to stay inline: values worked out at runtime (a bar's height,
+What is allowed to stay inline: values worked out at runtime (a bar's width,
 a source's colour) and the style="display:none" that JS toggles through
-el.style.display. stats.js, queue.js, watched.js, and artists.js are down to
-just those. The other files have not been cleaned yet; their ceilings are
-simply today's count, so they cannot get worse while they wait.
+el.style.display. Every file is down to just those now. index.html is the big
+number only because it is where the hidden panels live; not one of its 99 is
+anything but a display:none waiting for its cue.
 
-Cleaned a file? Lower its number here. The test will not do it for you, and
-it will not thank you either, but it will stop the number creeping back.
+Made one of those go away? Lower its number here. The test will not do it for
+you, and it will not thank you either, but it will stop the number creeping
+back.
 """
+
+import re
 
 import pytest
 
@@ -23,18 +26,18 @@ from app_source import ROOT, app_js_files
 pytestmark = pytest.mark.ui
 
 CEILINGS = {
-    # Cleaned: only runtime values and display toggles left.
+    # Only runtime values and display toggles left, everywhere.
     "stats.js": 5,
     "queue.js": 3,
     "watched.js": 2,
     "artists.js": 3,
-    # Not yet cleaned: pinned where they stand.
-    "core.js": 10,
-    "album-browser.js": 14,
-    "search.js": 2,
-    "bulk.js": 27,
-    "settings.js": 25,
-    "index.html": 101,
+    "bulk.js": 2,
+    "album-browser.js": 10,
+    "index.html": 99,
+    # Clean as a whistle; anything here is new.
+    "core.js": 0,
+    "search.js": 0,
+    "settings.js": 0,
 }
 
 
@@ -57,6 +60,18 @@ def test_inline_styles_do_not_creep_back():
         "New inline style=\"...\" attributes; give them a class in style.css:\n"
         + "\n".join(offenders)
     )
+
+
+# The whole of a style attribute that is nothing but a display toggle.
+DISPLAY_TOGGLE = re.compile(r"^\s*display:\s*none;?\s*$")
+
+
+def test_index_html_keeps_only_display_toggles():
+    # 99 is a lot to take on trust, so check what they are. A margin tucked in
+    # beside a display:none is exactly how the quality rows got in.
+    text = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+    extras = [v for v in re.findall(r'style="([^"]*)"', text) if not DISPLAY_TOGGLE.match(v)]
+    assert not extras, f"index.html inline styles that are not a display toggle: {extras}"
 
 
 def test_every_ceiling_names_a_real_file():

@@ -1572,7 +1572,7 @@
                 <div class="empty-state">
                     <div class="empty-state-icon"><i class="fa-solid fa-headphones"></i></div>
                     <p>Search for music to get started</p>
-                    <p style="font-size: 12px; margin-top: var(--space-2); opacity: 0.6;">Hover over results to preview</p>
+                    <p class="empty-state-hint">Hover over results to preview</p>
                 </div>
             `;
             showSearchHistory();
@@ -1625,6 +1625,6 @@
             <div class="empty-state">
                 <div class="empty-state-icon">~</div>
                 <p>Search for music to get started</p>
-                <p style="font-size: 12px; margin-top: var(--space-2); opacity: 0.6;">Hover over results to preview</p>
+                <p class="empty-state-hint">Hover over results to preview</p>
             </div>
         `;

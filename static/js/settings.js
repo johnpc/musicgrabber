@@ -47,20 +47,20 @@
                 const entries = data.entries || [];
 
                 if (entries.length === 0) {
-                    container.innerHTML = '<p style="color:var(--text-secondary); font-style:italic;">No blacklisted items yet. Use the Report button on queue items to flag bad tracks.</p>';
+                    container.innerHTML = '<p class="blacklist-empty">No blacklisted items yet. Use the Report button on queue items to flag bad tracks.</p>';
                     return;
                 }
 
                 container.innerHTML = `
-                    <table style="width:100%; border-collapse:collapse; font-size:12px;">
+                    <table class="blacklist-table">
                         <thead>
-                            <tr style="text-align:left; color:var(--text-secondary); border-bottom:1px solid var(--border);">
-                                <th style="padding:var(--space-1-5) var(--space-2);">Type</th>
-                                <th style="padding:var(--space-1-5) var(--space-2);">Value</th>
-                                <th style="padding:var(--space-1-5) var(--space-2);">Source</th>
-                                <th style="padding:var(--space-1-5) var(--space-2);">Reason</th>
-                                <th style="padding:var(--space-1-5) var(--space-2);">Date</th>
-                                <th style="padding:var(--space-1-5) var(--space-2);"></th>
+                            <tr>
+                                <th>Type</th>
+                                <th>Value</th>
+                                <th>Source</th>
+                                <th>Reason</th>
+                                <th>Date</th>
+                                <th></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -70,21 +70,21 @@
                                 const value = isUploader ? e.uploader : (e.video_id || '?');
                                 const reasonLabel = _reasonLabels[e.reason] || e.reason || '';
                                 const dateStr = formatDateYmd(e.created_at);
-                                return `<tr style="border-bottom:1px solid var(--border);">
-                                    <td style="padding:var(--space-1-5) var(--space-2);"><span style="display:inline-block; padding:var(--space-0-5) var(--space-1-5); font-size:10px; font-weight:600; border-radius:4px; background:${isUploader ? 'var(--warning)' : 'var(--error)'}; color:#000;">${typeLabel}</span></td>
-                                    <td style="padding:var(--space-1-5) var(--space-2); max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(value)}">${escapeHtml(value)}</td>
-                                    <td style="padding:var(--space-1-5) var(--space-2);">${escapeHtml(e.source || '')}</td>
-                                    <td style="padding:var(--space-1-5) var(--space-2);">${escapeHtml(reasonLabel)}</td>
-                                    <td style="padding:var(--space-1-5) var(--space-2);">${dateStr}</td>
-                                    <td style="padding:var(--space-1-5) var(--space-2);"><button ${uiAction('removeBlacklistEntry', [e.id])} style="padding:var(--space-1) var(--space-2); font-size:11px; font-family:inherit; font-weight:600; background:var(--bg-tertiary); color:var(--error); border:1px solid var(--border); border-radius:4px; cursor:pointer;">Remove</button></td>
+                                return `<tr>
+                                    <td><span class="blacklist-type-badge${isUploader ? ' is-uploader' : ''}">${typeLabel}</span></td>
+                                    <td class="blacklist-value" title="${escapeHtml(value)}">${escapeHtml(value)}</td>
+                                    <td>${escapeHtml(e.source || '')}</td>
+                                    <td>${escapeHtml(reasonLabel)}</td>
+                                    <td>${dateStr}</td>
+                                    <td><button class="blacklist-remove-btn" ${uiAction('removeBlacklistEntry', [e.id])}>Remove</button></td>
                                 </tr>`;
                             }).join('')}
                         </tbody>
                     </table>
-                    <p style="margin-top:var(--space-2); color:var(--text-secondary); font-size:11px;">${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}</p>
+                    <p class="blacklist-count">${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}</p>
                 `;
             } catch (error) {
-                container.innerHTML = '<p style="color:var(--error);">Failed to load blacklist</p>';
+                container.innerHTML = '<p class="blacklist-error">Failed to load blacklist</p>';
             }
         }
 
@@ -1907,15 +1907,15 @@
                 }
 
                 listEl.innerHTML = data.users.map(u => `
-                    <div style="display:flex; align-items:center; gap:var(--space-3); padding:var(--space-2-5) 0; border-bottom:1px solid var(--border);">
-                        <span style="flex:1; font-weight:${u.id === currentUser?.id ? '600' : '400'};">${escapeHtml(u.username)}</span>
-                        <span style="color:var(--text-secondary); font-size:13px;">${u.role}</span>
+                    <div class="user-row">
+                        <span class="user-row-name${u.id === currentUser?.id ? ' is-self' : ''}">${escapeHtml(u.username)}</span>
+                        <span class="user-row-note">${u.role}</span>
                         ${u.id !== currentUser?.id
                             ? `<button class="user-action-btn warning" ${uiAction('forcePasswordReset', [u.id, u.username])}>Force reset</button>
                                <button class="user-action-btn" ${uiAction('deleteUser', [u.id, u.username])}>Remove</button>`
-                            : `<span style="color:var(--text-secondary); font-size:13px;">(you)</span>`}
+                            : `<span class="user-row-note">(you)</span>`}
                     </div>
-                `).join('') || '<p style="color:var(--text-secondary); font-size:13px;">No users yet.</p>';
+                `).join('') || '<p class="user-row-note">No users yet.</p>';
             } catch {}
         }
 

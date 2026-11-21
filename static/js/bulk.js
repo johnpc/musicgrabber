@@ -114,62 +114,62 @@
             const isComplete = data.complete;
 
             let statusText = 'Processing...';
-            let statusColor = 'var(--accent)';
+            let statusTone = 'accent';
             if (data.rate_limited) {
                 statusText = 'Rate limited - waiting...';
-                statusColor = 'var(--warning)';
+                statusTone = 'warn';
             } else if (data.status === 'cancelling') {
                 statusText = 'Cancelling after active files...';
-                statusColor = 'var(--warning)';
+                statusTone = 'warn';
             } else if (data.status === 'cancelled') {
                 statusText = 'Cancelled';
-                statusColor = 'var(--text-secondary)';
+                statusTone = 'muted';
             } else if (data.complete) {
                 statusText = 'Complete';
-                statusColor = 'var(--accent)';
+                statusTone = 'accent';
             } else if (data.status === 'completed' && data.queued > 0) {
                 statusText = `Downloading... (${data.queued} remaining)`;
-                statusColor = 'var(--accent)';
+                statusTone = 'accent';
             } else if (data.status === 'error') {
                 statusText = 'Error';
-                statusColor = 'var(--error)';
+                statusTone = 'bad';
             }
 
             let html = `
-                <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; margin-bottom: var(--space-3);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3);">
-                        <div style="font-size: 14px; font-weight: 600;">Import Progress</div>
-                        <div style="display:flex;align-items:center;gap:var(--space-2);">
-                            <div style="font-size: 12px; color: ${statusColor};">${statusText}</div>
-                            ${!isComplete && data.status !== 'cancelling' ? '<button type="button" class="btn btn-ghost" style="padding:var(--space-1) var(--space-2);font-size:11px;" data-ui-click="cancelBulkImport">Cancel</button>' : ''}
+                <div class="bulk-card">
+                    <div class="bulk-card-head">
+                        <div class="bulk-card-title">Import Progress</div>
+                        <div class="bulk-card-status-wrap">
+                            <div class="bulk-status tone-${statusTone}">${statusText}</div>
+                            ${!isComplete && data.status !== 'cancelling' ? '<button type="button" class="btn btn-ghost bulk-cancel-btn" data-ui-click="cancelBulkImport">Cancel</button>' : ''}
                         </div>
                     </div>
 
                     <!-- Progress bar -->
-                    <div style="background: var(--bg-tertiary); border-radius: 4px; height: 8px; margin-bottom: var(--space-3); overflow: hidden;">
-                        <div style="background: ${data.rate_limited ? 'var(--warning)' : 'var(--accent)'}; height: 100%; width: ${percent}%; transition: width 0.3s ease;"></div>
+                    <div class="bulk-meter">
+                        <div class="bulk-meter-fill${data.rate_limited ? ' is-warn' : ''}" style="width: ${percent}%;"></div>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-1-5); text-align: center;">
+                    <div class="bulk-stat-grid">
                         <div>
-                            <div style="font-size: 16px; font-weight: 600;">${data.searched}</div>
-                            <div style="font-size: 10px; color: var(--text-secondary);">Searched</div>
+                            <div class="bulk-stat-num">${data.searched}</div>
+                            <div class="bulk-stat-label">Searched</div>
                         </div>
                         <div>
-                            <div style="font-size: 16px; font-weight: 600; color: var(--warning);">${data.queued}</div>
-                            <div style="font-size: 10px; color: var(--text-secondary);">Queued</div>
+                            <div class="bulk-stat-num tone-warn">${data.queued}</div>
+                            <div class="bulk-stat-label">Queued</div>
                         </div>
                         <div>
-                            <div style="font-size: 16px; font-weight: 600; color: var(--accent);">${data.completed || 0}</div>
-                            <div style="font-size: 10px; color: var(--text-secondary);">Done</div>
+                            <div class="bulk-stat-num tone-accent">${data.completed || 0}</div>
+                            <div class="bulk-stat-label">Done</div>
                         </div>
                         <div>
-                            <div style="font-size: 16px; font-weight: 600; color: var(--error);">${data.failed}</div>
-                            <div style="font-size: 10px; color: var(--text-secondary);">Failed</div>
+                            <div class="bulk-stat-num tone-bad">${data.failed}</div>
+                            <div class="bulk-stat-label">Failed</div>
                         </div>
                         <div>
-                            <div style="font-size: 16px; font-weight: 600;">${data.total_tracks}</div>
-                            <div style="font-size: 10px; color: var(--text-secondary);">Total</div>
+                            <div class="bulk-stat-num">${data.total_tracks}</div>
+                            <div class="bulk-stat-label">Total</div>
                         </div>
                     </div>
                 </div>
@@ -178,8 +178,8 @@
             // Show error if any
             if (data.error) {
                 html += `
-                    <div style="padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--error); border-radius: 12px; margin-top: var(--space-3);">
-                        <div style="font-size: 13px; color: var(--error);">${escapeHtml(data.error)}</div>
+                    <div class="bulk-card is-error">
+                        <div class="bulk-error-text">${escapeHtml(data.error)}</div>
                     </div>
                 `;
             }
@@ -1057,27 +1057,27 @@
             const percent = total > 0 ? Math.round((done / total) * 100) : 0;
 
             let statusText = 'Downloading and splitting…';
-            let statusColor = 'var(--accent)';
+            let statusTone = 'accent';
             if (data.status === 'completed') {
                 statusText = 'Complete';
             } else if (data.status === 'completed_with_errors') {
                 statusText = 'Complete, with some failures';
-                statusColor = 'var(--warning)';
+                statusTone = 'warn';
             } else if (data.status === 'failed') {
                 statusText = data.error || 'Failed';
-                statusColor = 'var(--error)';
+                statusTone = 'bad';
             }
 
             const wrap = document.createElement('div');
             wrap.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-2);">
-                    <div style="font-weight:600;">${escapeHtml(data.video_title || 'Splitting video')}</div>
-                    <div style="font-size:12px;color:${statusColor};">${escapeHtml(statusText)}</div>
+                <div class="bulk-card-head is-snug">
+                    <div class="longform-progress-title">${escapeHtml(data.video_title || 'Splitting video')}</div>
+                    <div class="bulk-status tone-${statusTone}">${escapeHtml(statusText)}</div>
                 </div>
-                <div style="background: var(--bg-tertiary); border-radius: 4px; height: 8px; margin-bottom: var(--space-2-5); overflow: hidden;">
-                    <div style="background: ${statusColor}; height: 100%; width: ${percent}%; transition: width 0.3s ease;"></div>
+                <div class="bulk-meter is-snug">
+                    <div class="bulk-meter-fill is-${statusTone}" style="width: ${percent}%;"></div>
                 </div>
-                <div style="font-size:12px;color:var(--text-secondary);">${done} / ${total} segment${total === 1 ? '' : 's'} processed</div>
+                <div class="bulk-status tone-muted">${done} / ${total} segment${total === 1 ? '' : 's'} processed</div>
             `;
             longformSplitPanel.appendChild(wrap);
 
