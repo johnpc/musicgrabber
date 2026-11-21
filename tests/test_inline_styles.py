@@ -7,9 +7,7 @@ and new markup reaches for a class instead.
 
 What is allowed to stay inline: values worked out at runtime (a bar's width,
 a source's colour) and the style="display:none" that JS toggles through
-el.style.display. Every file is down to just those now. index.html is the big
-number only because it is where the hidden panels live; not one of its 99 is
-anything but a display:none waiting for its cue.
+el.style.display. All 99 inline styles in index.html are display toggles.
 
 Made one of those go away? Lower its number here. The test will not do it for
 you, and it will not thank you either, but it will stop the number creeping
@@ -17,6 +15,7 @@ back.
 """
 
 import re
+from html.parser import HTMLParser
 
 import pytest
 
@@ -41,12 +40,23 @@ CEILINGS = {
 }
 
 
-def _count(text):
-    return text.count('style="')
+class _InlineStyles(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = []
+
+    def handle_starttag(self, tag, attrs):
+        self.values.extend(value for name, value in attrs if name == "style")
+
+
+def _html_styles(text):
+    parser = _InlineStyles()
+    parser.feed(text)
+    return parser.values
 
 
 def _over_ceiling(name, text):
-    count = _count(text)
+    count = len(_html_styles(text)) if name == "index.html" else text.count('style="')
     ceiling = CEILINGS.get(name, 0)
     if count > ceiling:
         return f"{name}: {count} inline styles, ceiling {ceiling}"
@@ -63,14 +73,14 @@ def test_inline_styles_do_not_creep_back():
 
 
 # The whole of a style attribute that is nothing but a display toggle.
-DISPLAY_TOGGLE = re.compile(r"^\s*display:\s*none;?\s*$")
+DISPLAY_TOGGLE = re.compile(r"\s*display\s*:\s*none\s*;?\s*", re.IGNORECASE)
 
 
 def test_index_html_keeps_only_display_toggles():
     # 99 is a lot to take on trust, so check what they are. A margin tucked in
     # beside a display:none is exactly how the quality rows got in.
     text = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    extras = [v for v in re.findall(r'style="([^"]*)"', text) if not DISPLAY_TOGGLE.match(v)]
+    extras = [value for value in _html_styles(text) if not DISPLAY_TOGGLE.fullmatch(value or "")]
     assert not extras, f"index.html inline styles that are not a display toggle: {extras}"
 
 
@@ -86,3 +96,7 @@ def test_the_guard_actually_catches_something():
     assert _over_ceiling("watched.js", sample)
     assert _over_ceiling("brand-new.js", '<span style="color:red">')
     assert _over_ceiling("watched.js", '<span class="tone-bad">') is None
+
+    html = "<div STYLE = 'display:none;margin:0'></div><span style=display:none></span>"
+    assert _over_ceiling("index.html", html * CEILINGS["index.html"])
+    assert _html_styles(html) == ["display:none;margin:0", "display:none"]
