@@ -54,6 +54,7 @@ def test_probe_stream_returns_only_what_was_asked_for_untouched(monkeypatch):
     {"returncode": 1, "stderr": "Invalid data found when processing input"},
     {"stdout": "this is not json"},
     {"stdout": json.dumps({"streams": []})},
+    {"stdout": json.dumps({"streams": {"codec_name": "flac"}})},
     {"stdout": json.dumps({})},
     {"raises": subprocess.TimeoutExpired("ffprobe", 10)},
     {"raises": FileNotFoundError("ffprobe")},

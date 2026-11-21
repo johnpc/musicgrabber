@@ -56,8 +56,8 @@ def probe_stream(path: Path, *fields: str, timeout: float = 10) -> dict | None:
         info = ffprobe_json(path, "stream=" + ",".join(fields), timeout=timeout)
     except ProbeError:
         return None
-    streams = info.get("streams") or []
-    if not streams or not isinstance(streams[0], dict):
+    streams = info.get("streams")
+    if not isinstance(streams, list) or not streams or not isinstance(streams[0], dict):
         return None
     stream = streams[0]
     return {field: stream[field] for field in fields if stream.get(field) is not None}

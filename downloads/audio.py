@@ -478,9 +478,11 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
 
         # Keep the original sample rate; loudnorm quietly upsamples to 192 kHz otherwise,
         # and nobody needs a 192 kHz remaster of a YouTube rip.
-        sample_rate = str((probe_stream(audio_file, "sample_rate", timeout=15) or {}).get("sample_rate") or "").strip()
-        if not sample_rate.isdigit():
-            sample_rate = None
+        stream = probe_stream(audio_file, "sample_rate", timeout=15) or {}
+        sample_rate = int(stream.get("sample_rate") or 0)
+        if sample_rate <= 0:
+            print(f"Loudness normalisation skipped for {audio_file.name}: sample rate unavailable")
+            return
 
         af = (
             f"loudnorm=I={LOUDNORM_TARGET_I}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}"
@@ -492,7 +494,7 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
             "ffmpeg", "-y", "-v", "error", "-i", str(audio_file),
             "-map", "0:a:0", "-map_metadata", "0",
             "-af", af,
-            *(["-ar", sample_rate] if sample_rate else []),
+            "-ar", str(sample_rate),
             "-c:a", codec, *extra_args,
             str(tmp_path),
         ]

@@ -37,6 +37,9 @@ const RELEASE_NOTES = {
             heading: "Quicker to say you haven't got it",
             items: ["Before every download, MusicGrabber checks whether the track is already in your library. With plenty of playlists, that check used to read each folder sixteen times over. Now it reads each one once, so tracks you don't have yet get going sooner. A folder or a broken shortcut that happens to share a track's name no longer counts as having it, either."]
         }, {
+            heading: "Loudness keeps its sample rate",
+            items: ["ReplayGain tags could make loudness normalisation accidentally upsample a download. It now keeps the original sample rate, and skips normalisation if that rate cannot be read."]
+        }, {
             heading: "One less reason for a download not to start",
             items: ["Every download in the Queue gets a short ID, and with enough of them two could end up with the same one, so the second simply never started. New downloads get IDs twice as long, which makes that about as likely as a playlist with no filler. The ones already in your Queue keep theirs."]
         }, {
