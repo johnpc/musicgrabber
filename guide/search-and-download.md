@@ -129,15 +129,18 @@ cannot identify the requested recording and pretending otherwise just wastes eve
 
 Zarz searches Tidal's public catalogue and requests full CD-quality FLAC through
 `api.zarz.moe`, the gateway used by Mornye. It is enabled by default under
-**Settings, Downloads, Search Sources**. No streaming account, API key, Mornye
-installation, or separate service is needed. This integration currently uses
-the gateway's Tidal provider; its other providers are not offered here.
+**Settings, Downloads, Search Sources**. Browser search works without a
+streaming account, API key, or separate service. This integration uses the
+gateway's Tidal provider.
 
-MusicGrabber searches Tidal's public catalogue API first. If the search
-endpoint rejects the public tokens or is unavailable, MusicGrabber submits the
-query through the signed-out Tidal web player in the bundled SeleniumBase
-browser. That fallback can add a few seconds. A valid empty result or a rate
-limit ends the search.
+To make the Tidal catalogue API your primary search route, register an app in
+the [Tidal Developer Portal](https://developer.tidal.com/dashboard/) and set
+both [Tidal environment variables](configuration.md#sources-and-search) on
+MusicGrabber. If either is missing, or the API cannot complete a search,
+MusicGrabber searches the signed-out Tidal web player in the bundled browser.
+The browser can add a few seconds. A valid empty result or a rate limit from
+the catalogue search endpoint ends the search. Both routes return tracks and
+albums for deep search.
 
 When a download needs a new session, the bundled SeleniumBase browser completes
 the gateway's Cloudflare verification automatically. That first download can

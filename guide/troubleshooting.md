@@ -193,12 +193,14 @@ ignored. See [Monochrome](search-and-download.md#monochrome).
 
 ### Zarz finds nothing at all
 
-If every Zarz search comes back empty, the log carries `Zarz catalogue search
-failed`, and the Zarz health check in Settings reports the catalogue search as
-unavailable, Tidal has probably closed search to the public token in use. That
-happened on 2026-11-18 and is fixed in v4.6.1, which carries spare tokens and
-switches by itself. On an older version, update. Downloads of a track you
-already have a Zarz or Tidal link for are unaffected, since they never search.
+If the Zarz health check in Settings reports that catalogue search is
+unavailable, check the log. `Zarz: Tidal developer authorisation failed` means
+MusicGrabber could not get a token. Check that `TIDAL_CLIENT_ID` and
+`TIDAL_CLIENT_SECRET` belong to the same registered app, then recreate the
+container after changing them. The bundled browser handles search when the
+API is unavailable. `Tidal blocked the search browser` means Tidal rejected
+the browser request. Track links go directly to their catalogue lookup.
+See [Zarz search setup](search-and-download.md#zarz).
 
 ### Zarz results appear, but the download fails
 

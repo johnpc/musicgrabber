@@ -3,16 +3,18 @@
 import functools
 import re
 import time
+from threading import Lock
 from urllib.parse import urlsplit
 
 import httpx
 
 from core.constants import (
     SEARCH_MAX_PER_SOURCE_ZARZ, SERVICECHECK_TIMEOUT, TIDAL_API_BASE,
-    TIDAL_API_COUNTRY, TIDAL_API_PAGE_SIZE, TIDAL_API_TOKENS, TIER_LOSSLESS,
-    TIMEOUT_TIDAL_API_SEARCH, TIMEOUT_TIDAL_BROWSER_SEARCH, TIMEOUT_ZARZ_HTTP,
-    ZARZ_ALBUM_TRACKS_CACHE, ZARZ_SEARCH_ALBUMS_COOLDOWN, ZARZ_SEARCH_ALBUMS_MAX,
-    ZARZ_SEARCH_ALBUMS_TIMEOUT,
+    TIDAL_API_COUNTRY, TIDAL_API_PAGE_SIZE, TIDAL_API_TOKENS, TIDAL_AUTH_RETRY_DELAY,
+    TIDAL_AUTH_URL, TIDAL_CATALOGUE_URL, TIDAL_CLIENT_ID, TIDAL_CLIENT_SECRET,
+    TIER_LOSSLESS, TIMEOUT_TIDAL_API_SEARCH,
+    TIMEOUT_TIDAL_BROWSER_SEARCH, TIMEOUT_ZARZ_HTTP, ZARZ_ALBUM_TRACKS_CACHE,
+    ZARZ_SEARCH_ALBUMS_COOLDOWN, ZARZ_SEARCH_ALBUMS_MAX, ZARZ_SEARCH_ALBUMS_TIMEOUT,
 )
 from toolkit.scoring import parse_duration, score_search_result_with_breakdown
 from toolkit import tidal_search, zarz_session
@@ -20,7 +22,9 @@ from toolkit.zarz import download_tidal
 from sources.base import Source, Verification, hosts
 
 _tidal_audio = hosts("audio.tidal.com")
+_tidal_artwork = hosts("tidal.com", "tidalhifi.com")
 _LOSSLESS = ("LOSSLESS", "HI_RES", "HI_RES_LOSSLESS")
+_CATALOGUE_DURATION = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?")
 # tidal.com/track/<id>, tidal.com/browse/track/<id>, listen.tidal.com/track/<id>,
 # with or without the share link's trailing /u or ?u.
 _TIDAL_TRACK_LINK = re.compile(
@@ -32,26 +36,142 @@ _albums_paused_until = 0.0
 
 # The public token Tidal last answered for; asked first from then on.
 _token = TIDAL_API_TOKENS[0]
+_catalogue_token = ("", 0.0)
+_catalogue_retry_at = 0.0
+_catalogue_auth_lock = Lock()
+
+
+def _budget(timeout, deadline):
+    remaining = min(timeout, deadline - time.monotonic())
+    if remaining <= 0:
+        raise httpx.TimeoutException("Tidal catalogue request timed out")
+    return remaining
+
+
+def _catalogue_access_token(deadline, *, rejected=""):
+    """Reuse a developer token and let one caller at a time request a fresh one."""
+    global _catalogue_token, _catalogue_retry_at
+    if not _catalogue_auth_lock.acquire(timeout=_budget(TIMEOUT_TIDAL_API_SEARCH, deadline)):
+        raise httpx.TimeoutException("Tidal catalogue authorisation timed out")
+    try:
+        now = time.monotonic()
+        token, expires = _catalogue_token
+        if token != rejected and now < expires:
+            return token
+        if now < _catalogue_retry_at:
+            return ""
+        timeout = _budget(TIMEOUT_TIDAL_API_SEARCH, deadline)
+        try:
+            response = httpx.post(TIDAL_AUTH_URL, auth=(TIDAL_CLIENT_ID, TIDAL_CLIENT_SECRET),
+                                  data={"grant_type": "client_credentials"}, timeout=timeout)
+            response.raise_for_status()
+            grant = response.json()
+            token = grant["access_token"]
+            lifetime = grant["expires_in"]
+            if not isinstance(token, str) or not token or not isinstance(lifetime, int) or lifetime <= 0:
+                raise ValueError("Unexpected Tidal token response")
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            _catalogue_token = ("", 0.0)
+            _catalogue_retry_at = time.monotonic() + TIDAL_AUTH_RETRY_DELAY
+            print("Zarz: Tidal developer authorisation failed; using browser search")
+            return ""
+        # Counting from before the request also covers time spent waiting for it.
+        _catalogue_token = (token, now + lifetime - min(60, lifetime / 2))
+        return token
+    finally:
+        _catalogue_auth_lock.release()
 
 
 def _get(path, timeout=TIMEOUT_ZARZ_HTTP, *, deadline=float("inf"), **params):
-    """A catalogue read. A 401 means Tidal has closed this route to that token, so try the next."""
+    """A catalogue lookup. A 401 means Tidal has closed this route to that token, so try the next."""
     global _token
     preferred = _token
     for token in (preferred, *(other for other in TIDAL_API_TOKENS if other != preferred)):
-        remaining = min(timeout, deadline - time.monotonic())
-        if remaining <= 0:
-            raise httpx.TimeoutException("Tidal catalogue request timed out")
         response = httpx.get(TIDAL_API_BASE + path,
             params={"countryCode": TIDAL_API_COUNTRY, **params},
             headers={"X-Tidal-Token": token, "Accept": "application/json"},
-            timeout=remaining)
+            timeout=_budget(timeout, deadline))
         if response.status_code != 401:
             break
     if response.is_success:
         _token = token
     response.raise_for_status()
     return response.json()
+
+
+def _related(resource, name, included):
+    """Resolve JSON:API linkage in the order returned by Tidal."""
+    relationship = (resource.get("relationships") or {}).get(name, {})
+    for item in relationship.get("data") or []:
+        related = included.get((item["type"], item["id"]))
+        if related is not None:
+            yield related
+
+
+def _catalogue_item(resource, included):
+    item = dict(resource["attributes"], id=int(resource["id"]))
+    item["artists"] = [artist["attributes"] for artist in _related(resource, "artists", included)]
+    return item
+
+
+def _catalogue_track(resource, included):
+    track = _catalogue_item(resource, included)
+    duration = _CATALOGUE_DURATION.fullmatch(track.get("duration") or "")
+    if duration:
+        hours, minutes, seconds = (int(part or 0) for part in duration.groups())
+        track["duration"] = hours * 3600 + minutes * 60 + seconds
+    else:
+        track["duration"] = 0
+    tags = track.get("mediaTags") or []
+    track["audioQuality"] = "LOSSLESS" if "LOSSLESS" in tags or "HIRES_LOSSLESS" in tags else ""
+    album = next(_related(resource, "albums", included), None)
+    if album is not None:
+        artwork = next(_related(album, "coverArt", included), {})
+        files = artwork.get("attributes", {}).get("files") or []
+        track["album"] = {
+            "id": int(album["id"]),
+            "title": album["attributes"]["title"],
+            "thumbnail": next((file["href"] for file in files if _tidal_artwork(file["href"])), ""),
+        }
+    return track
+
+
+def _catalogue_api_search(query, limit, *, deep, deadline):
+    if not TIDAL_CLIENT_ID or not TIDAL_CLIENT_SECRET or len(query) > 256:
+        return None
+    include = "tracks.artists,tracks.albums.coverArt"
+    if deep:
+        include += ",albums.artists"
+    params = {"filter[query]": query, "countryCode": TIDAL_API_COUNTRY, "include": include}
+    token = _catalogue_access_token(deadline)
+    if not token:
+        return None
+    for attempt in range(2):
+        response = httpx.get(TIDAL_CATALOGUE_URL + "/searchResults", params=params,
+            headers={"Accept": "application/vnd.api+json", "Authorization": f"Bearer {token}"},
+            timeout=_budget(TIMEOUT_TIDAL_API_SEARCH, deadline))
+        if response.status_code != 401 or attempt == 1:
+            break
+        token = _catalogue_access_token(deadline, rejected=token)
+        if not token:
+            return None
+    response.raise_for_status()
+    try:
+        answer = response.json()
+        result, = answer["data"]
+        if result["type"] != "searchResults":
+            raise ValueError("Unexpected Tidal catalogue resource")
+        included = {(item["type"], item["id"]): item for item in answer.get("included", [])}
+        tracks = [_catalogue_track(item, included) for item in _related(result, "tracks", included)]
+        albums = [_catalogue_item(item, included) for item in _related(result, "albums", included)] if deep else []
+        # Linkage with no matching included content is an incomplete response.
+        for name, items in (("tracks", tracks), ("albums", albums)) if deep else (("tracks", tracks),):
+            linkage = result["relationships"][name]["data"]
+            if linkage and not items:
+                raise ValueError("Missing Tidal catalogue resources")
+    except (AttributeError, KeyError, TypeError) as error:
+        raise ValueError("Unexpected Tidal catalogue response") from error
+    return tracks[:limit], albums[:limit]
 
 
 def _track_id(handle):
@@ -98,7 +218,7 @@ def _result(track, query):
     return {
         "video_id": f"zarz_{track['id']}", "title": title, "channel": artist,
         "album": album.get("title", ""), "duration": parse_duration(duration),
-        "thumbnail": f"https://resources.tidal.com/images/{cover}/320x320.jpg" if cover else "",
+        "thumbnail": album.get("thumbnail") or (f"https://resources.tidal.com/images/{cover}/320x320.jpg" if cover else ""),
         "is_playlist": False, "video_count": None, "source": "zarz",
         "source_url": f"zarz://tidal/{track['id']}", "quality": "FLAC",
         "relevance_score": score, "score_breakdown": breakdown,
@@ -115,24 +235,13 @@ def _ranked(results):
     return sorted(results, key=lambda item: item["relevance_score"], reverse=True)
 
 
-def _items(section):
-    items = section.get("items") if isinstance(section, dict) else None
-    if not isinstance(items, list):
-        raise ValueError("Unexpected Tidal catalogue response")
-    return items
-
-
 def _catalogue_items(query, limit, *, deep=False, deadline=float("inf")):
-    """Try the direct catalogue first, then submit the public web form if it fails."""
+    """Try Tidal's developer API, then submit the public web search if it is unavailable."""
     api_deadline = min(deadline, time.monotonic() + TIMEOUT_TIDAL_API_SEARCH)
     try:
-        if deep:
-            answer = _get("/search", deadline=api_deadline, query=query, limit=limit, types="TRACKS,ALBUMS")
-            if not isinstance(answer, dict):
-                raise ValueError("Unexpected Tidal catalogue response")
-            return _items(answer.get("tracks")), _items(answer.get("albums"))
-        answer = _get("/search/tracks", deadline=api_deadline, query=query, limit=limit)
-        return _items(answer), []
+        answer = _catalogue_api_search(query, limit, deep=deep, deadline=api_deadline)
+        if answer is not None:
+            return answer
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
         # A rejected query or a rate limit should end the search here.
