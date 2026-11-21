@@ -108,6 +108,13 @@ def refreshed(fresh_db, monkeypatch, tmp_path):
     from ingest import watched_playlists as wp
 
     _seed(fresh_db)
+    with fresh_db() as conn:
+        conn.execute(
+            """UPDATE watched_playlists
+               SET gone_strikes = 2, auto_paused = 1, pause_reason = 'Unavailable upstream'
+               WHERE id = 'pl1'"""
+        )
+        conn.commit()
     files = {}
     for artist, title in [UPSTREAM[1], *HISTORY]:
         f = tmp_path / f"{artist} - {title}.flac"
@@ -168,12 +175,17 @@ def test_the_diff_still_lands_every_write(refreshed, fresh_db):
 
     with fresh_db() as conn:
         conn.row_factory = sqlite3.Row
+        refresh_state = conn.execute(
+            """SELECT refresh_state, refresh_import_id, gone_strikes, auto_paused, pause_reason
+               FROM watched_playlists WHERE id = 'pl1'"""
+        ).fetchone()
         rows = {
             r["title"]: r for r in conn.execute(
                 "SELECT * FROM watched_playlist_tracks WHERE playlist_id = 'pl1'"
             ).fetchall()
         }
 
+    assert tuple(refresh_state) == ("idle", "import01", 0, 0, None)
     song2, common, animal = (rows[t] for _, t in UPSTREAM)
     # Positions follow upstream order, new track included.
     assert [song2["position"], common["position"], animal["position"]] == [0, 1, 2]

@@ -34,6 +34,7 @@ from ingest.acquisition import (
 )
 from ingest.bulk_import import start_bulk_import_for_tracks, request_bulk_import_cancellation
 from ingest.job_control import set_watched_track_ignored
+from ingest.watch_scheduler import refresh_all_due
 from library import playlist_files
 from ingest.watched_playlists import (
     detect_playlist_platform, fetch_playlist_tracks, refresh_watched_playlist,
@@ -1132,23 +1133,9 @@ def refresh_single_playlist(playlist_id: str, http_request: Request):
 def check_all_watched_playlists(http_request: Request):
     """Check all playlists due for refresh (called by cron)"""
     _require_admin(http_request)
-    with db_conn() as conn:
-        conn.row_factory = sqlite3.Row
-
-        playlists = conn.execute("""
-            SELECT id, name FROM watched_playlists
-            WHERE enabled = 1
-            AND (last_checked IS NULL
-                 OR datetime(last_checked, '+' || refresh_interval_hours || ' hours') < datetime('now'))
-        """).fetchall()
-
-    if not playlists:
+    results = refresh_all_due("watched_playlists", refresh_watched_playlist)
+    if not results:
         return {"checked": 0, "message": "No playlists due for refresh", "results": []}
-
-    results = []
-    for playlist in playlists:
-        result = refresh_watched_playlist(playlist["id"])
-        results.append(result)
 
     total_new = sum(r.get("new_tracks", 0) for r in results)
     total_queued = sum(r.get("queued", 0) for r in results)

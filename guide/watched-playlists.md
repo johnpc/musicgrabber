@@ -157,9 +157,9 @@ for ever.
 
 ### Checking now
 
-Click **Check All Now** in the UI, or **Refresh** on an individual playlist, to check
-immediately regardless of the interval. For external automation, the same is
-available over the API (add authentication if your install needs it; see
+Click **Check All Now** to check enabled playlists whose refresh is due. It waits
+for the checks to finish. Click **Refresh** on an individual playlist to check it
+regardless of its interval. Both actions are available over the API (see
 [API Reference](api.md)):
 
 ```bash
