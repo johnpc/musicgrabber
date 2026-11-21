@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from core.constants import MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
+from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
 from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest
@@ -76,13 +77,12 @@ def _clean_rel(value: str, *, allow_empty: bool = False) -> str:
     Lookups are exact matches against the index, so this is belt and braces:
     no '..', no '.', no empty segments, no NUL.
     """
-    rel = (value or "").strip("/")
-    if not rel:
-        if allow_empty:
-            return ""
-        raise HTTPException(status_code=400, detail="No path given")
-    if "\x00" in rel or any(part in ("", ".", "..") for part in rel.split("/")):
+    try:
+        rel = clean_relative(value, strict=True)
+    except ValueError:
         raise HTTPException(status_code=400, detail="Invalid path")
+    if not rel and not allow_empty:
+        raise HTTPException(status_code=400, detail="No path given")
     return rel
 
 

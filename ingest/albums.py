@@ -23,6 +23,7 @@ from pathlib import Path
 
 from core.constants import AUDIO_EXTENSIONS
 from core.db import db_conn
+from core.paths import resolve_inside
 from downloads.m3u import rebuild_album_m3u
 from downloads.naming import (
     _normalise_album_match_text, album_folder_name, album_stem_counts, album_stem_key,
@@ -456,10 +457,11 @@ def resolve_album_track_repair(
     target = Path(album_dir) if album_dir else (
         candidates[0] if candidates else root / sanitize_filename(artist) / sanitize_filename(album_title)
     )
-    try:
-        relative = target.resolve().relative_to(root.resolve())
-    except ValueError:
+    resolved = resolve_inside(target, root)
+    if resolved is None:
         raise ValueError("Album destination must stay inside your Albums directory")
+    target_resolved, root_resolved = resolved
+    relative = target_resolved.relative_to(root_resolved)
     if len(relative.parts) != 2 or any(p.is_symlink() for p in (target, target.parent)):
         raise ValueError("Album destination must be an artist/album folder without symlinks")
     expected = root / sanitize_filename(artist) / sanitize_filename(album_title)

@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 
 from core.constants import MUSIC_DIR
 from core.db import db_conn, cleanup_stale_jobs
+from core.paths import inside
 from core.settings import get_setting, get_setting_bool, get_singles_dir, get_playlists_dir, get_trash_dir
 from core.utils import (
     authoritative_audio_file, hash_track, move_to_trash, restore_from_trash, trash_restore_target,
@@ -234,8 +235,9 @@ def _mismatch_copy(job: dict | None) -> tuple[str | None, Path | None]:
     trash_dir = get_trash_dir(user_id=owner)
     try:
         trashed = trash_dir / Path(job["final_path"]).relative_to(music_dir)
-        trashed.resolve().relative_to(trash_dir.resolve())
     except ValueError:
+        return None, None
+    if not inside(trashed, trash_dir):
         return None, None
     if trashed.is_file() and not trashed.is_symlink():
         return "trash", trashed

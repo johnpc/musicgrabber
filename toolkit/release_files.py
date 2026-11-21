@@ -22,6 +22,7 @@ from pathlib import Path
 import mutagen
 
 from core.constants import INCOMING_AUDIO_EXTENSIONS, MB_DURATION_TOLERANCE, PROWLARR_MIN_TRACK_SHARE
+from core.paths import inside
 from toolkit import cue
 from toolkit.matching import album_track_title_score, normalise_string
 
@@ -355,8 +356,4 @@ def safely_inside(root: Path, path: Path) -> bool:
         here = here / part
         if here.is_symlink():
             return False
-    try:
-        path.resolve().relative_to(root.resolve())
-    except (OSError, ValueError):
-        return False
-    return True
+    return inside(path, root, allow_root=False)

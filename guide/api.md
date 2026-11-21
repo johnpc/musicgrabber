@@ -32,7 +32,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/favicon.ico` | Favicon |
 | `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`). On installs that need a login, an unauthenticated caller only gets `version`, `root_path`, `auth_required`, `auth_mode` and `users_exist`; send a Bearer token or `X-API-Key` for the rest |
 | `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
-| `GET` | `/api/music-dirs` | List subdirectories of `MUSIC_DIR` (for download path picker; `?recursive=true` for nested) |
+| `GET` | `/api/music-dirs` | List subdirectories of `MUSIC_DIR` for the download path picker. Use `path` for a subfolder and `recursive=true` for nested directories. Paths with parent-directory segments (`..`) or NUL characters, or paths that resolve outside the music directory, return 400 |
 | `GET` | `/api/playlists` | List watched playlists and `.m3u` files (for playlist routing selector). A watched playlist is routed by `name`, its source's, and shown by `label`, which is its custom name when it has one |
 
 ## Authentication

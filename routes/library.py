@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from core.constants import MUSIC_DIR
 from core.db import db_conn
 from core.models import M3uSaveRequest, M3uCreateRequest
+from core.paths import clean_relative, resolve_inside
 from core.settings import get_setting, get_playlists_dir
 from library import library_mount, playlist_files
 from library.library_scans import snapshots, scan_playlists
@@ -39,21 +40,16 @@ def list_music_dirs(path: str = "", recursive: bool = False, max_depth: int | No
     Optionally pass max_depth to cap recursive traversal depth.
     """
     # Sanitise: normalise separators, strip edges, reject traversal segments
-    clean = path.strip().replace("\\", "/").strip("/")
-    segments = [segment for segment in clean.split("/") if segment and segment != "."]
-    if any(segment == ".." for segment in segments):
+    try:
+        clean = clean_relative(path)
+    except ValueError:
         raise HTTPException(status_code=400, detail="Path traversal not allowed")
-    clean = "/".join(segments)
 
     configured_music_dir = Path(get_setting("music_dir", str(MUSIC_DIR)))
-    target = configured_music_dir / clean if clean else configured_music_dir
-    target_resolved = target.resolve()
-    music_root = configured_music_dir.resolve()
-    # Make sure we haven't escaped MUSIC_DIR
-    try:
-        target.resolve().relative_to(music_root)
-    except ValueError:
+    resolved = resolve_inside(configured_music_dir / clean, configured_music_dir)
+    if resolved is None:
         raise HTTPException(status_code=400, detail="Path outside music directory")
+    target, music_root = resolved
 
     if max_depth is not None and max_depth < 1:
         raise HTTPException(status_code=400, detail="max_depth must be >= 1")
@@ -68,11 +64,12 @@ def list_music_dirs(path: str = "", recursive: bool = False, max_depth: int | No
                         name for name in dirnames
                         if not name.startswith((".", "@"))
                     ]
-                    rel_from_target = Path(dirpath).resolve().relative_to(target_resolved)
+                    directory = Path(dirpath)
+                    rel_from_target = directory.relative_to(target)
                     depth = len(rel_from_target.parts)
                     if max_depth is not None and depth >= max_depth:
                         dirnames[:] = []
-                    rel = Path(dirpath).resolve().relative_to(music_root).as_posix()
+                    rel = directory.relative_to(music_root).as_posix()
                     if rel in {".", clean}:
                         continue
                     if max_depth is not None and depth > max_depth:
