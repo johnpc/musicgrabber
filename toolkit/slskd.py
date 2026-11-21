@@ -22,6 +22,7 @@ from core.constants import (
     SLSKD_REQUIRE_FREE_SLOT, SLSKD_MATCH_CONFIDENCE_FLOOR,
     SLSKD_PRUNE_MAX_DEPTH, SLSKD_ARTIST_MATCH_FLOOR, SLSKD_ALBUM_FOLDER_SPARE,
 )
+from core.paths import inside
 from core.settings import get_setting, get_setting_bool
 from toolkit.files import verify_copy
 from toolkit.matching import (
@@ -230,17 +231,7 @@ def _inside_roots(path: Path, roots: list[Path]) -> bool:
     to delete empty directories, and deleting somebody's downloads folder because
     it happened to be empty would be a memorable bug.
     """
-    try:
-        resolved = path.resolve()
-    except OSError:
-        return False
-    for root in roots:
-        try:
-            if resolved.relative_to(root.resolve()).parts:
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
+    return any(inside(path, root, allow_root=False) for root in roots)
 
 
 def prune_empty_dirs(start: Path, roots: list[Path]) -> None:
@@ -1406,15 +1397,7 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                 # Only allow absolute paths if they're within a known download directory
                 if dl_path.is_absolute():
                     # Security: verify the path is within allowed download directories
-                    is_safe = False
-                    for slskd_dir in slskd_download_dirs:
-                        try:
-                            dl_path.resolve().relative_to(slskd_dir.resolve())
-                            is_safe = True
-                            break
-                        except ValueError:
-                            continue
-                    if is_safe:
+                    if any(inside(dl_path, slskd_dir) for slskd_dir in slskd_download_dirs):
                         candidate_paths.append(dl_path)
                     else:
                         print(f"slskd: Ignoring absolute path outside download dirs: {dl_path}")
@@ -1428,20 +1411,8 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
 
             for potential_path in candidate_paths:
                 # Security: resolve and verify the path is within allowed directories
-                try:
-                    resolved = potential_path.resolve()
-                    is_safe = False
-                    for slskd_dir in slskd_download_dirs:
-                        try:
-                            resolved.relative_to(slskd_dir.resolve())
-                            is_safe = True
-                            break
-                        except ValueError:
-                            continue
-                    if not is_safe:
-                        print(f"slskd: Skipping path outside download dirs: {resolved}")
-                        continue
-                except (OSError, ValueError):
+                if not any(inside(potential_path, slskd_dir) for slskd_dir in slskd_download_dirs):
+                    print(f"slskd: Skipping path outside download dirs: {potential_path}")
                     continue
 
                 path_options = [potential_path, *_completed_equivalent_paths(potential_path, slskd_download_dirs)]

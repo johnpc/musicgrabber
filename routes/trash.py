@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from core.db import db_conn
+from core.paths import inside
 from core.settings import get_albums_dir
 from downloads.m3u import _refresh_album_m3u_if_present
 from routes.common import _AUDIO_MIME_TYPES, _user_scope
@@ -77,9 +78,7 @@ def stream_trash_file(http_request: Request, path: str = ""):
     trash_dir = get_trash_dir(user_id=user_id)
     trash_path = trash_dir / path
 
-    try:
-        trash_path.resolve().relative_to(trash_dir.resolve())
-    except ValueError:
+    if not inside(trash_path, trash_dir):
         raise HTTPException(status_code=400, detail="Invalid path")
 
     if not trash_path.exists():
@@ -144,9 +143,7 @@ def restore_trash_file(http_request: Request, path: str = ""):
     trash_path = trash_dir / path
 
     # Safety: make sure the resolved path is actually inside the trash dir
-    try:
-        trash_path.resolve().relative_to(trash_dir.resolve())
-    except ValueError:
+    if not inside(trash_path, trash_dir):
         raise HTTPException(status_code=400, detail="Invalid path")
 
     if not trash_path.exists():
@@ -253,9 +250,7 @@ def delete_trash_file(http_request: Request, path: str = ""):
     trash_dir = get_trash_dir(user_id=user_id)
     trash_path = trash_dir / path
 
-    try:
-        trash_path.resolve().relative_to(trash_dir.resolve())
-    except ValueError:
+    if not inside(trash_path, trash_dir):
         raise HTTPException(status_code=400, detail="Invalid path")
 
     if not trash_path.exists():

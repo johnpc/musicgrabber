@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from core.constants import MUSIC_DIR, AUDIO_EXTENSIONS
 from core.db import db_conn, reconcile_deleted_library_files
 from core.models import SettingsUpdate, MaintenanceRequest, NamingPreviewRequest
+from core.paths import clean_relative, inside
 from core.settings import (
     get_setting, set_setting, set_user_setting, get_singles_dir, get_playlists_dir,
     get_albums_dir, SETTINGS_SCHEMA, SENSITIVE_SETTINGS, USER_SETTINGS_KEYS,
@@ -142,23 +143,20 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
             if raw == "." or raw == "":
                 value = raw
             else:
-                parts = [
-                    part.strip()
-                    for part in raw.split("/")
-                    if part.strip() and part.strip() != "."
-                ]
-                if any(part == ".." for part in parts):
+                # Stored folder names are trimmed segment by segment ("Singles / Rock"),
+                # before the shared cleaner sees them, so " .. " cannot sneak past as a name.
+                try:
+                    cleaned = clean_relative("/".join(part.strip() for part in raw.split("/")))
+                except ValueError:
                     raise HTTPException(status_code=400, detail=f"Invalid {key.replace('_', ' ')} path")
                 default_subdir = {
                     "singles_subdir": "Singles",
                     "playlists_subdir": "Playlists",
                     "albums_subdir": "Albums",
                 }[key]
-                value = "/".join(parts) or default_subdir
-                try:
-                    configured_music_dir = Path(get_setting("music_dir", str(MUSIC_DIR)))
-                    (configured_music_dir / value).resolve().relative_to(configured_music_dir.resolve())
-                except ValueError:
+                value = cleaned or default_subdir
+                configured_music_dir = Path(get_setting("music_dir", str(MUSIC_DIR)))
+                if not inside(configured_music_dir / value, configured_music_dir):
                     raise HTTPException(status_code=400, detail=f"{key.replace('_', ' ')} must stay within music directory")
 
         if key in _TEMPLATE_KINDS:

@@ -17,6 +17,7 @@ from core.constants import (
     MUSIC_DIR, DB_PATH, SOUNDCLOUD_DEVICE_DEFAULT,
 )
 from core.db import db_conn
+from core.paths import inside
 
 
 # Settings whose environment variable has been renamed. The old spelling still
@@ -404,12 +405,10 @@ def _join_within_music_dir(music_dir: Path, subdir: str, label: str) -> Path:
     somewhere other than where you were asked to is how libraries go missing.
     """
     candidate = music_dir / subdir
-    root_resolved = music_dir.resolve()
-    candidate_resolved = candidate.resolve()
-    if candidate_resolved != root_resolved and root_resolved not in candidate_resolved.parents:
+    if not inside(candidate, music_dir):
         raise ValueError(
             f"{label} must stay inside the music directory "
-            f"({subdir!r} lands at {candidate_resolved})"
+            f"({subdir!r} lands outside {music_dir})"
         )
     return candidate
 
