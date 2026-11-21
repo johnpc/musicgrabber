@@ -107,8 +107,12 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
   one at the end; a paused player stays paused. Adding tracks queues them without
   interrupting playback. The queue, the playing track, and your place in it are
   remembered per account in this browser: after a reload the player comes back
-  paused where it was, and Play carries on. **Save** writes the queue out as a new
-  M3U in your playlists folder (not available to peons); **Clear** empties it.
+  paused where it was, and Play carries on. **Save** opens a dialog showing how
+  many tracks will go into a new M3U in your playlists folder. Type a name and
+  press Enter or **Save**. If the name is taken, the dialog keeps what you typed
+  so you can change it and try again. The saved tracks are the ones in the queue
+  when you opened the dialog. Saving is available to standard users and admins.
+  **Clear** empties the queue.
   The **Add to playlist** button beside Shuffle and Repeat puts the playing track
   on the end of a playlist you already have: pick one from the list and press
   **OK**. A track already in that playlist is not added twice. Watched playlists

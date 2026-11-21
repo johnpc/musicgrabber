@@ -711,7 +711,7 @@
             <!-- Orphaned playlist tracks: what mirror-mode removals leave behind -->
             <div id="orphansSection" class="watched-add-panel section-with-top-margin">
                 <div class="input-action">
-                    <span class="watched-panel-text" style="flex:1; margin:0;">Mirror-mode removals leave audio files behind in playlist folders (deleting music is not our department). Scan for these orphans and, if you like, rehome them in Singles.</span>
+                    <span class="watched-panel-text is-flush">Mirror-mode removals leave audio files behind in playlist folders (deleting music is not our department). Scan for these orphans and, if you like, rehome them in Singles.</span>
                     <button class="btn accent-btn" id="findOrphansBtn" data-ui-click="findPlaylistOrphans">Find Orphans</button>
                 </div>
                 <div id="orphansResult" style="display:none;"></div>
@@ -1224,7 +1224,7 @@
                             <span id="alacFormatNote" style="display:none;" class="mp3-format-note">ALAC (.m4a) is lossless. Lower bitrates here actually fall back to AAC inside the same .m4a container, so anything below "Lossless" is lossy.</span>
                             <span id="mp3FormatNote" style="display:none;" class="mp3-format-note">MP3 may cause quality loss if the source is already lossy (e.g. from YouTube).</span>
                             <span id="lossyConversionWarning" style="display:none;" class="lossy-conversion-warning"></span>
-                            <div id="mp3QualityRow" style="display:none;margin-top:var(--space-1-5);">
+                            <div id="mp3QualityRow" class="quality-row" style="display:none;">
                                 <span class="settings-label-sub">MP3 Quality</span>
                                 <div class="format-btn-group">
                                     <button type="button" id="mp3QualityBtnV2"  class="format-option active" data-ui-click="setMp3BitrateV2">V2 ~192k</button>
@@ -1236,7 +1236,7 @@
                                 </div>
                                 <span class="settings-hint settings-hint-full">V0 and V2 are variable bitrate (VBR); the rest are constant bitrate (CBR). VBR is generally better quality per byte.</span>
                             </div>
-                            <div id="opusQualityRow" style="display:none;margin-top:var(--space-1-5);">
+                            <div id="opusQualityRow" class="quality-row" style="display:none;">
                                 <span class="settings-label-sub">Opus Bitrate</span>
                                 <div class="format-btn-group">
                                     <button type="button" id="opusQualityBtn256" class="format-option active" data-ui-click="setOpusBitrate256k">256k</button>
@@ -1245,7 +1245,7 @@
                                     <button type="button" id="opusQualityBtn96"  class="format-option"        data-ui-click="setOpusBitrate96k">96k</button>
                                 </div>
                             </div>
-                            <div id="alacQualityRow" style="display:none;margin-top:var(--space-1-5);">
+                            <div id="alacQualityRow" class="quality-row" style="display:none;">
                                 <span class="settings-label-sub">ALAC Quality</span>
                                 <div class="format-btn-group">
                                     <button type="button" id="alacQualityBtnLossless" class="format-option active" data-ui-click="setAlacBitrateLossless">Lossless</button>
@@ -1256,8 +1256,8 @@
                                 </div>
                                 <span class="settings-hint settings-hint-full">Lossless gives you proper Apple Lossless. The kbps options switch the encoder to AAC inside the same .m4a wrapper, so they are lossy but iPod-friendly.</span>
                             </div>
-                            <div id="convertLosslessOnlyRow" style="display:none;margin-top:var(--space-1-5);">
-                                <label class="settings-label settings-label-wrap" style="margin:0;">
+                            <div id="convertLosslessOnlyRow" class="quality-row" style="display:none;">
+                                <label class="settings-label settings-label-wrap">
                                     <span>Convert lossless sources only</span>
                                     <div class="toggle-switch">
                                         <input type="checkbox" id="settingConvertLosslessOnly" data-ui-change="saveSettings">

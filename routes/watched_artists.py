@@ -17,6 +17,7 @@ from core.utils import spawn_daemon_thread
 from ingest.albums import album_audio_file_count, watched_album_display_state
 from ingest.bulk_import import start_bulk_import_for_tracks
 from ingest.job_control import set_watched_track_ignored
+from ingest.watch_scheduler import refresh_all_due
 from ingest.watched_artists import refresh_watched_artist, wake_artist_scheduler, seed_artist_albums
 from metadata.musicbrainz import MusicBrainzUnavailable
 from routes.common import _enforce_peon_format, _expose_conversion_intent, _is_peon, _user_scope, _require_admin
@@ -513,22 +514,9 @@ def unignore_watched_artist_track(artist_id: str, track_hash: str, http_request:
 def check_all_watched_artists(http_request: Request):
     """Trigger a refresh for all watched artists that are due."""
     _require_admin(http_request)
-    with db_conn() as conn:
-        conn.row_factory = sqlite3.Row
-        artists = conn.execute("""
-            SELECT id, name FROM watched_artists
-            WHERE enabled = 1
-            AND (last_checked IS NULL
-                 OR datetime(last_checked, '+' || refresh_interval_hours || ' hours') < datetime('now'))
-        """).fetchall()
-
-    if not artists:
+    results = refresh_all_due("watched_artists", refresh_watched_artist)
+    if not results:
         return {"checked": 0, "message": "No artists due for refresh", "results": []}
-
-    results = []
-    for a in artists:
-        result = refresh_watched_artist(a["id"])
-        results.append(result)
 
     total_new = sum(r.get("new_tracks", 0) for r in results)
     return {

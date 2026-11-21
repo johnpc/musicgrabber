@@ -224,7 +224,8 @@ audio as `.lrc` files: synced lyrics where LRClib has them, plain where it does 
 Off by default. `NORMALISE_LOSSY_AUDIO=true` applies two-pass EBU R128
 normalisation to downloads from lossy web sources, bringing them to -14 LUFS.
 Lossless sources are never touched; their masters stay exactly as mastered. This
-rewrites the audio.
+rewrites the audio at its original sample rate, including when ReplayGain tags
+are already present. If the sample rate cannot be read, the file is left alone.
 
 ### ReplayGain
 

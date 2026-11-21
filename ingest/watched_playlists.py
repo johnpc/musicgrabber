@@ -10,7 +10,6 @@ import pathlib
 import re
 import shutil
 import sqlite3
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -18,14 +17,16 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from core.constants import (
-    WATCHED_PLAYLIST_CHECK_HOURS, WATCHED_HISTORY_RECHECK_HOURS,
-    WATCHED_REFRESH_STALE_SECONDS,
+    WATCHED_HISTORY_RECHECK_HOURS,
     WATCHED_GONE_STRIKES_BEFORE_PAUSE,
     AUDIO_EXTENSIONS,
-    LIBRARY_MOUNT_RECHECK_SECONDS,
     MAX_AUTO_ACQUISITION_CYCLES,
 )
 from core.db import db_conn
+from ingest.watch_scheduler import (
+    WatchScheduler, acquire_refresh_lock, deleted_mid_refresh, finish_error,
+    finish_success, running_state, set_stage,
+)
 from ingest.bulk_import import start_bulk_import_for_tracks
 from library.library_mount import library_problem
 import platforms
@@ -36,7 +37,7 @@ from core.settings import (
     resolve_custom_subdir,
 )
 from core.utils import (
-    hash_track, spawn_daemon_thread, sanitize_filename,
+    hash_track, sanitize_filename,
     check_duplicate, sanitize_playlist_name,
 )
 from downloads.m3u import _tag_track_comment
@@ -640,21 +641,8 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None, q
 
 
 def _deleted_mid_refresh(playlist_id: str, error: Exception) -> bool:
-    """Was this a foreign key failure because the playlist was deleted mid-refresh?
-
-    The refresh now looks things up for as long as it takes and writes at the end,
-    so a playlist deleted in between makes its first insert fail. Not an error
-    worth shouting about: the refresh has lost its reason to exist.
-    """
-    if not isinstance(error, sqlite3.IntegrityError):
-        return False
-    with db_conn() as conn:
-        gone = conn.execute(
-            "SELECT 1 FROM watched_playlists WHERE id = ?", (playlist_id,)
-        ).fetchone() is None
-    if gone:
-        print(f"Watched playlist {playlist_id} was removed mid-refresh; stopping quietly")
-    return gone
+    """Was this a foreign key failure because the playlist was deleted mid-refresh?"""
+    return deleted_mid_refresh("watched_playlists", playlist_id, error, "Watched playlist")
 
 
 def refresh_watched_playlist(playlist_id: str) -> dict:
@@ -689,39 +677,13 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         user_id = playlist.get("user_id")
 
         # Acquire an atomic per-playlist refresh lock.
-        # If a stale "running" state is older than WATCHED_REFRESH_STALE_SECONDS,
-        # this update will take over and start a fresh run.
-        lock_cursor = conn.execute(
-            """UPDATE watched_playlists
-               SET refresh_state = 'running',
-                   refresh_stage = 'starting',
-                   refresh_started_at = datetime('now'),
-                   refresh_completed_at = NULL,
-                   refresh_error = NULL,
-                   refresh_import_id = NULL
-               WHERE id = ?
-               AND (
-                   refresh_state IS NULL
-                   OR refresh_state != 'running'
-                   OR refresh_started_at IS NULL
-                   OR refresh_started_at < datetime('now', '-' || ? || ' seconds')
-               )""",
-            (playlist_id, str(WATCHED_REFRESH_STALE_SECONDS))
-        )
-        conn.commit()
-
-        if lock_cursor.rowcount == 0:
-            running_state = conn.execute(
-                "SELECT refresh_stage, refresh_started_at FROM watched_playlists WHERE id = ?",
-                (playlist_id,)
-            ).fetchone()
+        if not acquire_refresh_lock(conn, "watched_playlists", playlist_id):
             return {
                 "playlist_id": playlist_id,
                 "name": playlist["name"],
                 "already_running": True,
                 "message": "Refresh already in progress",
-                "refresh_stage": running_state["refresh_stage"] if running_state else None,
-                "refresh_started_at": running_state["refresh_started_at"] if running_state else None,
+                **running_state(conn, "watched_playlists", playlist_id),
             }
 
     def write(sql: str, params: tuple) -> None:
@@ -731,43 +693,13 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             own.commit()
 
     def set_refresh_stage(stage: str) -> None:
-        write(
-            """UPDATE watched_playlists
-               SET refresh_state = 'running',
-                   refresh_stage = ?,
-                   refresh_error = NULL
-               WHERE id = ?""",
-            (stage, playlist_id),
-        )
+        set_stage("watched_playlists", playlist_id, stage)
 
     def finish_refresh_success(import_id: str | None) -> None:
-        # A clean fetch means the playlist is alive and well, so wipe any
-        # accumulated "gone" strikes and clear a stale auto-pause note.
-        write(
-            """UPDATE watched_playlists
-               SET refresh_state = 'idle',
-                   refresh_stage = 'done',
-                   refresh_error = NULL,
-                   refresh_import_id = ?,
-                   refresh_completed_at = datetime('now'),
-                   gone_strikes = 0,
-                   auto_paused = 0,
-                   pause_reason = NULL
-               WHERE id = ?""",
-            (import_id, playlist_id)
-        )
+        finish_success("watched_playlists", playlist_id, import_id)
 
     def finish_refresh_error(error_msg: str) -> None:
-        write(
-            """UPDATE watched_playlists
-               SET refresh_state = 'error',
-                   refresh_stage = 'failed',
-                   refresh_error = ?,
-                   refresh_import_id = NULL,
-                   refresh_completed_at = datetime('now')
-               WHERE id = ?""",
-            ((error_msg or "Refresh failed")[:800], playlist_id)
-        )
+        finish_error("watched_playlists", playlist_id, error_msg)
 
     try:
         # Fetch current tracks
@@ -1274,120 +1206,11 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 # Background Scheduler for Watched Playlists
 # =============================================================================
 
-_scheduler_running = False
-_scheduler_lock = threading.Lock()
-_scheduler_wake_event = threading.Event()
-
-
-def wake_scheduler():
-    """Wake the scheduler so a changed playlist deadline is applied immediately."""
-    _scheduler_wake_event.set()
-
-
-def _seconds_until_next_playlist_check() -> float:
-    """Return the bounded delay until the earliest enabled playlist is due.
-
-    ``WATCHED_PLAYLIST_CHECK_HOURS`` remains the maximum sweep interval (and its
-    zero value still disables scheduling), but a playlist with a shorter interval
-    must wake the scheduler sooner.  SQLite owns the timestamp arithmetic here so
-    it exactly matches the due-query below, including fractional-hour intervals.
-    """
-    maximum = max(60.0, WATCHED_PLAYLIST_CHECK_HOURS * 3600.0)
-    with db_conn() as conn:
-        row = conn.execute("""
-            SELECT MIN(
-                CASE
-                    WHEN last_checked IS NULL THEN 0.0
-                    ELSE MAX(
-                        0.0,
-                        (julianday(last_checked, '+' || refresh_interval_hours || ' hours')
-                         - julianday('now')) * 86400.0
-                    )
-                END
-            ) AS seconds_until_due
-            FROM watched_playlists
-            WHERE enabled = 1
-        """).fetchone()
-
-    next_due = row[0] if row else None
-    if next_due is None:
-        return maximum
-    # One second avoids spinning at the exact SQLite timestamp boundary, where
-    # the due predicate intentionally remains strictly less-than.
-    return min(maximum, max(1.0, float(next_due) + 1.0))
-
-
-def watched_playlist_scheduler():
-    """Background thread that refreshes each playlist when its own deadline is due."""
-    print(
-        "Watched playlist scheduler started "
-        f"(maximum sweep interval {WATCHED_PLAYLIST_CHECK_HOURS} hours)"
-    )
-
-    # Brief delay to let the app fully initialise, then check immediately
-    time.sleep(10)
-    print("Scheduler: Running initial check for overdue playlists...")
-
-    while _scheduler_running:
-        # Clear before inspecting the database. If an API mutation arrives during
-        # the query/refresh pass it sets the event again and the wait below returns
-        # immediately, so no changed deadline is lost.
-        _scheduler_wake_event.clear()
-        # Every refresh would decline (refresh_watched_playlist), and its
-        # deadline would still be due, so sit the pass out instead of spinning.
-        if library_problem():
-            _scheduler_wake_event.wait(timeout=LIBRARY_MOUNT_RECHECK_SECONDS)
-            continue
-        try:
-            # Run the check
-            print("Scheduler: Checking watched playlists...")
-            with db_conn() as conn:
-                conn.row_factory = sqlite3.Row
-
-                playlists = conn.execute("""
-                    SELECT id, name FROM watched_playlists
-                    WHERE enabled = 1
-                    AND (last_checked IS NULL
-                         OR datetime(last_checked, '+' || refresh_interval_hours || ' hours') < datetime('now'))
-                """).fetchall()
-
-            if playlists:
-                print(f"Scheduler: Found {len(playlists)} playlists due for refresh")
-                total_new = 0
-                for playlist in playlists:
-                    result = refresh_watched_playlist(playlist["id"])
-                    total_new += result.get("new_tracks", 0)
-                print(f"Scheduler: Checked {len(playlists)} playlists, {total_new} new tracks found")
-            else:
-                print("Scheduler: No playlists due for refresh")
-
-        except Exception as e:
-            print(f"Scheduler error: {e}")
-
-        if not _scheduler_running:
-            break
-
-        try:
-            sleep_seconds = _seconds_until_next_playlist_check()
-        except Exception as e:
-            print(f"Scheduler deadline error: {e}")
-            sleep_seconds = max(60.0, WATCHED_PLAYLIST_CHECK_HOURS * 3600.0)
-
-        print(f"Scheduler: Next deadline check in {sleep_seconds / 60:.1f} minutes")
-        _scheduler_wake_event.wait(timeout=sleep_seconds)
-
-
-def start_scheduler():
-    """Start the background scheduler if not already running"""
-    global _scheduler_running
-
-    if WATCHED_PLAYLIST_CHECK_HOURS <= 0:
-        print("Watched playlist scheduler disabled (WATCHED_PLAYLIST_CHECK_HOURS=0)")
-        return
-
-    with _scheduler_lock:
-        if _scheduler_running:
-            return
-        _scheduler_running = True
-
-    spawn_daemon_thread(watched_playlist_scheduler)
+_scheduler = WatchScheduler(
+    "watched_playlists", "playlist", "Scheduler",
+    # Looked up at call time, so a patched refresh_watched_playlist is the one used.
+    lambda playlist_id: refresh_watched_playlist(playlist_id),
+    start_delay=10,
+)
+wake_scheduler = _scheduler.wake
+start_scheduler = _scheduler.start

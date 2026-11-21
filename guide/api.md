@@ -195,7 +195,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `POST` | `/api/watched-playlists/{id}/queue-track-candidate` | Queue a specific watched-playlist candidate (`{artist, title, video_id, source, source_url?, slskd_username?, slskd_filename?}`) |
 | `POST` | `/api/watched-playlists/{id}/retry-track` | Retry a specific missing track with the automatic watched-playlist search (`{artist, title}`) |
 | `POST` | `/api/watched-playlists/{id}/tracks/{track_hash}/match` | Use a file already in the library for a missing watched track (`{path}`, absolute); returns once the match is saved and rebuilds the M3U in the background |
-| `POST` | `/api/watched-playlists/check-all` | Check all watched playlists |
+| `POST` | `/api/watched-playlists/check-all` | Check enabled playlists whose refresh is due and return their results once finished (admin) |
 | `POST` | `/api/watched-playlists/tag-all-playlists-comment` | Backfill watched-playlist Comment tags across existing files |
 
 ## M3U Files
@@ -230,7 +230,7 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 | `POST` | `/api/watched-artists/{id}/retry-all-missing` | Queue all missing singles as a bulk import, ignored ones excepted |
 | `POST` | `/api/watched-artists/{id}/tracks/{track_hash}/ignore` | Stop fetching this single: its running job is cancelled and refreshes skip it. `GET .../missing` still lists it, with `ignored_at` and `track_hash` |
 | `POST` | `/api/watched-artists/{id}/tracks/{track_hash}/unignore` | Let refreshes fetch this single again |
-| `POST` | `/api/watched-artists/check-all` | Check all watched artists |
+| `POST` | `/api/watched-artists/check-all` | Check enabled artists whose refresh is due and return their results once finished (admin) |
 
 ## Track Upgrades
 

@@ -3170,6 +3170,7 @@ h1 {
 .tone-warn { color: var(--warning); }
 .tone-bad { color: var(--error); }
 .tone-muted { color: var(--text-secondary); }
+.tone-accent { color: var(--accent); }
 
 /* Small grey status line: "Searching...", "No missing singles.", and so on. */
 .muted-note { font-size: 12px; color: var(--text-secondary); }
@@ -4630,6 +4631,82 @@ h1 {
     color: var(--warning, #f59e0b);
 }
 
+/* Import progress card, and the long-form split panel that borrows its bits. */
+.bulk-card {
+    padding: var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: var(--space-3);
+}
+
+.bulk-card.is-error {
+    border-color: var(--error);
+    margin-bottom: 0;
+    margin-top: var(--space-3);
+}
+
+.bulk-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-3);
+}
+
+.bulk-card-head.is-snug { margin-bottom: var(--space-2); }
+
+.bulk-card-title { font-size: 14px; font-weight: 600; }
+
+.longform-progress-title { font-weight: 600; }
+
+.bulk-card-status-wrap {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Colour comes from a .tone-* class alongside. */
+.bulk-status { font-size: 12px; }
+
+/* .btn is declared further down, so two classes to outrank its padding. */
+.btn.bulk-cancel-btn {
+    padding: var(--space-1) var(--space-2);
+    font-size: 11px;
+}
+
+.bulk-meter {
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    height: 8px;
+    margin-bottom: var(--space-3);
+    overflow: hidden;
+}
+
+.bulk-meter.is-snug { margin-bottom: var(--space-2-5); }
+
+/* Width stays inline: it is the one thing here worked out at runtime. */
+.bulk-meter-fill {
+    background: var(--accent);
+    height: 100%;
+    transition: width 0.3s ease;
+}
+
+.bulk-meter-fill.is-warn { background: var(--warning); }
+.bulk-meter-fill.is-bad { background: var(--error); }
+
+.bulk-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: var(--space-1-5);
+    text-align: center;
+}
+
+.bulk-stat-num { font-size: 16px; font-weight: 600; }
+
+.bulk-stat-label { font-size: 10px; color: var(--text-secondary); }
+
+.bulk-error-text { font-size: 13px; color: var(--error); }
+
 .bulk-textarea-wrap {
     position: relative;
 }
@@ -4935,6 +5012,9 @@ h1 {
     color: var(--text-secondary);
 }
 
+/* "Saving to: ..." and its warning/Atmos companions above an album download. */
+.album-saving-hint { margin: 0 0 var(--space-2); }
+
 .album-existing-warning {
     margin: 0 0 var(--space-2-5);
     padding: var(--space-2) var(--space-2-5);
@@ -5122,6 +5202,8 @@ h1 {
     color: var(--text-secondary);
     margin-bottom: var(--space-2);
 }
+
+.watched-panel-text.is-flush { margin: 0; }
 
 .watched-schedule-info {
     font-size: 12px;
@@ -5452,6 +5534,9 @@ h1 {
     gap: var(--space-1-5);
     padding-top: var(--space-1);
 }
+
+/* MP3/Opus/ALAC quality and lossless-only rows; JS flips their display. */
+.quality-row { margin-top: var(--space-1-5); }
 
 .conversion-target-options > .settings-label-sub {
     margin-bottom: 0;
@@ -5906,6 +5991,57 @@ h1 {
     overflow-x: auto;
 }
 
+.blacklist-empty { font-style: italic; }
+.blacklist-error { color: var(--error); }
+
+.blacklist-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+/* Colour comes from .blacklist-content around it. */
+.blacklist-table thead tr { text-align: left; }
+
+.blacklist-table tr { border-bottom: 1px solid var(--border); }
+
+.blacklist-table th,
+.blacklist-table td { padding: var(--space-1-5) var(--space-2); }
+
+.blacklist-table .blacklist-value {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Video is the usual suspect, so red is the default; uploaders get amber. */
+.blacklist-type-badge {
+    display: inline-block;
+    padding: var(--space-0-5) var(--space-1-5);
+    font-size: 10px;
+    font-weight: 600;
+    border-radius: 4px;
+    background: var(--error);
+    color: #000;
+}
+
+.blacklist-type-badge.is-uploader { background: var(--warning); }
+
+.blacklist-remove-btn {
+    padding: var(--space-1) var(--space-2);
+    font-size: 11px;
+    font-family: inherit;
+    font-weight: 600;
+    background: var(--bg-tertiary);
+    color: var(--error);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.blacklist-count { margin-top: var(--space-2); font-size: 11px; }
+
 /* --------------------------------------------------------------------------
    Settings tab - User Management
 -------------------------------------------------------------------------- */
@@ -5913,6 +6049,20 @@ h1 {
 .user-list-wrap {
     margin-bottom: var(--space-4);
 }
+
+.user-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2-5) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.user-row-name { flex: 1; font-weight: 400; }
+.user-row-name.is-self { font-weight: 600; }
+
+/* Role, "(you)", and "No users yet." */
+.user-row-note { color: var(--text-secondary); font-size: 13px; }
 
 .first-user-warning {
     padding: var(--space-2-5) var(--space-3);
@@ -6268,6 +6418,40 @@ h1 {
     justify-self: center;
     white-space: nowrap;
 }
+
+/* What's New sections, as core.js renders them into #releaseNotesBody. */
+.release-notes-section { margin-bottom: var(--space-4); }
+
+.release-notes-warning {
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: 6px;
+}
+
+.release-notes-heading {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: var(--space-1-5);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.release-notes-heading.is-warning { font-weight: 700; color: #f59e0b; }
+
+.release-notes-text { margin: 0; color: var(--text-secondary); }
+
+.release-notes-list {
+    margin: 0;
+    padding-left: var(--space-4);
+    color: var(--text-secondary);
+}
+
+.release-notes-list.is-spaced { margin-top: var(--space-2); }
+
+.release-notes-list li { margin-bottom: var(--space-1); }
 
 .modal-confirm-btn {
     justify-self: end;

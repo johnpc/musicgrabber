@@ -17,6 +17,7 @@ from downloads.checks import _find_downloaded_audio_or_raise, _validate_audio_in
 from downloads.staging import _cleanup_temp_files
 from search.source_urls import is_valid_source_url
 import sources
+from toolkit.ffprobe import probe_stream
 from toolkit.ytdlp import _ytdlp_base_args, _is_ytdlp_403, run_ytdlp_with_retries
 
 
@@ -156,20 +157,7 @@ def _remux_album_webm_for_tagging(audio_file: Path, override_dir: str | None) ->
     if not override_dir or audio_file.suffix.lower() != ".webm":
         return audio_file
     try:
-        probe = subprocess.run(
-            [
-                "ffprobe",
-                "-v", "quiet",
-                "-select_streams", "a:0",
-                "-show_entries", "stream=codec_name",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                str(audio_file),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        codec = (probe.stdout or "").strip().splitlines()[0].strip().lower() if probe.returncode == 0 else ""
+        codec = str((probe_stream(audio_file, "codec_name") or {}).get("codec_name") or "").strip().lower()
         if codec == "opus":
             remuxed = audio_file.with_suffix(".opus")
         elif codec == "vorbis":
@@ -195,13 +183,7 @@ def _remux_album_webm_for_tagging(audio_file: Path, override_dir: str | None) ->
             return audio_file
 
         # Verify the remuxed file has a readable audio stream before we bin the original
-        verify = subprocess.run(
-            ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
-             "-show_entries", "stream=codec_name",
-             "-of", "default=noprint_wrappers=1:nokey=1", str(remuxed)],
-            capture_output=True, text=True, timeout=10,
-        )
-        if verify.returncode != 0 or not (verify.stdout or "").strip():
+        if not str((probe_stream(remuxed, "codec_name") or {}).get("codec_name") or "").strip():
             remuxed.unlink(missing_ok=True)
             return audio_file
 
