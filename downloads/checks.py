@@ -9,7 +9,6 @@ a result fails one of them.
 """
 
 import html
-import json
 import re
 import subprocess
 import unicodedata
@@ -28,6 +27,7 @@ from core.utils import move_to_trash
 from downloads.audio import probe_audio_quality
 from metadata.versions import verify_recording, parse_reject_keywords, title_has_version_annotation
 from toolkit.audio_length import verify_length
+from toolkit.ffprobe import ProbeError, ffprobe_json
 from toolkit.matching import words_only
 
 
@@ -75,29 +75,11 @@ def _validate_audio_integrity(file_path: Path, mb_title: str | None = None) -> t
         return False, f"Unable to stat file: {e}", 0.0
 
     try:
-        probe = subprocess.run(
-            [
-                "ffprobe",
-                "-v", "error",
-                "-show_entries", "format=size,start_time:stream=codec_type,codec_name",
-                "-of", "json",
-                str(file_path),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
+        info = ffprobe_json(
+            file_path, "format=size,start_time:stream=codec_type,codec_name", audio_only=False, timeout=15,
         )
-    except Exception as e:
-        return False, f"ffprobe execution failed: {e}", 0.0
-
-    if probe.returncode != 0:
-        stderr = (probe.stderr or "").strip()
-        return False, f"ffprobe failed: {stderr or 'unknown ffprobe error'}", 0.0
-
-    try:
-        info = json.loads(probe.stdout or "{}")
-    except json.JSONDecodeError:
-        return False, "ffprobe returned invalid JSON", 0.0
+    except ProbeError as e:
+        return False, str(e), 0.0
 
     streams = info.get("streams") or []
     audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
