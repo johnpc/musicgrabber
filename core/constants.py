@@ -524,6 +524,22 @@ MB_DURATION_TOLERANCE = 0.10     # 10% either side of MusicBrainz expected durat
 # drift do not turn into false preview alarms.
 SELECTED_RESULT_DURATION_TOLERANCE = 0.10
 SELECTED_RESULT_MIN_SHORTFALL_SECS = 15.0
+# A playlist states the exact length of the version that was saved, so it gets
+# far tighter bands than a MusicBrainz guess. Each band is "within this many
+# seconds or this fraction of the length, whichever is wider"; the floor soaks up
+# Spotify's embed giving decimals where its page gives whole seconds, and a
+# search result's "M:SS" rounding.
+PLAYLIST_LENGTH_EXACT_SECS = 2.0       # search score +60
+PLAYLIST_LENGTH_EXACT_RATIO = 0.015
+PLAYLIST_LENGTH_CLOSE_SECS = 4.0       # search score +30
+PLAYLIST_LENGTH_CLOSE_RATIO = 0.03
+PLAYLIST_LENGTH_PLAUSIBLE_SECS = 15.0  # no score; beyond this a candidate sorts after the rest
+PLAYLIST_LENGTH_PLAUSIBLE_RATIO = 0.08
+PLAYLIST_LENGTH_WAY_OFF_RATIO = 0.25   # beyond this, -90 rather than -60
+# The downloaded file against the playlist's length: fades, trimmed silence and
+# encoder padding move a few seconds, a live version or another edit far more.
+PLAYLIST_DURATION_TOLERANCE_SECS = 4.0
+PLAYLIST_DURATION_TOLERANCE_RATIO = 0.03
 SILENCE_DETECT_DURATION = 8.0    # Seconds of continuous silence that flags a sabotaged track
 SILENCE_DETECT_NOISE = -50.0     # dB threshold below which audio counts as silence
 SILENCE_DETECT_MIN_START = 15.0  # Ignore silence that starts before this point (legitimate intros)

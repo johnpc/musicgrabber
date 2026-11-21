@@ -40,6 +40,7 @@ from ingest.watched_playlists import (
     fetch_listenbrainz_createdfor, wake_scheduler,
 )
 import platforms
+from platforms.base import read_lengths
 from routes.common import (
     bin_library_file, _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
     _require_admin,
@@ -53,6 +54,26 @@ router = APIRouter()
 # missing-file policy is leaving it alone (migration v30). The card counts these
 # and the Missing panel lists them; both must use this, or they argue again.
 _FILE_GONE_SQL = "wpt.downloaded_at IS NOT NULL AND wpt.file_missing_at IS NOT NULL"
+
+
+def _insert_watched_tracks(
+    conn: sqlite3.Connection,
+    playlist_id: str,
+    tracks: list[tuple[str, str]],
+    video_ids: list[str | None],
+    lengths: list[float | None],
+) -> list[int]:
+    """Store the first occurrence of each track and return its index for queuing."""
+    added_indices = []
+    for index, (artist, title) in enumerate(tracks):
+        inserted = conn.execute("""
+            INSERT OR IGNORE INTO watched_playlist_tracks
+            (playlist_id, track_hash, artist, title, original_youtube_video_id, playlist_seconds)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (playlist_id, hash_track(artist, title), artist, title, video_ids[index], lengths[index]))
+        if inserted.rowcount:
+            added_indices.append(index)
+    return added_indices
 
 
 @router.post("/api/watched-playlists")
@@ -72,6 +93,7 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
         refresh_hours = max(body.refresh_interval_hours, 168)
 
         created = []
+        imports = []
         skipped = 0
 
         with db_conn() as conn:
@@ -110,14 +132,10 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
                       (body.custom_subdir or "").strip() or None,
                       None if body.redownload_missing_files is None else int(body.redownload_missing_files)))
 
-                for artist, title in lb["tracks"]:
-                    track_hash = hash_track(artist, title)
-                    conn.execute("""
-                        INSERT OR IGNORE INTO watched_playlist_tracks
-                        (playlist_id, track_hash, artist, title)
-                        VALUES (?, ?, ?, ?)
-                    """, (playlist_id, track_hash, artist, title))
-
+                tracks, lengths = lb["tracks"], lb["track_seconds"]
+                added_indices = _insert_watched_tracks(conn, playlist_id, tracks, [None] * len(tracks), lengths)
+                if added_indices:
+                    imports.append((playlist_id, [tracks[i] for i in added_indices], [lengths[i] for i in added_indices]))
                 created.append({"id": playlist_id, "name": lb["name"], "track_count": len(lb["tracks"])})
 
             conn.commit()
@@ -126,19 +144,18 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
             raise HTTPException(status_code=409, detail="All ListenBrainz 'Created for You' playlists are already being watched")
 
         # Kick off bulk imports in background for each new playlist
-        for i, lb in enumerate([p for p in lb_playlists if any(c["name"] == p["name"] for c in created)]):
-            playlist_id = created[i]["id"]
-            if lb["tracks"]:
-                start_bulk_import_for_tracks(
-                    lb["tracks"],
-                    body.convert_audio,
-                    watch_playlist_id=playlist_id,
-                    use_playlists_dir=body.use_playlists_dir,
-                    user_id=user_id,
-                    preferred_sources=body.preferred_sources or "all",
-                    priority_source=body.priority_source,
-                    custom_subdir=(body.custom_subdir or "").strip() or None,
-                )
+        for playlist_id, tracks, lengths in imports:
+            start_bulk_import_for_tracks(
+                tracks,
+                body.convert_audio,
+                watch_playlist_id=playlist_id,
+                use_playlists_dir=body.use_playlists_dir,
+                user_id=user_id,
+                preferred_sources=body.preferred_sources or "all",
+                priority_source=body.priority_source,
+                custom_subdir=(body.custom_subdir or "").strip() or None,
+                track_seconds=lengths,
+            )
 
         wake_scheduler()
 
@@ -167,6 +184,7 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
             fetched = fetch_playlist_tracks(body.url, platform, user_id=user_id)
             tracks, playlist_name, fetch_warning = fetched[:3]
             original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
+            lengths = read_lengths(fetched)
             playlist_name = sanitize_playlist_name(playlist_name, body.url)
         except HTTPException:
             raise
@@ -197,21 +215,14 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
               (body.custom_subdir or "").strip() or None,
               None if body.redownload_missing_files is None else int(body.redownload_missing_files)))
 
-        # Insert all current tracks as "seen"
-        for index, (artist, title) in enumerate(tracks):
-            track_hash = hash_track(artist, title)
-            conn.execute("""
-                INSERT OR IGNORE INTO watched_playlist_tracks
-                (playlist_id, track_hash, artist, title, original_youtube_video_id)
-                VALUES (?, ?, ?, ?, ?)
-            """, (playlist_id, track_hash, artist, title, original_video_ids[index]))
+        added_indices = _insert_watched_tracks(conn, playlist_id, tracks, original_video_ids, lengths)
 
         conn.commit()
 
     import_id = None
-    if tracks:
+    if added_indices:
         import_id = start_bulk_import_for_tracks(
-            tracks,
+            [tracks[index] for index in added_indices],
             body.convert_audio,
             watch_playlist_id=playlist_id,
             use_playlists_dir=body.use_playlists_dir,
@@ -219,7 +230,8 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
             preferred_sources=_new_preferred_sources,
             priority_source=body.priority_source,
             custom_subdir=(body.custom_subdir or "").strip() or None,
-            original_youtube_video_ids=original_video_ids,
+            original_youtube_video_ids=[original_video_ids[index] for index in added_indices],
+            track_seconds=[lengths[index] for index in added_indices],
         )
 
     resp = {
@@ -229,7 +241,7 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
         "track_count": len(tracks),
         "refresh_interval_hours": body.refresh_interval_hours,
         "import_id": import_id,
-        "message": f"Now watching '{playlist_name}' with {len(tracks)} tracks queued for download"
+        "message": f"Now watching '{playlist_name}' with {len(added_indices)} tracks queued for download"
     }
     if fetch_warning:
         resp["warning"] = fetch_warning
@@ -923,6 +935,12 @@ def retry_missing_track(playlist_id: str, request: RetryMissingTrackRequest, htt
             f"SELECT id, name, convert_audio, use_playlists_dir, preferred_sources, priority_source, custom_subdir FROM watched_playlists WHERE id = ? AND {_scope_frag}",
             (playlist_id, *_scope_params)
         ).fetchone()
+        # The length the playlist gave when the track was last read, so a retry
+        # is held to the same version as the automatic attempt was.
+        stored = conn.execute(
+            "SELECT playlist_seconds FROM watched_playlist_tracks WHERE playlist_id = ? AND track_hash = ?",
+            (playlist_id, hash_track(request.artist, request.title)),
+        ).fetchone() if playlist else None
 
     if not playlist:
         raise HTTPException(status_code=404, detail="Watched playlist not found")
@@ -939,6 +957,7 @@ def retry_missing_track(playlist_id: str, request: RetryMissingTrackRequest, htt
         preferred_sources=playlist["preferred_sources"] or "all",
         priority_source=playlist["priority_source"],
         custom_subdir=custom_subdir,
+        track_seconds=[stored["playlist_seconds"] if stored else None],
     )
 
     return {"import_id": import_id, "status": "queued", "message": f"Searching for {request.artist} - {request.title}"}

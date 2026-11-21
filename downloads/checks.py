@@ -18,6 +18,7 @@ from typing import Optional
 
 from core.constants import (
     AUDIO_EXTENSIONS, MAX_AUDIO_START_OFFSET_SECS, MB_DURATION_TOLERANCE,
+    PLAYLIST_DURATION_TOLERANCE_RATIO, PLAYLIST_DURATION_TOLERANCE_SECS,
     SELECTED_RESULT_DURATION_TOLERANCE, SELECTED_RESULT_MIN_SHORTFALL_SECS,
     SILENCE_DETECT_DURATION, SILENCE_DETECT_NOISE, SILENCE_DETECT_MIN_START,
     SILENCE_DETECT_MAX_END_FRAC,
@@ -239,18 +240,72 @@ def _check_duration_against_mb(actual_secs: float, mb_metadata: Optional[dict], 
     if low <= actual_secs <= high:
         return True, ""
     # User manually selected this track from search results; trust their judgement.
-    if job_id:
-        with db_conn() as conn:
-            row = conn.execute("SELECT search_token FROM jobs WHERE id = ?", (job_id,)).fetchone()
-            if row and row[0]:
-                print(f"Duration mismatch for {artist} - {title} ({actual_secs:.0f}s vs {expected:.0f}s expected)"
-                      f"; manual download, keeping anyway")
-                return True, ""
+    if _picked_by_hand(job_id):
+        print(f"Duration mismatch for {artist} - {title} ({actual_secs:.0f}s vs {expected:.0f}s expected)"
+              f"; manual download, keeping anyway")
+        return True, ""
     return (
         False,
         f"Duration mismatch for {artist} - {title}: got {actual_secs:.0f}s, "
         f"MusicBrainz expects {expected:.0f}s "
         f"(tolerance ±{MB_DURATION_TOLERANCE*100:.0f}%, allowed {low:.0f}s-{high:.0f}s)"
+    )
+
+
+def _picked_by_hand(job_id: str | None) -> bool:
+    """Whether the user chose this exact result from search (it has a search_token)."""
+    if not job_id:
+        return False
+    with db_conn() as conn:
+        row = conn.execute("SELECT search_token FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    return bool(row and row[0])
+
+
+def job_playlist_duration(job_id: str | None) -> float | None:
+    """The exact length the playlist gave for this job's track, or None.
+
+    Guarded, because an older or hand-built jobs table may not have the column,
+    and not knowing a length is no reason to fail a download.
+    """
+    if not job_id:
+        return None
+    try:
+        with db_conn() as conn:
+            row = conn.execute(
+                "SELECT playlist_duration_secs FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+    except Exception:
+        return None
+    value = row[0] if row else None
+    return float(value) if isinstance(value, (int, float)) and value > 0 else None
+
+
+def _check_duration_against_playlist(actual_secs: float, expected_secs: float | None,
+                                     artist: str, title: str,
+                                     job_id: str | None = None) -> tuple[bool, str]:
+    """Compare the downloaded file's length with the one its playlist states.
+
+    Far tighter than the MusicBrainz check, because this is not a guess: the
+    playlist says exactly how long the saved version runs, and a live take or a
+    different edit that MusicBrainz's ±10% waves through is what this catches.
+    A few seconds either way still passes, for fades, trimmed silence and
+    encoder padding. A result the user picked by hand is kept regardless.
+    """
+    if not expected_secs or expected_secs <= 0:
+        return True, ""
+    allowed = max(PLAYLIST_DURATION_TOLERANCE_SECS, expected_secs * PLAYLIST_DURATION_TOLERANCE_RATIO)
+    low, high = expected_secs - allowed, expected_secs + allowed
+    if low <= actual_secs <= high:
+        return True, ""
+    if _picked_by_hand(job_id):
+        print(f"Duration mismatch for {artist} - {title} ({actual_secs:.0f}s vs the playlist's "
+              f"{expected_secs:.0f}s); manual download, keeping anyway")
+        return True, ""
+    return (
+        False,
+        f"Duration mismatch for {artist} - {title}: got {actual_secs:.0f}s, "
+        f"the playlist says {expected_secs:.0f}s "
+        f"(tolerance ±{allowed:.0f}s, allowed {low:.0f}s-{high:.0f}s)"
     )
 
 

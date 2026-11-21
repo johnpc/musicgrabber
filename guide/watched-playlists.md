@@ -78,6 +78,12 @@ playlist's name, does not prevent confirmed departures from being recorded.
 4. New tracks are queued for download, searching only the selected sources for the best quality available
 5. If "Generate M3U" is enabled, a `.m3u` file is created and updated on every refresh as new tracks are downloaded
 
+When the source supplies a track length, MusicGrabber saves it and uses it to
+match the recording during automatic downloads and **Retry**. Existing watched
+tracks pick up missing lengths on refresh, including when a ListenBrainz weekly
+playlist rotates. If two versions share the same watched track identity, the
+first occurrence supplies its initial length.
+
 Each card shows live refresh state and stage: starting, fetching, diffing,
 reconciling history, queueing, finalising, rebuilding the M3U, and done.
 

@@ -22,6 +22,9 @@ const RELEASE_NOTES = {
             heading: "Find an artist without the scrolling",
             items: ["The Artists list in the player now has a filter box: type a few letters of a name and everyone else steps aside. There is also a Hide one-track artists button, for when you would rather not wade through every act a playlist ever dragged in. The player remembers that one for next time."]
         }, {
+            heading: "The version you saved",
+            items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
+        }, {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }, {

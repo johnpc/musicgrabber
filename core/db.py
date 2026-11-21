@@ -434,6 +434,10 @@ def init_db():
         # the import, which for a missing-only top-up of a double album is fiction.
         for column in ("album_track_number", "album_track_total", "album_disc_number", "album_disc_total"):
             _add_columns(conn, "bulk_import_tracks", f"{column} INTEGER")
+        # The exact length the playlist says its version runs to, in (possibly
+        # fractional) seconds. Search and the post-download check trust it over
+        # a MusicBrainz guess. NULL for anything that did not come with one.
+        _add_columns(conn, "bulk_import_tracks", "playlist_seconds REAL")
 
         # Long-form YouTube splitting: one master video cut into many tracks via
         # ffmpeg, rather than N independent per-line searches, so it gets its own
@@ -544,6 +548,8 @@ def init_db():
         # Set when a user tells a track to stop trying; refreshes leave it be
         # until they change their mind.
         _add_columns(conn, "watched_playlist_tracks", "ignored_at TIMESTAMP")
+        # The playlist's own length for this track; see bulk_import_tracks.
+        _add_columns(conn, "watched_playlist_tracks", "playlist_seconds REAL")
 
         # Search history logs for stats
         conn.execute("""
@@ -774,6 +780,9 @@ def init_db():
 
         # Migration: add uploader column to jobs (raw channel/uploader name)
         _add_columns(conn, "jobs", "uploader TEXT")
+        # The playlist's exact length for the track this job is after, so the
+        # post-download check can hold the file to it (and alternates inherit it).
+        _add_columns(conn, "jobs", "playlist_duration_secs REAL")
 
         # Migration: add make_m3u to watched_playlists
         _add_columns(conn, "watched_playlists", "make_m3u INTEGER DEFAULT 0")

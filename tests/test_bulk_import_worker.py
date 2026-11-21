@@ -464,3 +464,24 @@ def test_a_watched_playlists_owned_track_is_marked_downloaded_where_it_lives(not
     assert downloaded_at and resolved == str(owned)
     assert tagged == [(owned, "R.E.M.", "Drive")]
     assert rebuilt == [("wp", "Mix")], "nothing may ever download, so the M3U is written now"
+
+
+def test_a_playlist_length_rides_from_the_track_row_to_the_search_and_the_job(nothing_else_has_it, tmp_path, monkeypatch):
+    """Search scores against it, and the job keeps it for the post-download check."""
+    _import(tmp_path, ["Drive"])
+    _with_targets()
+    with db.db_conn() as conn:
+        conn.execute("UPDATE bulk_import_tracks SET playlist_seconds = 270.4")
+        conn.commit()
+    mono = {"source": "monochrome", "video_id": "mono_drive", "title": "Drive", "channel": "R.E.M.",
+            "source_url": "monochrome://1", "quality": "LOSSLESS", "duration": "4:30", "relevance_score": 100}
+    asked = []
+    monkeypatch.setattr(bulk_import, "search_all_cached",
+                        lambda query, *a, **kw: (asked.append(kw.get("expected_duration_secs")), ([mono], {}))[1])
+
+    bulk_import.process_bulk_import_worker("imp")
+
+    assert asked and set(asked) == {270.4}
+    with db.db_conn() as conn:
+        jobs = conn.execute("SELECT source, playlist_duration_secs FROM jobs").fetchall()
+    assert [tuple(row) for row in jobs] == [("monochrome", 270.4)]

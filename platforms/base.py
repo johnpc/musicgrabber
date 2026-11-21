@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Callable, NamedTuple
 
 from toolkit.matching import parse_query
+from toolkit.scoring import positive_seconds
 
 class PlaylistRead(NamedTuple):
     """Tracklist and its completeness, separate from any informational warning."""
@@ -45,6 +46,29 @@ def with_details(read: PlaylistRead, details: list[dict] | None) -> PlaylistRead
     detailed = _DetailedRead(*read)
     detailed.details = details
     return detailed
+
+
+def read_lengths(read: PlaylistRead) -> list[float | None]:
+    """Each track's length in seconds as the source states it, aligned with
+    read.tracks; None where it said nothing (or nothing sensible).
+
+    Taken by position, never by matching the details' own artist and title:
+    those can disagree with the tracks' split when an artist's name contains
+    " - ", and with_details has already refused any list that does not line up.
+    """
+    tracks = read[0]  # also copes with a plain tuple standing in for a read
+    details = getattr(read, "details", None) or []
+    if len(details) != len(tracks):
+        return [None] * len(tracks)
+    return [
+        positive_seconds(item.get("duration_seconds")) if isinstance(item, dict) else None
+        for item in details
+    ]
+
+
+def length_item(artist: str, title: str, seconds) -> dict:
+    """One track's details for an importer that knows only its length."""
+    return {"artist": artist, "title": title, "duration_seconds": seconds}
 
 
 @dataclass(frozen=True)

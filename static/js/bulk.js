@@ -48,6 +48,17 @@
                     requestBody.original_youtube_video_ids = songs.split('\n')
                         .map(line => idsByTrack.get(line.trim()) || null);
                 }
+                if (bulkInput.dataset.playlistDurationMap) {
+                    // Keyed by line text, so editing the list cannot shift a
+                    // length onto the wrong song; the server looks each line up.
+                    const lengths = JSON.parse(bulkInput.dataset.playlistDurationMap);
+                    const kept = {};
+                    for (const line of songs.split('\n')) {
+                        const track = line.trim();
+                        if (Object.hasOwn(lengths, track)) kept[track] = lengths[track];
+                    }
+                    if (Object.keys(kept).length) requestBody.playlist_durations = kept;
+                }
                 const bulkPriority = document.getElementById('bulkPrioritySource');
                 if (bulkPriority && bulkPriority.value) {
                     requestBody.priority_source = bulkPriority.value;
@@ -74,6 +85,7 @@
                 playlistNameInput.value = '';
                 delete playlistNameInput.dataset.sourceUrl;
                 delete bulkInput.dataset.originalYoutubeVideoMap;
+                delete bulkInput.dataset.playlistDurationMap;
                 createPlaylistCheckbox.checked = false;
                 playlistNameInput.style.display = 'none';
                 const usePlaylistsDirCheckboxCleared = document.getElementById('usePlaylistsDirCheckbox');
@@ -407,6 +419,7 @@
             const reader = new FileReader();
             reader.onload = (event) => {
                 bulkInput.value = event.target.result;
+                delete bulkInput.dataset.playlistDurationMap;
                 updateLineCounter();
             };
             reader.readAsText(file);
@@ -1140,6 +1153,20 @@
             }
         }
 
+        function playlistDurationsByLine(tracks, items) {
+            if (!Array.isArray(items) || items.length !== tracks.length) return {};
+
+            const lengths = new Map();
+            tracks.forEach((track, index) => {
+                const key = track.trim();
+                const duration = items[index]?.duration_seconds;
+                const seconds = Number.isFinite(duration) && duration > 0 ? duration : null;
+                // Once edited, identical lines cannot identify two different versions.
+                lengths.set(key, lengths.has(key) && lengths.get(key) !== seconds ? null : seconds);
+            });
+            return Object.fromEntries([...lengths].filter(([, seconds]) => seconds !== null));
+        }
+
         // The ordinary playlist scrape (/api/fetch-playlist), factored out of
         // fetchSpotifyPlaylist so both the normal routing path and the "turned
         // out not to be an album after all" fallback from fetchAlbumUrl can
@@ -1198,6 +1225,14 @@
                         );
                     } else {
                         delete bulkInput.dataset.originalYoutubeVideoMap;
+                    }
+                    // The playlist's own track lengths, so the import can tell the
+                    // studio cut from the live one. items lines up with tracks.
+                    const lengths = playlistDurationsByLine(data.tracks, data.items);
+                    if (Object.keys(lengths).length) {
+                        bulkInput.dataset.playlistDurationMap = JSON.stringify(lengths);
+                    } else {
+                        delete bulkInput.dataset.playlistDurationMap;
                     }
                     updateLineCounter();
 

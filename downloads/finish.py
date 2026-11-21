@@ -41,8 +41,9 @@ from downloads.audio import (
     probe_audio_quality,
 )
 from downloads.checks import (
-    _check_duration_against_mb, _check_manual_download_completeness, _note_blacklist_entry,
-    _reject_if_unwanted_version,
+    _check_duration_against_mb, _check_duration_against_playlist,
+    _check_manual_download_completeness, _note_blacklist_entry,
+    _reject_if_unwanted_version, job_playlist_duration,
 )
 from downloads.jobs import (
     _default_metadata_source, _get_album_track_tag_context,
@@ -126,6 +127,8 @@ class TrackJob:
     bytes arrive only for an album track (see _mb_track_title); None otherwise.
     `reports_progress` is False for the YouTube playlist worker, whose one job row
     stands for a whole playlist and must not wear each track's artist and title.
+    `playlist_duration_secs` is the exact length an imported playlist gave for
+    the track; when known, the finished file is held to it instead of MusicBrainz.
     """
 
     job_id: str
@@ -151,6 +154,7 @@ class TrackJob:
     pl_album_artist: str | None = None
     pl_compilation: bool = False
     reports_progress: bool = True
+    playlist_duration_secs: float | None = None
 
     def stage(self, text: str) -> None:
         if self.reports_progress:
@@ -230,6 +234,7 @@ def _load_track_job(
         track_number=track_number, track_total=track_total,
         art_bytes=art_bytes, art_mime=art_mime,
         mb_title=_mb_track_title(album),
+        playlist_duration_secs=job_playlist_duration(job_id),
     )
 
 
@@ -585,14 +590,21 @@ def _finish_track(
     # the wrong length for the recording MusicBrainz knows. Not asked of a
     # track from a whole Usenet or torrent release: that is one rip of one
     # pressing, already matched to the album as a set, and a DJ mix's edit or
-    # a CD's own timing is still the track.
+    # a CD's own timing is still the track. When the playlist it came from
+    # said exactly how long it is, that beats MusicBrainz's text-search guess.
     if sources.whole_release_of(source, source_url):
         dur_ok, dur_reason = True, ""
+    elif job.playlist_duration_secs:
+        dur_ok, dur_reason = _check_duration_against_playlist(
+            duration_secs, job.playlist_duration_secs, artist, title, job_id=job_id,
+        )
     else:
         dur_ok, dur_reason = _check_duration_against_mb(duration_secs, mb_metadata, artist, title, job_id=job_id)
     if not dur_ok:
         move_to_trash(audio_file, user_id=user_id, as_path=final_path)
-        if result_id:
+        # A different edit can be the right recording for another playlist.
+        # The current acquisition already records this attempt as failed.
+        if result_id and not job.playlist_duration_secs:
             _note_blacklist_entry(
                 source=source, reason="wrong_duration", note=dur_reason,
                 job_id=job_id, video_id=result_id, uploader=uploader,
