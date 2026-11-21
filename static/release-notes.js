@@ -25,6 +25,9 @@ const RELEASE_NOTES = {
             heading: "Keep the song you just fell for",
             items: ["The native player has a new button beside Shuffle and Repeat. Tap it, pick one of your playlists, press OK, and the song that is playing goes on the end. If it is already in there, it stays put rather than turning up twice."]
         }, {
+            heading: "Playlists for everyone",
+            items: ["Peon accounts can now see your playlists in the player and press play on them, watched playlists included. They still cannot save new ones or add songs to yours, so the Friday mix stays exactly as you left it."]
+        }, {
             heading: "No more queueing behind a big playlist",
             items: ["Checking a long watched playlist against your library could leave everything else waiting its turn, logging in included. It now does its looking first and its saving afterwards, so the rest of MusicGrabber carries on while it rummages."]
         }, {

@@ -64,8 +64,8 @@ and Native adds a fourth.
 - **Playlists** lists your M3U files, the same ones the
   [M3U editor](watched-playlists.md) knows. Tap one to play it, or **+** to add it.
   Entries that are not in your library (missing files, or paths from another
-  machine) are left out, and the player says how many. Not shown to peons, for the
-  same reason the M3U editor is not.
+  machine) are left out, and the player says how many. Peons can browse and play
+  playlists too, but cannot save or change them.
 - **Played** (Native only) is your listening history: **Recent**, newest first, and
   **Most played**. Tap a track to play from there. See
   [Play history](#play-history) below.

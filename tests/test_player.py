@@ -209,12 +209,33 @@ def test_a_playlist_plays_what_the_index_holds_and_counts_the_rest(library, clie
     assert data["skipped"] == 3
 
 
-def test_peons_get_no_playlists(library, client, monkeypatch):
+def test_peons_can_see_and_play_playlists(library, client, monkeypatch):
     from routes import common
     monkeypatch.setattr(common, "_is_peon", lambda request: True)
-    assert client.get("/api/player/playlists").status_code == 403
-    assert client.get("/api/player/playlist", params={"path": "Playlists/Mix.m3u"}).status_code == 403
+    monkeypatch.setattr(player.playlist_files, "list_playlists", lambda user_id: [
+        {"path": "Playlists/Mix.m3u", "name": "Mix", "folder": "", "entries": 1, "missing": 0, "watched": False}])
+    monkeypatch.setattr(player.playlist_files, "read_playlist", lambda user_id, rel: {
+        "name": "Mix", "path": rel, "entries": [{"state": "ok", "path": str(library / SONG_2)}]})
+
+    listed = client.get("/api/player/playlists")
+    assert listed.status_code == 200
+    assert [p["path"] for p in listed.json()["playlists"]] == ["Playlists/Mix.m3u"]
+    played = client.get("/api/player/playlist", params={"path": "Playlists/Mix.m3u"})
+    assert played.status_code == 200
+    assert [t["path"] for t in played.json()["tracks"]] == [SONG_2]
+
+
+def test_peons_still_cannot_save_playlists(library, client, monkeypatch):
+    from routes import common
+    monkeypatch.setattr(common, "_is_peon", lambda request: True)
+
+    def must_not_write(*args, **kwargs):
+        raise AssertionError("a peon reached the playlist writer")
+
+    monkeypatch.setattr(player.playlist_files, "create_playlist", must_not_write)
+    monkeypatch.setattr(player.playlist_files, "append_to_playlist", must_not_write)
     assert client.post("/api/player/playlist-add", json={"path": "Playlists/Mix.m3u", "track": SONG_2}).status_code == 403
+    assert client.post("/api/player/queue-playlist", json={"name": "Friday", "paths": [SONG_2]}).status_code == 403
 
 
 def test_the_playlist_list_says_which_ones_are_watched(library, client, monkeypatch):

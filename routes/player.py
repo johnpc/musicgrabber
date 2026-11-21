@@ -100,8 +100,9 @@ def _indexed_file(user_id: str | None, path: str) -> Path:
     return full
 
 
-# Same rope as the M3U editor: the Playlists folder is often shared.
-_NO_PLAYLISTS = "Playlists are not available to this account"
+# Peons may look at playlists and play them, but not write to them: the
+# Playlists folder is often shared, and that rope stays coiled.
+_NO_PLAYLISTS = "Saving playlists is not available to this account"
 
 
 # =============================================================================
@@ -194,7 +195,6 @@ def search(http_request: Request, q: str = "", limit: int = 100):
 @router.get("/api/player/playlists")
 def playlists(http_request: Request):
     """The M3U files the player can load: the same ones the M3U editor lists."""
-    _forbid_peons(http_request, _NO_PLAYLISTS)
     try:
         found = playlist_files.list_playlists(http_request.state.user_id)
     except playlist_files.PlaylistFileError as e:
@@ -210,7 +210,6 @@ def playlists(http_request: Request):
 def playlist(http_request: Request, path: str = ""):
     """One M3U as playable tracks, in its order. Entries the index does not
     hold (missing, external, or simply not indexed yet) are left out and counted."""
-    _forbid_peons(http_request, _NO_PLAYLISTS)
     user_id = http_request.state.user_id
     try:
         data = playlist_files.read_playlist(user_id, path)
