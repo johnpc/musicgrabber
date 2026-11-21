@@ -137,7 +137,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately) |
+| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately). The optional `playlist_durations` object maps each trimmed line of `songs` to its expected length in seconds, including fractional seconds. Omit unknown lengths or send `null` |
 | `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress. `stage` says what an album import is busy with before its tracks have jobs (a Usenet download, say), and is `null` otherwise. `skipped` counts tracks the library already had, which never get a job; `unsure` counts those waiting in the Queue for an answer |
 | `POST` | `/api/bulk-import/{id}/cancel` | Cancel untouched work; up to two active files may finish and completed files/Queue rows are retained |
 | `GET` | `/api/bulk-imports` | List recent bulk imports |
@@ -146,7 +146,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, UK Official Charts song charts). Spotify also returns `items`, aligned with `tracks`: `{artist, title, duration_seconds, spotify_id, explicit}`. `{"quick": true}` asks for a fast read that may be short (Spotify: the first 100 tracks from the embed, no headless browser); `partial: true` marks any list that is short of its playlist. An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, and UK Official Charts song charts). Spotify, YouTube, Apple Music, SoundCloud, Tidal, Monochrome, and ListenBrainz reads can include `items` aligned with `tracks`, with `artist`, `title`, and `duration_seconds` (possibly fractional or `null`). Spotify items also carry `spotify_id` and `explicit`. `{"quick": true}` asks for a fast read that may be short (Spotify returns the first 100 tracks from the embed when available). `partial: true` marks an incomplete tracklist. An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting

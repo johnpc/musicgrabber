@@ -20,6 +20,7 @@ from ingest.bulk_import import (
 )
 from ingest.watched_playlists import detect_playlist_platform, fetch_playlist_tracks
 from routes.common import _enforce_peon_format, _expose_conversion_intent, _user_scope
+from toolkit.scoring import positive_seconds
 
 
 router = APIRouter()
@@ -35,7 +36,9 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
 
     # Parse and validate all lines first
     tracks_to_import = []
+    durations = body.playlist_durations or {}
     for line_num, line in enumerate(lines, 1):
+        raw_line = line.strip()
         line = clean_bulk_import_line(line)
 
         if not line:
@@ -59,7 +62,8 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
         tracks_to_import.append({
             "line_num": line_num,
             "artist": artist,
-            "song": song
+            "song": song,
+            "playlist_seconds": positive_seconds(durations.get(raw_line)),
         })
 
     if not tracks_to_import:
@@ -108,8 +112,8 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
             conn.execute(
                 """INSERT INTO bulk_import_tracks
                    (import_id, line_num, artist, song, status,
-                    original_youtube_video_id, acquisition_target_id)
-                   VALUES (?, ?, ?, ?, 'pending', ?, ?)""",
+                    original_youtube_video_id, acquisition_target_id, playlist_seconds)
+                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)""",
                 (
                     import_id, track["line_num"], track["artist"],
                     track["song"],
@@ -120,6 +124,7 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
                         else None
                     ),
                     target_id,
+                    track["playlist_seconds"],
                 )
             )
 

@@ -23,12 +23,19 @@ from core.constants import (
     SEARCH_SLOT_WAIT_INTERACTIVE,
     SEARCH_SLOT_WAIT_AUTOMATED,
     AUTOMATED_SEARCH_CACHE_TTL_SECONDS, AUTOMATED_SEARCH_CACHE_MAX_ENTRIES,
+    PLAYLIST_LENGTH_EXACT_SECS, PLAYLIST_LENGTH_EXACT_RATIO,
+    PLAYLIST_LENGTH_CLOSE_SECS, PLAYLIST_LENGTH_CLOSE_RATIO,
+    PLAYLIST_LENGTH_PLAUSIBLE_SECS, PLAYLIST_LENGTH_PLAUSIBLE_RATIO,
+    PLAYLIST_LENGTH_WAY_OFF_RATIO,
     TIER_UNKNOWN, TIER_LOSSY_320, TIER_LOSSLESS, kbps_to_tier,
 )
 from core.db import get_blacklisted_video_ids, get_blacklisted_uploaders
 from metadata.artists import search_artist_mbid
 from metadata.musicbrainz import fetch_mb_expected_duration, lookup_musicbrainz
-from toolkit.scoring import format_score_breakdown, _parse_query_artist_title, _query_has_variation
+from toolkit.scoring import (
+    format_score_breakdown, parse_duration_string, positive_seconds, within_length,
+    _parse_query_artist_title, _query_has_variation,
+)
 from core.settings import get_setting_int
 from sources.base import Source
 
@@ -280,21 +287,9 @@ def _apply_mb_duration_scores(results: list[dict], expected_duration_secs: float
     Operates in-place  -  call after blacklist filtering, before final sort.
     """
     for r in results:
-        dur_str = r.get("duration", "")
-        if not dur_str:
-            continue
         # duration field is stored as "M:SS" or "H:MM:SS" string
-        parts = dur_str.split(":")
-        try:
-            if len(parts) == 2:
-                secs = int(parts[0]) * 60 + int(parts[1])
-            elif len(parts) == 3:
-                secs = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-            else:
-                continue
-        except (ValueError, IndexError):
-            continue
-        if secs <= 0:
+        secs = parse_duration_string(r.get("duration"))
+        if not secs:
             continue
         delta_ratio = abs(secs - expected_duration_secs) / expected_duration_secs
         if delta_ratio <= 0.02:
@@ -311,6 +306,32 @@ def _apply_mb_duration_scores(results: list[dict], expected_duration_secs: float
         else:
             r["relevance_score"] -= 60
             r.setdefault("score_breakdown", []).append("mb_search_duration=-60")
+
+
+def _apply_playlist_duration_scores(results: list[dict], playlist_secs: float) -> None:
+    """Score results in place against the length the playlist itself states.
+
+    The playlist knows the exact version that was saved, so this replaces the
+    MusicBrainz score outright and is much less forgiving: the live version that
+    MusicBrainz waves through at 8% over is exactly what this is here to sink.
+    A result that does not say how long it is gets neither bonus nor penalty.
+    """
+    for r in results:
+        secs = parse_duration_string(r.get("duration"))
+        if not secs:
+            continue
+        if within_length(secs, playlist_secs, PLAYLIST_LENGTH_EXACT_SECS, PLAYLIST_LENGTH_EXACT_RATIO):
+            delta = 60
+        elif within_length(secs, playlist_secs, PLAYLIST_LENGTH_CLOSE_SECS, PLAYLIST_LENGTH_CLOSE_RATIO):
+            delta = 30
+        elif within_length(secs, playlist_secs, PLAYLIST_LENGTH_PLAUSIBLE_SECS, PLAYLIST_LENGTH_PLAUSIBLE_RATIO):
+            continue
+        elif abs(secs - playlist_secs) / playlist_secs <= PLAYLIST_LENGTH_WAY_OFF_RATIO:
+            delta = -60
+        else:
+            delta = -90
+        r["relevance_score"] += delta
+        r.setdefault("score_breakdown", []).append(f"playlist_duration={delta:+d}")
 
 
 def _rescore_event(results: list[dict], expected_duration_secs: float) -> dict | None:
@@ -448,6 +469,7 @@ def _search_all_events(
     deep: bool = False,
     *,
     deadline_at: float | None = None,
+    expected_duration_secs: float | None = None,
 ):
     """Run the multi-source fan-out, yielding progress events as sources land.
 
@@ -490,7 +512,13 @@ def _search_all_events(
     as they type: sources may use their search_deep, and a pasted link to a
     track is answered by the source that owns it, alone. Automated flows leave
     it off, so a bulk import never pays for either.
+
+    *expected_duration_secs* is the exact length a playlist says the track runs
+    to. When given, it scores every batch the moment it lands and MusicBrainz is
+    not asked at all: a text search for a length cannot beat being told it, and
+    it would have skipped a "live" or "remix" title anyway.
     """
+    playlist_secs = positive_seconds(expected_duration_secs)
     deadline = SEARCH_ALL_DEADLINE
     caller_cut_short = timeout_secs is not None and timeout_secs < SEARCH_ALL_DEADLINE
     if caller_cut_short:
@@ -582,8 +610,13 @@ def _search_all_events(
                     deep=deep,
                 )
             ] = name
-        # MB lookups run alongside the source searches at no extra cost
-        mb_future = pool.submit(_mb_duration_lookup, query)
+        # MB lookups run alongside the source searches at no extra cost. A
+        # playlist length makes the duration lookup pointless, so skip it.
+        if playlist_secs:
+            mb_future = None
+            mb_settled = True
+        else:
+            mb_future = pool.submit(_mb_duration_lookup, query)
         mb_album_future = pool.submit(_mb_album_lookup, query)
 
         timed_out = False
@@ -623,7 +656,9 @@ def _search_all_events(
                 per_source_cap = _per_source_result_cap(active[source_name], limit, len(active))
                 batch = _apply_blacklist_filter(source_results[:per_source_cap], source=source_name)
                 _stamp_quality_tiers(batch)
-                if expected_dur:
+                if playlist_secs:
+                    _apply_playlist_duration_scores(batch, playlist_secs)
+                elif expected_dur:
                     _apply_mb_duration_scores(batch, expected_dur)
                 elif not mb_settled:
                     unscored.extend(batch)
@@ -692,7 +727,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
                timeout_secs: float | None = None,
                deep: bool = False,
                *,
-               deadline_at: float | None = None) -> tuple[list[dict], dict | None]:
+               deadline_at: float | None = None,
+               expected_duration_secs: float | None = None) -> tuple[list[dict], dict | None]:
     """Search enabled sources in parallel, merge by relevance score.
 
     Thin blocking consumer of _search_all_events: it drains the progress events
@@ -709,8 +745,9 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     non-empty "busy" means nobody has told you the track doesn't exist, only
     that we didn't manage to ask, which is a very different thing to act on.
 
-    *timeout_secs* shortens the deadline for this one search, and *deep* is
-    for a person at the search box; see _search_all_events for both.
+    *timeout_secs* shortens the deadline for this one search, *deep* is for a
+    person at the search box, and *expected_duration_secs* is a playlist's own
+    length for the track; see _search_all_events for all three.
     """
     all_results: list[dict] = []
     album_suggestion = None
@@ -718,7 +755,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     timed_out: list[str] = []
     for ev in _search_all_events(query, limit, sources=sources,
                                  include_slow=include_slow, slot_wait=slot_wait,
-                                 timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at):
+                                 timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at,
+                                 expected_duration_secs=expected_duration_secs):
         if ev["type"] == "source" and ev["status"] == "done":
             all_results.extend(ev["results"])
         elif ev["type"] == "source" and ev["status"] == "busy":
@@ -739,7 +777,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
 
 def _automated_search_cache_key(query: str, limit: int, sources: list[str] | None,
                                 include_slow: bool,
-                                return_all_source_results: bool = False) -> tuple:
+                                return_all_source_results: bool = False,
+                                expected_duration_secs: float | None = None) -> tuple:
     """Build a key that changes when the usable source selection changes."""
     active = _enabled_sources(include_slow=include_slow)
     requested = None
@@ -756,6 +795,9 @@ def _automated_search_cache_key(query: str, limit: int, sources: list[str] | Non
     return (
         (query or "").strip().casefold(), int(limit), requested, usable,
         bool(include_slow), bool(return_all_source_results),
+        # Scored results differ by length: the same query for the album cut and
+        # the extended mix must not share one cached ranking.
+        positive_seconds(expected_duration_secs),
     )
 
 
@@ -769,7 +811,8 @@ def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
                       include_slow: bool = False,
                       slot_wait: float = SEARCH_SLOT_WAIT_AUTOMATED,
                       status_out: dict | None = None,
-                      return_all_source_results: bool = False) -> tuple[list[dict], dict | None]:
+                      return_all_source_results: bool = False,
+                      expected_duration_secs: float | None = None) -> tuple[list[dict], dict | None]:
     """Search for an automated flow, reusing a recent identical result safely.
 
     Deep copies are returned and stored because bulk priority boosting mutates
@@ -781,7 +824,8 @@ def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
     marking a track failed forever over a collision that lasted no time at all.
     """
     key = _automated_search_cache_key(
-        query, limit, sources, include_slow, return_all_source_results
+        query, limit, sources, include_slow, return_all_source_results,
+        expected_duration_secs,
     )
     now = time.time()
     with _AUTOMATED_SEARCH_CACHE_LOCK:
@@ -804,6 +848,7 @@ def search_all_cached(query: str, limit: int, sources: list[str] | None = None,
         query, limit, sources=sources, include_slow=include_slow,
         slot_wait=slot_wait, status_out=status_out,
         return_all_source_results=return_all_source_results,
+        expected_duration_secs=expected_duration_secs,
     )
     # An empty search is often a provider having a brief wobble. Caching that
     # would turn a momentary miss into fifteen minutes of determined failure.

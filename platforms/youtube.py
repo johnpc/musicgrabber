@@ -13,7 +13,8 @@ from fastapi import HTTPException
 
 from core.constants import TIMEOUT_YTDLP_PLAYLIST
 from core.utils import extract_artist_title
-from platforms.base import Platform, PlaylistRead
+from platforms.base import Platform, PlaylistRead, length_item, with_details
+from toolkit.scoring import positive_seconds
 from toolkit.ytdlp import (
     _ytdlp_base_args,
     classify_ytdlp_failure,
@@ -127,6 +128,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
 
     tracks = []
     original_video_ids = []
+    items = []
     playlist_name = "YouTube Playlist"
 
     for line in result.stdout.strip().split('\n'):
@@ -144,13 +146,16 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
                 artist, clean_title_val = extract_artist_title(title, channel)
                 tracks.append((artist, clean_title_val))
                 original_video_ids.append(data["id"])
+                # Flat entries carry the video's length in seconds, when YouTube
+                # bothers to say; a missing one is just None.
+                items.append(length_item(artist, clean_title_val, positive_seconds(data.get("duration"))))
         except json.JSONDecodeError:
             continue
 
     if not tracks:
         raise HTTPException(status_code=422, detail="No tracks found in YouTube playlist")
 
-    return PlaylistRead(tracks, playlist_name, None, original_video_ids)
+    return with_details(PlaylistRead(tracks, playlist_name, None, original_video_ids), items)
 
 
 def _name_album(playlist_id: str) -> dict:

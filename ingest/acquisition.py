@@ -14,9 +14,14 @@ import uuid
 from sqlite3 import Connection
 
 import sources
-from core.constants import FALLBACK_MATCH_CONFIDENCE_FLOOR
+from core.constants import (
+    FALLBACK_MATCH_CONFIDENCE_FLOOR,
+    PLAYLIST_LENGTH_PLAUSIBLE_RATIO,
+    PLAYLIST_LENGTH_PLAUSIBLE_SECS,
+)
 from core.db import db_conn
 from toolkit.matching import compute_match_confidence
+from toolkit.scoring import parse_duration_string, within_length
 from search.engine import quality_tier_of_result
 
 
@@ -321,8 +326,33 @@ def acquisition_context_for_job(job_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-def automatic_candidate_sort_key(candidate: dict, priority_source: str | None = None) -> tuple:
-    """Sort an eligible result from best known quality towards worst lossy."""
+def plausible_length(candidate: dict, expected_seconds: float | None) -> bool:
+    """False only when both lengths are known and the candidate is clearly not it.
+
+    A result that does not say how long it is gets the benefit of the doubt;
+    the post-download check still measures the file itself.
+    """
+    if not expected_seconds or expected_seconds <= 0:
+        return True
+    secs = parse_duration_string(candidate.get("duration"))
+    if not secs:
+        return True
+    return within_length(
+        secs, expected_seconds, PLAYLIST_LENGTH_PLAUSIBLE_SECS, PLAYLIST_LENGTH_PLAUSIBLE_RATIO,
+    )
+
+
+def automatic_candidate_sort_key(
+    candidate: dict,
+    priority_source: str | None = None,
+    expected_seconds: float | None = None,
+) -> tuple:
+    """Sort an eligible result from best known quality towards worst lossy.
+
+    With the playlist's own length known, a candidate clearly the wrong length
+    sorts after every plausible one whatever its quality: a lossless live
+    version is still the wrong song for a playlist that saved the studio cut.
+    """
     source = (candidate.get("source") or "youtube").strip().lower()
     tier = int(candidate.get("quality_tier") or quality_tier_of_result(candidate) or 0)
     registered = sources.get(source)
@@ -330,6 +360,7 @@ def automatic_candidate_sort_key(candidate: dict, priority_source: str | None = 
     quality_rank = tier * 100 if tier else (registered.unknown_quality_rank if registered else 0)
     preferred = int(bool(priority_source) and source == priority_source.strip().lower())
     return (
+        int(plausible_length(candidate, expected_seconds)),
         quality_rank,
         preferred,
         float(candidate.get("_acquisition_confidence") or 0),
@@ -342,11 +373,14 @@ def rank_automatic_candidates(
     expected_artist: str,
     expected_title: str,
     priority_source: str | None = None,
+    expected_seconds: float | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Gate identity first, then order eligible candidates by quality tier.
 
     The preferred source only breaks ties inside a quality tier. It cannot make
     a lossy candidate jump ahead of an allowed, confident lossless result.
+    expected_seconds, a playlist's own length for the track, demotes candidates
+    clearly the wrong length below the rest; they stay as a last resort.
     """
     eligible: list[dict] = []
     rejected: list[dict] = []
@@ -369,7 +403,7 @@ def rank_automatic_candidates(
         else:
             eligible.append(candidate)
     eligible.sort(
-        key=lambda result: automatic_candidate_sort_key(result, priority_source),
+        key=lambda result: automatic_candidate_sort_key(result, priority_source, expected_seconds),
         reverse=True,
     )
     return eligible, rejected

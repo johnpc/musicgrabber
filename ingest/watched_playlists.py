@@ -30,7 +30,7 @@ from ingest.watch_scheduler import (
 from ingest.bulk_import import start_bulk_import_for_tracks
 from library.library_mount import library_problem
 import platforms
-from platforms.base import PlaylistRead, with_details
+from platforms.base import PlaylistRead, read_lengths, with_details
 from downloads.m3u import rebuild_watched_playlist_m3u
 from core.settings import (
     get_playlists_dir, get_setting_bool, get_download_dir,
@@ -746,8 +746,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 except ValueError:
                     return datetime.min.replace(tzinfo=timezone.utc)
 
-            def _lb_reresolution_fetch(prefer_latest: bool = False) -> list:
-                """Re-query createdfor API, update stored URL, return tracks."""
+            def _lb_reresolution_fetch(prefer_latest: bool = False) -> dict:
+                """Re-query the createdfor API and update the stored URL."""
                 print(f"ListenBrainz playlist '{playlist_name}' appears stale, re-resolving via createdfor API")
                 lb_playlists = fetch_listenbrainz_createdfor(playlist["lb_username"])
                 name_prefix = playlist_name.split(", week of")[0]
@@ -773,10 +773,11 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                     playlist["url"] = new_url
                     playlist["name"] = matched["name"]
                     print(f"Updated ListenBrainz URL for '{matched['name']}' to {new_url}")
-                return matched["tracks"]
+                return matched
 
             if _lb_needs_reresolution():
-                tracks = _lb_reresolution_fetch(prefer_latest=True)
+                matched = _lb_reresolution_fetch(prefer_latest=True)
+                tracks, lengths = matched["tracks"], matched["track_seconds"]
                 original_video_ids = [None] * len(tracks)
             else:
                 try:
@@ -785,10 +786,12 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                     fetch_warning = fetched[2]
                     partial = fetched[4] if len(fetched) > 4 else False
                     original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
+                    lengths = read_lengths(fetched)
                 except HTTPException as e:
                     if e.status_code != 404:
                         raise
-                    tracks = _lb_reresolution_fetch(prefer_latest=False)
+                    matched = _lb_reresolution_fetch(prefer_latest=False)
+                    tracks, lengths = matched["tracks"], matched["track_seconds"]
                     original_video_ids = [None] * len(tracks)
         else:
             fetched = fetch_playlist_tracks(playlist["url"], playlist["platform"], user_id=user_id)
@@ -796,6 +799,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             fetch_warning = fetched[2]
             partial = fetched[4] if len(fetched) > 4 else False
             original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks)
+            lengths = read_lengths(fetched)
 
         if partial:
             fetch_warning = (
@@ -806,9 +810,6 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         if fetch_warning:
             print(f"Watched playlist '{playlist['name']}': {fetch_warning}")
 
-        # Build a set of hashes for what the upstream playlist currently contains
-        current_hashes = {hash_track(artist, title) for artist, title in tracks}
-
         # Load existing track state (including job status and removal flag)
         set_refresh_stage("diffing")
         with db_conn() as conn:
@@ -818,7 +819,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                           wpt.library_checked_at, wpt.job_id, wpt.removed_at,
                           wpt.artist, wpt.title, wpt.resolved_path, j.status as job_status,
                           j.artist as job_artist, j.title as job_title,
-                          wpt.ignored_at, at.cycle_count
+                          wpt.ignored_at, wpt.playlist_seconds, at.cycle_count
                    FROM watched_playlist_tracks wpt
                    LEFT JOIN jobs j ON wpt.job_id = j.id
                    LEFT JOIN acquisition_targets at
@@ -830,7 +831,17 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         # Plain dicts, because the connection goes back to the pool right here.
         tracked = {row["track_hash"]: dict(row) for row in track_rows}
         tracks = keep_known_credits(tracks, tracked)
-        current_hashes = {hash_track(artist, title) for artist, title in tracks}
+        # A watched playlist stores one row per hash. The first occurrence
+        # supplies its position, video ID, and length, as on initial add.
+        track_positions = {}
+        for index, (artist, title) in enumerate(tracks):
+            track_positions.setdefault(hash_track(artist, title), index)
+        current_hashes = set(track_positions)
+        length_by_hash = {
+            track_hash: lengths[index]
+            for track_hash, index in track_positions.items()
+            if lengths[index] is not None
+        }
 
         # Everything from here to the flush walks the disk, asks Navidrome and
         # Lidarr, and rewrites tags. Holding a write transaction open across that
@@ -856,8 +867,8 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             else bool(playlist_redownload_missing)
         )
 
-        for position, (artist, title) in enumerate(tracks):
-            track_hash = hash_track(artist, title)
+        for track_hash, position in track_positions.items():
+            artist, title = tracks[position]
             # Always keep positions current so M3U reflects upstream order
             pending.execute(
                 "UPDATE watched_playlist_tracks SET position = ? WHERE playlist_id = ? AND track_hash = ?",
@@ -1003,18 +1014,27 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             )
 
         # Insert any new tracks so they are tracked before download
-        # Build a position lookup from the current upstream order
-        track_positions = {hash_track(a, t): i for i, (a, t) in enumerate(tracks)}
         original_video_by_hash = {
-            hash_track(artist, title): original_video_ids[index]
-            for index, (artist, title) in enumerate(tracks)
+            track_hash: original_video_ids[index]
+            for track_hash, index in track_positions.items()
         }
         for artist, title, track_hash in new_tracks:
             pending.execute("""
                 INSERT INTO watched_playlist_tracks
-                (playlist_id, track_hash, artist, title, position, original_youtube_video_id)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (playlist_id, track_hash, artist, title, track_positions.get(track_hash), original_video_by_hash.get(track_hash)))
+                (playlist_id, track_hash, artist, title, position, original_youtube_video_id, playlist_seconds)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (playlist_id, track_hash, artist, title, track_positions.get(track_hash),
+                  original_video_by_hash.get(track_hash), length_by_hash.get(track_hash)))
+        # Tracks watched before anyone kept lengths pick theirs up now. Only
+        # filled in, never overwritten: Spotify's embed says 214.789 where its
+        # page says 214, and rewriting the row every refresh over that is silly.
+        for track_hash, seconds in length_by_hash.items():
+            if track_hash in tracked and tracked[track_hash].get("playlist_seconds") is None:
+                pending.execute(
+                    "UPDATE watched_playlist_tracks SET playlist_seconds = ? "
+                    "WHERE playlist_id = ? AND track_hash = ? AND playlist_seconds IS NULL",
+                    (seconds, playlist_id, track_hash),
+                )
         pending.flush()
 
         tracks_to_import = [(artist, title) for artist, title, _ in new_tracks + missing_tracks]
@@ -1034,6 +1054,11 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 custom_subdir=custom_subdir,
                 original_youtube_video_ids=[
                     original_video_by_hash.get(track_hash)
+                    for _, _, track_hash in new_tracks + missing_tracks
+                ],
+                track_seconds=[
+                    (tracked.get(track_hash) or {}).get("playlist_seconds")
+                    or length_by_hash.get(track_hash)
                     for _, _, track_hash in new_tracks + missing_tracks
                 ],
             )

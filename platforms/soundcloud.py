@@ -12,19 +12,23 @@ from fastapi import HTTPException
 
 from core.constants import TIMEOUT_YTDLP_PLAYLIST
 from core.utils import extract_artist_title
-from platforms.base import Platform, PlaylistRead
+from platforms.base import Platform, PlaylistRead, length_item, with_details
+from toolkit.scoring import positive_seconds
 from toolkit.ytdlp import run_ytdlp_with_retries
 
 _SETS_RE = re.compile(r'https?://soundcloud\.com/[^/]+/sets/[^/?]+', re.IGNORECASE)
 _LIKES_RE = re.compile(r'https?://soundcloud\.com/[^/]+/likes', re.IGNORECASE)
 
 
-def _fetch_soundcloud_playlist(url: str) -> tuple[list[tuple[str, str]], str]:
+def _fetch_soundcloud_playlist(url: str, items: list | None = None) -> tuple[list[tuple[str, str]], str]:
     """Fetch tracks from a SoundCloud set or likes URL via yt-dlp.
 
     Unlike YouTube, SoundCloud's flat-playlist mode returns stub entries with
     no title or uploader. --dump-single-json fetches the full playlist object
     including complete track metadata in one shot.
+
+    Pass a list as *items* to have each kept track's length (yt-dlp's
+    `duration`, in seconds) appended to it, aligned with the tracks returned.
     """
     cmd = [
         "yt-dlp",
@@ -64,6 +68,8 @@ def _fetch_soundcloud_playlist(url: str) -> tuple[list[tuple[str, str]], str]:
         if key not in seen:
             seen.add(key)
             tracks.append((artist, clean_title))
+            if items is not None:
+                items.append(length_item(artist, clean_title, positive_seconds(entry.get("duration"))))
 
     if not tracks:
         raise HTTPException(status_code=422, detail="No tracks found in SoundCloud playlist")
@@ -76,8 +82,9 @@ def _match_playlist(url: str) -> str | None:
 
 
 def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
-    tracks, name = _fetch_soundcloud_playlist(url)
-    return PlaylistRead(tracks, name, None, [None] * len(tracks))
+    items: list = []
+    tracks, name = _fetch_soundcloud_playlist(url, items)
+    return with_details(PlaylistRead(tracks, name, None, [None] * len(tracks)), items)
 
 
 PLATFORMS = (

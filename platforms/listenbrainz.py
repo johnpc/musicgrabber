@@ -13,7 +13,8 @@ import httpx
 from fastapi import HTTPException
 
 from core.constants import LISTENBRAINZ_API_URL, TIMEOUT_LISTENBRAINZ, TIMEOUT_LISTENBRAINZ_PLAYLIST
-from platforms.base import Platform, PlaylistRead
+from platforms.base import Platform, PlaylistRead, length_item, read_lengths, with_details
+from toolkit.scoring import positive_seconds
 
 _UUID_RE = re.compile(r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', re.IGNORECASE)
 _PLAYLIST_RE = re.compile(r'https?://listenbrainz\.org/playlist/([0-9a-f-]{36})', re.IGNORECASE)
@@ -22,11 +23,13 @@ _USER_RE = re.compile(r'https?://listenbrainz\.org/user/([a-zA-Z0-9_-]+)', re.IG
 _BARE_USERNAME_RE = re.compile(r'^[a-zA-Z0-9_-]+$')
 
 
-def _parse_listenbrainz_jspf_tracks(jspf_playlist: dict) -> list[tuple[str, str]]:
+def _parse_listenbrainz_jspf_tracks(jspf_playlist: dict, items: list | None = None) -> list[tuple[str, str]]:
     """Extract (artist, title) pairs from a JSPF playlist dict.
 
     JSPF uses 'creator' for artist and 'title' for track name. Tracks with
     either field missing are skipped -- a song with no name is no song at all.
+    Pass a list as *items* to have each kept track's length (JSPF `duration`,
+    in milliseconds) appended to it, aligned with the pairs returned.
     """
     tracks = []
     for track in jspf_playlist.get("track", []):
@@ -34,6 +37,8 @@ def _parse_listenbrainz_jspf_tracks(jspf_playlist: dict) -> list[tuple[str, str]
         title = (track.get("title") or "").strip()
         if artist and title:
             tracks.append((artist, title))
+            if items is not None:
+                items.append(length_item(artist, title, positive_seconds(track.get("duration"), scale=1000)))
     return tracks
 
 
@@ -45,6 +50,7 @@ def fetch_listenbrainz_createdfor(username: str) -> list[dict]:
         playlist_uuid -- UUID extracted from the URL
         name          -- playlist title from LB
         tracks        -- list of (artist, title) tuples
+        track_seconds -- track lengths in seconds, aligned with tracks
 
     Raises HTTPException on error.
     """
@@ -88,7 +94,7 @@ def fetch_listenbrainz_createdfor(username: str) -> list[dict]:
         # The listing endpoint always returns track:[]; tracks only exist on the
         # per-playlist JSPF endpoint, so we have to fetch each one individually.
         try:
-            tracks, _ = _fetch_listenbrainz_playlist(playlist_uuid)
+            read = _fetch_listenbrainz_playlist(playlist_uuid)
         except HTTPException as e:
             print(f"ListenBrainz: skipping playlist '{name}' ({playlist_uuid}): {e.detail}")
             continue
@@ -96,18 +102,15 @@ def fetch_listenbrainz_createdfor(username: str) -> list[dict]:
             "playlist_url": playlist_url,
             "playlist_uuid": playlist_uuid,
             "name": name,
-            "tracks": tracks,
+            "tracks": read.tracks,
+            "track_seconds": read_lengths(read),
         })
 
     return results
 
 
-def _fetch_listenbrainz_playlist(playlist_uuid: str) -> tuple[list[tuple[str, str]], str]:
-    """Fetch a single ListenBrainz playlist by UUID via the JSPF API.
-
-    Used during the regular refresh cycle for individual LB playlists.
-    Returns (list of (artist, title) tuples, playlist_name).
-    """
+def _fetch_listenbrainz_playlist(playlist_uuid: str) -> PlaylistRead:
+    """Fetch a single ListenBrainz playlist by UUID via the JSPF API."""
     url = f"{LISTENBRAINZ_API_URL}/1/playlist/{playlist_uuid}"
     try:
         with httpx.Client(timeout=TIMEOUT_LISTENBRAINZ_PLAYLIST) as client:
@@ -125,13 +128,14 @@ def _fetch_listenbrainz_playlist(playlist_uuid: str) -> tuple[list[tuple[str, st
     data = resp.json()
     playlist = data.get("playlist", {})
     name = playlist.get("title", "ListenBrainz Playlist").strip()
-    tracks = _parse_listenbrainz_jspf_tracks(playlist)
+    items = []
+    tracks = _parse_listenbrainz_jspf_tracks(playlist, items)
 
     if not tracks:
         raise HTTPException(status_code=422, detail="No tracks found in ListenBrainz playlist")
 
     print(f"Fetched {len(tracks)} tracks from ListenBrainz playlist '{name}'")
-    return tracks, name
+    return with_details(PlaylistRead(tracks, name, None, [None] * len(tracks)), items)
 
 
 def _match_playlist(url: str) -> str | None:
@@ -143,8 +147,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     found = _UUID_RE.search(url)
     if not found:
         raise HTTPException(status_code=400, detail="Invalid ListenBrainz playlist URL: no UUID found")
-    tracks, name = _fetch_listenbrainz_playlist(found.group(1))
-    return PlaylistRead(tracks, name, None, [None] * len(tracks))
+    return _fetch_listenbrainz_playlist(found.group(1))
 
 
 def _match_user(url: str) -> str | None:

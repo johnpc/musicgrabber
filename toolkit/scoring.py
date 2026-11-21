@@ -23,6 +23,42 @@ def parse_duration(seconds: float) -> str:
     return f"{seconds // 3600}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
 
 
+def parse_duration_string(text: str | None) -> int | None:
+    """A result's "M:SS" or "H:MM:SS" duration back into seconds, or None."""
+    if not isinstance(text, str):
+        return None
+    parts = text.split(":")
+    try:
+        if len(parts) == 2:
+            secs = int(parts[0]) * 60 + int(parts[1])
+        elif len(parts) == 3:
+            secs = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+        else:
+            return None
+    except ValueError:
+        return None
+    return secs if secs > 0 else None
+
+
+def positive_seconds(value, scale: float = 1.0) -> float | None:
+    """A length from somebody else's data as seconds, or None if it is not one.
+
+    scale is what the source counts in per second: 1000 for milliseconds.
+    Booleans, strings, zero, negatives, NaN and infinity all come back None,
+    because an API that says a track lasts True seconds is not to be trusted.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not (0 < value < float("inf")):
+        return None
+    return round(value / scale, 3)
+
+
+def within_length(actual: float, expected: float, floor_secs: float, ratio: float) -> bool:
+    """Whether actual is within floor_secs or ratio of expected, whichever is wider."""
+    return abs(actual - expected) <= max(floor_secs, expected * ratio)
+
+
 def _normalise_search_text(text: str) -> str:
     """Normalise text for loose search matching, in any script."""
     text = re.sub(r'[\(\[][^\)\]]*[\)\]]', '', text.lower())
