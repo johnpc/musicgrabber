@@ -20,6 +20,7 @@ from core.constants import (
 from core.settings import get_setting, get_setting_bool
 from downloads.jobs import _update_job
 from metadata.tags import apply_replaygain_tags, read_replaygain_tags
+from toolkit.ffprobe import probe_stream
 import sources
 
 
@@ -48,16 +49,11 @@ def probe_audio_quality(
     depends on a digit in this string sees an unknown, not an upgrade.
     """
     try:
-        result = subprocess.run(
-            ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
-             "-show_entries", "stream=codec_name,bit_rate,sample_rate,bits_per_raw_sample,bits_per_sample",
-             "-of", "json", str(file_path)],
-            capture_output=True, text=True, timeout=10
+        stream = probe_stream(
+            file_path, "codec_name", "bit_rate", "sample_rate", "bits_per_raw_sample", "bits_per_sample",
         )
-        if result.returncode != 0:
+        if stream is None:
             return None, 0
-        info = json.loads(result.stdout)
-        stream = info.get("streams", [{}])[0]
         codec = (stream.get("codec_name") or "").upper()
         sample_rate = int(stream.get("sample_rate") or 0)
         bit_rate = int(stream.get("bit_rate") or 0)
@@ -197,17 +193,7 @@ def _m4a_codec(path: Path) -> str | None:
 
     The extension says nothing: AAC and Apple Lossless both wear .m4a.
     """
-    try:
-        result = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a:0",
-             "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path)],
-            capture_output=True, text=True, timeout=10,
-        )
-    except Exception:
-        return None
-    if result.returncode != 0:
-        return None
-    return (result.stdout.strip().splitlines() or [""])[0].strip().lower() or None
+    return str((probe_stream(path, "codec_name") or {}).get("codec_name") or "").strip().lower() or None
 
 
 def _already_in_target_format(audio_file: Path, codec: str, target_ext: str) -> bool:
@@ -282,13 +268,9 @@ def _enforce_target_format(audio_file: Path, convert_audio: bool, user_id: str |
 
 def _aiff_pcm_codec(audio_file: Path) -> str:
     """Preserve known integer precision; decoded lossy audio defaults to 24-bit PCM."""
-    result = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-         "stream=bits_per_raw_sample,bits_per_sample", "-of", "json", str(audio_file)],
-        capture_output=True, text=True, timeout=10,
-    )
-    result.check_returncode()
-    stream = (json.loads(result.stdout).get("streams") or [{}])[0]
+    stream = probe_stream(audio_file, "bits_per_raw_sample", "bits_per_sample")
+    if stream is None:
+        raise RuntimeError(f"could not read the bit depth of {audio_file.name}")
     depth = int(stream.get("bits_per_raw_sample") or stream.get("bits_per_sample") or 24)
     depth = 16 if depth <= 16 else 24 if depth <= 24 else 32
     return f"pcm_s{depth}be"
@@ -429,22 +411,14 @@ def _m4a_loudnorm_args(audio_file: Path) -> tuple[str, list] | None:
     ALAC stays ALAC. AAC stays AAC at about its own bitrate (256k when the file
     will not say). None for anything else, which is left alone.
     """
-    codec = _m4a_codec(audio_file)
+    stream = probe_stream(audio_file, "codec_name", "bit_rate") or {}
+    codec = str(stream.get("codec_name") or "").strip().lower()
     if codec == "alac":
         return "alac", []
     if codec != "aac":
         return None
-    kbps = 256
-    try:
-        probe = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a:0",
-             "-show_entries", "stream=bit_rate", "-of", "csv=p=0", str(audio_file)],
-            capture_output=True, text=True, timeout=10,
-        )
-        if probe.returncode == 0 and probe.stdout.strip().isdigit():
-            kbps = max(64, int(probe.stdout.strip()) // 1000)
-    except Exception:
-        pass
+    bit_rate = str(stream.get("bit_rate") or "").strip()
+    kbps = max(64, int(bit_rate) // 1000) if bit_rate.isdigit() else 256
     return "aac", ["-b:a", f"{kbps}k"]
 
 
@@ -504,14 +478,9 @@ def _normalise_loudness(audio_file: Path, source: str, user_id: str | None = Non
 
         # Keep the original sample rate; loudnorm quietly upsamples to 192 kHz otherwise,
         # and nobody needs a 192 kHz remaster of a YouTube rip.
-        sample_rate = None
-        probe = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a:0",
-             "-show_entries", "stream=sample_rate", "-of", "csv=p=0", str(audio_file)],
-            capture_output=True, text=True, timeout=15,
-        )
-        if probe.returncode == 0 and probe.stdout.strip().isdigit():
-            sample_rate = probe.stdout.strip()
+        sample_rate = str((probe_stream(audio_file, "sample_rate", timeout=15) or {}).get("sample_rate") or "").strip()
+        if not sample_rate.isdigit():
+            sample_rate = None
 
         af = (
             f"loudnorm=I={LOUDNORM_TARGET_I}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}"

@@ -14,7 +14,6 @@ decodes belongs to a file cut short, and that file is refused. So is one with
 no sound in it from start to finish, unless the caller knows that is the track.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -25,6 +24,7 @@ from pathlib import Path
 from core.constants import (
     LENGTH_AGREEMENT_RATIO, LENGTH_AGREEMENT_SECS, SILENCE_DETECT_NOISE, TIMEOUT_LENGTH_DECODE,
 )
+from toolkit.ffprobe import probe_stream
 
 # The loudest a 16-bit sample may be and still count as silence: the threshold
 # the mid-track silence check holds to, so silence means one thing everywhere.
@@ -110,18 +110,8 @@ def _decoded_samples(path: Path) -> tuple[int, int, bool] | None:
 
 
 def _sample_rate(path: Path) -> int:
-    # JSON, not CSV: ReplayGain arrives as side data, which turns the CSV line
-    # into "44100," and would have every tagged file refused as unplayable.
-    try:
-        result = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-             "stream=sample_rate", "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=30,
-        )
-        streams = json.loads(result.stdout or "{}").get("streams") or [{}]
-        return int(streams[0].get("sample_rate") or 0)
-    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
-        return 0
+    rate = str((probe_stream(path, "sample_rate", timeout=30) or {}).get("sample_rate") or "")
+    return int(rate) if rate.isdigit() else 0
 
 
 def _header_seconds(path: Path) -> float | None:
