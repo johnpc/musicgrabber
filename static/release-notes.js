@@ -25,6 +25,9 @@ const RELEASE_NOTES = {
             heading: "The version you saved",
             items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
         }, {
+            heading: "Settings that fit your phone",
+            items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the Watched boxes show their hints in full instead of stopping mid-wo."]
+        }, {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
         }, {
