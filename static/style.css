@@ -3351,8 +3351,11 @@ h1 {
 
 .artist-tracks-heading { margin-bottom: var(--space-2); }
 
+/* flex: none, because a long label beside a toggle otherwise squeezes the track
+   to nothing and leaves the knob floating off the end of it. */
 .toggle-switch {
     position: relative;
+    flex: none;
     width: 36px;
     height: 20px;
 }
@@ -3426,6 +3429,8 @@ h1 {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    /* column-gap only: the wrap and top variants set their own row-gap. */
+    column-gap: var(--space-3);
     font-size: 14px;
     color: var(--text-primary);
     cursor: pointer;
@@ -7078,6 +7083,29 @@ h1 {
     transform: translateY(-50%) scale(0.98);
 }
 
+/* On a phone the 180px the input reserves for its button is more than half the
+   row, which is how "Playlist URL (Spotify, YouTube..." ended up as "Playlist
+   URL (Spo". The button gets a smaller cap and the input reserves exactly that
+   cap plus the button's 8px offset and a 4px gap. Raise one and the other has
+   to follow, which is why they share a variable. */
+@media (max-width: 480px) {
+    .input-action {
+        --input-action-btn-max: 120px;
+    }
+
+    .input-action > input,
+    .input-action > textarea,
+    .input-action > select {
+        padding-right: calc(var(--input-action-btn-max) + var(--space-3));
+    }
+
+    .input-action > .input-action-btn {
+        padding: var(--space-2-5) var(--space-3);
+        font-size: 14px;
+        max-width: var(--input-action-btn-max);
+    }
+}
+
 /* --- Chips / badges ------------------------------------------------------- */
 
 .chip {
@@ -7215,6 +7243,31 @@ h1 {
     .pill {
         padding: var(--space-2) var(--space-3);
         font-size: 12px;
+    }
+}
+
+/* Share the width of each row between the five Settings pills. Allow for the
+   page's padding and a vertical scrollbar before switching to one row.
+   Keep the spans in step with the pill count. The indicator takes no cell
+   because it is absolutely positioned. */
+@media (max-width: 560px) {
+    #settingsModePills {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        width: 100%;
+    }
+
+    #settingsModePills .pill {
+        padding-left: var(--space-1);
+        padding-right: var(--space-1);
+    }
+
+    #settingsModePills .pill:nth-child(-n+3) {
+        grid-column: span 2;
+    }
+
+    #settingsModePills .pill:nth-child(n+4):nth-child(-n+5) {
+        grid-column: span 3;
     }
 }
 
