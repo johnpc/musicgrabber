@@ -12,23 +12,25 @@ read any file on the box.
 
 import base64
 import hashlib
+import json
 import mimetypes
 import re
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from core.constants import MUSIC_DIR
+from core.constants import LIBRARY_AUDIO_EXTENSIONS, MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
 from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest
 from library import library_index, play_history, player_transcode, playlist_files, scrobbles
-from routes.basic import page_shell
+from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
-from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _user_scope
+from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _request_root_path, _user_scope
 
 
 router = APIRouter()
@@ -37,9 +39,11 @@ router = APIRouter()
 # not allow. 'wasm-unsafe-eval' permits WebAssembly compilation and nothing
 # else: no eval(), no new Function(). Only the player pages get it. The middleware
 # sets the usual policy with setdefault, so a header set here stands.
+# The Native player also installs as an app: its service worker and manifest
+# are refused by default-src 'none' unless named, and both come from here alone.
 PLAYER_CSP = CONTENT_SECURITY_POLICY.replace(
     "script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';", 1,
-)
+) + "; worker-src 'self'; manifest-src 'self'"
 
 # The pages' import map is inline, and the policy allows no inline script. It
 # names this build's module addresses, so it changes with every release and
@@ -53,7 +57,10 @@ def _player_page(request: Request, name: str) -> HTMLResponse:
         f" 'sha256-{base64.b64encode(hashlib.sha256(found).digest()).decode()}'"
         for found in _IMPORT_MAP.findall(page.body)
     )
-    page.headers["Content-Security-Policy"] = PLAYER_CSP.replace("script-src 'self'", f"script-src 'self'{hashes}", 1)
+    policy = PLAYER_CSP.replace("script-src 'self'", f"script-src 'self'{hashes}", 1)
+    if name == "player2.html":
+        policy = policy.replace("img-src 'self' https: data:;", "img-src 'self' https: data: blob:;", 1)
+    page.headers["Content-Security-Policy"] = policy
     return page
 
 
@@ -98,7 +105,7 @@ def _indexed_file(user_id: str | None, path: str) -> Path:
         raise HTTPException(status_code=404, detail="Not in the library index")
     # The same guard as every other route that serves a file: a regular file,
     # not a symlink swapped in since the index last looked, inside the root.
-    full = authoritative_audio_file(str(root / rel), user_id=user_id)
+    full = authoritative_audio_file(str(root / rel), user_id=user_id, extensions=LIBRARY_AUDIO_EXTENSIONS)
     if not full:
         raise HTTPException(status_code=404, detail="File not found on disk")
     return full
@@ -124,6 +131,100 @@ def player_page(request: Request):
 def native_player_page(request: Request):
     """The native player, sharing the library, stream, and Milkdrop policy."""
     return _player_page(request, "player2.html")
+
+
+# =============================================================================
+# The native player as an installable app: its manifest and service worker
+# =============================================================================
+#
+# Both are public, like the page: a browser fetches them with no say over
+# headers, and neither holds anything but addresses of public static files.
+# The worker is served from the root, not /static, so it may control /player2
+# without a Service-Worker-Allowed header.
+
+_ASSET_REF = re.compile(r'(?:href|src)="([^"]+)"')
+_CSS_URL = re.compile(r"""url\(\s*['"]?([^'")]+?)['"]?\s*\)""")
+
+
+def _shell_assets(page: bytes, root: str) -> list[str]:
+    """Every file the native player's page needs to open with no network.
+
+    Worked out from the page as it goes out, its import map, and the url()s in
+    its stylesheets, so a new module or font cannot be left off a hand-kept
+    list. A stylesheet naming a file that is not on disk (Font Awesome's
+    unused brands font, say) is skipped rather than failing the install.
+    Butterchurn is not here: it is cached the first time Milkdrop is chosen.
+    """
+    import posixpath
+
+    refs = _ASSET_REF.findall(page.decode("utf-8"))
+    for block in _IMPORT_MAP.findall(page):
+        refs.extend(json.loads(block).get("imports", {}).values())
+    prefix = f"{root}/static/"
+    found = [f"{root}/player2"]
+    for ref in refs:
+        if not ref.startswith(prefix):
+            continue  # the home link, the manifest, anything not a static file
+        found.append(ref)
+        rel = ref[len(prefix):].split("?")[0]
+        if not rel.endswith(".css"):
+            continue
+        sheet = Path("static", rel)
+        try:
+            text = sheet.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for target in _CSS_URL.findall(text):
+            target = target.strip().split("?")[0].split("#")[0]
+            if not target or target.startswith(("data:", "http:", "https:", "/")):
+                continue
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
+            if not resolved.startswith("..") and Path("static", resolved).is_file():
+                found.append(f"{prefix}{resolved}")
+    return list(dict.fromkeys(found))
+
+
+@router.get("/player2.webmanifest", include_in_schema=False)
+def native_player_manifest(request: Request):
+    """What a phone needs to put the native player on its home screen."""
+    root = _request_root_path(request)
+    icons = f"{root}/static/icons"
+    manifest = {
+        "id": f"{root}/player2",
+        "name": "MusicGrabber Player",
+        "short_name": "MG Player",
+        "description": "Your MusicGrabber library, in your pocket, with or without a signal.",
+        "start_url": f"{root}/player2",
+        "scope": f"{root}/player2",
+        "display": "standalone",
+        "background_color": "#0a0a0b",
+        "theme_color": "#0a0a0b",
+        "categories": ["music"],
+        "icons": [
+            {"src": f"{icons}/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": f"{icons}/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": f"{icons}/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    return JSONResponse(manifest, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/player2-sw.js", include_in_schema=False)
+def native_player_worker(request: Request):
+    """The native player's service worker, with this build's shell in it.
+
+    The rendered shell contributes to the build stamp so an HTML-only change
+    also gives the browser a new worker to install.
+    """
+    root = _request_root_path(request)
+    page = page_shell(request, "player2.html").body
+    stamp = f"{_static_cache_bust()}-{hashlib.sha256(page).hexdigest()[:12]}"
+    template = Path("static", "player2-sw.js").read_text(encoding="utf-8")
+    body = (template
+            .replace("__PRECACHE__", json.dumps(_shell_assets(page, root)))
+            .replace("__ROOT_PATH__", json.dumps(root))
+            .replace("__CACHE_BUST__", stamp))
+    return Response(content=body, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 # =============================================================================
@@ -316,9 +417,28 @@ def _with_playable(root: Path, rows: list[dict]) -> list[dict]:
     return [{**row, "track": indexed.get(row["path"])} for row in rows]
 
 
+# A play heard offline arrives once the phone is back, carrying when it was
+# reported. Older than this, or from the future, and the device's clock is
+# not to be believed, so the play counts as now instead.
+PLAYED_AT_OLDEST_SECONDS = 30 * 86400
+PLAYED_AT_AHEAD_SECONDS = 60
+
+
+def _played_at(value: float | None, now: float | None = None) -> float | None:
+    """The moment a play was reported, if the client said and it is plausible."""
+    if value is None:
+        return None
+    now = time.time() if now is None else now
+    if now - PLAYED_AT_OLDEST_SECONDS <= value <= now + PLAYED_AT_AHEAD_SECONDS:
+        return min(value, now)
+    return None
+
+
 @router.post("/api/player/played")
 def played(body: PlayedRequest, http_request: Request):
-    """The native player reporting that a track was listened to, not just started."""
+    """The native player reporting that a track was listened to, not just started.
+
+    played_at is set when the play was heard offline and sent later."""
     user_id = http_request.state.user_id
     rel = _clean_rel(body.path)
     root = _music_root(user_id)
@@ -329,17 +449,19 @@ def played(body: PlayedRequest, http_request: Request):
     if not play_history.counts_as_played(duration, body.listened_seconds):
         return {"recorded": False}
     track = {**track, "duration": duration}
-    recorded = play_history.record(user_id, track, body.listened_seconds)
+    when = _played_at(body.played_at)
+    recorded = play_history.record(user_id, track, body.listened_seconds, played_at=when)
     if recorded and http_request.state.user.get("role") != "peon":
-        _pass_on(user_id, track, body.listened_seconds, root / rel)
+        _pass_on(user_id, track, body.listened_seconds, root / rel, when)
     return {"recorded": recorded}
 
 
-def _pass_on(user_id: str | None, track: dict, listened_seconds: float, file_path: Path) -> None:
+def _pass_on(user_id: str | None, track: dict, listened_seconds: float, file_path: Path,
+             played_at: float | None = None) -> None:
     """Queue the play for ListenBrainz and Last.fm, if this account sends there.
     The play is already ours; a scrobbling hiccup must not turn that into an error."""
     try:
-        scrobbles.enqueue(user_id, track, listened_seconds, file_path)
+        scrobbles.enqueue(user_id, track, listened_seconds, file_path, played_at=played_at)
     except Exception as exc:
         print(f"Scrobble not queued: {type(exc).__name__}: {exc}")
 
@@ -390,6 +512,7 @@ def stream(http_request: Request, path: str = "", transcode: bool = False,
     """
     user_id = http_request.state.user_id
     full = _indexed_file(user_id, path)
+    headers = {"Cache-Control": "private, no-store"}
     if quality and quality not in player_transcode.QUALITIES:
         raise HTTPException(status_code=400, detail="quality must be high, medium or low")
     if target not in ("opus", "mp3"):
@@ -402,7 +525,7 @@ def stream(http_request: Request, path: str = "", transcode: bool = False,
                 copy, mime = player_transcode.reduced_copy(full, quality, target)
             except player_transcode.TranscodeError as e:
                 raise HTTPException(status_code=500, detail=f"Could not convert this file: {e}")
-            return FileResponse(path=str(copy), media_type=mime)
+            return FileResponse(path=str(copy), media_type=mime, headers=headers)
     if transcode:
         rel = _clean_rel(path)
         codec = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel, {}).get("codec")
@@ -410,20 +533,20 @@ def stream(http_request: Request, path: str = "", transcode: bool = False,
             copy, mime = player_transcode.converted_copy(full, codec)
         except player_transcode.TranscodeError as e:
             raise HTTPException(status_code=500, detail=f"Could not convert this file: {e}")
-        return FileResponse(path=str(copy), media_type=mime)
+        return FileResponse(path=str(copy), media_type=mime, headers=headers)
     mime = (
         _AUDIO_MIME_TYPES.get(full.suffix.lower())
         or mimetypes.guess_type(full.name)[0]
         or "application/octet-stream"
     )
-    return FileResponse(path=str(full), media_type=mime)
+    return FileResponse(path=str(full), media_type=mime, headers=headers)
 
 
 @router.get("/api/player/art")
 def art(http_request: Request, path: str = ""):
     """Cover art for one indexed file: its embedded picture, else the folder's cover."""
     full = _indexed_file(http_request.state.user_id, path)
-    headers = {"Cache-Control": "private, max-age=86400"}
+    headers = {"Cache-Control": "private, max-age=86400", "Vary": "Cookie, Authorization, X-API-Key"}
     embedded = _embedded_art(full)
     if embedded:
         data, mime = embedded

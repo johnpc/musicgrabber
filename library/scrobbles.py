@@ -111,9 +111,12 @@ def listen_item(track: dict, listened_seconds: float, tags: dict | None = None,
 
 
 def enqueue(user_id: str | None, track: dict, listened_seconds: float,
-            file_path: Path | None = None) -> int:
+            file_path: Path | None = None, played_at: float | None = None) -> int:
     """Queue one counted play for every service this account has connected.
-    Returns how many rows went in, which is usually none."""
+    Returns how many rows went in, which is usually none.
+
+    played_at is when the play was reported, for one heard offline and sent
+    later; both services then get the moment it really started."""
     services = connected_services(user_id)
     if not services:
         return 0
@@ -122,7 +125,7 @@ def enqueue(user_id: str | None, track: dict, listened_seconds: float,
         return 0
     audio_file = authoritative_audio_file(str(file_path), user_id=user_id) if file_path else None
     tags = read_musicbrainz_tags(audio_file) if audio_file else {}
-    payload = json.dumps(listen_item(track, listened_seconds, tags))
+    payload = json.dumps(listen_item(track, listened_seconds, tags, now=played_at))
     with db_conn() as conn:
         conn.executemany(
             "INSERT INTO scrobble_queue (user_id, service, payload) VALUES (?, ?, ?)",

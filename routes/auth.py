@@ -90,6 +90,16 @@ def get_me(request: Request):
 
 OIDC_SESSION_HANDOFF = "mg_oidc_handoff"
 OIDC_STATE_COOKIE = "mg_oidc_state"
+OIDC_NEXT_COOKIE = "mg_oidc_next"
+# Where a sign-in may come back to, besides the main app. A short list of our
+# own pages, by name, so ?next= can never become an open redirect: anything
+# not on it goes back to "/" as before.
+OIDC_RETURN_PAGES = {"player2": "/player2"}
+
+
+def _oidc_return_page(request: Request) -> str:
+    """The page this sign-in started from: "/" unless it is on the list."""
+    return OIDC_RETURN_PAGES.get(request.cookies.get(OIDC_NEXT_COOKIE, ""), "/")
 
 
 def _oidc_base_url(request: Request) -> str:
@@ -109,9 +119,10 @@ def _oidc_base_url(request: Request) -> str:
 
 def _clear_oidc_state(request: Request, response: Response) -> None:
     response.delete_cookie(OIDC_STATE_COOKIE, path=_app_path("/api/auth/oidc", request))
+    response.delete_cookie(OIDC_NEXT_COOKIE, path=_app_path("/api/auth/oidc", request))
 
 
-def _oidc_callback_error(request: Request, message: str, status_code: int = 401):
+def _oidc_callback_error(request: Request, message: str, status_code: int = 401, page: str | None = None):
     """Refuse a callback, sending a browser back to the login screen.
 
     A page cannot read a JSON body from a navigation, so a browser gets a redirect
@@ -119,7 +130,7 @@ def _oidc_callback_error(request: Request, message: str, status_code: int = 401)
     status and the detail.
     """
     if "text/html" in (request.headers.get("accept") or "").lower():
-        target = _app_path("/", request) + "?sso_error=" + quote(message, safe="")
+        target = _app_path(page or _oidc_return_page(request), request) + "?sso_error=" + quote(message, safe="")
         response = RedirectResponse(target, status_code=303)
     else:
         response = JSONResponse({"detail": message}, status_code=status_code)
@@ -129,10 +140,14 @@ def _oidc_callback_error(request: Request, message: str, status_code: int = 401)
 
 
 @router.get("/api/auth/oidc/login")
-def oidc_login(request: Request):
-    """Send the browser off to the identity provider."""
+def oidc_login(request: Request, next: str = ""):
+    """Send the browser off to the identity provider.
+
+    next=player2 brings the browser back to the Native player instead of the
+    main app; any other value is ignored."""
     if not oidc.is_enabled():
         raise HTTPException(status_code=404, detail="Single sign-on is not enabled")
+    page = next if next in OIDC_RETURN_PAGES else ""
     base = _oidc_base_url(request)
     redirect = oidc.redirect_uri(base.split("://", 1)[0], base.split("://", 1)[1], "")
     try:
@@ -140,21 +155,23 @@ def oidc_login(request: Request):
     except oidc.OIDCError as exc:
         # A browser that clicked the button gets the login screen and a message,
         # not a bare JSON page; the helper keeps the 502 for API clients.
-        return _oidc_callback_error(request, str(exc), 502)
+        return _oidc_callback_error(request, str(exc), 502, OIDC_RETURN_PAGES.get(page))
     response = RedirectResponse(target, status_code=302)
-    _set_oidc_state(request, response, state)
+    _set_oidc_state(request, response, state, page)
     return response
 
 
-def _set_oidc_state(request: Request, response: Response, state: str) -> None:
+def _set_oidc_state(request: Request, response: Response, state: str, page: str = "") -> None:
     # The state goes in the pending table and in this browser's cookie jar. The
     # callback needs both to match, so another client cannot finish a sign-in
     # that this browser never started.
-    response.set_cookie(
-        OIDC_STATE_COOKIE, state, max_age=600,
-        path=_app_path("/api/auth/oidc", request), httponly=True, samesite="lax",
-        secure=_is_https_request(request),
-    )
+    path = _app_path("/api/auth/oidc", request)
+    flags = {"max_age": 600, "path": path, "httponly": True, "samesite": "lax", "secure": _is_https_request(request)}
+    response.set_cookie(OIDC_STATE_COOKIE, state, **flags)
+    if page:
+        response.set_cookie(OIDC_NEXT_COOKIE, page, **flags)
+    else:
+        response.delete_cookie(OIDC_NEXT_COOKIE, path=path)
     response.headers["Cache-Control"] = "no-store"
 
 
@@ -215,7 +232,7 @@ def oidc_callback(
     # notice now rather than whenever its cache next expires.
     invalidate_users_cache()
     token = create_session(user["id"])
-    response = RedirectResponse(_app_path("/", request) + "?sso=1", status_code=303)
+    response = RedirectResponse(_app_path(_oidc_return_page(request), request) + "?sso=1", status_code=303)
     # Handed to the UI exactly once, then cleared by /api/auth/oidc/session.
     # HttpOnly, so nothing on the page can read it, and scoped to the OIDC routes
     # so it never rides along with an ordinary app request.

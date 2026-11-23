@@ -11,6 +11,10 @@ export class PlayerQueue {
     repeat = 'off';
     history = [];
     pending = [];
+    // Which entries can play right now. Always yes, except offline, where the
+    // page says only saved tracks can: Next, Previous, and the end of a song
+    // then pass over the rest instead of stopping at the first one.
+    playable = () => true;
 
     get index() { return this.tracks.indexOf(this.current); }
 
@@ -68,17 +72,29 @@ export class PlayerQueue {
 
     peekNext(automatic = true) {
         if (!this.tracks.length) return null;
-        if (automatic && this.repeat === 'one' && this.current) return this.current;
-        if (!this.current) return this.tracks[0];
+        const playable = track => this.playable(track);
+        if (automatic && this.repeat === 'one' && this.current && playable(this.current)) return this.current;
+        if (!this.current) return this.tracks.find(playable) || null;
         if (this.shuffle) {
             // Not a pure peek, on purpose: when repeat-all runs the shuffle dry, the
             // reshuffle has to happen here, once, so the track the gapless engine
             // preloads is the same one next() then selects.
-            if (!this.pending.length && this.repeat === 'all') this.resetPending();
-            return this.pending[0] || (this.repeat === 'all' ? this.current : null);
+            if (!this.pending.some(playable) && this.repeat === 'all') this.resetPending();
+            return this.pending.find(playable) || (this.repeat === 'all' && playable(this.current) ? this.current : null);
         }
-        const index = this.index + 1;
-        return this.tracks[index] || (this.repeat === 'all' ? this.tracks[0] : null);
+        // Onwards from here, round to the top for repeat-all, and the first
+        // entry that can play wins. With everything playable that is simply
+        // the next one, or the first once the end is reached.
+        const from = this.index;
+        for (let step = 1; step <= this.tracks.length; step++) {
+            let index = from + step;
+            if (index >= this.tracks.length) {
+                if (this.repeat !== 'all') return null;
+                index -= this.tracks.length;
+            }
+            if (playable(this.tracks[index])) return this.tracks[index];
+        }
+        return null;
     }
 
     next(automatic = false) {
@@ -88,15 +104,29 @@ export class PlayerQueue {
 
     previous() {
         if (!this.current) return null;
+        const playable = track => this.playable(track);
         if (this.shuffle) {
-            const previous = this.history.pop();
-            if (!previous) return this.current;
+            // What was actually heard, newest first, passing over any that
+            // cannot play now; those stay in the history for when they can.
+            const at = this.history.findLastIndex(playable);
+            if (at < 0) return playable(this.current) ? this.current : null;
+            const [previous] = this.history.splice(at, 1);
             if (!this.pending.includes(this.current)) this.pending.unshift(this.current);
             this.current = previous;
             return previous;
         }
-        const index = this.index - 1;
-        return this.select(index < 0 ? (this.repeat === 'all' ? this.tracks.length - 1 : 0) : index);
+        const from = this.index;
+        for (let step = 1; step < this.tracks.length; step++) {
+            let index = from - step;
+            if (index < 0) {
+                if (this.repeat !== 'all') break;
+                index += this.tracks.length;
+            }
+            if (playable(this.tracks[index])) return this.select(index);
+        }
+        // Nothing earlier can play: Previous starts this one again, as it
+        // always has on the first track.
+        return playable(this.current) ? this.select(from) : null;
     }
 
     remove(index) {

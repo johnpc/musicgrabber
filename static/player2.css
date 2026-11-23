@@ -128,6 +128,36 @@
 .native-page .player-row-main { padding: var(--space-3) var(--space-2); }
 .native-page .player-row-btn { width: 34px; height: 34px; }
 .native-page .np-queue-row .player-row-main { padding: var(--space-1-5) var(--space-2); }
+/* Installed with a see-through status bar (iPad, iPhone), the header keeps clear of the clock and the notch. */
+.native-page .player-bar { padding-top: max(var(--space-3), env(safe-area-inset-top)); padding-left: max(var(--space-5), env(safe-area-inset-left)); padding-right: max(var(--space-5), env(safe-area-inset-right)); }
+.native-page .player-shell { padding-bottom: env(safe-area-inset-bottom); }
+/* Five views share the library's width: a little less padding each so the names fit. */
+.native-page .player-library .pill { padding-left: var(--space-1); padding-right: var(--space-1); }
+/* Offline: a chip in the header, and anything that needs the server greyed until it is back. */
+.np-offline { display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); font: 10px var(--font-mono); letter-spacing: .12em; color: var(--warning); }
+body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; pointer-events: none; }
+.np-offline-note { display: none; }
+.native-page.is-offline .np-offline-note { display: block; }
+.native-page.is-offline .player-mode:not([data-mode="saved"]) > :not(.np-offline-note) { display: none; }
+#nativeQueueSave:disabled, #nativeSaveTrack:disabled { opacity: .4; cursor: default; }
+#nativeSaveTrack:disabled:hover { color: var(--text-secondary); background: transparent; }
+#nativeSaveTrack:has(.fa-circle-check) { opacity: 1; color: var(--accent); }
+.np-queue-row.is-unavailable { opacity: .45; }
+.np-queue-row.is-unavailable .player-row-main { cursor: not-allowed; }
+.np-saved-dot, .np-saved-mark { display: inline-grid; place-items: center; flex-shrink: 0; color: var(--accent); font-size: 11px; }
+.np-saved-mark { cursor: default; }
+/* The strip under the header while music is being saved. */
+.np-save-progress { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1-5) var(--space-5); border-bottom: 1px solid var(--border); background: var(--bg-secondary); font: 11px var(--font-mono); color: var(--text-secondary); }
+.np-save-progress-track { flex: 1; height: 3px; border-radius: var(--radius-pill); background: var(--bg-tertiary); overflow: hidden; }
+.np-save-progress-track > span { display: block; width: 0; height: 100%; background: var(--accent); transition: width .3s; }
+/* The Saved view: a summary, its two settings, and the list. */
+.np-saved-summary { margin: 0 0 var(--space-2); font: 11px var(--font-mono); letter-spacing: .06em; color: var(--text-secondary); }
+.np-saved-settings { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-2) 0; font-size: 12px; color: var(--text-secondary); }
+.np-saved-settings label { display: inline-flex; align-items: center; gap: var(--space-2); }
+.np-saved-note { margin: var(--space-1) 0 var(--space-2); font-size: 11px; line-height: 1.4; color: var(--text-secondary); }
+.np-signin-dialog #playerSignInSso { width: 100%; }
+.np-install-body ol { margin: 0 0 var(--space-3); padding-left: var(--space-5); display: grid; gap: var(--space-2); }
+.np-install-body p { margin: 0; font-size: 13px; color: var(--text-secondary); }
 .np-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .np-display:fullscreen { border: 0; border-radius: 0; background: var(--bg-primary); }
 .np-display:fullscreen .np-now { bottom: 70px; }
@@ -152,7 +182,8 @@
     .np-gapless { display: block; flex-basis: 100%; font-size: 7px; letter-spacing: 0; }
     .np-signal { flex-wrap: wrap; row-gap: var(--space-1); }
     body.native-page { overflow: auto; height: auto; min-height: 100dvh; }
-    .native-page .player-bar { position: sticky; top: 0; z-index: 10; padding: var(--space-2) var(--space-3); min-height: 56px; gap: var(--space-1); }
+    .native-page .player-bar { position: sticky; top: 0; z-index: 10; flex-wrap: wrap; padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) var(--space-2) max(var(--space-3), env(safe-area-inset-left)); min-height: 56px; gap: var(--space-1); }
+    .np-save-progress { padding: var(--space-1-5) var(--space-3); }
     .native-page .player-home { font-size: 14px; }
     .native-page .player-home img { width: 22px; height: 22px; }
     .native-page .np-toolbar-btn { padding: var(--space-2); }

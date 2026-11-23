@@ -27,7 +27,9 @@ to go back. The choice belongs to your account
 
 Winamp is also at `/player`, and Native at `/player2` (after your `ROOT_PATH`, if
 you set one). You can bookmark either, regardless of the selected default.
-Both use your MusicGrabber sign-in, so sign in to the main app first.
+Both use your MusicGrabber sign-in. Winamp wants you signed in to the main app
+first; Native asks for your username and password itself if it needs them (see
+[Signing in from the player](#signing-in-from-the-player)).
 Saving a different player does not interrupt music. The next headphones click
 switches the player window to your choice, stopping the old player and its queue.
 
@@ -252,6 +254,114 @@ Gapless joins between reduced tracks depend on the browser honouring the Opus
 or MP3 padding information, so a faint tick at a join is possible; Original is
 unaffected.
 
+## Installing the player and listening offline
+
+Native can live on a phone or tablet's home screen like an app, keep music on the
+device, and play it with no signal at all: on a train, on a plane, or in the
+basement where the Wi-Fi gave up years ago. Winamp does none of this.
+
+**It needs HTTPS.** Browsers only let a web app install itself, keep music, and
+open with no network over an `https://` address (or `localhost` on the machine
+itself). Behind a reverse proxy, Tailscale HTTPS, or a tunnel, it all works. On a
+plain `http://192.168.x.x` address the player works exactly as before, the
+Install button stays hidden, and the **Saved** view says why it is empty.
+
+### Installing it
+
+- **Android (Chrome)**: press **Install** in the player's header, or use Chrome's
+  own menu, **Add to Home screen**.
+- **iPad and iPhone (Safari)**: press **Install** for a reminder, which is this:
+  tap **Share**, then **Add to Home Screen**, then **Add**.
+- **A computer**: Chrome and Edge offer **Install** in the address bar.
+
+The installed player opens on its own, full screen, from its icon. When a new
+version of MusicGrabber is out, the player fetches it quietly and says so; it
+takes over the next time you open the player, never in the middle of a song.
+
+### Saving music
+
+Every track in the library panel has a **download** button, and Browse (a folder,
+an artist, or an album), Search, and each playlist have **Save all**. The
+**download** button beside **Add to playlist** saves the track that is playing.
+A strip under the header counts them in, with **Cancel**. Nothing downloads unless
+you asked: there is no automatic caching.
+
+Saved tracks wear a tick, in the library and in the queue, and the **Saved** view
+(beside **Played**) lists them by artist, album, and track, with **Play all**,
+**Add all**, a bin button on each, and **Remove all** (press twice). It shows:
+
+- **Offline quality**: how new saves are stored on this device. **Medium**
+  (Opus at 160 kbps, about 4 MB a track) is the default; **Original** keeps your
+  files exactly as they are, FLAC and all. It is separate from the streaming
+  quality, so a phone can stream Original at home and still save Medium. A file
+  already that small (your Opus collection, say) is stored as it is. Changing
+  it affects new saves only.
+- **Room for**: the most saved music this device keeps, 2 GB unless you pick
+  512 MB, 1, 4, or 8 GB. Saving stops when the next track would go over, and
+  says so.
+- Whether the browser has agreed to keep it (below).
+
+Saving only runs while the player is open. iPads and iPhones give web apps no
+downloads in the background, so leave the player on screen until the strip has
+gone. A saved track is a copy of the file as it was: if the file is upgraded or
+retagged later, remove it and save it again.
+
+Saved music belongs to your account on that device. Signing out keeps it, ready
+for when you sign back in; **Remove all** is how to get the space back.
+
+### With no signal
+
+When the device has no signal or cannot reach MusicGrabber, the header shows
+**OFFLINE**, and the player carries on with what is on the device:
+
+- Saved tracks play, gapless joins included, with the equaliser and visuals.
+  The format line under the title reads `SAVED`, then what was stored.
+- In the queue, tracks that are not saved are greyed and left where they are.
+  Next, Previous, shuffle, and the end of a song pass over them; they play
+  again once the signal is back.
+- Browse, Search, Playlists, and Played need the server, so they say so. Opened
+  with no signal, the player starts on **Saved**.
+- Saving, **Add to playlist**, saving the queue, and **Find ... to download**
+  wait for a signal.
+- Saving a track also keeps its cover on the device when the image is available,
+  fits under the cap, and is at most 1 MB. The player shows the record icon when
+  there is no saved cover.
+
+Plays still count while offline. Each one waits on the device with the time it
+was heard, and goes to MusicGrabber when the signal comes back, so **Played**,
+Find New Artists, and your [scrobbles](integrations.md#scrobbling-listenbrainz-and-lastfm)
+all see them at the time you listened. Last.fm turns away scrobbles more than
+about two weeks old, so a long holiday offline may lose the oldest there;
+ListenBrainz and your own history keep them. Up to 1,000 plays wait; beyond that
+the oldest go.
+
+### Keeping it safe
+
+A browser may clear a website's storage when the device runs short of space,
+unless it has agreed to keep it. The player asks the first time you save
+something, and the **Saved** view says whether the answer was yes. Installed
+apps are usually allowed. Safari also clears the storage of a site left unused
+for a week, but not of an installed app, which is the best reason to install
+the player on an iPad or iPhone. Clearing the browser's data for MusicGrabber
+removes the saved music too.
+
+### Signing in from the player
+
+If the player needs a sign-in, it asks for your username and password itself,
+with the **single sign-on** button underneath when your server offers one.
+An app installed on an iPad or iPhone keeps its storage apart from Safari's, so
+it needs this once even if Safari is signed in already; Android shares Chrome's,
+so it usually finds you signed in. An account with a temporary password changes
+it in the main app first.
+
+Single sign-on from an installed iPad or iPhone app is **not yet confirmed**: the
+provider's pages may open outside the app, leaving the session in Safari. If
+that happens, the password form still works. The **sign-out** button at the
+right of the header signs out on this device, which also signs out the main app
+in the same browser.
+
+With no signal and a sign-in already stored, the player carries on as signed in.
+
 ## Winamp skins
 
 Winamp wears the MusicGrabber skin: green on black, Milkdrop's window included,
@@ -266,6 +376,12 @@ lasts until the page reloads, which puts the MusicGrabber skin back.
   provides scheduled gapless playback within the buffering limits above.
 - **A Winamp skins folder**: there is nowhere yet to drop your own `.wsz` files so the
   player offers them every time. That is on the way.
+- **Installing or saving music in Winamp**: that is Native's job. See
+  [Installing the player](#installing-the-player-and-listening-offline).
+- **Reaching the installed app from the main app**: on an iPad or iPhone, the
+  main app's **Play** buttons and the player's **Find ... to download** cannot
+  reach the installed player, because Safari and the installed app do not share
+  storage. They open a browser tab instead.
 - **Guaranteed phone background playback**: the browser and OS have the last
   word. On touch devices Native sends its sound out through a media element,
   which is what phones allow to keep playing behind a lock screen, and if the
@@ -280,9 +396,17 @@ lasts until the page reloads, which puts the MusicGrabber skin back.
 Both player pages run under a slightly looser Content Security Policy than the rest
 of the app: `script-src` adds `'wasm-unsafe-eval'`, because Milkdrop compiles its
 visualiser presets to WebAssembly. That allows WebAssembly and nothing else, no
-`eval()` of scripts, and only on `/player` and `/player2`. Webamp is served by
+`eval()` of scripts, and only on `/player` and `/player2`. The same pages add
+`worker-src 'self'` and `manifest-src 'self'`, for the installable app's service
+worker and manifest, which are refused by default otherwise. Webamp is served by
 MusicGrabber (`static/vendor/webamp/`); Native loads standalone Butterchurn and
-presets from `static/vendor/butterchurn/`. Neither fetches player code from a CDN.
+presets from `static/vendor/butterchurn/`, and its icons from
+`static/vendor/fontawesome/`, so the installed app has them with no signal.
+Neither fetches player code from a CDN.
+
+The service worker (`/player2-sw.js`) keeps the page, its scripts, styles, and
+fonts. Saved music and covers live in the browser's IndexedDB, written and read
+by the page itself under the current account.
 Native uses Web Audio's decoded buffers and scheduled sources for gapless playback,
 with the browser's audio element as its bounded-memory streaming fallback. Both
 feed the same EQ, volume, and signal analysis. The only server-side conversion is

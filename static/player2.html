@@ -8,7 +8,15 @@
     <meta name="theme-color" content="#0a0a0b">
     <title>MusicGrabber Native Player</title>
     <link rel="icon" type="image/png" href="__ROOT_PATH__/static/favicon.png">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <!-- Installable: the manifest for Android and desktop, the Apple tags for an iPad or iPhone home screen. -->
+    <link rel="manifest" href="__ROOT_PATH__/player2.webmanifest">
+    <link rel="apple-touch-icon" href="__ROOT_PATH__/static/icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="MG Player">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <!-- Served locally, not from the CDN, so the installed app has icons with no signal. -->
+    <link rel="stylesheet" href="__ROOT_PATH__/static/vendor/fontawesome/css/all.min.css?v=__CACHE_BUST__">
     <link rel="stylesheet" href="__ROOT_PATH__/static/style.css?v=__CACHE_BUST__">
     <link rel="stylesheet" href="__ROOT_PATH__/static/player.css?v=__CACHE_BUST__">
     <script src="__ROOT_PATH__/static/theme.js?v=__CACHE_BUST__"></script>
@@ -21,14 +29,22 @@
             <span>MusicGrabber</span>
         </a>
         <span class="np-edition">NATIVE PLAYER</span>
+        <span class="np-offline" id="nativeOffline" role="status" hidden><i class="fa-solid fa-plane" aria-hidden="true"></i> OFFLINE</span>
         <span class="player-bar-spacer"></span>
+        <button type="button" class="np-toolbar-btn" id="nativeInstall" hidden aria-label="Install player" title="Put the player on this device's home screen, so it opens like an app and plays saved music with no signal"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><span>Install</span></button>
         <label class="np-quality" title="Streaming quality on this device. Original sends your files as they are; High (256 kbps), Medium (160 kbps) and Low (96 kbps) send a smaller Opus copy, for a slow connection."><i class="fa-solid fa-signal" aria-hidden="true"></i><span class="np-sr-only">Streaming quality</span><select id="playerQuality"><option value="original">Original</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
         <button type="button" class="np-toolbar-btn" id="nativeLockScreen" aria-pressed="true" hidden title="Keep playing when the screen locks, on this device. If music cuts out every few seconds here, turn this off."><i class="fa-solid fa-lock" aria-hidden="true"></i><span>Lock screen</span></button>
         <button type="button" class="np-toolbar-btn" id="nativeEqToggle" aria-controls="nativeEqualiser" aria-expanded="false" title="Show or hide the equaliser"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Equaliser</span></button>
         <button type="button" class="np-toolbar-btn" id="playerVisualiserToggle" aria-pressed="true" title="Turn the visualiser on or off"><i class="fa-solid fa-wave-square" aria-hidden="true"></i><span>Visuals</span></button>
         <button type="button" class="np-toolbar-btn" id="nativeQueueToggle" aria-controls="nativeQueuePanel" aria-expanded="true" title="Show or hide the queue"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Queue</span></button>
         <button type="button" class="np-toolbar-btn" id="playerLibraryToggle" aria-controls="playerLibrary" aria-pressed="true" title="Show or hide the library"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>Library</span></button>
+        <button type="button" class="np-icon-btn" id="playerSignOut" hidden title="Sign out on this device" aria-label="Sign out on this device"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i></button>
     </header>
+    <div class="np-save-progress" id="nativeSaveProgress" role="status" hidden>
+        <span id="nativeSaveProgressText">Saving</span>
+        <span class="np-save-progress-track" aria-hidden="true"><span id="nativeSaveProgressBar"></span></span>
+        <button type="button" class="btn btn-sm btn-ghost" id="nativeSaveCancel">Cancel</button>
+    </div>
     <div class="player-shell" id="playerShell">
         <main class="np-main" id="nativeMain" aria-label="Music player">
             <section class="np-display" id="nativeDisplay" aria-label="Now playing and visualiser">
@@ -55,7 +71,7 @@
             <section class="np-transport" aria-label="Playback controls">
                 <div class="np-seek-row"><span id="nativeElapsed">0:00</span><input type="range" id="nativeSeek" min="0" max="1000" value="0" aria-label="Seek through track" disabled><span id="nativeDuration">0:00</span></div>
                 <div class="np-control-row">
-                    <div class="np-control-group"><button type="button" class="np-icon-btn" id="nativeShuffle" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeRepeat" title="Repeat off" aria-label="Repeat off"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span id="nativeRepeatOne" hidden>1</span></button><button type="button" class="np-icon-btn" id="nativeAddToPlaylist" title="Add this track to a playlist" aria-label="Add this track to a playlist" aria-haspopup="dialog" disabled><i class="fa-solid fa-circle-plus" aria-hidden="true"></i></button></div>
+                    <div class="np-control-group"><button type="button" class="np-icon-btn" id="nativeShuffle" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeRepeat" title="Repeat off" aria-label="Repeat off"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span id="nativeRepeatOne" hidden>1</span></button><button type="button" class="np-icon-btn" id="nativeAddToPlaylist" title="Add this track to a playlist" aria-label="Add this track to a playlist" aria-haspopup="dialog" disabled><i class="fa-solid fa-circle-plus" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeSaveTrack" title="Save this track on this device" aria-label="Save this track on this device" hidden disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button></div>
                     <div class="np-control-group np-primary-controls"><button type="button" class="np-icon-btn" id="nativePrevious" title="Previous track" aria-label="Previous track"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button><button type="button" class="np-play" id="nativePlay" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeNext" title="Next track" aria-label="Next track"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button></div>
                     <div class="np-volume"><button type="button" class="np-icon-btn" id="nativeMute" title="Mute" aria-label="Mute"><i class="fa-solid fa-volume-high" aria-hidden="true"></i></button><input type="range" id="nativeVolume" min="0" max="100" value="80" aria-label="Volume"><output id="nativeVolumeValue" for="nativeVolume">80</output></div>
                 </div>
@@ -77,6 +93,7 @@
                     <button type="button" class="pill" data-value="search">Search</button>
                     <button type="button" class="pill" data-value="playlists" id="playerPlaylistsPill">Playlists</button>
                     <button type="button" class="pill" data-value="history">Played</button>
+                    <button type="button" class="pill" data-value="saved">Saved</button>
                     <span class="pill-indicator"></span>
                 </div>
             </div>
@@ -94,6 +111,7 @@
                 <div class="player-actions" id="playerFolderActions" hidden>
                     <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play all</button>
                     <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add all</button>
+                    <button type="button" class="btn btn-sm np-save-btn" id="playerSaveFolder" hidden title="Save these on this device"><i class="fa-solid fa-download"></i> Save all</button>
                 </div>
                 <ul class="player-list" id="playerBrowseList"></ul>
             </div>
@@ -103,6 +121,7 @@
                 <div class="player-actions" id="playerSearchActions" hidden>
                     <button type="button" class="btn btn-sm btn-primary" id="playerPlayResults"><i class="fa-solid fa-play"></i> Play all</button>
                     <button type="button" class="btn btn-sm" id="playerAddResults"><i class="fa-solid fa-plus"></i> Add all</button>
+                    <button type="button" class="btn btn-sm np-save-btn" id="playerSaveResults" hidden title="Save these on this device"><i class="fa-solid fa-download"></i> Save all</button>
                 </div>
                 <ul class="player-list" id="playerSearchList"></ul>
             </div>
@@ -119,6 +138,24 @@
                     <button type="button" class="btn btn-sm" id="playerHistoryClear" title="Forget everything this account has played">Clear</button>
                 </div>
                 <ul class="player-list" id="playerHistoryList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="saved" hidden>
+                <p class="np-saved-summary" id="playerSavedSummary">Nothing saved yet</p>
+                <div id="playerSavedControls">
+                    <div class="player-actions">
+                        <button type="button" class="btn btn-sm btn-primary" id="playerSavedPlay"><i class="fa-solid fa-play"></i> Play all</button>
+                        <button type="button" class="btn btn-sm" id="playerSavedAdd"><i class="fa-solid fa-plus"></i> Add all</button>
+                        <span class="player-bar-spacer"></span>
+                        <button type="button" class="btn btn-sm" id="playerSavedClear" title="Remove every saved track from this device">Remove all</button>
+                    </div>
+                    <div class="np-saved-settings">
+                        <label>Offline quality <select id="playerOfflineQuality" title="How new saves are stored on this device. Already saved tracks stay as they were."><option value="original">Original</option><option value="high">High, 256 kbps</option><option value="medium">Medium, 160 kbps</option><option value="low">Low, 96 kbps</option></select></label>
+                        <label>Room for <select id="playerSavedCap" title="The most saved music this device keeps"><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option></select></label>
+                    </div>
+                </div>
+                <p class="np-saved-note" id="playerSavedNote"></p>
+                <ul class="player-list" id="playerSavedList"></ul>
             </div>
         </aside>
     </div>
@@ -141,6 +178,31 @@
             <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeQueueSaveCancel">Cancel</button><button type="submit" class="btn btn-primary" id="nativeQueueSaveOk" disabled>Save</button></div>
         </form>
     </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog np-signin-dialog" id="playerSignInDialog" aria-labelledby="playerSignInTitle">
+        <form class="modal-card" id="playerSignInForm">
+            <div class="modal-header"><div><h3 class="modal-title" id="playerSignInTitle">Sign in to MusicGrabber</h3><span class="np-picker-track">The player needs your account to reach your library.</span></div><button type="button" class="modal-close-btn" id="playerSignInClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-queue-save-body">
+                <input type="text" class="form-input" id="playerSignInUser" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Username" aria-label="Username">
+                <input type="password" class="form-input" id="playerSignInPassword" autocomplete="current-password" placeholder="Password" aria-label="Password">
+                <p class="np-queue-save-error" id="playerSignInError" role="alert" hidden></p>
+                <button type="button" class="btn" id="playerSignInSso" hidden>Sign in with single sign-on</button>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="playerSignInCancel">Not now</button><button type="submit" class="btn btn-primary" id="playerSignInOk">Sign in</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeInstallDialog" aria-labelledby="nativeInstallTitle">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeInstallTitle">Put the player on your home screen</h3></div><button type="button" class="modal-close-btn" id="nativeInstallClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-install-body">
+                <ol>
+                    <li>Tap the <strong>Share</strong> button <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> in Safari's toolbar.</li>
+                    <li>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+                </ol>
+                <p>Open the player from its new icon. It has storage of its own, so sign in there once, and saved music stays put.</p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-primary" id="nativeInstallOk">Got it</button></div>
+        </div>
+    </dialog>
     <audio id="nativeAudio" preload="metadata"></audio>
     <!-- A module's own imports ('./player-library.js') cannot carry ?v= the way
          the page's script tags do, so the browser kept last release's copy and
@@ -150,7 +212,12 @@
     {"imports": {
         "__ROOT_PATH__/static/js/player-library.js": "__ROOT_PATH__/static/js/player-library.js?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-queue.mjs": "__ROOT_PATH__/static/js/player-queue.mjs?v=__CACHE_BUST__",
-        "__ROOT_PATH__/static/js/player-audio.mjs": "__ROOT_PATH__/static/js/player-audio.mjs?v=__CACHE_BUST__"
+        "__ROOT_PATH__/static/js/player-audio.mjs": "__ROOT_PATH__/static/js/player-audio.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-store.mjs": "__ROOT_PATH__/static/js/player-store.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-saved.mjs": "__ROOT_PATH__/static/js/player-saved.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-app.js": "__ROOT_PATH__/static/js/player-app.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-signin.js": "__ROOT_PATH__/static/js/player-signin.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-saved-view.js": "__ROOT_PATH__/static/js/player-saved-view.js?v=__CACHE_BUST__"
     }}
     </script>
     <script type="module" src="__ROOT_PATH__/static/js/player2.js?v=__CACHE_BUST__"></script>

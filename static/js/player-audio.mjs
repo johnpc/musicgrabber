@@ -9,12 +9,18 @@ export class StreamingRequired extends Error {}
 // The address each decoded buffer was fetched from, so the page can say what
 // is actually playing (a smaller copy, say) rather than what it would fetch now.
 const fetchedFrom = new WeakMap();
+// Buffers decoded from a copy saved on this device rather than the network.
+const fromDevice = new WeakSet();
 
 export class TrackBufferLoader {
-    constructor(context, { urlFor, authorise, fetchFile = globalThis.fetch.bind(globalThis) }) {
+    // local(track) answers { blob, source } for a track saved on this device,
+    // or null. It is asked first, before the playback cookie, because with no
+    // signal the cookie request fails and would take a saved song down with it.
+    constructor(context, { urlFor, authorise, local = null, fetchFile = globalThis.fetch.bind(globalThis) }) {
         this.context = context;
         this.urlFor = urlFor;
         this.authorise = authorise;
+        this.local = local;
         this.fetchFile = fetchFile;
         this.cache = new Map();
     }
@@ -38,6 +44,29 @@ export class TrackBufferLoader {
     }
 
     async decode(track, signal) {
+        const saved = this.local ? await this.local(track).catch(() => null) : null;
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        let encoded, url;
+        if (saved) {
+            if (saved.blob.size > MAX_DOWNLOAD_BYTES) throw new StreamingRequired('This file is too large to decode ahead safely.');
+            encoded = await saved.blob.arrayBuffer();
+            url = saved.source || '';
+        } else {
+            ({ encoded, url } = await this.download(track, signal));
+        }
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const buffer = await this.context.decodeAudioData(encoded);
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (buffer.length * buffer.numberOfChannels * 4 > MAX_BUFFER_BYTES) {
+            throw new StreamingRequired('This recording needs streaming to keep memory use bounded.');
+        }
+        if (!buffer.length) throw new Error('This file decoded to no audio.');
+        fetchedFrom.set(buffer, url);
+        if (saved) fromDevice.add(buffer);
+        return buffer;
+    }
+
+    async download(track, signal) {
         await this.authorise();
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         const url = this.urlFor(track);
@@ -78,15 +107,7 @@ export class TrackBufferLoader {
             encoded = await response.arrayBuffer();
             if (encoded.byteLength > MAX_DOWNLOAD_BYTES) throw new StreamingRequired('This file is too large to decode ahead safely.');
         }
-        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        const buffer = await this.context.decodeAudioData(encoded);
-        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        if (buffer.length * buffer.numberOfChannels * 4 > MAX_BUFFER_BYTES) {
-            throw new StreamingRequired('This recording needs streaming to keep memory use bounded.');
-        }
-        if (!buffer.length) throw new Error('This file decoded to no audio.');
-        fetchedFrom.set(buffer, url);
-        return buffer;
+        return { encoded, url };
     }
 
     retain(paths) {
@@ -99,11 +120,16 @@ export class TrackBufferLoader {
 // A small media-like interface keeps the transport, visualisers, and media keys
 // independent of whether a track uses scheduled PCM or the streaming fallback.
 export class GaplessAudio extends EventTarget {
-    constructor(media, { urlFor, authorise, nextTrack, warning = () => {}, loadBuffer = null }) {
+    constructor(media, { urlFor, authorise, nextTrack, warning = () => {}, loadBuffer = null, local = null }) {
         super();
         this.media = media;
         this.urlFor = urlFor;
         this.authorise = authorise;
+        this.local = local;
+        // The blob: address a saved song streams from, revoked on reset.
+        this.objectUrl = null;
+        this.streamSource = '';
+        this.streamSaved = false;
         this.nextTrack = nextTrack;
         this.warning = warning;
         this.customLoader = loadBuffer;
@@ -134,7 +160,7 @@ export class GaplessAudio extends EventTarget {
     connect(context, output) {
         this.context = context;
         this.output = output;
-        this.loader = new TrackBufferLoader(context, { urlFor: this.urlFor, authorise: this.authorise });
+        this.loader = new TrackBufferLoader(context, { urlFor: this.urlFor, authorise: this.authorise, local: this.local });
     }
 
     emit(type, detail) {
@@ -150,7 +176,9 @@ export class GaplessAudio extends EventTarget {
     getAttribute(name) { return name === 'src' && this.track ? this.urlFor(this.track) : null; }
     // Where the playing audio actually came from, which may predate a change of
     // stream quality; empty before anything has loaded.
-    get playingSrc() { return this.mode === 'streaming' ? this.media.getAttribute('src') || '' : fetchedFrom.get(this.buffer) || ''; }
+    get playingSrc() { return this.mode === 'streaming' ? this.streamSource || this.media.getAttribute('src') || '' : fetchedFrom.get(this.buffer) || ''; }
+    // Whether what is playing came off this device rather than the network.
+    get playingSaved() { return this.mode === 'streaming' ? this.streamSaved : Boolean(this.buffer && fromDevice.has(this.buffer)); }
 
     get currentTime() {
         // sync() first, so a read just past a gapless boundary reports the new
@@ -187,6 +215,8 @@ export class GaplessAudio extends EventTarget {
         ++this.generation; ++this.nextGeneration;
         this.mode = 'buffered';
         this.media.pause(); this.media.removeAttribute('src'); this.media.load();
+        if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); this.objectUrl = null; }
+        this.streamSource = ''; this.streamSaved = false;
         this.stopSlot(this.slot); this.cancelScheduledNext();
         this.slot = null; this.upcoming = null;
         this.track = null; this.buffer = null;
@@ -219,8 +249,18 @@ export class GaplessAudio extends EventTarget {
                 this.mediaSource = this.context.createMediaElementSource(this.media);
                 this.mediaSource.connect(this.output);
             }
+            // A saved copy too big to decode ahead streams from the device instead.
+            const saved = this.local ? await this.local(track).catch(() => null) : null;
+            if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
             this.mode = 'streaming';
-            this.media.src = this.urlFor(track);
+            if (saved) {
+                this.objectUrl = URL.createObjectURL(saved.blob);
+                this.streamSource = saved.source || '';
+                this.streamSaved = true;
+            } else {
+                this.streamSource = this.urlFor(track);
+            }
+            this.media.src = this.objectUrl || this.streamSource;
             this.media.load();
             this.emit('gapless', { mode: 'streaming' });
             this.warning('This recording is streaming. Gapless joins are unavailable for this track.');

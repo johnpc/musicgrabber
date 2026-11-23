@@ -37,11 +37,24 @@ function setStreamQuality(value) {
     streamQuality = QUALITY_KBPS[value] ? value : 'original';
     storageSet(QUALITY_KEY, streamQuality === 'original' ? '' : streamQuality);
 }
+// Saved music has a quality of its own, also per device, Medium unless chosen:
+// a phone left on Original for streaming should not fill up with 43 MB FLACs.
+const OFFLINE_QUALITY_KEY = 'mg_player_offline_quality';
+let offlineQuality = 'medium';
+try {
+    const stored = localStorage.getItem(OFFLINE_QUALITY_KEY);
+    if (stored === 'original' || QUALITY_KBPS[stored]) offlineQuality = stored;
+} catch { /* private window */ }
+const getOfflineQuality = () => offlineQuality;
+function setOfflineQuality(value) {
+    offlineQuality = value === 'original' || QUALITY_KBPS[value] ? value : 'medium';
+    storageSet(OFFLINE_QUALITY_KEY, offlineQuality);
+}
 // What the server will send in place of the original, or null for the original
 // itself. Never upwards: a lossy file already this small goes as it is. The
 // server applies the same rule, so the two cannot disagree for long.
-function reducedFormat(track) {
-    const kbps = QUALITY_KBPS[streamQuality];
+function reducedFormat(track, quality = streamQuality) {
+    const kbps = QUALITY_KBPS[quality];
     if (!kbps) return null;
     const codec = (track.codec || '').toLowerCase();
     if (!LOSSLESS_CODECS.has(codec) && track.bitrate_kbps > 0 && track.bitrate_kbps <= kbps) return null;
@@ -59,15 +72,18 @@ function streamedFormatOf(url) {
 // the server converts a copy (lossless stays lossless), or this device asked
 // for a smaller copy. transcode=1 rides along so a file the server decides is
 // already small enough still arrives in a codec this browser plays.
-const streamUrl = (track) => {
-    const reduced = reducedFormat(track);
+const streamUrlFor = (track, quality) => {
+    const reduced = reducedFormat(track, quality);
     const query = [
-        reduced ? `quality=${streamQuality}` : '',
+        reduced ? `quality=${quality}` : '',
         reduced?.codec === 'mp3' ? 'target=mp3' : '',
         needsConverting(track) ? 'transcode=1' : '',
     ].filter(Boolean).map(part => `&${part}`).join('');
     return withRoot(`/api/player/stream?path=${encodeURIComponent(track.path)}${query}`);
 };
+const streamUrl = (track) => streamUrlFor(track, streamQuality);
+// The address a track is saved from: the same stream, at the offline quality.
+const offlineUrl = (track) => streamUrlFor(track, offlineQuality);
 const artUrl = (track) => withRoot(`/api/player/art?path=${encodeURIComponent(track.path)}`);
 function storageGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -86,11 +102,23 @@ function currentUser() {
 // Talking to MusicGrabber
 // =============================================================================
 
+// Raised when the request never reached MusicGrabber at all, so a caller can
+// tell "no signal" from "the server said no".
+class OfflineError extends Error {}
+
 async function api(path, options = {}) {
     const headers = { ...options.headers };
     const token = storageGet('sessionToken') || '';
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(withRoot(path), { ...options, headers });
+    let response;
+    try {
+        response = await fetch(withRoot(path), { ...options, headers });
+    } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        throw new OfflineError(navigator.onLine === false
+            ? 'You are offline. Saved music is under Saved.'
+            : 'Could not reach MusicGrabber. Check your connection.');
+    }
     if (response.status === 401) {
         showSignedOut();
         throw new Error('Sign in to MusicGrabber first');
@@ -184,31 +212,58 @@ function toast(message) {
     toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
 }
 
+// The Native player signs in for itself (player-signin.js); Winamp still
+// points at the main app.
+let signedOutHandler = null;
+function onSignedOut(handler) { signedOutHandler = handler; }
+
 function showSignedOut() {
     if (signedOut) return;
     signedOut = true;
     $('playerArtistFilter').hidden = true;
-    const link = el('a', { href: withRoot('/'), text: 'Sign in to MusicGrabber' });
+    const prompt = signedOutHandler
+        ? () => el('li', { class: 'player-empty' }, el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: 'Sign in', onclick: () => signedOutHandler() }), ' to see your library.')
+        : () => el('li', { class: 'player-empty' }, el('a', { href: withRoot('/'), text: 'Sign in to MusicGrabber' }), ' first, then come back here.');
     for (const id of ['playerBrowseList', 'playerSearchList', 'playerPlaylistList']) {
-        $(id).replaceChildren(el('li', { class: 'player-empty' }, link.cloneNode(true), ' first, then come back here.'));
+        $(id).replaceChildren(prompt());
     }
+    signedOutHandler?.();
 }
 
 
-export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => {} }) {
+// saveTracks(tracks) and isSaved(path) are the Native player's: with them,
+// track rows get a save button and a saved marker, and the folder, search,
+// and playlist views a way to save the lot. Winamp passes neither.
+// onShowMode(mode) hears about every change of view, Saved included.
+export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => {}, saveTracks = null, isSaved = () => false, onShowMode = () => {}, offline = null }) {
     const shell = $('playerShell');
+    function saveButton(title, selection) {
+        return saveTracks ? el('button', { type: 'button', class: 'player-row-btn np-save-btn', title: `Save ${title} on this device`, 'aria-label': `Save ${title} on this device`,
+            onclick: () => guarded(async () => saveTracks(await selection())) }, icon('fa-download')) : null;
+    }
+    // The track behind each drawn row, so its saved marker can change in place.
+    const rowTracks = new WeakMap();
+    function saveCell(track) {
+        const title = track.title || fileStem(track.path);
+        return isSaved(track.path)
+            ? el('span', { class: 'player-row-btn np-saved-mark', title: 'Saved on this device', role: 'img', 'aria-label': 'Saved on this device' }, icon('fa-circle-check'))
+            : saveButton(title, async () => [track]);
+    }
     function trackRow(track, index, list) {
         const title = track.title || fileStem(track.path);
         const sub = [track.artist, track.album].filter(Boolean).join(' · ');
-        return el('li', { class: 'player-row' },
+        const row = el('li', { class: `player-row${saveTracks && isSaved(track.path) ? ' is-saved' : ''}` },
             el('button', { type: 'button', class: 'player-row-main', title: 'Play from here', onclick: () => playTracks(list, index) },
                 el('span', { class: 'player-row-icon' }, icon('fa-music')),
                 el('span', { class: 'player-row-text' },
                     el('span', { class: 'player-row-title', text: title }),
                     sub ? el('span', { class: 'player-row-sub', text: sub }) : null)),
             el('span', { class: 'player-row-meta', text: formatTime(track.duration) }),
+            saveTracks ? saveCell(track) : null,
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the playlist', 'aria-label': `Add ${title} to the playlist`, onclick: () => addTracks([track]) },
                 icon('fa-plus')));
+        rowTracks.set(row, track);
+        return row;
     }
 
     async function guarded(work) {
@@ -225,6 +280,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     // =============================================================================
 
     let currentFolder = '';
+    let browseLoaded = false;
     // All Browse views write to the same list.
     let browseSerial = 0;
 
@@ -288,6 +344,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             return;
         }
         if (serial !== browseSerial) return;
+        browseLoaded = true;
         if (!data.index_ready) {
             list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
             return;
@@ -305,6 +362,14 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     let actionTracks = () => folderTracks(currentFolder);
     $('playerPlayFolder').addEventListener('click', () => playSelection(actionTracks));
     $('playerAddFolder').addEventListener('click', () => addSelection(actionTracks));
+    if (saveTracks && $('playerSaveFolder')) {
+        $('playerSaveFolder').hidden = false;
+        $('playerSaveFolder').addEventListener('click', () => guarded(async () => {
+            const { tracks, truncated } = await actionTracks();
+            if (truncated) toast(`A big one. Saving the first ${tracks.length} tracks.`);
+            saveTracks(tracks);
+        }));
+    }
 
 
     // =============================================================================
@@ -360,6 +425,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             return;
         }
         if (serial !== browseSerial) return;
+        browseLoaded = true;
         if (!data.index_ready) {
             list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
             return;
@@ -529,6 +595,10 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     });
     $('playerPlayResults').addEventListener('click', () => playTracks(searchResults));
     $('playerAddResults').addEventListener('click', () => addTracks(searchResults));
+    if (saveTracks && $('playerSaveResults')) {
+        $('playerSaveResults').hidden = false;
+        $('playerSaveResults').addEventListener('click', () => saveTracks(searchResults));
+    }
 
 
     // =============================================================================
@@ -557,6 +627,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                 el('span', { class: 'player-row-text' },
                     el('span', { class: 'player-row-title', text: playlist.name }),
                     el('span', { class: 'player-row-sub', text: bits.join(' · ') }))),
+            saveButton(playlist.name, () => playlistTracks(playlist.path)),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add this playlist to the playlist', 'aria-label': `Add ${playlist.name} to the playlist`,
                 onclick: () => guarded(async () => addTracks(await playlistTracks(playlist.path))) }, icon('fa-plus')));
     }
@@ -692,6 +763,13 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     const pillGroup = $('playerModePills');
     const pillIndicator = pillGroup.querySelector('.pill-indicator');
+    if (offline) {
+        for (const panel of document.querySelectorAll('.player-mode:not([data-mode="saved"])')) {
+            panel.prepend(el('p', { class: 'np-offline-note player-empty', text: 'You are offline. Saved music is under Saved.' }));
+        }
+    }
+
+    const currentMode = () => pillGroup.querySelector('.pill.active')?.dataset.value || 'browse';
 
     function moveIndicator() {
         const active = pillGroup.querySelector('.pill.active');
@@ -709,9 +787,13 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             panel.hidden = panel.dataset.mode !== mode;
         }
         moveIndicator();
-        if (mode === 'search' && !window.matchMedia('(pointer: coarse)').matches) $('playerSearch').focus();
-        if (mode === 'playlists' && !playlistsLoaded) loadPlaylists();
-        if (mode === 'history') loadHistory();
+        if (!offline?.()) {
+            if (mode === 'browse' && offline && !browseLoaded) loadFolder(currentFolder);
+            if (mode === 'search' && !window.matchMedia('(pointer: coarse)').matches) $('playerSearch').focus();
+            if (mode === 'playlists' && !playlistsLoaded) loadPlaylists();
+            if (mode === 'history') loadHistory();
+        }
+        onShowMode(mode);
     }
 
     for (const pill of pillGroup.querySelectorAll('.pill')) {
@@ -733,11 +815,28 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     });
 
 
+    // Saved markers on the rows already drawn, after a save or a removal,
+    // without fetching the view again.
+    function refreshSavedMarks() {
+        if (!saveTracks) return;
+        for (const row of document.querySelectorAll('.player-list .player-row')) {
+            const track = rowTracks.get(row);
+            if (!track || isSaved(track.path) === row.classList.contains('is-saved')) continue;
+            row.classList.toggle('is-saved', isSaved(track.path));
+            row.querySelector('.np-save-btn, .np-saved-mark')?.replaceWith(saveCell(track));
+        }
+    }
+
     return {
-        setVisible: setLibraryVisible, showMode, loadFolder, playRequestedPlaylist,
+        setVisible: setLibraryVisible, showMode, loadFolder, playRequestedPlaylist, refreshSavedMarks,
+        currentMode,
+        reconnected: () => showMode(currentMode()),
         refreshPlaylists: () => { playlistsLoaded = false; if (!$('playerPlaylistList').closest('.player-mode').hidden) loadPlaylists(); },
         refreshHistory: () => { if ($('playerHistoryList') && !$('playerHistoryList').closest('.player-mode').hidden) loadHistory(); },
     };
 }
 
-export { $, withRoot, storageGet, storageSet, currentUser, api, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, formatTime, toast, getStreamQuality, setStreamQuality, streamedFormatOf, filterArtists };
+export {
+    $, withRoot, storageGet, storageSet, currentUser, api, OfflineError, ensurePlaybackCookie, fileStem, streamUrl, streamUrlFor, offlineUrl, artUrl,
+    el, icon, formatTime, toast, getStreamQuality, setStreamQuality, getOfflineQuality, setOfflineQuality, streamedFormatOf, filterArtists, onSignedOut,
+};
