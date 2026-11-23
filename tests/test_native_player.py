@@ -74,6 +74,165 @@ assert.equal(q.previous(), null);
     assert result.returncode == 0, result.stderr
 
 
+def test_the_queue_holds_five_hundred_and_counts_what_did_not_fit():
+    """Whole libraries were being loaded into a list that redraws itself on every change."""
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { PlayerQueue, MAX_QUEUE } from './static/js/player-queue.mjs';
+assert.equal(MAX_QUEUE, 500);
+const many = n => Array.from({ length: n }, (_, i) => ({ path: `t${i}` }));
+const q = new PlayerQueue();
+
+// Replacing keeps the first 500 and reports the rest.
+assert.equal(q.replace(many(1200)), 700);
+assert.equal(q.tracks.length, 500);
+assert.equal(q.tracks[499].path, 't499');
+assert.equal(q.current.path, 't0');
+assert.equal(q.replace(many(500)), 0); // Exactly the limit is not over it.
+assert.equal(q.tracks.length, 500);
+assert.equal(q.replace(many(1200), 499), 700);
+assert.equal(q.current.path, 't499'); // A start inside the window keeps its place.
+
+// A start beyond the first 500 opens the window there, so "play from here" plays from there.
+assert.equal(q.replace(many(1200), 700), 700);
+assert.equal(q.tracks.length, 500);
+assert.equal(q.tracks[0].path, 't700');
+assert.equal(q.current.path, 't700');
+assert.equal(q.replace(many(600), 550), 550); // Near the end the window is simply shorter.
+assert.equal(q.tracks.length, 50);
+assert.equal(q.current.path, 't550');
+assert.equal(q.replace(many(10), 999), 0); // A start that is not in the list is no reason to empty it.
+assert.equal(q.tracks.length, 10);
+assert.equal(q.current.path, 't0');
+assert.equal(q.replace([]), 0);
+assert.equal(q.current, null);
+
+// Duplicates stay separate entries under the limit too.
+const same = { path: 'same' };
+q.replace(Array.from({ length: 600 }, () => same));
+assert.equal(new Set(q.tracks).size, 500);
+
+// Appending fills the room that is left, and a full queue takes nothing.
+q.replace(many(450));
+assert.equal(q.append(many(100)), 50);
+assert.equal(q.tracks.length, 500);
+assert.equal(q.append(many(3)), 3);
+assert.equal(q.append([]), 0);
+assert.equal(q.tracks.length, 500);
+
+// The shuffle only ever learns about the entries that got in.
+q.replace(many(498));
+q.setShuffle(true);
+assert.equal(q.append(many(5)), 3);
+assert.equal(q.tracks.length, 500);
+assert.equal(q.pending.length, 499); // Everything but the playing track.
+assert.equal(new Set(q.pending).size, 499);
+for (const entry of q.pending) assert.ok(q.tracks.includes(entry));
+
+const next = q.peekNext();
+q.randomise = () => assert.fail('Refusing an add must preserve shuffle order');
+assert.equal(q.append(many(1)), 1);
+assert.equal(q.peekNext(), next);
+""")
+
+
+def test_the_player_says_when_the_queue_would_not_take_everything():
+    """Play, Add, and a queue restored from an older visit all meet the same ceiling, out loud."""
+    source = (ROOT / "static" / "js" / "player2.js").read_text()
+    functions = "\n".join(
+        re.search(rf"^(?:async )?function {name}\(.*?^\}}", source, re.S | re.M).group(0)
+        for name in ("rememberPlace", "rememberQueue", "restoreQueue", "playTracks", "addTracks"))
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { PlayerQueue, MAX_QUEUE } from './static/js/player-queue.mjs';
+const queue = new PlayerQueue();
+const many = n => Array.from({ length: n }, (_, i) => ({ path: `t${i}` }));
+const toasts = [], calls = [];
+const toast = message => toasts.push(message);
+const audio = { sync() {}, refreshNext() { calls.push('refreshNext'); } };
+const renderQueue = () => calls.push('renderQueue');
+const renderCurrent = () => calls.push('renderCurrent');
+const rememberQueueSoon = () => calls.push('remember');
+const ensureAudio = () => Promise.resolve();
+const loadCurrent = async () => { calls.push('load'); };
+const status = () => {};
+const showQueueModes = () => {};
+const clamp = (value, min, max, fallback = min) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+const queueKey = 'queue', placeKey = 'place';
+let stored = {};
+const storageGet = key => stored[key] || '';
+const storageSet = (key, value) => { stored[key] = value; };
+let queueSaveTimer = 0;
+let resumePoint = null;
+""" + functions + r"""
+// Add: it all fits, so it is said the way it always was.
+addTracks(many(3));
+assert.deepEqual(toasts.splice(0), ['Added 3 tracks to the queue']);
+
+// Add: only some fits. The rest is counted, and the list is redrawn once.
+queue.replace(many(498));
+calls.length = 0;
+addTracks(many(5));
+assert.equal(queue.tracks.length, 500);
+assert.equal(toasts.pop(), 'Added 2 of 5 tracks. The queue is full at 500 tracks.');
+assert.deepEqual(calls, ['refreshNext', 'renderQueue', 'remember']);
+
+// The library might already have limited the selection.
+queue.replace(many(499));
+addTracks(many(500), true);
+assert.equal(toasts.pop(), 'Added 1 of the first 500 tracks. The queue is full at 500 tracks.');
+queue.replace([]);
+addTracks(many(500), true);
+assert.equal(toasts.pop(), 'Added the first 500 tracks. The queue is full at 500 tracks.');
+
+// Add: full. Nothing changed, so nothing is redrawn or saved.
+calls.length = 0;
+addTracks(many(1));
+assert.match(toasts.pop(), /full at 500 tracks/);
+assert.deepEqual(calls, []);
+assert.equal(queue.tracks.length, 500);
+
+// Play: trimmed, and from where the listener pointed.
+await playTracks(many(1200), 700);
+assert.equal(queue.tracks.length, 500);
+assert.equal(queue.current.path, 't700');
+assert.equal(toasts.pop(), 'Queued 500 of 1200 tracks. The queue holds up to 500.');
+assert.ok(calls.includes('load'));
+
+// Play: an ordinary request stays silent.
+toasts.length = 0;
+await playTracks(many(10), 3);
+assert.deepEqual(toasts, []);
+assert.equal(queue.current.path, 't3');
+
+// Restore: a queue saved before the limit existed is trimmed, said once, and saved again trimmed.
+stored = { [queueKey]: JSON.stringify({ tracks: many(650), shuffle: true, repeat: 'all' }), [placeKey]: JSON.stringify({ index: 600, position: 12 }) };
+calls.length = 0;
+restoreQueue();
+assert.equal(queue.tracks.length, 50);
+assert.equal(queue.current.path, 't600');
+assert.equal(resumePoint.position, 12);
+assert.equal(toasts.pop(), 'Your saved queue exceeded the 500-track limit. Kept 50 tracks and your place.');
+assert.ok(calls.includes('remember'));
+rememberQueue();
+assert.deepEqual(JSON.parse(stored[placeKey]), { index: 0, position: 12 });
+const saved = JSON.parse(stored[queueKey]);
+assert.equal(saved.tracks.length, 50);
+assert.equal(saved.shuffle, true);
+assert.equal(saved.repeat, 'all');
+
+// Reload the migrated queue. The warning and rewrite happen only once.
+calls.length = 0;
+restoreQueue();
+assert.equal(queue.tracks.length, 50);
+assert.equal(queue.current.path, 't600');
+assert.equal(resumePoint.position, 12);
+assert.deepEqual(toasts, []);
+assert.ok(!calls.includes('remember'));
+process.exit(0);
+""")
+
+
 def test_gapless_scheduling_and_cancellation_follow_the_audio_clock():
     node = shutil.which("node")
     if not node:
@@ -280,7 +439,7 @@ def test_artist_controls_preserve_the_active_browse_view_and_sign_in_prompt():
 import assert from 'node:assert/strict';
 
 class Element extends EventTarget {
-    classList = { toggle() {} };
+    classList = { add() {}, remove() {}, toggle() {} };
     children = [];
     value = '';
     append(child) { this.children.push(child); }
@@ -309,17 +468,25 @@ globalThis.location = { pathname: '/player2' };
 let resolveFolder;
 const folderResponse = new Promise(resolve => { resolveFolder = resolve; });
 const artists = [{ key: 'blur', name: 'Blur', tracks: 1, albums: 1 }];
+const tracks = ['Song 2', 'Beetlebum'].map(name => ({ path: `Albums/Blur/${name}.flac`, album: 'Blur' }));
+const response = data => ({ ok: true, json: async () => ({ index_ready: true, ...data }) });
 globalThis.fetch = async path => {
-    if (path === '/api/player/artists') return { ok: true, json: async () => ({ index_ready: true, artists }) };
+    if (path === '/api/player/artists') return response({ artists });
+    if (path === '/api/player/artist?key=blur' || path === '/api/player/browse?folder=Albums&all=1')
+        return response({ tracks, truncated: true });
     if (path === '/api/auth/stream-token') return { status: 401 };
     return folderResponse;
 };
 
 const { $, ensurePlaybackCookie, initLibrary } = await import('./static/js/player-library.js');
-const library = initLibrary({ playTracks() {}, addTracks() {} });
+const played = [], added = [];
+const library = initLibrary({ playTracks: selection => played.push(selection), addTracks: (...args) => added.push(args) });
+const click = async node => {
+    node.dispatchEvent(new Event('click'));
+    await new Promise(resolve => setImmediate(resolve));
+};
 const folderLoad = library.loadFolder('Albums');
-$('playerBrowseArtists').dispatchEvent(new Event('click'));
-await new Promise(resolve => setImmediate(resolve));
+await click($('playerBrowseArtists'));
 assert.equal($('playerArtistFilter').hidden, false);
 const artistRow = $('playerBrowseList').children[0];
 assert.equal(artistRow.className, 'player-row is-folder');
@@ -328,6 +495,20 @@ resolveFolder({ ok: true, json: async () => ({ index_ready: true, folders: [], t
 await folderLoad;
 assert.equal($('playerBrowseList').children[0], artistRow);
 assert.equal($('playerFolderActions').hidden, true);
+
+// Artist row and bulk actions both pass on the server's truncation flag.
+await click(artistRow.children[1]);
+assert.deepEqual(played.pop(), tracks);
+assert.equal($('playerToast').textContent, 'A big one. Playing the first 2 tracks.');
+await click(artistRow.children[2]);
+assert.deepEqual(added.pop(), [tracks, true]);
+await click(artistRow.children[0]);
+await click($('playerAddFolder'));
+assert.deepEqual(added.pop(), [tracks, true]);
+await library.loadFolder('Albums');
+await click($('playerAddFolder'));
+assert.deepEqual(added.pop(), [tracks, true]);
+await click($('playerBrowseArtists'));
 
 $('playerArtistSearch').value = 'Blur';
 $('playerArtistSearch').dispatchEvent(new Event('input'));

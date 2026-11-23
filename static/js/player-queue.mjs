@@ -1,3 +1,8 @@
+// The most the queue will hold, so "add my whole library" cannot become a
+// two-thousand-row page. routes/player.py's FOLDER_TRACK_LIMIT is the same
+// number, and tests/test_player.py fails if the two ever drift apart.
+export const MAX_QUEUE = 500;
+
 // Queue order and shuffle history are independent of the browser's audio element.
 export class PlayerQueue {
     tracks = [];
@@ -9,19 +14,29 @@ export class PlayerQueue {
 
     get index() { return this.tracks.indexOf(this.current); }
 
+    // Returns how many of the given tracks did not fit. Past the limit the first
+    // MAX_QUEUE are kept, unless the chosen start lies beyond them: then the
+    // window opens at that track, so "play from here" still plays from there.
     replace(tracks, start = 0) {
+        const from = start >= MAX_QUEUE && start < tracks.length ? start : 0;
+        const kept = tracks.slice(from, from + MAX_QUEUE);
         // Copies make duplicate occurrences of the same track distinct queue entries.
-        this.tracks = tracks.map(track => ({ ...track }));
-        this.current = this.tracks[start] || this.tracks[0] || null;
+        this.tracks = kept.map(track => ({ ...track }));
+        this.current = this.tracks[start - from] || this.tracks[0] || null;
         this.history = [];
         this.resetPending();
+        return tracks.length - kept.length;
     }
 
+    // Returns how many of the given tracks did not fit; a full queue takes none.
     append(tracks) {
-        const entries = tracks.map(track => ({ ...track }));
+        const room = MAX_QUEUE - this.tracks.length;
+        if (room <= 0 || !tracks.length) return tracks.length;
+        const entries = tracks.slice(0, room).map(track => ({ ...track }));
         this.tracks.push(...entries);
         this.pending.push(...entries);
         if (this.shuffle) this.randomise(this.pending);
+        return tracks.length - entries.length;
     }
 
     randomise(list) {
