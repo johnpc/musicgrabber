@@ -44,7 +44,7 @@ class TestSourceUrlValidation:
         # Retired in v4.3.0: even its genuine URLs are no longer fetched.
         ("mp3phoenix", "https://mp3phoenix.net/getmp3/123"),
         ("zvu4no", "https://data.zvu4no.org/download-track/x.mp3"),
-        ("freemp3cloud", "http://nas.local/admin"),
+        ("freemp3cloud", "https://cdn5.meln.top/x.mp3"),
         ("jiosaavn", "https://aac.saavncdn.com.evil.tld/x_320.mp4"),
         ("jiosaavn", "http://192.168.1.1/x_320.mp4"),
         ("monochrome", "http://127.0.0.1/x"),
@@ -60,7 +60,6 @@ class TestSourceUrlValidation:
         ("soundcloud", "https://soundcloud.com/artist/track"),
         ("soundcloud", "https://m.soundcloud.com/artist/track"),
         ("zvu4no", "https://data.zvu4it.org/download-track/x.mp3"),
-        ("freemp3cloud", "https://cdn5.meln.top/x.mp3"),
         ("jiosaavn", "https://aac.saavncdn.com/568/e467217af13bdec0e05624d656421ade_320.mp4"),
         ("monochrome", "monochrome://12345?isrc=GBAYE9200070"),
     ])
@@ -89,7 +88,6 @@ class TestSourceUrlValidation:
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ": "youtube",
             "https://soundcloud.com/artist/track": "soundcloud",
             "https://data.zvu4it.org/download-track/x.mp3": "zvu4no",
-            "https://cdn5.meln.top/x.mp3": "freemp3cloud",
             "https://aac.saavncdn.com/568/x_320.mp4": "jiosaavn",
             "monochrome://12345?isrc=GBAYE9200070": "monochrome",
             "soulseek://peer/Music/x.flac": "soulseek",

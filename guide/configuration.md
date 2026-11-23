@@ -76,7 +76,7 @@ lot.
 <img src="../assets/SettingsTab.png" alt="The Settings tab, on its Downloads pill" width="560">
 
 **Downloads**
-- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Soulseek, Monochrome, and Zarz, plus Prowlarr (Usenet) and Torrents for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek, Prowlarr and Torrents are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
+- **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, JioSaavn, Soulseek, Monochrome, and Zarz, plus Prowlarr (Usenet) and Torrents for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek, Prowlarr and Torrents are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
 - **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Deezer metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
 - **Audio**: Keep source or convert to FLAC, AIFF, ALAC/AAC-in-M4A, Opus, or MP3 (with MP3/Opus/ALAC quality presets), optional loudness normalisation, ReplayGain tags, minimum bitrate, and track upgrades (scan the library for files below the configured quality tier, and how often)
 - **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
@@ -225,7 +225,6 @@ enjoy finding out why they were set that way.
 | `SOURCE_SOUNDCLOUD_ENABLED` | `true` | Enable SoundCloud search results |
 | `SOUNDCLOUD_DEVICE_FILE` | `/data/soundcloud/device.wvd` | Optional private device file inside the container; the default follows the directory containing `DB_PATH`. A usable file enables supported protected SoundCloud streams automatically; blank disables that route |
 | `SOURCE_ZVU4NO_ENABLED` | `true` | Enable zvu4no search results |
-| `SOURCE_FREEMP3CLOUD_ENABLED` | `true` | Enable FreeMp3Cloud search results |
 | `SOURCE_JIOSAAVN_ENABLED` | `true` | Enable JioSaavn search results (320 kbps AAC, strongest on Indian music) |
 | `SOURCE_SOULSEEK_ENABLED` | `false` | Enable Soulseek/slskd search results. Credentials alone do not enable Soulseek |
 | `SOURCE_MONOCHROME_ENABLED` | `true` | Enable Monochrome search results |
@@ -397,6 +396,5 @@ secret apply to the whole server. [Scrobbling setup](integrations.md#scrobbling-
 | `TIMEOUT_YTDLP_PREVIEW` | `30` | Timeout in seconds for resolving a preview URL. YouTube's player challenge is solved via Deno and can be slow when the answer is not cached |
 | `TIMEOUT_FFMPEG_CONVERT` | `120` | Timeout in seconds for ffmpeg format conversion. Increase if long tracks are producing broken files |
 | `TIMEOUT_ZVU4NO_DOWNLOAD` | `120` | Timeout in seconds for zvu4no direct MP3 downloads |
-| `TIMEOUT_FREEMP3CLOUD_DOWNLOAD` | `120` | Timeout in seconds for FreeMp3Cloud direct MP3 downloads |
 | `TIMEOUT_JIOSAAVN_DOWNLOAD` | `120` | Timeout in seconds for JioSaavn direct AAC downloads |
 | `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Total time budget in seconds for a Monochrome audio download, shared by both instance routes and their transfer retries |

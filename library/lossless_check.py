@@ -76,9 +76,14 @@ LABELS = {
 # not as hi-res as it claims, so it never counts as a transcode.
 LOSSY_FAMILIES = {"spectral_cutoff", "filterbank_lattice", "temporal_modulation", "stereo_collapse"}
 # Which codec a transform lattice names ("PQMF-576 (MP3)", "MDCT-1024
-# (Vorbis/AAC)", "CELT-960 (Opus)"). A transcode with no lattice found is
-# plainly "lossy": the cut-off says lossy without saying which.
+# (Vorbis/AAC)", "CELT-960 (Opus)").
 _LATTICE_CODECS = (("MP3", "mp3"), ("OPUS", "opus"), ("AAC", "aac"))
+# The verifier has emitted typed findings since v2.10.3. In a trial of about 300
+# files, sfb21 islands and the unopposed 20 kHz shelf identified some MP3 and
+# Opus samples, respectively. The SBR hits were of unknown origin, and none of
+# the three known HE-AAC samples raised the code.
+_CODE_CODECS = {"mp3_sfb21_islands": "mp3", "sbr_replica": "aac", "opus_20k_cutoff": "opus"}
+_SHARED_SHELF_CODE = "opus_20k_cutoff"
 # A hi-res file whose content stops at CD bandwidth was upsampled from a CD-quality
 # master: lossless, just not hi-res. The engine files that under a codec cut-off,
 # but every lossy encoder in the trial cut at or below 20.1 kHz.
@@ -104,9 +109,18 @@ def enabled() -> bool:
     return get_setting_bool("lossless_check_enabled", False)
 
 
-def _codec_for(lattice: str | None) -> str:
-    named = (lattice or "").upper()
-    return next((codec for marker, codec in _LATTICE_CODECS if marker in named), "lossy")
+def _codec_for(spectrum: dict) -> str:
+    named = (spectrum.get("mdct_lattice_family") or "").upper()
+    if named:
+        # Keep unsupported lattice families, such as Musepack, generic.
+        return next((codec for marker, codec in _LATTICE_CODECS if marker in named), "lossy")
+    found = {code for code in (spectrum.get("finding_codes") or ()) if code in _CODE_CODECS}
+    # The shelf can accompany other codecs. A harmonic exciter finding can also
+    # suppress the verifier's SBR code while leaving its SBR flag set.
+    if len(found) > 1 or spectrum.get("sbr_qmf_detectado"):
+        found.discard(_SHARED_SHELF_CODE)
+    named_codecs = {_CODE_CODECS[code] for code in found}
+    return named_codecs.pop() if len(named_codecs) == 1 else "lossy"
 
 
 def interpret(raw: dict) -> dict:
@@ -133,7 +147,7 @@ def interpret(raw: dict) -> dict:
     return {
         "verdict": verdict,
         "score": raw.get("score"),
-        "codec": _codec_for(esp.get("mdct_lattice_family")) if verdict == "transcode" else None,
+        "codec": _codec_for(esp) if verdict == "transcode" else None,
         "detail": "; ".join(reasons)[:600],
     }
 

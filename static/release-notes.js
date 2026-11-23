@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Your music, no signal required",
             items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab shows what is on the device. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
         }, {
+            heading: "Search sources",
+            items: ["FreeMp3Cloud now takes pasted links and has retired its music search. MusicGrabber has dropped it from search and Settings."]
+        }, {
             heading: "Albums that stay in one piece",
             items: ["Ever seen Navidrome show the same album twice because one track's name was a hair different? Downloads now carry their MusicBrainz IDs, the same ones Picard writes, so your music server knows which album a track belongs to rather than guessing from the spelling. New tracks always follow the album already in the folder, so nothing gets split along the way.", "Want the full works: label, catalogue number, barcode, original release date? Switch on Full MusicBrainz Tags in Settings.", "Albums you already had can join in too. Watched, Retag lets you pick an album folder and the exact MusicBrainz release it is, shows you every tag before and after, and only then writes them. MusicBrainz IDs your files already have are kept unless you say otherwise, because changing them can make Navidrome forget play counts.", "Singles too: open a Singles folder, pick one song, and Retag shows you which albums it is on so you can tag it from the right one. The other songs in that folder are left alone, so your Sade singles do not all wake up on the same album."]
         }, {
@@ -41,7 +44,7 @@ const RELEASE_NOTES = {
             items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
         }, {
             heading: "A lossless check with its glasses cleaned",
-            items: ["The lossless check is now kinder to dark, dynamic analogue recordings, and better at catching low-bitrate MP3s dressed up as FLAC. If you have it switched on, it quietly checks your FLACs once more in the background after this update, which takes a few hours on a big library. Your existing results stay put until each file's turn comes, so nothing goes blank whilst it works."]
+            items: ["The lossless check is now kinder to dark, dynamic analogue recordings, and better at catching low-bitrate MP3s dressed up as FLAC. If you have it switched on, it quietly checks your FLACs once more in the background after this update, which takes a few hours on a big library. Your existing results stay put until each file's turn comes, so nothing goes blank whilst it works.", "When a probable transcode leaves enough clues, the Audit can now put a name like MP3 or Opus to more of the FLACs it catches."]
         }, {
             heading: "Settings that fit your phone",
             items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the Watched boxes show their hints in full instead of stopping mid-wo."]

@@ -186,7 +186,6 @@ def _mb_album_lookup(query: str) -> dict | None:
 # which is a shorter list than you might hope:
 #
 #   Soulseek     "FLAC", "FLAC 24bit/96kHz", "MP3 320", "AAC 256", "WAV", ...
-#   FreeMp3Cloud "320kbps" or "128kbps"
 #   JioSaavn     "AAC 320kbps" or "AAC 160kbps"
 #   Monochrome   "FLAC, 320kbps grade", "AAC 320kbps" or "MP3 320kbps"
 #   zvu4no       "MP3"                                  (format only, no bitrate)

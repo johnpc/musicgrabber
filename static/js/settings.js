@@ -147,7 +147,6 @@
             'source_soundcloud_enabled': 'settingSourceSoundcloud',
             'soundcloud_device_file': 'settingSoundcloudDeviceFile',
             'source_zvu4no_enabled': 'settingSourceZvu4no',
-            'source_freemp3cloud_enabled': 'settingSourceFreemp3cloud',
             'source_jiosaavn_enabled': 'settingSourceJiosaavn',
             'source_soulseek_enabled': 'settingSourceSoulseek',
             'source_monochrome_enabled': 'settingSourceMonochrome',

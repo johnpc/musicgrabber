@@ -603,6 +603,12 @@ def _v31_decode_watched_track_names(conn):
             if renamed or dropped else "watched track names were already clean")
 
 
+def _v32_retire_freemp3cloud(conn):
+    conn.execute("DELETE FROM settings WHERE key = 'source_freemp3cloud_enabled'")
+    conn.execute("DELETE FROM user_settings WHERE key = 'source_freemp3cloud_enabled'")
+    return "retired FreeMp3Cloud settings removed"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -632,4 +638,5 @@ MIGRATIONS = (
     (29, _v29_watched_playlist_custom_name),
     (30, _v30_watched_track_file_missing),
     (31, _v31_decode_watched_track_names),
+    (32, _v32_retire_freemp3cloud),
 )

@@ -9,6 +9,10 @@ It is a player, not a streaming server: it lives in the browser, knows only your
 library, and offers nothing to other apps. For listening on a phone app, a car, or a
 smart speaker, Navidrome, Jellyfin and friends are still the people to see.
 
+<img src="../assets/NativePlayer.png" alt="The native player: a spectrum analyser over the playing track, the queue beside it, and the library on the right" width="560">
+
+<img src="../assets/WinampPlayer.png" alt="Winamp in the MusicGrabber skin: the main window, equaliser, and playlist beside a Milkdrop visualisation, with the library on the right" width="560">
+
 ## Opening it
 
 The **headphones** button in the header (on a phone, **Player** in the menu at the

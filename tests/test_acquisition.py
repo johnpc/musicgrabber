@@ -54,12 +54,12 @@ def _worker_fails(job_id, error):
 
 def test_automatic_ladder_keeps_lossless_ahead_of_lossy_preference():
     candidates = [
-        _candidate("freemp3cloud", "mp3", "320kbps", score=99),
+        _candidate("jiosaavn", "mp3", "320kbps", score=99),
         _candidate("monochrome", "flac", "LOSSLESS", score=70),
     ]
 
     ranked, rejected = acquisition.rank_automatic_candidates(
-        candidates, "Artist", "Track", priority_source="freemp3cloud"
+        candidates, "Artist", "Track", priority_source="jiosaavn"
     )
 
     assert rejected == []
@@ -655,8 +655,8 @@ def test_saved_candidates_keep_download_fields_for_manual_rescue():
         "title": "Artist - Track",
         "artist": "Artist",
         "channel": "Artist",
-        "source": "freemp3cloud",
-        "source_url": "https://meln.top/audio/direct-1.mp3",
+        "source": "jiosaavn",
+        "source_url": "https://aac.saavncdn.com/audio/direct-1.mp4",
         "quality": "320kbps",
         "relevance_score": 91,
         "score_breakdown": ["title_match=100"],

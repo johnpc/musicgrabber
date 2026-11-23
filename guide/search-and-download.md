@@ -10,7 +10,7 @@ still the heart of MusicGrabber; the rest of this page is what happens in betwee
 
 1. **Search:** type a song and press Enter. Every enabled source is searched in parallel, and results arrive as each one answers
 2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings, Downloads, Search if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews; Zarz plays Tidal's own 30-second clip rather than the whole track
-3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, FreeMp3Cloud, JioSaavn, and Zarz declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
+3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, JioSaavn, and Zarz declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
 4. **Download:** tap or click a result. It shows "Processing..." immediately, then "Added to queue", and the job appears in the [Queue](queue.md)
 5. **Send it somewhere other than Singles:** once results are showing, **+ Add to...** under the search bar picks a destination for the downloads that follow. **Playlist** takes any watched playlist or existing `.m3u` file, or a new one; see [File Organisation](file-organisation.md#playlists-and-m3us). **Album** takes an album folder already in your library: if its `.albuminfo` names a MusicBrainz release, the download gets that album's tags and track number, matched automatically or picked from the tracklist with **Pick track...**; without one it just lands in the folder, untagged by album
 
@@ -24,7 +24,6 @@ workspaces focused on their own jobs.
 | YT | YouTube | Lossy web audio through yt-dlp | Yes |
 | SC | SoundCloud | Lossy web audio; optional device file enables supported protected AAC streams | Yes |
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
-| FMC | FreeMp3Cloud | MP3, with a declared bitrate where available | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
 | MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | Yes |
 | ZARZ | Zarz | CD-quality FLAC | Yes |
@@ -257,8 +256,7 @@ clears it, and a failed download re-checks its source before benching it, so one
 missing track never parks a whole provider. The **Sources** strip under the search
 bar shows every enabled source with a dot for its health, refreshed every 30
 seconds; hover one to see why it is benched and when it is next tried. Admins also
-get **Re-check**, which asks them all again there and then. For YouTube, zvu4no,
-and FreeMp3Cloud a healthy dot means a small test search actually found
+get **Re-check**, which asks them all again there and then. For YouTube and zvu4no, a healthy dot means a small test search actually found
 something, not merely that the website answered: a site can be up while its
 search page has changed shape underneath MusicGrabber, and that now shows as
 "site is up, but a test search found nothing". yt-dlp searches and metadata lookups

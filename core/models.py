@@ -283,7 +283,6 @@ class SettingsUpdate(BaseModel):
             raise ValueError('Use an absolute .wvd path inside the container, or leave it blank to disable protected downloads')
         return value
     source_zvu4no_enabled: Optional[bool] = None
-    source_freemp3cloud_enabled: Optional[bool] = None
     source_jiosaavn_enabled: Optional[bool] = None
     source_soulseek_enabled: Optional[bool] = None
     source_monochrome_enabled: Optional[bool] = None

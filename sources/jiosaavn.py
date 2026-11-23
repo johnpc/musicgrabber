@@ -175,7 +175,7 @@ def search_jiosaavn(query: str, limit: int) -> list[dict]:
             # title. +70 out-earns that stack, so a 320 beats YouTube's ~128.
             relevance_score += 70
             score_breakdown.append("label_release=+70")
-            # Same nudges as FreeMp3Cloud's HQ and non-HQ tiers: a declared 320
+            # A declared 320
             # is worth something, the 160 fallback only just.
             if kbps == 320:
                 relevance_score += 30

@@ -313,6 +313,7 @@
         // here, since old jobs and upgrade rows name them long after they've gone.
         let _cachedSources = null;
         const RETIRED_SOURCES = {
+            freemp3cloud: { id: 'freemp3cloud', label: 'FreeMp3Cloud', badge: 'FMC', colour: '#3a2fd6' },
             mp3phoenix: { id: 'mp3phoenix', label: 'MP3Phoenix', badge: 'PX', colour: '#e05c00' },
             qbdlx: { id: 'qbdlx', label: 'qbdlx', badge: 'QB', colour: '' },
         };

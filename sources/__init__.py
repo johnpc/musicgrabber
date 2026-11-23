@@ -24,7 +24,6 @@ _MODULES = (
     "youtube",
     "soundcloud",
     "zvu4no",
-    "freemp3cloud",
     "jiosaavn",
     "soulseek",
     "monochrome",
