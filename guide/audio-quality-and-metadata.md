@@ -424,14 +424,18 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
 | Genuine lossless | Full bandwidth and no lossy marks |
 | Probably lossless | Clean, with a conservative ceiling on the score |
 | Suspicious | Something odd, not enough to call it; shown, never acted on |
-| Probable lossy transcode | A lossy codec named as the reason: MP3, AAC (or Vorbis), Opus, or a codec cut-off ("lossy") |
+| Probable lossy transcode | The audio shows signs of a lossy encode. The label names MP3, AAC, or Opus when the checker can suggest a codec |
 | Padded hi-res | 16-bit audio in a 24-bit file, or a high sample rate with nothing up there. Still lossless, just not hi-res; never treated as lossy |
 | Could not check | Unreadable, or not quite a FLAC (an ID3 tag stuck on the front, say) |
+
+The codec name usually comes from a quantisation pattern. When that gives no
+name, other findings can suggest MP3, Opus, or HE-AAC (shown as AAC). Ambiguous
+findings keep the generic label and use `lossy` for `SOURCE_CODEC`. The name
+does not affect the upgrade tier. A verdict already saved by the current checker
+keeps its label until the file changes or a newer checker runs.
 
 It is a strong hint, not proof. In a trial on a real library it caught every one
 of 24 known transcodes (MP3 320, AAC 256 and Opus 160 turned back into FLAC) and
 passed every recorded-lossless FLAC from torrents. It also flagged several tracks
 bought as lossless from streaming catalogues, which may be false alarms or masters
-that were themselves made from lossy files; nobody can tell from here. Only FLAC is
-checked: a download delivered as ALAC, WAV, APE or WavPack is not, and neither are
-lossy files, which are lossy already.
+that were themselves made from lossy files; nobody can tell from here.

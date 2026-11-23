@@ -268,8 +268,9 @@ These endpoints are unavailable to peon accounts. All filters are optional:
 [lossless check](audio-quality-and-metadata.md#lossless-check)'s verdict:
 `genuine`, `probably_genuine`, `suspicious`, `transcode`, `padded`,
 `unreadable`, or `unchecked` for FLACs it has not reached. Each file row, and the
-CSV, carries `lossless_check`, `lossless_check_label` and
-`lossless_check_detail` (empty until checked).
+CSV, carries `lossless_check`, `lossless_check_label`, and
+`lossless_check_detail` (empty until checked). A `transcode` row can have a
+codec-specific label such as "Probable MP3 transcode".
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|

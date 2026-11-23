@@ -30,7 +30,7 @@ def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None,
     return {
         "veredicto": verdict, "score": score, "problemas": list(problems),
         "evidencias_forenses": ["Spectral ceiling 20.0 kHz"],
-        # finding_codes arrived in v2.10.3, typed beside the problems; nothing reads them yet.
+        # finding_codes arrived in v2.10.3, typed beside the problems; a few name the codec.
         "esp": {"familias_evidencia_lossy": list(families), "mdct_lattice_family": lattice,
                 "techo_hz": ceiling, "nyquist": nyquist, "finding_codes": list(codes)},
     }
@@ -62,11 +62,11 @@ def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None,
     (_raw(None, error="Not a valid FLAC signature"), "unreadable", None),
     # What v2.10.6 said on 2026-11-23 about a real CD rip and about MP3-128 and
     # Opus-96 fakes made from real FLACs, exactly as v2.9.9 said it before. The
-    # MP3 fake names no lattice, so it stays plain "lossy" whatever its codes say.
+    # MP3 fake names no lattice, but its sfb21 islands name MP3 all the same.
     (_raw("PROBABLE UPSCALE", ["spectral_cutoff", "temporal_modulation", "bit_depth_container"],
           score=0.0, ceiling=15956,
           codes=["artificial_cutoff", "cutoff_jitter", "mp3_sfb21_islands", "container_not_backed"]),
-     "transcode", "lossy"),
+     "transcode", "mp3"),
     (_raw("PROBABLE UPSCALE", ["temporal_modulation", "filterbank_lattice", "bit_depth_container"],
           "CELT-960 (Opus)", score=0.0, ceiling=18971,
           codes=["psychoacoustic_mod_20k", "lapped_codec_lattice", "container_not_backed"]),
@@ -77,6 +77,68 @@ def test_engine_verdicts_in_our_words(raw, verdict, codec):
     check = lossless_check.interpret(raw)
     assert check["verdict"] == verdict
     assert check["codec"] == codec
+
+
+# Combinations of typed findings from transcodes with no lattice.
+_CUT = ["spectral_cutoff", "temporal_modulation"]
+
+
+@pytest.mark.parametrize("codes, codec", [
+    # An Opus-64 fake made from a real FLAC: the 20 kHz shelf, and no lattice.
+    (["artificial_cutoff", "psychoacoustic_mod_20k", "opus_20k_cutoff", "container_not_backed"], "opus"),
+    # An SBR finding the verifier reported on a library FLAC of unknown origin.
+    (["sbr_replica"], "aac"),
+    (["artificial_cutoff", "mp3_sfb21_islands"], "mp3"),
+    # The engine raises the 20 kHz shelf for MP3 and AAC too once their own
+    # signature is there, so the shelf never outvotes them,
+    (["mp3_sfb21_islands", "opus_20k_cutoff"], "mp3"),
+    (["sbr_replica", "opus_20k_cutoff"], "aac"),
+    # but two codecs at once is no answer at all.
+    (["mp3_sfb21_islands", "sbr_replica"], "lossy"),
+    (["mp3_sfb21_islands", "sbr_replica", "opus_20k_cutoff"], "lossy"),
+    # A cut-off and some jitter say lossy without saying which (an MP3-192 fake).
+    (["artificial_cutoff", "cutoff_jitter", "container_not_backed"], "lossy"),
+    ([], "lossy"),
+])
+def test_finding_codes_name_the_codec_when_the_lattice_does_not(codes, codec):
+    assert lossless_check.interpret(_raw("PROBABLE UPSCALE", _CUT, codes=codes))["codec"] == codec
+
+
+def test_sbr_evidence_blocks_opus_when_the_exciter_finding_hides_the_sbr_code():
+    raw = _raw("PROBABLE UPSCALE", _CUT, codes=["exciter_rectification", "opus_20k_cutoff"])
+    raw["esp"]["sbr_qmf_detectado"] = True
+    assert lossless_check.interpret(raw)["codec"] == "lossy"
+
+
+def test_the_lattice_outranks_the_finding_codes():
+    # An MP3-320 fake: the lattice says MP3, and the engine's 20 kHz shelf rode along.
+    raw = _raw("PROBABLE UPSCALE", ["filterbank_lattice", "temporal_modulation", "spectral_cutoff"],
+               "PQMF-576 (MP3)", codes=["psychoacoustic_mod_20k", "lapped_codec_lattice", "opus_20k_cutoff"])
+    assert lossless_check.interpret(raw)["codec"] == "mp3"
+    raw = _raw("PROBABLE UPSCALE", ["filterbank_lattice"], "MDCT-1024 (Vorbis/AAC)", codes=["mp3_sfb21_islands"])
+    assert lossless_check.interpret(raw)["codec"] == "aac"
+
+
+def test_the_shared_shelf_does_not_relabel_a_musepack_lattice_as_opus():
+    raw = _raw("PROBABLE UPSCALE", ["filterbank_lattice", "spectral_cutoff"],
+               "PQMF-32 (Musepack)", codes=["lapped_codec_lattice", "opus_20k_cutoff"])
+    assert lossless_check.interpret(raw)["codec"] == "lossy"
+
+
+def test_finding_codes_from_an_older_engine_or_none_at_all():
+    raw = _raw("PROBABLE UPSCALE", _CUT)
+    del raw["esp"]["finding_codes"]  # before v2.10.3
+    assert lossless_check.interpret(raw)["codec"] == "lossy"
+    raw["esp"]["finding_codes"] = None
+    assert lossless_check.interpret(raw)["codec"] == "lossy"
+
+
+def test_a_codec_is_named_only_for_a_transcode():
+    for verdict in ("GENUINE LOSSLESS", "SUSPICIOUS", "PROBABLY LOSSLESS"):
+        check = lossless_check.interpret(_raw(verdict, ["temporal_modulation"], codes=["mp3_sfb21_islands"]))
+        assert check["codec"] is None
+    check = lossless_check.interpret(_raw("PROBABLE UPSCALE", ["bit_depth_container"], codes=["opus_20k_cutoff"]))
+    assert check["verdict"] == "padded" and check["codec"] is None
 
 
 def test_the_reason_is_the_engines_own_problems_or_else_its_evidence():

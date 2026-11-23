@@ -285,7 +285,13 @@ def test_a_wav_download_is_lossless_checked_before_it_becomes_opus(stages, monke
 
     def check_wave(path):
         events.append(("check", path))
-        return {"verdict": "transcode", "codec": "mp3"}
+        return lossless_check.interpret({
+            "veredicto": "PROBABLE UPSCALE",
+            "esp": {
+                "familias_evidencia_lossy": ["spectral_cutoff", "temporal_modulation"],
+                "finding_codes": ["artificial_cutoff", "mp3_sfb21_islands"],
+            },
+        })
 
     monkeypatch.setattr(lossless_check, "enabled", lambda: True)
     monkeypatch.setattr(lossless_check, "available", lambda: True)
