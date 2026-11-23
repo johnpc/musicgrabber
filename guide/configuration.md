@@ -40,9 +40,11 @@ user, and each admin, can have their own:
   Navidrome duplicate check
 - **Notifications:** triggers, Apprise, Telegram, webhook and SMTP
 - **Credentials:** YouTube and Spotify cookies, and the Apple Music user token
+- **Scrobbling:** the ListenBrainz token and server, and the Last.fm connection
+  (the Last.fm API key and secret are shared and admin-only)
 
 The music folder itself is shared; each user's subfolders sit inside it.
-Notifications and credentials are private: a user who has not set their own gets a
+Notifications, credentials, and scrobbling are private: a user who has not set their own gets a
 blank, never the admin's. Everything else falls back to the global value whenever a
 user's own is empty, so clearing a field means "use the shared one". That suits the
 media-server connections in particular, since it is one server and one library
@@ -88,6 +90,8 @@ lot.
 - **Jellyfin**: URL and API key for library refresh
 - **Plex**: URL and token for library refresh
 - **Lidarr**: URL and API key for duplicate lookups
+- **ListenBrainz**: your user token, and optionally a compatible server, for [scrobbling](integrations.md#scrobbling-listenbrainz-and-lastfm) what Native plays
+- **Last.fm**: connect your own Last.fm for scrobbling; the API key and shared secret it needs are an admin's to set
 - **YouTube**: upload browser cookies for authenticated downloads and playlist fetching; see [YouTube cookies](integrations.md#youtube-cookies)
 - **Spotify**: upload browser cookies to access private playlists, plus the advanced browser timeouts for very large playlists; see [Spotify private playlists](bulk-import.md#spotify-private-playlists-and-personal-library)
 - **Apple Music**: add a user token for private library playlists
@@ -281,6 +285,22 @@ See [Monochrome](search-and-download.md#monochrome).
 | `PLEX_TOKEN` | - | Plex authentication token for library refresh |
 | `LIDARR_URL` | - | Lidarr server URL |
 | `LIDARR_API_KEY` | - | Lidarr API key for duplicate lookups |
+
+### Scrobbling
+
+The personal scrobbling variables apply in single-user mode. On a shared
+install, each account connects in Settings. The Last.fm API key and shared
+secret apply to the whole server. [Scrobbling setup](integrations.md#scrobbling-listenbrainz-and-lastfm).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LISTENBRAINZ_TOKEN` | - | ListenBrainz user token; Native's plays are sent there once set |
+| `LISTENBRAINZ_URL` | *(listenbrainz.org)* | ListenBrainz API address of a compatible server (Maloja, Koito, your own), the part before `/1/submit-listens` |
+| `LISTENBRAINZ_USER` | - | Optional ListenBrainz username when managing the connection through environment variables |
+| `LASTFM_API_KEY` | - | Last.fm API key from last.fm/api; without it and the secret nobody can connect Last.fm |
+| `LASTFM_API_SECRET` | - | Last.fm shared secret for that key |
+| `LASTFM_SESSION_KEY` | - | Existing Last.fm session key to use in single-user mode |
+| `LASTFM_USER` | - | Optional Last.fm username when supplying the session key through environment variables |
 
 ### Soulseek
 

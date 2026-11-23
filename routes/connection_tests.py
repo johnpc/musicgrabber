@@ -2,7 +2,7 @@
 MusicGrabber - Connection test routes
 
 The Settings tab's "Test" buttons: slskd, Prowlarr, SABnzbd, Navidrome,
-Jellyfin, Plex, Lidarr, cookies and notifications, each answering whether it can actually talk to the
+Jellyfin, Plex, Lidarr, ListenBrainz, cookies and notifications, each answering whether it can actually talk to the
 thing it is configured for.
 """
 
@@ -18,14 +18,15 @@ from core.constants import COOKIES_FILE, TIMEOUT_YTDLP_INFO
 from core.models import (
     TestSlskdRequest, TestProwlarrRequest, TestSabnzbdRequest, TestQbittorrentRequest, TestNavidromeRequest, TestJellyfinRequest, TestPlexRequest,
     TestLidarrRequest, TestYouTubeCookiesRequest, TestAppriseRequest, TestEmailRequest,
-    TestSpotifyCookiesRequest,
+    TestSpotifyCookiesRequest, TestListenbrainzRequest,
 )
 from core.notifications import send_test_email
-from core.settings import get_setting, _get_typed_setting
+from core.settings import get_setting, _get_typed_setting, _is_env_override, set_account_settings
 from routes.common import _forbid_peons, _require_admin
 from core.utils import subsonic_auth_params
 from downloads.media_servers import jellyfin_auth_headers
-from toolkit import prowlarr, qbittorrent, sabnzbd
+from library.scrobbles import listenbrainz_credentials
+from toolkit import listenbrainz, prowlarr, qbittorrent, sabnzbd
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _is_ytdlp_403,
     get_cookies_expiry,
@@ -256,6 +257,44 @@ def test_navidrome_connection(http_request: Request, body: TestNavidromeRequest 
     except Exception as e:
         print(f"Navidrome connection test error: {type(e).__name__}: {e}")
         return {"success": False, "message": "Connection failed  -  check server logs for details"}
+
+
+@router.post("/api/settings/test/listenbrainz")
+def test_listenbrainz_connection(http_request: Request, body: TestListenbrainzRequest = None):
+    """Check a ListenBrainz token, and learn whose it is.
+
+    Testing a different address requires an admin to supply a token for it.
+    When what was tested is what is saved, the username is saved with it."""
+    _forbid_peons(http_request)
+    user_id = http_request.state.user_id
+    saved_token, saved_url = listenbrainz_credentials(user_id)
+    typed_token = body.token.strip() if body and body.token else ""
+    url = body.url if body and body.url is not None else saved_url
+    same_server = listenbrainz.api_root(url) == listenbrainz.api_root(saved_url)
+    if not same_server:
+        if not http_request.state.is_admin:
+            return {"success": False, "message": "Save the new ListenBrainz server address before testing it."}
+        if not typed_token:
+            return {"success": False, "message": "Enter the token for the new ListenBrainz server, or save the address before testing."}
+    token = typed_token or saved_token
+
+    if not token:
+        return {"success": False, "message": "No ListenBrainz token yet. Yours is on listenbrainz.org under Settings, User token."}
+    problem = listenbrainz.check_url(url)
+    if problem:
+        return {"success": False, "message": problem}
+
+    server = "ListenBrainz" if not (url or "").strip() else listenbrainz.api_root(url)
+    state, detail = listenbrainz.validate(token, url)
+    if state == "valid":
+        saved = token == saved_token and same_server and (saved_token, saved_url) == listenbrainz_credentials(user_id)
+        if saved and detail and not _is_env_override("listenbrainz_user", user_id):
+            set_account_settings(user_id, {"listenbrainz_user": detail})
+        who = f" as {detail}" if detail else ""
+        return {"success": True, "message": f"Connected to {server}{who}", "user": detail, "saved": saved}
+    if state == "unverifiable":
+        return {"success": True, "warning": True, "message": detail}
+    return {"success": False, "message": f"{server}: {detail}"}
 
 
 @router.post("/api/settings/test/jellyfin")

@@ -107,6 +107,85 @@ environment:
 Lidarr is used for duplicate lookups only. MusicGrabber does not trigger a Lidarr
 rescan after downloads; configure scanning in Lidarr itself.
 
+## Scrobbling: ListenBrainz and Last.fm
+
+The Native player can send what you listen to on to ListenBrainz, Last.fm, or
+both. It is off until you connect an account, and each MusicGrabber account
+connects its own: your listens go to your profile, never to a housemate's.
+
+A track is sent once it counts as played, by the same rule as the player's own
+[play history](player.md#play-history): half the track or four minutes, whichever
+comes first, and only for tracks over 30 seconds. Only plays from the moment you
+connect are sent; your existing history stays on your server. Winamp records no
+plays, so it sends none either. Peons have no Settings, so they cannot connect.
+
+Each listen carries the artist, title, album and length from the library's tags,
+plus the MusicBrainz recording, release and artist IDs when the file has them
+(every identified download does; see
+[MusicBrainz IDs](audio-quality-and-metadata.md#musicbrainz-ids)). ListenBrainz
+matches a listen to the right recording far more reliably with them.
+
+If a service is down, or refuses your token, listens wait on your server and are
+tried again after 1 minute, 5 minutes, 30 minutes, 2 hours, and then every 6
+hours. **A listen still unsent after 14 days is dropped**, the point past which
+Last.fm ignores scrobbles anyway. Settings, Connections shows how many are waiting
+and why. A listen the service reads and refuses outright (a malformed name, say)
+is dropped at once, without holding up the others.
+
+### ListenBrainz
+
+1. On listenbrainz.org, open **Settings**, and copy your **User token**
+2. In **Settings, Connections, ListenBrainz**, paste it into **User Token** and
+   press **Save Settings**
+3. Press **Test Connection**, which checks the token and fills in your username
+
+Use **Clear** beside the token to stop and drop any waiting ListenBrainz plays.
+**Server** is blank for listenbrainz.org. To
+send to a compatible server instead, such as Maloja, Koito, or your own
+ListenBrainz, give its ListenBrainz API address: the part before
+`/1/submit-listens`, e.g. `https://maloja.example.com/apis/listenbrainz`. Some
+compatible servers cannot check a token, so Test Connection says it is untested
+rather than calling it good; the waiting count in Settings tells you soon enough
+whether listens are getting through.
+
+```yaml
+environment:
+  - LISTENBRAINZ_TOKEN=your-user-token
+  - LISTENBRAINZ_URL=https://maloja.example.com/apis/listenbrainz   # optional
+```
+
+These environment variables apply in single-user mode. On a shared install,
+each account sets its own token and server in Settings.
+
+### Last.fm
+
+Last.fm wants every app that scrobbles to have an API key, and MusicGrabber does not
+ship one, so an admin sets it up once for the whole server:
+
+1. Create an API account at last.fm/api (any application name will do; the
+   callback URL can stay empty)
+2. In **Settings, Connections, Last.fm**, paste its **API Key** and **Shared
+   Secret**, and press **Save Settings**
+
+From 1 December 2026, the API key owner's Last.fm account needs a Pro
+subscription. Each listener connects with their own Last.fm account.
+[Last.fm's API key announcement](https://support.last.fm/t/api-keys-will-require-pro-from-1st-december/121030).
+
+```yaml
+environment:
+  - LASTFM_API_KEY=your-api-key
+  - LASTFM_API_SECRET=your-shared-secret
+```
+
+Then each account connects its own Last.fm:
+
+1. Press **Connect Last.fm**. A Last.fm tab opens asking you to allow MusicGrabber
+2. Allow it, come back, and press **I've Approved It**
+
+Your Last.fm password is never typed into MusicGrabber, which also means accounts
+that sign in to Last.fm with Google, Apple, or Facebook work fine. **Disconnect
+Last.fm** stops it, and drops any listens still waiting to go there.
+
 ## Soulseek (slskd)
 
 MusicGrabber can search [slskd](https://github.com/slskd/slskd) (a Soulseek daemon)

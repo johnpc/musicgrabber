@@ -1137,6 +1137,7 @@
                 if (currentTab === 'settings') {
                     initPillGroup(document.getElementById('settingsModePills'));
                     loadSettings();
+                    loadScrobblingStatus();
                     loadBlacklist();
                     if (isAdmin()) loadUsers();
                 }

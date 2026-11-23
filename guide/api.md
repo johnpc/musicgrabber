@@ -73,6 +73,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `POST` | `/api/settings/test/jellyfin` | Test Jellyfin connection |
 | `POST` | `/api/settings/test/plex` | Test Plex connection and identify music library sections |
 | `POST` | `/api/settings/test/lidarr` | Test Lidarr connection |
+| `POST` | `/api/settings/test/listenbrainz` | Check a ListenBrainz token with optional `{token, url}`. An omitted URL uses the saved server, and an empty URL means listenbrainz.org. To test a different address before saving, an admin supplies that server's token. When the saved connection passes, the username is saved too. Returns `user` and `saved` on successful validation. Not available to peons |
 | `POST` | `/api/settings/test/youtube-cookies` | Test YouTube cookie validity |
 | `POST` | `/api/settings/test/spotify-cookies` | Test Spotify cookie validity |
 | `POST` | `/api/settings/test/apprise` | Test Apprise notification URL |
@@ -325,13 +326,26 @@ installation does not expose this preference.
 | `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped` |
 | `POST` | `/api/player/queue-playlist` | Save a queue as a new M3U in the playlists folder: `{name, paths}`. Considers the first 2,000 paths. Paths beyond that limit or missing from the index are counted in `skipped`. 409 if the name is taken. Not available to peons |
 | `POST` | `/api/player/playlist-add` | Add one track to the end of an existing M3U: `{path, track}`, where `path` is the playlist as `/api/player/playlists` gives it and `track` is a library path the index holds (404 otherwise). Returns `path`, `name`, `mtime_ns`, `entries`, and `added`, which is `false` when the track was already in it and nothing was written. 403 for a watched playlist. Not available to peons |
-| `POST` | `/api/player/played` | Report a listen: `{path, listened_seconds}`. Recorded once the time is half the track or 240 seconds, for tracks over 30 seconds; returns `{recorded}`. A repeat within 30 seconds is ignored |
+| `POST` | `/api/player/played` | Report a listen: `{path, listened_seconds}`. Recorded once the time is half the track or 240 seconds, for tracks over 30 seconds; returns `{recorded}`. A repeat within 30 seconds is ignored. A recorded listen is also queued for ListenBrainz and Last.fm, if the caller has connected them |
 | `GET` | `/api/player/history` | The caller's plays, newest first (`limit` up to 200): `path`, `artist`, `title`, `album`, `duration`, `played_at`, and `track`, the playable track or `null` if the file has gone |
 | `GET` | `/api/player/most-played` | Tracks by play count, grouped by artist and title: adds `plays` and `last_played`. `days` limits it to recent plays; 0, the default, is all time |
 | `GET` | `/api/player/top-artists` | Artists by play count: `artist`, `plays`, `tracks`, `last_played`. Takes `days` and `limit` |
 | `DELETE` | `/api/player/history` | Forget the caller's play history. Returns `{deleted}` |
 | `GET` | `/api/player/stream?path=...` | The audio, with range requests. Accepts the playback cookie from `POST /api/auth/stream-token`. 404 for anything the index does not hold, 400 for a path with `..` in it. With `transcode=1`, a converted copy for a browser that cannot play the original: FLAC from a lossless file, MP3 from a lossy one. With `quality=high`, `medium`, or `low`, a smaller copy for a slow connection: Opus at 256, 160, or 96 kbps (`target=mp3` for MP3 at the same bitrate), unless the file is already lossy and no bigger, in which case `transcode` or the original applies; 400 for any other value |
 | `GET` | `/api/player/art?path=...` | Cover art: the file's embedded picture, else a `cover`, `folder`, `front` or `album` image beside it. Accepts the playback cookie |
+
+## Scrobbling
+
+Each account's own; none of these is available to peons. The ListenBrainz token,
+server, and username are ordinary settings (`listenbrainz_token`, `listenbrainz_url`,
+`listenbrainz_user`), as are the admin-only `lastfm_api_key` and `lastfm_api_secret`.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/scrobbling/status` | Per service: `listenbrainz` with `connected`, `user`, `server`, `pending` (listens waiting to send), and `error` (why they are waiting); `lastfm` with `available` (the server has an API key and secret), `connected`, `user`, `pending`, and `error` |
+| `POST` | `/api/scrobbling/lastfm/connect` | Start connecting Last.fm: returns `{url, token}`. Open `url` for the listener to approve, then finish with the token. 409 until an admin has set the API key and secret, or when the connection is set by environment variable; 502 if Last.fm will not hand out a token |
+| `POST` | `/api/scrobbling/lastfm/finish` | `{token}`: swap the approved token for a session, saved to the caller's account. Returns the `lastfm` part of the status. 400 if Last.fm has not had it approved, or it expired |
+| `POST` | `/api/scrobbling/lastfm/disconnect` | Forget the caller's Last.fm session and drop the listens still waiting to go there. Returns the `lastfm` part of the status |
 
 ## Trash Bin
 

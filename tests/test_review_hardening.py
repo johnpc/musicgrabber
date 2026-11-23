@@ -77,7 +77,7 @@ def test_the_detect_route_only_ever_passes_on_the_canonical_url(monkeypatch):
 @pytest.fixture
 def saved(monkeypatch):
     writes = []
-    monkeypatch.setattr(settings_routes, "_is_env_override", lambda key: False)
+    monkeypatch.setattr(settings_routes, "_is_env_override", lambda key, user_id=None: False)
     monkeypatch.setattr(settings_routes, "set_user_setting", lambda user_id, key, value: writes.append((user_id, key, value)))
     monkeypatch.setattr(settings_routes, "set_setting", lambda key, value: writes.append((None, key, value)))
     monkeypatch.setattr(settings_routes, "get_settings", lambda request, scope="mine": {"settings": {}})

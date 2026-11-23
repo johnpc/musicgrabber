@@ -3448,6 +3448,7 @@ h1 {
     gap: var(--space-1);
 }
 
+.settings-form[hidden],
 .settings-row[hidden] { display: none; }
 
 .settings-row label {

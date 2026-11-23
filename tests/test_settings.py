@@ -558,6 +558,28 @@ def test_an_admin_can_edit_the_shared_default_behind_their_own_value(monkeypatch
     assert get_setting("lidarr_url", "", user_id="a1") == "http://mine:8686"    # the admin's own still wins
 
 
+def test_related_scrobbling_credentials_are_saved_for_one_account(monkeypatch):
+    from core.models import SettingsUpdate
+    from library.scrobbles import listenbrainz_credentials
+    from routes import settings as routes
+
+    monkeypatch.delenv("LISTENBRAINZ_URL", raising=False)
+    monkeypatch.delenv("LISTENBRAINZ_TOKEN", raising=False)
+    _shared_settings_db(
+        monkeypatch,
+        [("listenbrainz_token", "owner-token"), ("listenbrainz_url", "https://owner.example")],
+    )
+
+    routes.update_settings(
+        SettingsUpdate(listenbrainz_token="user-token", listenbrainz_url="https://user.example/"),
+        _as("user", "u1"),
+    )
+
+    assert listenbrainz_credentials("u1") == ("user-token", "https://user.example")
+    assert listenbrainz_credentials("u2") == ("", "")
+    assert listenbrainz_credentials(None) == ("owner-token", "https://owner.example")
+
+
 def test_only_an_admin_sees_or_edits_the_shared_defaults(monkeypatch):
     from fastapi import HTTPException
     from core.models import SettingsUpdate
@@ -687,6 +709,8 @@ def test_settings_opus_bitrate_write_and_restore(api, base_url):
 _NON_WRITABLE_SETTINGS = {
     "spotify_cookies_expired",   # Internal state, set by the cookie check
     "acoustid_api_key",          # Written via its own dedicated flow
+    "lastfm_session_key",       # Written by Last.fm approval and disconnect
+    "lastfm_user",
     "max_concurrent_downloads",  # Not exposed in the Settings UI
     "webhook_url",
     "youtube_bot_backoff_min",
