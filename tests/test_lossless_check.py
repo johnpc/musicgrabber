@@ -23,14 +23,16 @@ from library import library_index, lossless_check
 from library.upgrades import effective_tier
 
 
-def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None, ceiling=20000, nyquist=22050):
+def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None, ceiling=20000, nyquist=22050,
+         codes=()):
     if error:
         return {"error": error}
     return {
         "veredicto": verdict, "score": score, "problemas": list(problems),
         "evidencias_forenses": ["Spectral ceiling 20.0 kHz"],
+        # finding_codes arrived in v2.10.3, typed beside the problems; nothing reads them yet.
         "esp": {"familias_evidencia_lossy": list(families), "mdct_lattice_family": lattice,
-                "techo_hz": ceiling, "nyquist": nyquist},
+                "techo_hz": ceiling, "nyquist": nyquist, "finding_codes": list(codes)},
     }
 
 
@@ -58,6 +60,18 @@ def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None,
     (_raw("PROBABLE UPSCALE", ["spectral_cutoff"], ceiling=20027, nyquist=24000), "transcode", "lossy"),
     (_raw("SUSPICIOUS", ["temporal_modulation"]), "suspicious", None),
     (_raw(None, error="Not a valid FLAC signature"), "unreadable", None),
+    # What v2.10.6 said on 2026-11-23 about a real CD rip and about MP3-128 and
+    # Opus-96 fakes made from real FLACs, exactly as v2.9.9 said it before. The
+    # MP3 fake names no lattice, so it stays plain "lossy" whatever its codes say.
+    (_raw("PROBABLE UPSCALE", ["spectral_cutoff", "temporal_modulation", "bit_depth_container"],
+          score=0.0, ceiling=15956,
+          codes=["artificial_cutoff", "cutoff_jitter", "mp3_sfb21_islands", "container_not_backed"]),
+     "transcode", "lossy"),
+    (_raw("PROBABLE UPSCALE", ["temporal_modulation", "filterbank_lattice", "bit_depth_container"],
+          "CELT-960 (Opus)", score=0.0, ceiling=18971,
+          codes=["psychoacoustic_mod_20k", "lapped_codec_lattice", "container_not_backed"]),
+     "transcode", "opus"),
+    (_raw("GENUINE LOSSLESS", score=1.0, ceiling=21447), "genuine", None),
 ])
 def test_engine_verdicts_in_our_words(raw, verdict, codec):
     check = lossless_check.interpret(raw)
@@ -458,6 +472,73 @@ def test_a_file_gone_since_the_index_looked_is_not_put_to_the_engine(library, mo
     _run(library.root)
     assert asked == ["real.flac"]
     assert lossless_check.current(library.root)["Singles/fake.flac"]["verdict"] == "unreadable"
+
+
+def _engines(root):
+    with library_index.index_conn() as conn:
+        return {row[0] for row in conn.execute(
+            "SELECT engine FROM lossless_checks WHERE root_path = ?", (str(root),))}
+
+
+def _checked_by_an_older_engine(library, monkeypatch):
+    """Check the library under a previous pin, then put the current pin back."""
+    asked = _verdicts(monkeypatch)
+    current_engine = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", "flac-verifier 9e17f9f")
+    _run(library.root)
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", current_engine)
+    asked.clear()
+    return asked
+
+
+def test_a_verdict_from_an_older_engine_is_checked_again_once(library, monkeypatch):
+    asked = _checked_by_an_older_engine(library, monkeypatch)
+    assert sorted(rel for rel, _size, _mtime in lossless_check.pending(library.root)) == [
+        "Singles/fake.flac", "Singles/real.flac"]
+
+    _run(library.root)
+    assert sorted(asked) == ["fake.flac", "real.flac"]
+    assert _engines(library.root) == {lossless_check.LOSSLESS_CHECK_ENGINE_VERSION}
+
+    asked.clear()
+    _run(library.root)
+    assert asked == []  # one new engine, one re-check, not one a pass
+
+
+def test_an_old_verdict_stands_until_the_new_engine_replaces_it(library, monkeypatch):
+    _checked_by_an_older_engine(library, monkeypatch)
+    assert lossless_check.transcodes(library.root) == {"Singles/fake.flac": "mp3"}
+    assert lossless_check.status(library.root)["counts"] == {"genuine": 1, "transcode": 1}
+
+    monkeypatch.setattr(lossless_check, "check_file", lambda path: {
+        "verdict": "genuine", "score": 0.9, "codec": None, "detail": "",
+    })
+    _run(library.root)
+
+    assert lossless_check.transcodes(library.root) == {}
+    assert lossless_check.status(library.root)["counts"] == {"genuine": 2}
+
+
+def test_an_engine_that_breaks_during_a_re_check_keeps_the_old_verdicts(library, monkeypatch):
+    _checked_by_an_older_engine(library, monkeypatch)
+
+    def broken(path):
+        raise lossless_check.EngineUnavailable("exit 1: ModuleNotFoundError: scipy")
+
+    monkeypatch.setattr(lossless_check, "check_file", broken)
+    _run(library.root)
+    assert lossless_check.transcodes(library.root) == {"Singles/fake.flac": "mp3"}
+    assert _engines(library.root) == {"flac-verifier 9e17f9f"}
+    assert len(lossless_check.pending(library.root)) == 2
+
+
+def test_a_new_engine_starts_a_pass_on_a_library_with_nothing_new(library, monkeypatch):
+    _checked_by_an_older_engine(library, monkeypatch)
+    started = []
+    monkeypatch.setattr(lossless_check, "spawn_daemon_thread", lambda fn, root: started.append(root))
+    assert lossless_check.start_pass(library.root)
+    lossless_check._passes.clear()
+    assert started == [str(library.root)]
 
 
 # =============================================================================

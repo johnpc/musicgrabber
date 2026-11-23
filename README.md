@@ -180,3 +180,5 @@ demo; it is personally used and maintained.
 ## Licence
 
 Do whatever you want with it.
+
+That covers MusicGrabber's own code. The Docker image includes FraysKosher's FLAC Verifier (AGPL-3.0-or-later), which runs unmodified as a separate program. The image contains its Python source and licence in `/opt/flac-verifier/engine`. See the [lossless check guide](guide/audio-quality-and-metadata.md#lossless-check) for the pinned upstream source archive.

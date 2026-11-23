@@ -381,19 +381,28 @@ cut-off above which an encoder throws everything away, the quantisation patterns
 MP3, AAC and Opus stamp on what they touch, and the like.
 
 It is the [FLAC Verifier](https://github.com/FraysKosher/flac-verifier) by
-FraysKosher (MIT licence), bundled in the image, pinned to one version, and run
-in its own Python environment. Many thanks to its author for writing it and for
-sharing it.
+FraysKosher, bundled in the image, pinned to one version (currently v2.10.6), and
+run unmodified in its own Python environment. From v2.10.6 it is licensed
+AGPL-3.0-or-later (earlier versions were MIT). The image keeps the licence at
+`/opt/flac-verifier/engine/LICENSE`. The
+[pinned source archive](https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/4f6cf54a5ecb0e71cc23d6f10d933fb3c061b437)
+contains the exact version used by the image.
+Many thanks to its author for writing it and for sharing it.
 
 Off by default. An admin turns it on in **Settings**, under Track Upgrades
 (**Lossless Check**), or with `LOSSLESS_CHECK_ENABLED=true`. Then:
 
-- **Your library:** every FLAC under the music folder is checked once in the
-  background, and again only if it changes. It takes about three seconds of CPU a
+- **Your library:** each new or changed FLAC under the music folder is checked in
+  the background. It takes about three seconds of CPU a
   file, two files at a time (`LOSSLESS_CHECK_WORKERS`), so a library of 9,000 FLACs
   takes a few hours the first time; a small NAS may want `LOSSLESS_CHECK_WORKERS=1`.
   Turning it off stops a pass within about a minute, and a restart picks up where it
   left off.
+- **After an update that brings a newer checker:** every FLAC is checked once more,
+  in the background, so the new version's improvements reach the files you already
+  have. Until a file's turn comes, the Audit and Track Upgrades keep using its old
+  verdict. Files with a previous verdict still count as checked in the Audit
+  whilst the pass runs. The re-check takes about as long as the first pass.
 - **Watched → Audit** says how far it has got and what it found, shows each FLAC's
   verdict, and filters by it. A verdict sits beside the file's classification and
   never changes it; **Why this classification?** shows the check's reasons.

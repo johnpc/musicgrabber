@@ -28,6 +28,9 @@ const RELEASE_NOTES = {
             heading: "The version you saved",
             items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
         }, {
+            heading: "A lossless check with its glasses cleaned",
+            items: ["The lossless check is now kinder to dark, dynamic analogue recordings, and better at catching low-bitrate MP3s dressed up as FLAC. If you have it switched on, it quietly checks your FLACs once more in the background after this update, which takes a few hours on a big library. Your existing results stay put until each file's turn comes, so nothing goes blank whilst it works."]
+        }, {
             heading: "Settings that fit your phone",
             items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the Watched boxes show their hints in full instead of stopping mid-wo."]
         }, {
