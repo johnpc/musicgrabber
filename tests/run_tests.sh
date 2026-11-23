@@ -68,6 +68,21 @@ if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'pycryptodome~=4.2.0'
 fi
 
+# test_album_browser.py uses Playwright's bundled Chromium in headless mode. A cached
+# copy is enough, and CI can skip the browser tests when Playwright is absent.
+if ! "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1; then
+    "$VENV/bin/pip" install -q 'playwright~=1.62.0' || echo "Could not install Playwright; the album browser test will skip."
+fi
+if "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1 \
+   && ! "$VENV/bin/python" -c "
+import os, sys
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    sys.exit(0 if os.path.exists(p.chromium.executable_path) else 1)" >/dev/null 2>&1; then
+    echo "Fetching Chromium for the album browser test (once)..."
+    "$VENV/bin/playwright" install chromium --no-shell || echo "Could not fetch Chromium; the album browser test will skip."
+fi
+
 PYTEST="$VENV/bin/pytest"
 PYFLAKES="$VENV/bin/pyflakes"
 

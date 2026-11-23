@@ -594,7 +594,7 @@
                     <input
                         type="text"
                         id="watchedUrlInput"
-                        placeholder="Playlist URL (Spotify, YouTube, Apple Music, Tidal, ListenBrainz and more)"
+                        placeholder="Playlist URL"
                         class="panel-text-input"
                     >
                     <button
@@ -611,7 +611,7 @@
                     <input
                         type="text"
                         id="lbUsernameInput"
-                        placeholder="Your ListenBrainz username"
+                        placeholder="ListenBrainz user"
                         class="panel-text-input"
                     >
                     <button
@@ -839,10 +839,10 @@
             <div id="retagPanel" class="mode-panel mode-hidden peon-hide" data-mode="retag">
                 <div class="watched-add-panel">
                     <p class="watched-panel-text">
-                        Tag an album you already have from a MusicBrainz release: pick the folder, pick the exact pressing, check what would change, then apply. A single can be done on its own, from the album it came from. MusicBrainz IDs a file already carries are kept unless you say otherwise, because Navidrome files play counts and stars under them. Filenames are left alone.
+                        Tag an album you already have from a MusicBrainz release: pick the folder (something like Albums/Artist/Album), pick the exact pressing, check what would change, then apply. A single can be done on its own, from the album it came from. MusicBrainz IDs a file already carries are kept unless you say otherwise, because Navidrome files play counts and stars under them. Filenames are left alone.
                     </p>
                     <div class="input-action">
-                        <input type="text" id="retagFolderInput" class="panel-text-input" placeholder="Album folder, e.g. Albums/Artist/Album" autocomplete="off" data-ui-keydown="retagFolderKeydown">
+                        <input type="text" id="retagFolderInput" class="panel-text-input" placeholder="Album folder" autocomplete="off" data-ui-keydown="retagFolderKeydown">
                         <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="loadRetagFolder">Open Folder</button>
                     </div>
                     <div class="retag-row">
@@ -863,7 +863,7 @@
                     </div>
                     <p class="watched-panel-text">Which release is it? Search for the album, or paste a MusicBrainz release or release-group link.</p>
                     <div class="input-action">
-                        <input type="text" id="retagReleaseInput" class="panel-text-input" placeholder="Album name, or a MusicBrainz link" autocomplete="off" data-ui-keydown="retagReleaseKeydown">
+                        <input type="text" id="retagReleaseInput" class="panel-text-input" placeholder="Album or link" autocomplete="off" data-ui-keydown="retagReleaseKeydown">
                         <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="searchRetagRelease">Find</button>
                     </div>
                     <div id="retagGroups" class="retag-list"></div>
