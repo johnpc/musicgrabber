@@ -13,10 +13,20 @@ import os
 import sys
 from contextlib import contextmanager
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from library import discovery
 from core import db
+
+
+@pytest.fixture(autouse=True)
+def _no_native_plays(monkeypatch):
+    """Native's own play history is the first taste signal, so a test of any other
+    one must not be answered by whatever the real database happens to hold. The
+    Native tests below put their own plays back."""
+    monkeypatch.setattr(discovery.play_history, "top_artists", lambda user_id, days=0, limit=50: [])
 
 
 class _Resp:
@@ -226,6 +236,14 @@ def test_the_limit_is_honoured(monkeypatch):
             related=[_artist(f"Act {i}", i) for i in range(20)])
 
     assert len(discovery.similar_artists("X", limit=5)) == 5
+
+
+def test_a_cached_short_request_does_not_limit_a_later_larger_request(monkeypatch):
+    _deezer(monkeypatch, search=[_artist("Pendulum", 100)], related=[_artist("Netsky", 100)])
+    monkeypatch.setattr(discovery, "_listenbrainz_related", lambda name: [{"artist": "Sub Focus"}])
+
+    assert _names(discovery.similar_artists("Pendulum", limit=1)) == ["Netsky"]
+    assert _names(discovery.similar_artists("Pendulum", limit=2)) == ["Netsky", "Sub Focus"]
 
 
 # ---------------------------------------------------------------------------
@@ -663,6 +681,98 @@ def test_a_plex_error_falls_through_to_the_library_rather_than_giving_up(monkeyp
 
     monkeypatch.setattr(discovery.httpx, "Client", Exploding)
     monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+
+    assert discovery.taste_seeds()[1] == "library"
+
+
+def _native_plays(monkeypatch, rows):
+    """Native's play history as `play_history.top_artists` reports it, recording the question."""
+    asked = {}
+
+    def fake(user_id, days=0, limit=50):
+        asked.update(user_id=user_id, days=days)
+        return rows
+
+    monkeypatch.setattr(discovery.play_history, "top_artists", fake)
+    return asked
+
+
+def test_native_plays_lead_once_there_are_enough_of_them(monkeypatch):
+    """Our own scrobbles are this account's listening and the most recent signal
+    on offer, so with enough of them they beat everything else outright."""
+    asked = _native_plays(monkeypatch, [
+        {"artist": "Pendulum", "plays": 15, "tracks": 6, "last_played": "2026-11-20"},
+        {"artist": "Chase & Status", "plays": 8, "tracks": 4, "last_played": "2026-11-19"},
+    ])
+
+    seeds, signal = discovery.taste_seeds(user_id="karl")
+
+    assert signal == "native"
+    assert {
+        "artist": "Pendulum",
+        "reason": "Because you have been playing Pendulum",
+        "weight": 15,
+    } in seeds
+    assert len(seeds) == 2
+    assert asked == {"user_id": "karl", "days": 30}      # this account, the last thirty days
+
+
+def test_native_comes_before_navidrome(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings({
+        "navidrome_url": "http://nav.example",
+        "navidrome_user": "karl",
+        "navidrome_pass": "hunter2",
+    }))
+    monkeypatch.setattr(discovery.httpx, "get", lambda *a, **k: pytest.fail("Navidrome was asked"))
+    _native_plays(monkeypatch, [{"artist": "Pendulum", "plays": 25}])
+
+    assert discovery.taste_seeds()[1] == "native"
+
+
+def test_a_thin_native_history_is_left_to_the_rest_of_the_chain(monkeypatch):
+    """Nineteen plays is a few test plays, not a taste. A media server with years
+    of counts must not be outvoted by a fresh install."""
+    monkeypatch.setattr(discovery, "get_setting", _settings({}))
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+    _native_plays(monkeypatch, [{"artist": "Pendulum", "plays": 19}])
+
+    seeds, signal = discovery.taste_seeds()
+
+    assert signal == "library"
+    assert all(s["artist"] != "Pendulum" for s in seeds)
+
+
+def test_twenty_plays_is_enough(monkeypatch):
+    _native_plays(monkeypatch, [{"artist": "Pendulum", "plays": 12}, {"artist": "Netsky", "plays": 8}])
+
+    assert discovery.taste_seeds()[1] == "native"
+
+
+def test_various_artists_is_neither_a_native_seed_nor_a_native_play(monkeypatch):
+    """A hundred plays of a compilation is not a taste, and must not count towards
+    having enough of one either."""
+    monkeypatch.setattr(discovery, "get_setting", _settings({}))
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+    _native_plays(monkeypatch, [
+        {"artist": "Various Artists", "plays": 100},
+        {"artist": "Pendulum", "plays": 5},
+    ])
+
+    seeds, signal = discovery.taste_seeds()
+
+    assert signal == "library"
+    assert all(s["artist"] != "Various Artists" for s in seeds)
+
+
+def test_a_native_history_that_cannot_be_read_falls_through_rather_than_giving_up(monkeypatch):
+    """Rule 5 again: a broken play history must not sink the library seed too."""
+    monkeypatch.setattr(discovery, "get_setting", _settings({}))
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+
+    def broken(user_id, days=0, limit=50):
+        raise RuntimeError("no database in this test")
+
+    monkeypatch.setattr(discovery.play_history, "top_artists", broken)
 
     assert discovery.taste_seeds()[1] == "library"
 

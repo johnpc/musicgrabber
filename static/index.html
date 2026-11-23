@@ -523,6 +523,23 @@
                  Hidden by default; the pill above swaps it in, and its first showing
                  lazily triggers the /api/discover/rows fetch (see initDiscoverPanel). -->
             <div id="findNewArtistsPanel" style="display: none;">
+                <!-- Made for you: this week's track list, built on the first visit of the
+                     week (/api/discover/weekly) and kept until the next one. -->
+                <section id="madeForYouCard" class="made-for-you" aria-labelledby="madeForYouHeading">
+                    <div class="discover-row-header made-for-you-header">
+                        <h3 class="discover-row-heading" id="madeForYouHeading">Made for you</h3>
+                        <div class="made-for-you-header-actions">
+                            <button type="button" class="btn btn-sm btn-ghost" id="madeForYouRebuildBtn" disabled
+                                    title="Throw this week's list away and draw another">Rebuild</button>
+                            <button type="button" class="btn btn-sm btn-primary" id="madeForYouGrabAllBtn" disabled
+                                    title="Queue everything you do not have yet, as one playlist">Grab the lot</button>
+                        </div>
+                    </div>
+                    <div id="madeForYouBody" class="made-for-you-body">
+                        <div class="loading"><div class="spinner"></div></div>
+                    </div>
+                </section>
+
                 <div class="watched-add-panel">
                     <p class="watched-panel-text">
                         Fancy chasing a specific lead? Name an artist and we'll dig up some lookalikes.

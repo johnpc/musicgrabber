@@ -1,13 +1,14 @@
 """
 MusicGrabber - Discovery routes
 
-Similar-artist exploration and the Find New Artists rows.
+Similar-artist exploration, the Find New Artists rows, and the weekly
+"Made for you" track list.
 """
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from core.models import ExploreRequest
-from library import discovery
+from library import discovery, made_for_you
 
 
 router = APIRouter()
@@ -46,6 +47,31 @@ def discover_rows(http_request: Request, limit: int = 5, per_row: int = 10):
 
     rows, signal = discovery.discovery_rows(user_id=user_id, limit=limit, per_row=per_row)
     return {"rows": rows, "signal": signal}
+
+
+@router.get("/api/discover/weekly")
+def discover_weekly(http_request: Request, response: Response):
+    """This week's "Made for you" tracks, built on the account's first visit of the week.
+
+    `tracks` may be empty, which is a normal answer: `signal` (only present on the
+    visit that did the building) says whether there was nothing to go on.
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    return made_for_you.weekly(http_request.state.user_id)
+
+
+@router.post("/api/discover/weekly/rebuild")
+def discover_weekly_rebuild(http_request: Request):
+    """Throw this week's list away and draw another."""
+    return made_for_you.rebuild(http_request.state.user_id)
+
+
+@router.post("/api/discover/weekly/{track_id}/dismiss")
+def discover_weekly_dismiss(track_id: int, http_request: Request):
+    """"Not for me": take the track off the list and never offer it (or its artist) again."""
+    if not made_for_you.dismiss(http_request.state.user_id, track_id):
+        raise HTTPException(status_code=404, detail="Not on your list")
+    return {"dismissed": True}
 
 
 @router.get("/api/discover/taster")

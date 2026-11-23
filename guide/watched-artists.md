@@ -3,7 +3,7 @@
 The **Artists** tab does three things: follow an artist on MusicBrainz so their new
 singles download as they appear, browse any artist's albums (followed or not), and
 **Find New Artists**, which suggests people you have not got yet based on what you
-actually listen to.
+actually listen to, topped by a weekly **Made for you** list of tracks.
 
 ## Following an artist
 
@@ -84,10 +84,11 @@ covered in [Albums](albums.md).
 
 ## Find New Artists
 
-The Artists tab's second half works out who you actually listen to (Navidrome play
-counts if you use it, otherwise Plex's, otherwise what fills your library, otherwise
-what you have downloaded) and lays out rows of artists like them that you have not got, each row
-saying why it is there. The rows are drawn at random from the forty artists you play
+The Artists tab's second half works out who you actually listen to (Native's own
+[play history](player.md#play-history) once the last 30 days hold at least 20 plays,
+otherwise Navidrome play counts if you use it, otherwise Plex's, otherwise what fills
+your library, otherwise what you have downloaded) and lays out rows of artists like
+them that you have not got, each row saying why it is there. The rows are drawn at random from the forty artists you play
 most, weighted towards your favourites, so no two visits give quite the same page.
 Every suggestion comes with a thirty-second preview, deliberately not their biggest
 hit, since that is the one you most likely already own. **Grab it** fetches that
@@ -101,6 +102,32 @@ particular, name them in the box at the top and press **Find Similar**.
 Deezer and ListenBrainz supply the suggestions and the previews, not the downloads;
 those come from your enabled sources like anything else. For lookalikes of an artist
 in your search results, use [Similar](search-and-download.md#similar-artists).
+
+### Made for you
+
+Above the rows sits **Made for you, week N** with up to 25 tracks, built the first time you
+open Find New Artists in a new week (weeks start on Monday) and kept until the next
+one, so it holds still while the rows below keep reshuffling. About two thirds are
+one track each from new artists like the ones you play. The rest are popular tracks
+by artists you already play that your library does not have; those are checked
+against the [library index](library-index.md), and until its first scan has finished
+they are left out, so the list is new artists only. A remaster of something you own
+does not count as missing, though a live version does.
+
+The list skips tracks the library index already knows about. It checks again each
+time you open it, so something you grabbed on Tuesday reads **In library** on Wednesday.
+Nothing that was on your list in the last eight weeks comes round again.
+
+Each track has a 30-second preview and **Grab it**. **Not for me** (the cross) is for
+good: a dismissed new artist is never suggested again, and a dismissed gap rules out
+just that track. Dismissing every track leaves the list empty until the next week or
+until you rebuild. **Grab the lot** queues the remaining tracks as one playlist,
+named for the week and the day, with each track's length so the importer can pick
+the right edit. It shows up in the Native player's Playlists once the downloads land.
+**Rebuild** throws the list away and draws another (it will not repeat what it
+just threw out), and if nothing new turns up your list stays as it was. Nothing
+downloads until you click. Every account has its own list, and removing an account
+removes it.
 
 ## From a script
 

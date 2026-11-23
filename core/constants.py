@@ -593,6 +593,23 @@ LISTENBRAINZ_API_URL = "https://api.listenbrainz.org"
 TIMEOUT_LISTENBRAINZ = 10
 TIMEOUT_LISTENBRAINZ_PLAYLIST = 15   # Per-playlist JSPF fetch
 
+# Discovery: Native's own play history as a taste signal (library/discovery.py).
+# It only leads once there is enough of it to be a taste rather than a test play:
+# a handful of plays must not outvote a media server's years of counts.
+NATIVE_SEED_DAYS = 30           # how far back "what you play" looks
+NATIVE_SEED_MIN_PLAYS = 20      # plays in that window before Native seeds anything
+
+# "Made for you": the weekly track list (library/made_for_you.py).
+WEEKLY_PICKS_SIZE = 25          # tracks in a week's list
+WEEKLY_PICKS_MISSING = 8        # of those, tracks missing from artists the account already plays
+WEEKLY_PICKS_SEEDS = 14         # taste seeds drawn to build a list from
+WEEKLY_PICKS_MISSING_SEEDS = 10 # most seeds whose own catalogue is checked for gaps
+WEEKLY_PICKS_SIMILAR = 6        # similar artists asked for per seed
+WEEKLY_PICKS_PER_ARTIST = 2     # most missing tracks taken from one artist
+WEEKLY_PICKS_TOP_DEPTH = 25     # how far down an artist's Deezer top tracks to look for a gap
+WEEKLY_PICKS_WORKERS = 5        # parallel Deezer lookups, as many as the UI uses
+WEEKLY_PICKS_REMEMBER_DAYS = 56 # eight weeks of "already offered", so lists do not repeat
+
 # Cover art fallback chain  -  we try really hard to get proper album art
 COVER_ART_TIMEOUT = 10           # Per-source HTTP timeout for cover art fetches
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"

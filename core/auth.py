@@ -343,4 +343,6 @@ def delete_user(user_id: str) -> None:
     with db_conn() as conn:
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         conn.execute("DELETE FROM plays WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM made_for_you WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM made_for_you_dismissed WHERE user_id = ?", (user_id,))
         conn.commit()

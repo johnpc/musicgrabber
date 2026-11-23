@@ -3,9 +3,10 @@
         // -----------------------------------------------------------------------
         // Find New Artists (Artists tab -> "Find New Artists" pill)
         //
-        // Three ways in: the auto-generated rows from /api/discover/rows (seeded
-        // from Navidrome or Plex history, library contents, or past downloads, in that
-        // order of preference), a manual "recommend based on" box that hits the
+        // Three ways in (plus the weekly "Made for you" list that sits above them):
+        // the auto-generated rows from /api/discover/rows (seeded from Native's own
+        // play history, Navidrome or Plex history, library contents, or past
+        // downloads, in that order of preference), a manual "recommend based on" box that hits the
         // existing /api/explore/similar, and the rabbit hole - click an artist's
         // name and their own similar artists land in a new row underneath. Falling
         // down a Discogs hole at 1am, but on purpose and with a way back out.
@@ -54,9 +55,310 @@
         }
 
         function initDiscoverPanel() {
+            wireMadeForYou();
+            loadMadeForYou();
             if (_discoverLoaded) return;
             _discoverLoaded = true;
             loadDiscoverRows();
+        }
+
+        // -----------------------------------------------------------------------
+        // Made for you: this week's track list (/api/discover/weekly)
+        //
+        // Built by the server on the first visit of the week and kept until the
+        // next one, so unlike the artist rows below it does not reshuffle every
+        // time you look. About two thirds new artists, a third tracks you are
+        // missing by artists you already play; nothing downloads until you click.
+        // -----------------------------------------------------------------------
+
+        let _madeForYouWired = false;      // button listeners added once, not once per retry
+        let _madeForYouWeek = 0;           // ISO week number, for the playlist name
+        let _madeForYouBusy = false;
+        const _madeForYouQueued = new Set();
+
+        function wireMadeForYou() {
+            if (_madeForYouWired) return;
+            _madeForYouWired = true;
+            document.getElementById('madeForYouGrabAllBtn')?.addEventListener('click', madeForYouGrabAll);
+            document.getElementById('madeForYouRebuildBtn')?.addEventListener('click', () => {
+                if (!confirm("Throw this week's list away and draw another? The new list will skip the tracks shown here.")) return;
+                loadMadeForYou(true);
+            });
+        }
+
+        async function loadMadeForYou(rebuild = false) {
+            const body = document.getElementById('madeForYouBody');
+            if (!body || _madeForYouBusy) return;
+            _stopDiscoverPreview();
+            madeForYouSetBusy(true);
+            body.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            try {
+                const resp = await apiFetch(
+                    rebuild ? '/api/discover/weekly/rebuild' : '/api/discover/weekly',
+                    rebuild ? { method: 'POST' } : {}
+                );
+                if (!resp.ok) throw new Error('Could not reach the discovery service');
+                const data = await resp.json();
+                madeForYouRender(data);
+                if (rebuild && data.rebuilt === false) {
+                    showToast("Nothing new turned up, so this week's list stays as it was");
+                }
+            } catch (e) {
+                body.innerHTML = `
+                    <div class="empty-state made-for-you-empty">
+                        <div class="empty-state-icon">🕳️</div>
+                        <p>Could not load your list: ${escapeHtml(e.message)}</p>
+                        <button type="button" class="btn btn-primary" id="madeForYouRetryBtn">Try again</button>
+                    </div>`;
+                document.getElementById('madeForYouRetryBtn')?.addEventListener('click', () => loadMadeForYou());
+            } finally {
+                madeForYouSetBusy(false);
+            }
+        }
+
+        // Keep single grabs, bulk grabs, dismissals, and rebuilds from racing each other.
+        function madeForYouSetBusy(busy) {
+            _madeForYouBusy = busy;
+            const grabAll = document.getElementById('madeForYouGrabAllBtn');
+            const rebuild = document.getElementById('madeForYouRebuildBtn');
+            if (grabAll) grabAll.disabled = busy || !madeForYouGrabbable().length;
+            if (rebuild) rebuild.disabled = busy;
+            document.querySelectorAll('#madeForYouBody .made-for-you-track').forEach(row => {
+                const track = row._track;
+                row.querySelector('.discover-dl-btn').disabled = busy || track.owned || _madeForYouQueued.has(track.id);
+                row.querySelector('.made-for-you-dismiss-btn').disabled = busy;
+            });
+        }
+
+        function madeForYouGrabbable() {
+            return Array.from(document.querySelectorAll('#madeForYouBody .made-for-you-track'))
+                .filter(row => !row._track.owned && !_madeForYouQueued.has(row._track.id));
+        }
+
+        function madeForYouEmpty(icon, line, small) {
+            const body = document.getElementById('madeForYouBody');
+            if (!body) return;
+            body.innerHTML = `
+                <div class="empty-state made-for-you-empty">
+                    <div class="empty-state-icon">${icon}</div>
+                    <p>${escapeHtml(line)}</p>
+                    ${small ? `<small>${escapeHtml(small)}</small>` : ''}
+                </div>`;
+        }
+
+        function madeForYouRender(data) {
+            const body = document.getElementById('madeForYouBody');
+            const heading = document.getElementById('madeForYouHeading');
+            if (!body) return;
+            _madeForYouWeek = data.week_number || 0;
+            if (heading) heading.textContent = _madeForYouWeek ? `Made for you, week ${_madeForYouWeek}` : 'Made for you';
+            document.getElementById('madeForYouGrabAllBtn').textContent = 'Grab the lot';
+
+            const tracks = data.tracks || [];
+            if (!tracks.length) {
+                if (data.signal === 'none') {
+                    madeForYouEmpty('🔇', "Nothing to go on yet, you've been suspiciously well-behaved.",
+                        'Play something in Native, or use Navidrome or Plex, and your weekly list turns up on its own.');
+                } else if (data.signal) {
+                    madeForYouEmpty('🤷', 'Nothing new turned up this week.',
+                        'The lookalike services may be having a moment. Rebuild to try again.');
+                } else {
+                    madeForYouEmpty('🙅', 'You have dismissed the lot. Ruthless.', 'Rebuild for another go.');
+                }
+                return;
+            }
+
+            body.innerHTML = '';
+            if (data.missing_skipped) {
+                const note = document.createElement('p');
+                note.className = 'discover-row-empty made-for-you-note';
+                note.textContent = 'The library index could not check what you own, so this list is new artists only. Rebuild to try again.';
+                body.appendChild(note);
+            }
+            const list = document.createElement('div');
+            list.className = 'made-for-you-list';
+            tracks.forEach(track => list.appendChild(madeForYouBuildRow(track)));
+            body.appendChild(list);
+        }
+
+        function madeForYouBuildRow(track) {
+            const row = document.createElement('div');
+            row.className = 'made-for-you-track' + (track.owned ? ' made-for-you-owned' : '');
+            row._track = track;   // Grab the lot and the buttons read these back
+            const badge = track.owned ? 'In library' : (track.kind === 'missing' ? 'Missing from your shelf' : 'New to you');
+            const dismissTitle = track.kind === 'missing' ? 'Never suggest this track again' : 'Never suggest this artist again';
+            row.innerHTML = `
+                <div class="discover-card-art">
+                    <span class="discover-card-art-fallback">🎵</span>
+                </div>
+                <div class="made-for-you-info">
+                    <div class="made-for-you-title">${escapeHtml(track.title)}</div>
+                    <button type="button" class="discover-card-name made-for-you-artist"></button>
+                    <div class="made-for-you-reason">${escapeHtml(track.reason || '')}</div>
+                </div>
+                <span class="made-for-you-badge">${escapeHtml(badge)}</span>
+                <div class="discover-card-actions made-for-you-actions">
+                    <button type="button" class="btn btn-sm discover-play-btn" title="Preview" aria-label="Preview">&#9654;</button>
+                    <button type="button" class="btn btn-sm btn-primary discover-dl-btn" title="Download">Grab it</button>
+                    <button type="button" class="btn btn-sm btn-ghost made-for-you-dismiss-btn" title="${dismissTitle}" aria-label="Not for me">&#10005;</button>
+                </div>`;
+
+            const artistBtn = row.querySelector('.made-for-you-artist');
+            artistBtn.textContent = track.artist;
+            artistBtn.title = `See what's similar to ${track.artist}`;
+            artistBtn.addEventListener('click', () => discoverRabbitHole(track.artist));
+
+            // Set as properties rather than written into the markup: the picture is
+            // a URL somebody else's server chose.
+            if (track.cover_url) {
+                const img = document.createElement('img');
+                img.className = 'discover-card-img';
+                img.alt = '';
+                img.loading = 'lazy';
+                img.addEventListener('error', () => img.remove());
+                img.src = track.cover_url;
+                row.querySelector('.discover-card-art').appendChild(img);
+            }
+
+            const playBtn = row.querySelector('.discover-play-btn');
+            const dlBtn = row.querySelector('.discover-dl-btn');
+            if (!track.preview_url) {
+                playBtn.disabled = true;
+                playBtn.title = 'No preview available for this one';
+            }
+            if (track.owned) {
+                dlBtn.disabled = true;
+                dlBtn.textContent = 'Got it';
+            } else if (_madeForYouQueued.has(track.id)) {
+                dlBtn.disabled = true;
+                dlBtn.textContent = 'Queued';
+            }
+            playBtn.addEventListener('click', () => madeForYouPlay(track, row));
+            dlBtn.addEventListener('click', () => madeForYouGrab(track, row));
+            row.querySelector('.made-for-you-dismiss-btn').addEventListener('click', () => madeForYouDismiss(track, row));
+            return row;
+        }
+
+        // The preview is already on the row, so unlike the artist cards there is
+        // no taster to fetch first.
+        async function madeForYouPlay(track, row) {
+            const playBtn = row.querySelector('.discover-play-btn');
+            if (!playBtn || playBtn.disabled || !track.preview_url) return;
+            const wasPlayingThis = _discoverPlayingCard === row;
+            stopPreview();          // only one thing gets to make noise at a time
+            _stopDiscoverPreview();
+            if (wasPlayingThis) return;
+
+            const audio = new Audio(track.preview_url);
+            _discoverAudio = audio;
+            _discoverPlayingCard = row;
+            audio.volume = 0.9;
+            audio.addEventListener('ended', () => {
+                if (_discoverAudio === audio) _stopDiscoverPreview();
+            });
+            try {
+                await audio.play();
+                if (_discoverAudio === audio) row.classList.add('discover-card-playing');
+            } catch {
+                if (_discoverAudio === audio) {
+                    _stopDiscoverPreview();
+                    showToast('Could not play this preview', true);
+                }
+            }
+        }
+
+        async function madeForYouGrab(track, row) {
+            const dlBtn = row.querySelector('.discover-dl-btn');
+            if (!dlBtn || dlBtn.disabled || _madeForYouBusy) return;
+            madeForYouSetBusy(true);
+            dlBtn.textContent = 'Queuing...';
+            try {
+                await discoverQueueByQuery(`${track.artist} - ${track.title}`);
+                dlBtn.textContent = 'Queued';
+                _madeForYouQueued.add(track.id);
+                showToast(`Queued ${track.artist} - ${track.title}`);
+            } catch (e) {
+                dlBtn.textContent = 'Grab it';
+                showToast(`Could not queue: ${e.message}`, true);
+            } finally {
+                madeForYouSetBusy(false);
+            }
+        }
+
+        async function madeForYouDismiss(track, row) {
+            if (_madeForYouBusy) return;
+            madeForYouSetBusy(true);
+            try {
+                const resp = await apiFetch(`/api/discover/weekly/${encodeURIComponent(track.id)}/dismiss`, { method: 'POST' });
+                if (!resp.ok) throw new Error('Could not save that');
+                if (_discoverPlayingCard === row) _stopDiscoverPreview();
+                row.remove();
+                if (!document.querySelector('#madeForYouBody .made-for-you-track')) {
+                    madeForYouRender({ week_number: _madeForYouWeek, tracks: [] });
+                }
+            } catch (e) {
+                showToast(`Could not dismiss that: ${e.message}`, true);
+            } finally {
+                madeForYouSetBusy(false);
+            }
+        }
+
+        // The whole list as one playlist. Rows you already own, and ones you have
+        // already queued from their own button, are left out. Each line goes with
+        // its length from the list, so the importer can tell the radio edit from
+        // the album version instead of taking whichever turns up first.
+        async function madeForYouGrabAll() {
+            const btn = document.getElementById('madeForYouGrabAllBtn');
+            const rows = madeForYouGrabbable();
+            if (!btn || btn.disabled || _madeForYouBusy || !rows.length) return;
+            const originalLabel = btn.textContent;
+            madeForYouSetBusy(true);
+            btn.textContent = 'Queuing...';
+            try {
+                const durations = {};
+                const lines = rows.map(row => {
+                    const track = row._track;
+                    const line = `${track.artist} - ${track.title}`;
+                    if (track.duration > 0) durations[line] = track.duration;
+                    return line;
+                });
+                // Use the same dated naming as the artist rows' playlists.
+                const now = new Date();
+                const pad = value => String(value).padStart(2, '0');
+                const dateSuffix = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+                const label = _madeForYouWeek ? `Made for you, week ${_madeForYouWeek}` : 'Made for you';
+                const playlistName = `${label} (${dateSuffix})`;
+
+                const resp = await apiFetch('/api/bulk-import-async', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        songs: lines.join('\n'),
+                        convert_audio: convertAudioCheckbox.checked,
+                        create_playlist: true,
+                        playlist_name: playlistName,
+                        use_playlists_dir: true,
+                        playlist_durations: durations
+                    })
+                });
+                if (!resp.ok) throw new Error('Bulk import failed');
+
+                rows.forEach(row => {
+                    _madeForYouQueued.add(row._track.id);
+                    const dlBtn = row.querySelector('.discover-dl-btn');
+                    if (dlBtn) {
+                        dlBtn.disabled = true;
+                        dlBtn.textContent = 'Queued';
+                    }
+                });
+                btn.textContent = `Queued ${lines.length}`;
+                showToast(`Queued ${lines.length} track${lines.length === 1 ? '' : 's'} as "${playlistName}"`);
+            } catch (e) {
+                btn.textContent = originalLabel;
+                showToast(`Could not queue that list: ${e.message}`, true);
+            } finally {
+                madeForYouSetBusy(false);
+            }
         }
 
         async function loadDiscoverRows() {
@@ -73,7 +375,7 @@
                         <div class="empty-state">
                             <div class="empty-state-icon">🔇</div>
                             <p>Nothing to go on yet, you've been suspiciously well-behaved.</p>
-                            <small>Listen to something in Navidrome or Plex, or download a track or two, and we'll start digging up lookalikes for you.</small>
+                            <small>Play something in Native, Navidrome, or Plex, or download a track or two, and we'll start digging up lookalikes for you.</small>
                         </div>`;
                     return;
                 }
@@ -322,41 +624,7 @@
                 // precise to score against, and is how a discovery comes back as
                 // a lossless copy instead of whatever turned up first.
                 const query = title ? `${artist} - ${title}` : artist;
-
-                const searchResp = await apiFetch('/api/search', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ query, limit: 1, source: currentSource })
-                });
-                if (!searchResp.ok) throw new Error('Search failed');
-                const searchData = await searchResp.json();
-                const top = searchData.results && searchData.results[0];
-                if (!top) throw new Error('Nothing found to download');
-
-                const payload = {
-                    video_id: top.video_id,
-                    title: top.title,
-                    convert_audio: convertAudioCheckbox.checked,
-                    source: top.source || 'youtube'
-                };
-                if (top.artist || top.channel) payload.artist = top.artist || top.channel;
-                // The server checks the URL belongs to the source and ignores it
-                // where the source identifies results another way.
-                if (top.source_url) {
-                    payload.source_url = top.source_url;
-                }
-                if (top.slskd_username) {
-                    payload.slskd_username = top.slskd_username;
-                    payload.slskd_filename = top.slskd_filename;
-                    payload.slskd_size = top.slskd_size || top.size || null;
-                }
-
-                const downloadResp = await apiFetch('/api/download', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                if (!downloadResp.ok) throw new Error('Download failed');
+                await discoverQueueByQuery(query);
 
                 dlBtn.textContent = 'Queued';
                 showToast(`Queued ${artist}${title ? ` - ${title}` : ''}`);
@@ -365,6 +633,47 @@
                 dlBtn.textContent = originalLabel;
                 showToast(`Could not queue: ${e.message}`, true);
             }
+        }
+
+        // Search for one query and hand the top result to the same download call
+        // the main search results use. Shared by the artist cards and the weekly
+        // "Made for you" list, so both come back as the same quality of copy.
+        // Throws, with a reason fit for a toast, when nothing could be queued.
+        async function discoverQueueByQuery(query) {
+            const searchResp = await apiFetch('/api/search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query, limit: 1, source: currentSource })
+            });
+            if (!searchResp.ok) throw new Error('Search failed');
+            const searchData = await searchResp.json();
+            const top = searchData.results && searchData.results[0];
+            if (!top) throw new Error('Nothing found to download');
+
+            const payload = {
+                video_id: top.video_id,
+                title: top.title,
+                convert_audio: convertAudioCheckbox.checked,
+                source: top.source || 'youtube'
+            };
+            if (top.artist || top.channel) payload.artist = top.artist || top.channel;
+            // The server checks the URL belongs to the source and ignores it
+            // where the source identifies results another way.
+            if (top.source_url) {
+                payload.source_url = top.source_url;
+            }
+            if (top.slskd_username) {
+                payload.slskd_username = top.slskd_username;
+                payload.slskd_filename = top.slskd_filename;
+                payload.slskd_size = top.slskd_size || top.size || null;
+            }
+
+            const downloadResp = await apiFetch('/api/download', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!downloadResp.ok) throw new Error('Download failed');
         }
 
         // "Grab the lot": resolve a track for every artist in the row and hand

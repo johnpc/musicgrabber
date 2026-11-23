@@ -104,8 +104,13 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/discover/rows` | Get recommendation rows seeded by listening/library history (`?limit=5&per_row=10`); returns `rows` and the seed `signal` (`navidrome`, `plex`, `library`, `downloads`, or `none`) |
+| `GET` | `/api/discover/rows` | Get recommendation rows seeded by listening/library history (`?limit=5&per_row=10`); returns `rows` and the seed `signal` (`native`, `navidrome`, `plex`, `library`, `downloads`, or `none`). `native` is this account's own play history from the last 30 days, used once it holds at least 20 plays |
 | `GET` | `/api/discover/taster` | Get an artist preview track (`?artist=...&deezer_id=...`); 404 when no preview is available |
+| `GET` | `/api/discover/weekly` | This week's "Made for you" list for the account, built on its first request of the ISO week and then kept. Returns `week` (`2026-W48`), `week_number`, and `tracks`: each has `id`, `kind` (`new_artist` or `missing`), `artist`, `title`, `reason`, `seed`, `preview_url`, `cover_url`, `duration` (seconds), the Deezer ids, and `owned`, which is checked against the library on every call. `signal` and `missing_skipped` are only set on the request that built the list (`signal` is `none` with nothing to go on, or `error` if the build failed; `missing_skipped` is true when the library index could not say what is owned, so only new artists are listed). A first build that finds no tracks is retried on the next request |
+| `POST` | `/api/discover/weekly/rebuild` | Throw this week's list away and draw another, never repeating what it replaces. `rebuilt` is `false` when nothing new was found, in which case the existing list is returned unchanged |
+| `POST` | `/api/discover/weekly/{id}/dismiss` | "Not for me": remove a track from the list for good. A dismissed `new_artist` track rules out the artist; a dismissed `missing` track rules out only that track. `404` for a row that is not on this account's current list |
+
+A list with every track dismissed stays empty for the rest of its week unless it is rebuilt.
 
 ## Downloads
 
