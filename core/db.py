@@ -1166,6 +1166,23 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_user_time ON plays (user_id, played_at)")
 
+        # Plays waiting to go to ListenBrainz or Last.fm (library/scrobbles.py):
+        # one row per listen per service, deleted once delivered, retried until
+        # next_attempt_at says so, dropped after SCROBBLE_MAX_AGE_DAYS.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS scrobble_queue (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id         TEXT,
+            service         TEXT NOT NULL,
+            payload         TEXT NOT NULL,
+            attempts        INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_error      TEXT NOT NULL DEFAULT '',
+            created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_scrobble_queue_due ON scrobble_queue (next_attempt_at)")
+
         # One live import per album folder, enforced by SQLite rather than by
         # hopeful timing. queue_album_download() checks for an in-flight import
         # and then creates one, and two impatient clicks can both pass the check

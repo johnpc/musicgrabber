@@ -168,7 +168,9 @@ button either way, and `element` forces the phone route on a computer.
 ### Play history
 
 Native keeps a record of what you have listened to, per account, on your own
-server. Nothing is sent to ListenBrainz, Last.fm, or anyone else.
+server. Nothing leaves it unless you connect ListenBrainz or Last.fm in Settings,
+Connections, and then only plays from that moment on; see
+[Scrobbling](integrations.md#scrobbling-listenbrainz-and-lastfm).
 
 A track counts as played once it has been playing for half its length or four
 minutes, whichever comes first, and only if it is longer than 30 seconds. The
@@ -178,7 +180,8 @@ a track skipped early leaves no trace. Repeating a track counts each listen.
 The **Played** view shows it. Counts go by artist and title, so renaming a file,
 or upgrading it to a better copy, keeps its count. A track whose file is no
 longer where it was stays in the list, greyed, without a play button. **Clear**
-(press twice) forgets your whole history; it cannot be undone. Removing an
+(press twice) forgets your whole history; it cannot be undone, and it does not
+unsend anything already scrobbled. Removing an
 account removes its history. Winamp does not record plays.
 
 ### Gapless limits

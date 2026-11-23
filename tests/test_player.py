@@ -409,6 +409,9 @@ def plays(tmp_path, monkeypatch):
             connection.close()
 
     monkeypatch.setattr(play_history, "db_conn", conn)
+    # Scrobbling reads real settings; these plays go nowhere but this table.
+    from library import scrobbles
+    monkeypatch.setattr(scrobbles, "connected_services", lambda user_id: [])
     return conn
 
 
@@ -436,6 +439,26 @@ def test_reporting_a_play_records_it_once(library, client, plays):
     recent = client.get("/api/player/history").json()["plays"]
     assert [(p["path"], p["artist"], p["title"]) for p in recent] == [(SONG_2, "Blur", "Song 2")]
     assert recent[0]["track"]["path"] == SONG_2
+
+
+def test_a_recorded_play_is_handed_to_scrobbling_once(library, client, plays, monkeypatch):
+    from library import scrobbles
+    handed = []
+    monkeypatch.setattr(scrobbles, "enqueue", lambda user_id, track, listened, file_path=None:
+                        handed.append((user_id, track["title"], listened, file_path)))
+    body = {"path": SONG_2, "listened_seconds": 150}
+    client.post("/api/player/played", json=body)
+    client.post("/api/player/played", json=body)  # the double report is nobody's scrobble
+    client.post("/api/player/played", json={"path": RIGHT_HERE, "listened_seconds": 20})  # nor a skip
+    assert handed == [(None, "Song 2", 150, library / SONG_2)]
+
+
+def test_a_peons_play_stays_local(library, peon_client, plays, monkeypatch):
+    from library import scrobbles
+
+    monkeypatch.setattr(scrobbles, "enqueue", lambda *args: pytest.fail("peons cannot scrobble"))
+    response = peon_client.post("/api/player/played", json={"path": SONG_2, "listened_seconds": 150})
+    assert response.json() == {"recorded": True}
 
 
 def test_a_skipped_track_is_not_a_play(library, client, plays):

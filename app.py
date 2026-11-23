@@ -22,6 +22,7 @@ from ingest.watched_playlists import start_scheduler
 from library.health import start_health_scheduler
 from library.library_index import start_library_index_scheduler
 from library.library_mount import library_problem
+from library.scrobbles import start_worker as start_scrobble_worker
 from search import servicecheck
 import sources
 from toolkit.ytdlp import _sync_cookies_file
@@ -64,6 +65,7 @@ async def _lifespan(_app: FastAPI):
     # its database it says so once and everything carries on walking the disk.
     start_library_index_scheduler()
     servicecheck.start_health_checks()  # initial background health sweep at boot
+    start_scrobble_worker()  # listens queued before a restart go out now
     spawn_daemon_thread(sources.keep_sessions_alive)  # Zarz, so a quiet night costs no verification
 
     # Sync cookies file from settings at startup
@@ -89,6 +91,7 @@ _AREAS = (
     "basic", "library", "auth", "settings", "connection_tests", "config_check", "stats", "sources", "search",
     "discover", "downloads", "jobs", "rescue", "trash", "blacklist", "bulk", "longform",
     "watched_playlists", "watched_artists", "upgrades", "audio_audit", "albums", "player", "retag",
+    "scrobbling",
 )
 for _area in _AREAS:
     app.include_router(importlib.import_module(f"routes.{_area}").router)

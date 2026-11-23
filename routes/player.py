@@ -25,7 +25,7 @@ from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
 from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest
-from library import library_index, play_history, player_transcode, playlist_files
+from library import library_index, play_history, player_transcode, playlist_files, scrobbles
 from routes.basic import page_shell
 from core.db import db_conn
 from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _user_scope
@@ -321,13 +321,27 @@ def played(body: PlayedRequest, http_request: Request):
     """The native player reporting that a track was listened to, not just started."""
     user_id = http_request.state.user_id
     rel = _clean_rel(body.path)
-    track = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel)
+    root = _music_root(user_id)
+    track = library_index.tracks_by_path(root, [rel]).get(rel)
     if not track:
         raise HTTPException(status_code=404, detail="Not in the library index")
     duration = track["duration"] or body.duration
     if not play_history.counts_as_played(duration, body.listened_seconds):
         return {"recorded": False}
-    return {"recorded": play_history.record(user_id, {**track, "duration": duration}, body.listened_seconds)}
+    track = {**track, "duration": duration}
+    recorded = play_history.record(user_id, track, body.listened_seconds)
+    if recorded and http_request.state.user.get("role") != "peon":
+        _pass_on(user_id, track, body.listened_seconds, root / rel)
+    return {"recorded": recorded}
+
+
+def _pass_on(user_id: str | None, track: dict, listened_seconds: float, file_path: Path) -> None:
+    """Queue the play for ListenBrainz and Last.fm, if this account sends there.
+    The play is already ours; a scrobbling hiccup must not turn that into an error."""
+    try:
+        scrobbles.enqueue(user_id, track, listened_seconds, file_path)
+    except Exception as exc:
+        print(f"Scrobble not queued: {type(exc).__name__}: {exc}")
 
 
 @router.get("/api/player/history")

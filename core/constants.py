@@ -593,6 +593,17 @@ LISTENBRAINZ_API_URL = "https://api.listenbrainz.org"
 TIMEOUT_LISTENBRAINZ = 10
 TIMEOUT_LISTENBRAINZ_PLAYLIST = 15   # Per-playlist JSPF fetch
 
+# External scrobbling (library/scrobbles.py): Native's counted plays, passed on
+# to ListenBrainz (above, or an account's own compatible server) and Last.fm.
+LASTFM_API_URL = "https://ws.audioscrobbler.com/2.0/"
+LASTFM_AUTH_URL = "https://www.last.fm/api/auth/"
+TIMEOUT_SCROBBLE = 15
+SCROBBLE_BATCH_SIZE = 50             # Last.fm's ceiling per call; ListenBrainz takes more
+SCROBBLE_TICK_SECONDS = 60           # How often the outbox looks for retries that are due
+# Waits after each failed send, the last repeating until the listen is too old to bother.
+SCROBBLE_RETRY_SECONDS = (60, 300, 1800, 7200, 21600)
+SCROBBLE_MAX_AGE_DAYS = 14           # Last.fm ignores older scrobbles, so both give up here
+
 # Cover art fallback chain  -  we try really hard to get proper album art
 COVER_ART_TIMEOUT = 10           # Per-source HTTP timeout for cover art fetches
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"

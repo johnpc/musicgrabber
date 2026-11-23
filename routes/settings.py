@@ -14,15 +14,16 @@ from core.db import db_conn, reconcile_deleted_library_files
 from core.models import SettingsUpdate, MaintenanceRequest, NamingPreviewRequest
 from core.paths import clean_relative, inside
 from core.settings import (
-    get_setting, set_setting, set_user_setting, get_singles_dir, get_playlists_dir,
+    get_setting, set_account_settings, set_setting, set_user_setting, get_singles_dir, get_playlists_dir,
     get_albums_dir, SETTINGS_SCHEMA, SENSITIVE_SETTINGS, USER_SETTINGS_KEYS,
     _get_typed_setting, _is_env_override,
 )
 from core.utils import iter_library_audio_files, sanitize_filename
 from downloads import name_templates
 from downloads.jobs import new_job_id
-from library import library_index
+from library import library_index, scrobbles
 from library.health import start_lossless_checks
+from toolkit.listenbrainz import check_url as check_listenbrainz_url
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
 )
@@ -82,7 +83,7 @@ def get_settings(request: Request, scope: str = "mine"):
         is_sensitive = schema.get("sensitive", False)
 
         # Only expose env-override information for keys the caller can see
-        if _is_env_override(key):
+        if _is_env_override(key, user_id):
             env_overrides.append(key)
 
         # A naming template nobody has set yet is whatever the old toggles
@@ -122,13 +123,23 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
     shared = _shared_scope(scope, request)
     updated_keys = []
     user_id = None if shared else request.state.user_id
+    values = updates.model_dump(exclude_none=True)
+    listenbrainz_updates = {}
+    if "listenbrainz_url" in values and not _is_env_override("listenbrainz_url", user_id):
+        url = values["listenbrainz_url"].strip().rstrip("/")
+        problem = check_listenbrainz_url(url)
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
+        values["listenbrainz_url"] = url
+    if "listenbrainz_token" in values:
+        values["listenbrainz_token"] = values["listenbrainz_token"].strip()
 
-    for key, value in updates.model_dump(exclude_none=True).items():
+    for key, value in values.items():
         if key not in SETTINGS_SCHEMA:
             continue
 
         # Env-var overrides are immutable; skip silently
-        if _is_env_override(key):
+        if _is_env_override(key, user_id):
             continue
 
         # Convert booleans to string for storage
@@ -196,7 +207,9 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
 
         # Route the write: user-scoped keys go to user_settings (or global in single-user mode);
         # global keys require admin privileges.
-        if key in USER_SETTINGS_KEYS:
+        if key in ("listenbrainz_token", "listenbrainz_url", "listenbrainz_user"):
+            listenbrainz_updates[key] = value
+        elif key in USER_SETTINGS_KEYS:
             # The copy target sits outside the library and overwrites same-named
             # files, so only an admin gets to type that path.
             if key == "auto_import_dir" and not request.state.is_admin:
@@ -213,6 +226,14 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
             set_setting(key, value)
 
         updated_keys.append(key)
+
+    if listenbrainz_updates:
+        disconnected = listenbrainz_updates.get("listenbrainz_token") == ""
+        if disconnected and not _is_env_override("listenbrainz_user", user_id):
+            listenbrainz_updates["listenbrainz_user"] = ""
+        set_account_settings(user_id, listenbrainz_updates)
+        if disconnected:
+            scrobbles.forget(user_id, "listenbrainz")
 
     # Sync cookies file if YouTube cookies were updated. Scope it to the user we
     # just saved for: unscoped, the save lands in user_settings while the file
