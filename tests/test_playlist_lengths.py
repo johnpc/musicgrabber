@@ -182,7 +182,7 @@ def test_a_lossless_wrong_length_sorts_after_a_lossy_right_one():
 
     candidates = [
         _candidate("monochrome", "flac-live", "LOSSLESS", "6:10"),
-        _candidate("freemp3cloud", "mp3-studio", "320kbps", "4:01"),
+        _candidate("jiosaavn", "mp3-studio", "320kbps", "4:01"),
     ]
 
     ranked, _ = acquisition.rank_automatic_candidates(candidates, "Artist", "Track", expected_seconds=240.0)
@@ -197,7 +197,7 @@ def test_a_candidate_that_does_not_say_how_long_it_is_keeps_its_place():
 
     candidates = [
         _candidate("monochrome", "flac-unknown", "LOSSLESS", ""),
-        _candidate("freemp3cloud", "mp3-studio", "320kbps", "4:01"),
+        _candidate("jiosaavn", "mp3-studio", "320kbps", "4:01"),
     ]
 
     ranked, _ = acquisition.rank_automatic_candidates(candidates, "Artist", "Track", expected_seconds=240.0)

@@ -578,11 +578,11 @@ def resolve_local_user(claims: dict) -> dict:
             raise OIDCError(
                 "No MusicGrabber account is linked to this identity. "
                 "OIDC_LINK_USERNAME and OIDC_MATCH_BY_CLAIM need OIDC_ALLOWED_EMAILS set; "
-                "or sign in with a password and use Link single sign-on in Settings."
+                "or sign in with a password and press Link Single Sign-On in Settings, System."
             )
         raise OIDCError(
             "No MusicGrabber account is linked to this identity. "
-            "Sign in with a password and use Link single sign-on in Settings."
+            "Sign in with a password and press Link Single Sign-On in Settings, System."
         )
 
     role = OIDC_DEFAULT_ROLE if OIDC_DEFAULT_ROLE in ("admin", "user", "peon") else "user"

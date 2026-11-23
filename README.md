@@ -52,7 +52,7 @@ attempt, source and decision written down, in case you ever want to know why.
 ## What it does
 
 **Find it**
-- **Eight sources at once:** YouTube, SoundCloud, zvu4no, FreeMp3Cloud, JioSaavn, Monochrome (FLAC ranked as 320 grade, since most of it is lossy underneath, with an AAC/MP3 backup), Zarz, and optional Soulseek, with results streaming in as each one answers
+- **Seven sources at once:** YouTube, SoundCloud, zvu4no, JioSaavn, Monochrome (FLAC ranked as 320 grade, since most of it is lossy underneath, with an AAC/MP3 backup), Zarz, and optional Soulseek, with results streaming in as each one answers
 - **The right song first:** covers, tributes, namesakes and stray remixes rank below the real recording, however lossless they are
 - **Optional protected SoundCloud downloads:** supply your own private `.wvd` file in the data mount; [setup and limits](guide/integrations.md#soundcloud-protected-downloads)
 - **Previews** on hover or tap, before anything downloads
@@ -77,6 +77,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **A lossless check**, by FraysKosher's [FLAC Verifier](https://github.com/FraysKosher/flac-verifier), reads the audio to catch an MP3 dressed up as a FLAC, and offers it an upgrade
 - **ReplayGain**, loudness normalisation, and synced lyrics, all optional
 - **A player built in:** a spacious native player with gapless playback, an equaliser, Milkdrop, and its own play history, or Winamp at the flick of a toggle, in a window of its own or a tab on a phone
+- **The player in your pocket:** install the native player on a phone or tablet and save music to play with no signal; [how](guide/player.md#installing-the-player-and-listening-offline)
 
 **Play nicely with others**
 - **Navidrome, Jellyfin and Plex** rescans, and a macOS Music import folder
@@ -141,6 +142,10 @@ Unraid, Windows, Nix, Proxmox, ZimaOS, file ownership and updating are all in
 | Find New Artists | Down the Rabbit Hole |
 |:---:|:---:|
 | ![Find New Artists](assets/FindNewArtists.png) | ![Down the Rabbit Hole](assets/RabbitHole.png) |
+
+| Native Player | Winamp Player |
+|:---:|:---:|
+| ![Native Player](assets/NativePlayer.png) | ![Winamp Player](assets/WinampPlayer.png) |
 
 | Watched Playlists | Bulk Import | Settings |
 |:---:|:---:|:---:|

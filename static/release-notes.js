@@ -10,11 +10,17 @@ const RELEASE_NOTES = {
     "4.6.2": {
         title: "What's New in v4.6.2",
         sections: [{
+            heading: "Your music, no signal required",
+            items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab shows what is on the device. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
+        }, {
+            heading: "Search sources",
+            items: ["FreeMp3Cloud now takes pasted links and has retired its music search. MusicGrabber has dropped it from search and Settings."]
+        }, {
             heading: "Albums that stay in one piece",
             items: ["Ever seen Navidrome show the same album twice because one track's name was a hair different? Downloads now carry their MusicBrainz IDs, the same ones Picard writes, so your music server knows which album a track belongs to rather than guessing from the spelling. New tracks always follow the album already in the folder, so nothing gets split along the way.", "Want the full works: label, catalogue number, barcode, original release date? Switch on Full MusicBrainz Tags in Settings.", "Albums you already had can join in too. Watched, Retag lets you pick an album folder and the exact MusicBrainz release it is, shows you every tag before and after, and only then writes them. MusicBrainz IDs your files already have are kept unless you say otherwise, because changing them can make Navidrome forget play counts.", "Singles too: open a Singles folder, pick one song, and Retag shows you which albums it is on so you can tag it from the right one. The other songs in that folder are left alone, so your Sade singles do not all wake up on the same album."]
         }, {
             heading: "One sign-in to rule them all",
-            items: ["Run Pocket ID, Authentik, Keycloak or similar? MusicGrabber can now sign you in through it. Once whoever runs your server has switched it on, sign in with your password one last time and press Link Single Sign-On in Settings, Security. After that the SSO button on the login screen is all you need. Your password still works too, for the day your identity provider takes a nap."]
+            items: ["Run Pocket ID, Authentik, Keycloak or similar? MusicGrabber can now sign you in through it. Once whoever runs your server has switched it on, sign in with your password one last time and press Link Single Sign-On in Settings, System. After that the SSO button on the login screen is all you need. Your password still works too, for the day your identity provider takes a nap."]
         }, {
             heading: "Tell ListenBrainz and Last.fm what you play",
             items: ["The native player can now scrobble. Paste your ListenBrainz token in Settings, Connections, or press Connect Last.fm and approve it on Last.fm, and every song you play for long enough goes to your profile. Running Maloja or Koito? Point ListenBrainz at that instead.", "Each person connects their own, so your guilty pleasures stay on your profile. Only what you play from then on is sent, and if the service is having a lie-down, your listens wait and go later.", "Last.fm needs an API key the first time. Whoever runs your server adds it once, and everyone else just presses Connect."]

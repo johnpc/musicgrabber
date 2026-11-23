@@ -12,6 +12,7 @@ still reads properly after a file is renamed, upgraded, or binned.
 """
 
 import sqlite3
+from datetime import datetime, timezone
 
 from core.db import db_conn
 
@@ -28,26 +29,34 @@ def counts_as_played(duration: float, listened: float) -> bool:
     return listened >= min(ENOUGH_SECONDS, duration / 2)
 
 
-def record(user_id: str | None, track: dict, listened: float, player: str = "native") -> bool:
-    """Write one play. False when it was already written a moment ago."""
+def record(user_id: str | None, track: dict, listened: float, player: str = "native",
+           played_at: float | None = None) -> bool:
+    """Write one play. False when it was already written a moment ago.
+
+    played_at (seconds since the epoch) backdates a play heard offline; the
+    duplicate check then looks around that moment instead of now, so a play
+    the phone sent twice (the reply lost on a bad signal) is still one play."""
+    stamp = (datetime.fromtimestamp(played_at, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+             if played_at is not None else None)
+    window = _REPEAT_WINDOW_SECONDS
     with db_conn() as conn:
-        recent = conn.execute(
-            """SELECT 1 FROM plays WHERE user_id IS ? AND relative_path = ?
-               AND played_at >= datetime('now', ?) LIMIT 1""",
-            (user_id, track["path"], f"-{_REPEAT_WINDOW_SECONDS} seconds"),
-        ).fetchone()
-        if recent:
-            return False
-        conn.execute(
+        # Check and insert in one statement so two tabs replaying the same
+        # outbox cannot both write the play and pass it on to scrobbling.
+        inserted = conn.execute(
             """INSERT INTO plays (user_id, relative_path, artist, title, album,
-                                  duration, listened_seconds, player)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                                  duration, listened_seconds, player, played_at)
+               SELECT ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP)
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM plays WHERE user_id IS ? AND relative_path = ?
+                   AND played_at >= datetime(?, ?) AND played_at <= datetime(?, ?)
+               )""",
             (user_id, track["path"], track.get("artist") or "", track.get("title") or "",
              track.get("album") or "", float(track.get("duration") or 0.0),
-             float(listened), player),
-        )
+             float(listened), player, stamp, user_id, track["path"],
+             stamp or "now", f"-{window} seconds", stamp or "now", f"+{window} seconds"),
+        ).rowcount
         conn.commit()
-    return True
+    return inserted == 1
 
 
 def recent(user_id: str | None, limit: int = 100) -> list[dict]:

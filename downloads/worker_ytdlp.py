@@ -53,7 +53,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
     """Process a download job.
 
     source_url overrides the default YouTube URL construction. Whichever source
-    owns the URL decides the pipeline: direct sources (zvu4no, FreeMp3Cloud,
+    owns the URL decides the pipeline: direct sources (zvu4no,
     JioSaavn, Monochrome) bypass yt-dlp entirely; the rest go through it.
     playlist_name + use_playlists_dir route bulk import tracks into the Playlists folder.
     override_dir, when set, is an absolute path string used as the download directory

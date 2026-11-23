@@ -25,6 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Static files are public too, and are not routes of ours to walk.
 PUBLIC_API = {
     ("GET", "/"), ("GET", "/player"), ("GET", "/player2"), ("GET", "/docs"), ("GET", "/redoc"),
+    # The native player as an installable app: fetched by the browser, which sends no login.
+    ("GET", "/player2.webmanifest"), ("GET", "/player2-sw.js"),
     ("POST", "/api/auth/login"), ("GET", "/api/config"),
     # Single sign-on: the browser has no session yet; /session only redeems the callback's handoff.
     ("GET", "/api/auth/oidc/login"), ("GET", "/api/auth/oidc/callback"), ("POST", "/api/auth/oidc/session"),

@@ -58,5 +58,5 @@ def test_a_search_that_raises_says_why():
 
 
 def test_the_scraped_sources_use_it():
-    for source_id in ("youtube", "zvu4no", "freemp3cloud"):
+    for source_id in ("youtube", "zvu4no"):
         assert sources.get(source_id).health.__qualname__.startswith("finds_something"), source_id

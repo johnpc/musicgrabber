@@ -96,17 +96,6 @@ const SEARCH_QUIPS = {
             "Waiting for zvu4no to wake up",
         ],
 
-        freemp3cloud: [
-            "Coaxing FreeMp3Cloud",
-            "Wringing out the cloud",
-            "Catching the drips from the cloud",
-            "Waiting for the cloud to clear",
-            "Asking the cloud to hurry along",
-            "Squeezing an MP3 from the sky",
-            "Checking the forecast (cloudy, obviously)",
-            "Reminding the cloud it's free",
-        ],
-
         jiosaavn: [
             "Asking JioSaavn nicely",
             "Checking the Bollywood back catalogue",

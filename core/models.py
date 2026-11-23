@@ -283,7 +283,6 @@ class SettingsUpdate(BaseModel):
             raise ValueError('Use an absolute .wvd path inside the container, or leave it blank to disable protected downloads')
         return value
     source_zvu4no_enabled: Optional[bool] = None
-    source_freemp3cloud_enabled: Optional[bool] = None
     source_jiosaavn_enabled: Optional[bool] = None
     source_soulseek_enabled: Optional[bool] = None
     source_monochrome_enabled: Optional[bool] = None
@@ -657,6 +656,9 @@ class PlayedRequest(BaseModel):
     listened_seconds: float = Field(ge=0, le=86400)
     # Only used when the index has no duration for the file.
     duration: float = Field(default=0, ge=0, le=86400)
+    # When the play was reported, in seconds since the epoch, for one heard
+    # offline and sent once the phone was back. Absent means now.
+    played_at: float | None = Field(default=None, ge=0)
 
 
 class QueuePlaylistRequest(BaseModel):

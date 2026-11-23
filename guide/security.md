@@ -78,7 +78,7 @@ are accepted. The new session reaches the page through a one-time HttpOnly cooki
 rather than a URL, and from there it is an ordinary bearer session like any other.
 
 **Linking an existing account.** Sign in with its password, open **Settings,
-Security**, and press **Link Single Sign-On**. You go to the provider and back, and
+System**, and press **Link Single Sign-On**. You go to the provider and back, and
 from then on the SSO button signs you in to that account. **Unlink** undoes it; you
 then need the password again. An admin sees an **SSO** badge beside linked accounts
 in Users, and **Unlink SSO** frees one whose identity was recreated at the provider.
@@ -106,6 +106,16 @@ the provider says makes anyone an admin.
 > needs neither. For the same reason, `OIDC_DEFAULT_ROLE=admin` is refused without
 > an allow list.
 
+**From the Native player.** The [player](player.md#signing-in-from-the-player) has
+its own sign-in, with the same SSO button, because an app installed on an iPad or
+iPhone cannot see Safari's sign-in. A sign-in started there comes back to the player
+rather than the main app. Where it may come back to is a fixed list of the app's own
+pages (the player is the only entry), read by name from a short-lived HttpOnly
+cookie, so it is no way to send someone to an address of an attacker's choosing.
+Single sign-on from an installed iPad or iPhone app is not yet confirmed to work:
+the provider's pages may open outside the app and leave the session in Safari.
+The password form always works there.
+
 Behind a reverse proxy, set `TRUSTED_PROXIES` so `X-Forwarded-Proto` is believed, or
 set `OIDC_REDIRECT_URI`. Without one of them the callback is built as `http://`,
 which a provider expecting `https://` refuses. To turn it off again, set
@@ -131,6 +141,8 @@ Playback cookies authorise only audio GET/HEAD requests (and the player's cover 
 which a phone's lock screen fetches just as headerlessly), and each stream route still
 applies its ownership checks; the player's will only serve files the library index
 holds for that account. They do not authorise downloads or other API calls.
+Player audio responses disable HTTP caching. When you save a track for offline
+playback, the app keeps its copy in browser storage under the current account.
 
 The [player](player.md) pages (`/player` and `/player2`) have a Content Security
 Policy that differs from the rest: `script-src` adds `'wasm-unsafe-eval'`, which lets
