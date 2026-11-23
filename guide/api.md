@@ -315,7 +315,7 @@ Applying a MusicBrainz release to an album folder already in the library, or to 
 
 ## Player
 
-What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps}`, a folder that is one album in disc and track order and any other in path order. `index_ready` is false until the library index has finished its first scan of the music folder.
+What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps}`, a folder that is one album in disc and track order and any other in path order. `index_ready` is false while the library index cannot answer, and then `index_state` says why: `building` (a scan is running; `index_files` is the rows so far), `waiting` (never scanned; the request starts a first scan, at most once every ten minutes per folder), `failed` (the last scan did not finish; the log has the reason), or `unavailable` (the index could not be opened or read just then).
 
 Both `/player` (Winamp) and `/player2` (Native) use these endpoints. The authenticated
 `GET /api/config` response includes the caller's `player_type`; `GET /api/settings`

@@ -2,7 +2,8 @@
 // button, whether there is a signal, and asking the browser to keep our
 // storage. Everything here needs HTTPS (or localhost); on a plain http
 // address the player works as it always did and says why saving is missing.
-import { $, withRoot, toast } from './player-library.js';
+import { $, withRoot, toast, el } from './player-library.js';
+import { installSteps, stepParts } from './player-install.mjs';
 
 // Service workers, installing, and asking for persistent storage all need a
 // secure context. IndexedDB alone would work on http, but saved music the app
@@ -88,29 +89,41 @@ export async function storageStatus() {
 // --- installing -----------------------------------------------------------------
 
 let installPrompt = null;
-const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// The dialog's words, for whichever browser this is.
+function fillInstallDialog(help) {
+    $('nativeInstallTitle').textContent = help.title;
+    $('nativeInstallSteps').replaceChildren(...help.steps.map((step) => el('li', {},
+        ...stepParts(step).map((part) => (part.bold ? el('strong', { text: part.text }) : part.text)))));
+    $('nativeInstallNote').textContent = help.note;
+    $('nativeInstallNote').hidden = !help.note;
+}
 
 export function initInstall() {
     const button = $('nativeInstall');
-    if (!button || standalone || !canSave) return;
+    if (!button || standalone || !globalThis.isSecureContext) return;
     // Chrome and friends offer their own prompt, once asked politely.
-    addEventListener('beforeinstallprompt', (event) => {
+    window.addEventListener('beforeinstallprompt', (event) => {
         event.preventDefault();
         installPrompt = event;
         button.hidden = false;
     });
-    addEventListener('appinstalled', () => { installPrompt = null; button.hidden = true; });
-    // Safari has no prompt to offer, only a Share menu entry, so the button explains it.
-    if (appleTouch) button.hidden = false;
+    window.addEventListener('appinstalled', () => { installPrompt = null; button.hidden = true; });
+    fillInstallDialog(installSteps(navigator));
+    button.hidden = false;
     button.addEventListener('click', async () => {
         if (installPrompt) {
-            installPrompt.prompt();
-            const { outcome } = await installPrompt.userChoice.catch(() => ({}));
-            if (outcome === 'accepted') button.hidden = true;
+            const prompt = installPrompt;
             installPrompt = null;
-            return;
+            try {
+                await prompt.prompt();
+                const { outcome } = await prompt.userChoice;
+                if (outcome === 'accepted') button.hidden = true;
+                return;
+            } catch { /* the browser withdrew its prompt; show the manual steps */ }
         }
-        $('nativeInstallDialog').showModal();
+        const dialog = $('nativeInstallDialog');
+        if (!dialog.open) dialog.showModal();
     });
     for (const id of ['nativeInstallClose', 'nativeInstallOk']) $(id).addEventListener('click', () => $('nativeInstallDialog').close());
 }

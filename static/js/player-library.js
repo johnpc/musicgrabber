@@ -170,6 +170,28 @@ function el(tag, props = {}, ...children) {
 const icon = (name) => el('i', { class: `fa-solid ${name}`, 'aria-hidden': 'true' });
 const empty = (text) => el('li', { class: 'player-empty', text });
 
+// What the player says while the library index cannot answer, by the reason
+// the server gives. A server too old to give one gets the general version.
+const NOT_READY_RETRY_MS = 10000;
+const NOT_READY_FAILED_RETRY_MS = 60000;
+function notReadyText(data = {}) {
+    const files = Number(data.index_files) || 0;
+    switch (data.index_state) {
+    case 'building':
+        return files
+            ? `The library index is being built: ${files.toLocaleString()} files so far. This fills itself in when it is done.`
+            : 'The library index is being built. This fills itself in when it is done.';
+    case 'waiting':
+        return 'The library has not been indexed yet. The first scan is on its way, and this fills itself in when it is done.';
+    case 'failed':
+        return 'The library index could not be built. The MusicGrabber log says why. This keeps trying in the meantime.';
+    case 'unavailable':
+        return 'The library index could not be read just now. Trying again shortly.';
+    default:
+        return 'The library index is still being built. This fills itself in when it is done.';
+    }
+}
+
 // The Artists list, narrowed: every typed word must appear in the name (as
 // Search does), and one-hit wonders can be shown the door on request.
 function filterArtists(artists, text = '', hideSingles = false) {
@@ -276,6 +298,69 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
 
     // =============================================================================
+    // When the index cannot answer yet
+    // =============================================================================
+
+    // Says why, offers a retry, and tries again on its own, so a scan finishing
+    // in the background fills the list without anyone pressing anything. The
+    // old fixed "give it a minute" sat there for ever after the index was done.
+    const pendingIndexReads = new Map();
+    let indexRetryTimer;
+    let activeMode = 'browse';
+    let libraryVisible = true;
+    const isOffline = () => navigator.onLine === false || offline?.();
+    const canRetryIndex = () => libraryVisible && !signedOut && !isOffline();
+
+    function pauseIndexRetry() {
+        clearTimeout(indexRetryTimer);
+        indexRetryTimer = undefined;
+    }
+
+    function beginIndexRead(mode) {
+        if (mode === activeMode) pauseIndexRetry();
+        const pending = pendingIndexReads.get(mode);
+        pendingIndexReads.delete(mode);
+        return pending;
+    }
+
+    function retryIndex() {
+        const pending = pendingIndexReads.get(activeMode);
+        if (!pending || !canRetryIndex()) return false;
+        pending.retry({ retrying: true });
+        return true;
+    }
+
+    function scheduleIndexRetry() {
+        pauseIndexRetry();
+        const pending = pendingIndexReads.get(activeMode);
+        if (pending && canRetryIndex()) indexRetryTimer = setTimeout(retryIndex, pending.delay);
+    }
+
+    function notReady(mode, list, data, retry) {
+        const delay = data.index_state === 'failed' ? NOT_READY_FAILED_RETRY_MS : NOT_READY_RETRY_MS;
+        const pending = { retry, delay };
+        pendingIndexReads.set(mode, pending);
+        const message = el('li', { class: 'player-empty player-not-ready' },
+            el('span', { text: notReadyText(data) }),
+            el('button', { type: 'button', class: 'btn btn-sm', text: 'Try again', onclick: () => {
+                if (mode === activeMode && pendingIndexReads.get(mode) === pending) retryIndex();
+            } }));
+        list.replaceChildren(message);
+        if (mode === activeMode) scheduleIndexRetry();
+    }
+
+    function indexReadFailed(mode, list, error, pending) {
+        if (signedOut) return;
+        if (pending && error instanceof OfflineError) {
+            pendingIndexReads.set(mode, pending);
+            if (mode === activeMode) scheduleIndexRetry();
+        } else {
+            list.replaceChildren(empty(error.message));
+        }
+    }
+
+
+    // =============================================================================
     // Folders
     // =============================================================================
 
@@ -327,7 +412,8 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                 onclick: () => addSelection(() => folderTracks(folder.path)) }, icon('fa-plus')));
     }
 
-    async function loadFolder(folder) {
+    async function loadFolder(folder, { retrying = false } = {}) {
+        const pending = beginIndexRead('browse');
         showBrowseView('folders');
         const serial = ++browseSerial;
         currentFolder = folder;
@@ -335,20 +421,20 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         renderCrumbs(folder);
         const list = $('playerBrowseList');
         $('playerFolderActions').hidden = true;
-        list.replaceChildren(empty('Having a rummage...'));
+        if (!retrying) list.replaceChildren(empty('Having a rummage...'));
         let data;
         try {
             data = await api(`/api/player/browse?folder=${encodeURIComponent(folder)}`);
         } catch (error) {
-            if (!signedOut && serial === browseSerial) list.replaceChildren(empty(error.message));
+            if (serial === browseSerial) indexReadFailed('browse', list, error, retrying && pending);
             return;
         }
-        if (serial !== browseSerial) return;
-        browseLoaded = true;
+        if (signedOut || serial !== browseSerial) return;
         if (!data.index_ready) {
-            list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
+            notReady('browse', list, data, (options) => loadFolder(folder, options));
             return;
         }
+        browseLoaded = true;
         $('playerFolderActions').hidden = !folder;
         const rows = [
             ...data.folders.map(folderRow),
@@ -410,26 +496,27 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         $('playerCrumbs').replaceChildren(...crumbs);
     }
 
-    async function loadArtists() {
+    async function loadArtists({ retrying = false } = {}) {
+        const pending = beginIndexRead('browse');
         showBrowseView('artists');
         const serial = ++browseSerial;
         artistCrumbs();
         const list = $('playerBrowseList');
         $('playerFolderActions').hidden = true;
-        list.replaceChildren(empty('Taking the register...'));
+        if (!retrying) list.replaceChildren(empty('Taking the register...'));
         let data;
         try {
             data = await api('/api/player/artists');
         } catch (error) {
-            if (!signedOut && serial === browseSerial) list.replaceChildren(empty(error.message));
+            if (serial === browseSerial) indexReadFailed('browse', list, error, retrying && pending);
             return;
         }
-        if (serial !== browseSerial) return;
-        browseLoaded = true;
+        if (signedOut || serial !== browseSerial) return;
         if (!data.index_ready) {
-            list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
+            notReady('browse', list, data, loadArtists);
             return;
         }
+        browseLoaded = true;
         allArtists = data.artists;
         $('playerArtistFilter').hidden = false;
         renderArtists();
@@ -458,21 +545,26 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     // An artist opens as albums, with loose tracks (no album tag) listed after them.
-    async function loadArtist(artist) {
+    async function loadArtist(artist, { retrying = false } = {}) {
+        const pending = beginIndexRead('browse');
         showBrowseView('artists');
         const serial = ++browseSerial;
         artistCrumbs(artist);
         const list = $('playerBrowseList');
         $('playerFolderActions').hidden = true;
-        list.replaceChildren(empty('Having a rummage...'));
+        if (!retrying) list.replaceChildren(empty('Having a rummage...'));
         let data;
         try {
             data = await api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`);
         } catch (error) {
-            if (!signedOut && serial === browseSerial) list.replaceChildren(empty(error.message));
+            if (serial === browseSerial) indexReadFailed('browse', list, error, retrying && pending);
             return;
         }
-        if (serial !== browseSerial) return;
+        if (signedOut || serial !== browseSerial) return;
+        if (!data.index_ready) {
+            notReady('browse', list, data, (options) => loadArtist(artist, options));
+            return;
+        }
         if (data.truncated) toast(`A big one: the first ${data.tracks.length} tracks will have to do`);
         const albums = new Map();
         const loose = [];
@@ -499,6 +591,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     function showAlbum(artist, album) {
+        beginIndexRead('browse');
         ++browseSerial;
         artistCrumbs(artist, album);
         actionTracks = () => ({ tracks: album.tracks });
@@ -533,7 +626,8 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     let searchTimer = 0;
     let searchResults = [];
 
-    async function runSearch() {
+    async function runSearch({ retrying = false } = {}) {
+        const pending = beginIndexRead('search');
         const query = $('playerSearch').value.trim();
         const serial = ++searchSerial;
         const list = $('playerSearchList');
@@ -547,12 +641,12 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         try {
             data = await api(`/api/player/search?q=${encodeURIComponent(query)}&limit=200`);
         } catch (error) {
-            if (!signedOut && serial === searchSerial) list.replaceChildren(empty(error.message));
+            if (serial === searchSerial) indexReadFailed('search', list, error, retrying && pending);
             return;
         }
-        if (serial !== searchSerial) return;
+        if (signedOut || serial !== searchSerial) return;
         if (!data.index_ready) {
-            list.replaceChildren(empty('The library index is still being built. Give it a minute, then try again.'));
+            notReady('search', list, data, runSearch);
             return;
         }
         searchResults = data.tracks;
@@ -590,6 +684,8 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     $('playerSearch').addEventListener('input', () => {
+        beginIndexRead('search');
+        ++searchSerial;
         clearTimeout(searchTimer);
         searchTimer = setTimeout(runSearch, 250);
     });
@@ -769,7 +865,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         }
     }
 
-    const currentMode = () => pillGroup.querySelector('.pill.active')?.dataset.value || 'browse';
+    const currentMode = () => activeMode;
 
     function moveIndicator() {
         const active = pillGroup.querySelector('.pill.active');
@@ -780,6 +876,8 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     function showMode(mode) {
+        pauseIndexRetry();
+        activeMode = mode;
         for (const pill of pillGroup.querySelectorAll('.pill')) {
             pill.classList.toggle('active', pill.dataset.value === mode);
         }
@@ -787,8 +885,9 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             panel.hidden = panel.dataset.mode !== mode;
         }
         moveIndicator();
-        if (!offline?.()) {
-            if (mode === 'browse' && offline && !browseLoaded) loadFolder(currentFolder);
+        if (!isOffline()) {
+            const retried = retryIndex();
+            if (mode === 'browse' && offline && !browseLoaded && !retried) loadFolder(currentFolder);
             if (mode === 'search' && !window.matchMedia('(pointer: coarse)').matches) $('playerSearch').focus();
             if (mode === 'playlists' && !playlistsLoaded) loadPlaylists();
             if (mode === 'history') loadHistory();
@@ -801,8 +900,14 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     }
 
     window.addEventListener('resize', moveIndicator);
+    if (!offline) {
+        window.addEventListener('offline', pauseIndexRetry);
+        window.addEventListener('online', retryIndex);
+    }
 
     function setLibraryVisible(visible) {
+        libraryVisible = visible;
+        scheduleIndexRetry();
         shell.classList.toggle('library-hidden', !visible);
         $('playerLibraryToggle').setAttribute('aria-pressed', String(visible));
         storageSet('mg_player_library', visible ? '1' : '0');
@@ -830,6 +935,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     return {
         setVisible: setLibraryVisible, showMode, loadFolder, playRequestedPlaylist, refreshSavedMarks,
         currentMode,
+        pauseIndexRetry,
         reconnected: () => showMode(currentMode()),
         refreshPlaylists: () => { playlistsLoaded = false; if (!$('playerPlaylistList').closest('.player-mode').hidden) loadPlaylists(); },
         refreshHistory: () => { if ($('playerHistoryList') && !$('playerHistoryList').closest('.player-mode').hidden) loadHistory(); },
@@ -839,4 +945,5 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 export {
     $, withRoot, storageGet, storageSet, currentUser, api, OfflineError, ensurePlaybackCookie, fileStem, streamUrl, streamUrlFor, offlineUrl, artUrl,
     el, icon, formatTime, toast, getStreamQuality, setStreamQuality, getOfflineQuality, setOfflineQuality, streamedFormatOf, filterArtists, onSignedOut,
+    notReadyText,
 };

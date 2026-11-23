@@ -132,6 +132,11 @@ _unavailable_logged = False
 _scan_state_lock = threading.Lock()
 _scans_running: set[str] = set()
 
+# Roots the player asked to have scanned, and when (monotonic). Keeps a root
+# that cannot be scanned from getting a fresh attempt on every request.
+_first_scans_asked: dict[str, float] = {}
+_FIRST_SCAN_RETRY_SECONDS = 600
+
 _scheduler_running = False
 _scheduler_thread: threading.Thread | None = None
 
@@ -148,7 +153,7 @@ def _now() -> str:
 # not wait at all, because they have a fallback; the player's only fallback is
 # telling someone their track does not exist, which during a long scan's write
 # is simply untrue.
-_PLAYER_WAIT_MS = 3000
+PLAYER_WAIT_MS = 3000
 
 
 @contextmanager
@@ -243,6 +248,7 @@ def reset_for_tests() -> None:
         _unavailable_logged = False
     with _scan_state_lock:
         _scans_running.clear()
+        _first_scans_asked.clear()
 
 
 def _rekey_tag_identities(conn) -> int:
@@ -582,16 +588,15 @@ def _like_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search_files(root: Path | str, query: str, limit: int = 50) -> list[dict] | None:
-    """Library files whose tags or path contain every word of `query`, or None.
+def _root_is_published(conn, root: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM library_roots WHERE root_path = ? AND last_complete_scan_at IS NOT NULL",
+        (root,),
+    ).fetchone() is not None
 
-    The library-file picker's engine: the M3U editor's "add a track" and the
-    missing-track "I already have this one" both ask it. Every word has to turn
-    up somewhere among artist, title, album and path, so "bowie heroes" finds
-    the song without you having to remember which of the three it was filed by.
-    A LIKE scan over one root is a few milliseconds on twenty thousand rows,
-    which is not worth an FTS table to beat. Callers vet paths before use.
-    """
+
+def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms: int) -> list[dict] | None:
+    """Match every word across the artist, title, album and path of each file."""
     words = [w for w in (query or "").split() if w][:8]
     if not words:
         return []
@@ -599,8 +604,6 @@ def search_files(root: Path | str, query: str, limit: int = 50) -> list[dict] | 
         return None
     try:
         target = str(root)
-        if target not in _indexed_roots_ready():
-            return None
         clauses = []
         params: list = [target]
         for word in words:
@@ -611,28 +614,43 @@ def search_files(root: Path | str, query: str, limit: int = 50) -> list[dict] | 
             )
             params.extend([pattern] * 4)
         params.append(int(limit))
-        with index_conn(read_only=True) as conn:
+        with index_conn(read_only=True, wait_ms=wait_ms) as conn:
+            if not _root_is_published(conn, target):
+                return None
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                f"""SELECT relative_path, artist, title, album, codec, duration
+                f"""SELECT relative_path, artist, title, album, codec, duration, bitrate_kbps
                     FROM library_files
                     WHERE root_path = ? AND {' AND '.join(clauses)}
                     ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE
                     LIMIT ?""",
                 params,
             ).fetchall()
-        return [{
-            "path": str(Path(target) / row["relative_path"]),
+        return [track_from_row(row) for row in rows]
+    except Exception as exc:
+        print(f"Library index search failed: {exc}")
+        return None
+
+
+def search_files(root: Path | str, query: str, limit: int = 50, *, wait_ms: int = 0) -> list[dict] | None:
+    """Matching files for the M3U editor and its missing-track picker, or None."""
+    def picker_track(row):
+        return {
+            "path": str(Path(root) / row["relative_path"]),
             "relative_path": row["relative_path"],
             "artist": row["artist"],
             "title": row["title"],
             "album": row["album"],
             "codec": row["codec"],
             "duration": float(row["duration"] or 0.0),
-        } for row in rows]
-    except Exception as exc:
-        print(f"Library index search failed: {exc}")
-        return None
+        }
+
+    return _search(root, query, limit, picker_track, wait_ms=wait_ms)
+
+
+def search_tracks(root: Path | str, query: str, limit: int = 50) -> list[dict] | None:
+    """Matching player tracks, with tags and bitrate read in the search itself."""
+    return _search(root, query, limit, _player_track, wait_ms=PLAYER_WAIT_MS)
 
 
 def describe_files(paths) -> dict[str, dict]:
@@ -864,9 +882,9 @@ def tracks_under(root: Path | str, folder: str = "") -> list[dict] | None:
         return None
     try:
         target = str(root)
-        if target not in _indexed_roots_ready():
-            return None
-        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if not _root_is_published(conn, target):
+                return None
             conn.row_factory = sqlite3.Row
             if folder:
                 start, end = _prefix_range(folder)
@@ -898,9 +916,9 @@ def artists(root: Path | str) -> list[dict] | None:
         return None
     try:
         target = str(root)
-        if target not in _indexed_roots_ready():
-            return None
-        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if not _root_is_published(conn, target):
+                return None
             rows = conn.execute(
                 "SELECT artist_key, MAX(artist), COUNT(*), "
                 "COUNT(DISTINCT CASE WHEN album != '' THEN lower(album) END) "
@@ -924,9 +942,9 @@ def tracks_by_artist(root: Path | str, artist_key: str) -> list[dict] | None:
         return None
     try:
         target = str(root)
-        if target not in _indexed_roots_ready():
-            return None
-        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if not _root_is_published(conn, target):
+                return None
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
@@ -955,7 +973,7 @@ def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
         if not init_index():
             return found
         target = str(root)
-        with index_conn(read_only=True, wait_ms=_PLAYER_WAIT_MS) as conn:
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
             conn.row_factory = sqlite3.Row
             for rel in relative_paths:
                 row = conn.execute(
@@ -1000,6 +1018,96 @@ def reconcile_in_progress(root: Path | str) -> bool:
     """Whether a reconciliation of this root is running right now."""
     with _scan_state_lock:
         return str(root) in _scans_running
+
+
+def player_root_state(root: Path | str) -> dict:
+    """Why the index might not be able to answer for this root, and how far along it is.
+
+    For the player, which used to say "still being built" whatever the actual
+    reason was, including a scan that failed a fortnight ago and a database
+    that was merely busy. `state` is one of:
+
+    - ready: a complete scan is published. If a lookup still came back empty-
+      handed, that lookup failed (busy, locked, broken), which the caller says.
+    - building: a scan of this root is running now; `files` is rows so far.
+    - failed: no complete scan, and the last attempt left an error.
+    - waiting: never scanned, and nothing scanning it yet.
+    - unavailable: the index itself cannot be opened or read.
+
+    Never raises.
+    """
+    target = str(root)
+    try:
+        if not init_index():
+            return {"state": "unavailable", "files": 0}
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            row = conn.execute(
+                "SELECT last_complete_scan_at, last_error FROM library_roots WHERE root_path = ?",
+                (target,),
+            ).fetchone()
+            files = int(conn.execute(
+                "SELECT COUNT(*) FROM library_files WHERE root_path = ?", (target,)
+            ).fetchone()[0])
+    except Exception as exc:
+        print(f"Library index state lookup failed for {target}: {exc}")
+        return {"state": "unavailable", "files": 0}
+    if row and row[0]:
+        state = "ready"
+    elif reconcile_in_progress(target):
+        state = "building"
+    elif row and row[1]:
+        state = "failed"
+    else:
+        state = "waiting"
+    return {"state": state, "files": files}
+
+
+def start_first_scan(root: Path | str) -> bool:
+    """Scan a root nobody has scanned yet, now, because someone is waiting on it.
+
+    Otherwise a new account's own music folder, or one whose first scan never
+    ran, waits for the next daily pass: up to 24 hours of "still being built".
+    Only for a root in the `waiting` state, and at most once every ten minutes
+    per root, so a folder that cannot be scanned is not retried per request.
+    The start-up delay exists to keep the first pass off the mount while the
+    upgrade scan settles; someone actually looking at the player is worth that,
+    and reconcile() still refuses a library that is not the one it was.
+    True means a scan was started.
+    """
+    target = str(root)
+    if player_root_state(target)["state"] != "waiting":
+        return False
+    now = time.monotonic()
+    with _scan_state_lock:
+        if target in _scans_running:
+            return False
+        asked = _first_scans_asked.get(target)
+        if asked is not None and now - asked < _FIRST_SCAN_RETRY_SECONDS:
+            return False
+        _first_scans_asked[target] = now
+    try:
+        threading.Thread(target=_first_scan, args=(target,), daemon=True,
+                         name="library-index-first-scan").start()
+    except RuntimeError as exc:
+        print(f"Library index: could not start the first scan of {target}: {exc}")
+        return False
+    return True
+
+
+def _first_scan(root: str) -> None:
+    if player_root_state(root)["state"] != "waiting":
+        return
+    summary = reconcile(root)
+    if summary["error"]:
+        print(f"Library index: first scan of {root}: {summary['error']}")
+        # reconcile() turns some roots away before it starts (not a directory,
+        # not the library it was) without writing anything down, which would
+        # leave the player saying "waiting" for ever. Say "failed" instead,
+        # unless another scan got there first and is running or has finished.
+        if not summary["ran"] and player_root_state(root)["state"] == "waiting":
+            _record_failure(root, summary["error"])
+    elif summary["ran"]:
+        print(f"Library index: first scan of {root}: {summary['walked']} files")
 
 
 def file_count(root: Path | str) -> int:

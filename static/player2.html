@@ -31,7 +31,7 @@
         <span class="np-edition">NATIVE PLAYER</span>
         <span class="np-offline" id="nativeOffline" role="status" hidden><i class="fa-solid fa-plane" aria-hidden="true"></i> OFFLINE</span>
         <span class="player-bar-spacer"></span>
-        <button type="button" class="np-toolbar-btn" id="nativeInstall" hidden aria-label="Install player" title="Put the player on this device's home screen, so it opens like an app and plays saved music with no signal"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><span>Install</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeInstall" hidden aria-label="Install player" title="Install the player or see instructions for this browser"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><span>Install</span></button>
         <label class="np-quality" title="Streaming quality on this device. Original sends your files as they are; High (256 kbps), Medium (160 kbps) and Low (96 kbps) send a smaller Opus copy, for a slow connection."><i class="fa-solid fa-signal" aria-hidden="true"></i><span class="np-sr-only">Streaming quality</span><select id="playerQuality"><option value="original">Original</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
         <button type="button" class="np-toolbar-btn" id="nativeLockScreen" aria-pressed="true" hidden title="Keep playing when the screen locks, on this device. If music cuts out every few seconds here, turn this off."><i class="fa-solid fa-lock" aria-hidden="true"></i><span>Lock screen</span></button>
         <button type="button" class="np-toolbar-btn" id="nativeEqToggle" aria-controls="nativeEqualiser" aria-expanded="false" title="Show or hide the equaliser"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Equaliser</span></button>
@@ -192,13 +192,11 @@
     </dialog>
     <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeInstallDialog" aria-labelledby="nativeInstallTitle">
         <div class="modal-card">
-            <div class="modal-header"><div><h3 class="modal-title" id="nativeInstallTitle">Put the player on your home screen</h3></div><button type="button" class="modal-close-btn" id="nativeInstallClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeInstallTitle">Install the player</h3></div><button type="button" class="modal-close-btn" id="nativeInstallClose" title="Close" aria-label="Close">&#x2715;</button></div>
             <div class="modal-body np-install-body">
-                <ol>
-                    <li>Tap the <strong>Share</strong> button <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> in Safari's toolbar.</li>
-                    <li>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
-                </ol>
-                <p>Open the player from its new icon. It has storage of its own, so sign in there once, and saved music stays put.</p>
+                <!-- Filled in by player-app.js for the browser at hand (see player-install.mjs). -->
+                <ol id="nativeInstallSteps"></ol>
+                <p id="nativeInstallNote"></p>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-primary" id="nativeInstallOk">Got it</button></div>
         </div>
@@ -216,6 +214,7 @@
         "__ROOT_PATH__/static/js/player-store.mjs": "__ROOT_PATH__/static/js/player-store.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-saved.mjs": "__ROOT_PATH__/static/js/player-saved.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-app.js": "__ROOT_PATH__/static/js/player-app.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-install.mjs": "__ROOT_PATH__/static/js/player-install.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-signin.js": "__ROOT_PATH__/static/js/player-signin.js?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-saved-view.js": "__ROOT_PATH__/static/js/player-saved-view.js?v=__CACHE_BUST__"
     }}

@@ -91,7 +91,9 @@ that one scan takes as long as a first build but nothing goes blind while it run
 ### Keeping it current
 
 Reconciliation runs once a day per root (`LIBRARY_INDEX_RECONCILE_HOURS`), starting a
-few minutes after the other schedulers have settled (`LIBRARY_INDEX_START_DELAY`). A
+few minutes after the other schedulers have settled (`LIBRARY_INDEX_START_DELAY`).
+Opening the player can start a first scan sooner for a music folder that has never
+been scanned. If that scan fails, the next scheduled pass can try again. A
 file whose size and modification time both match the previous pass is not opened at
 all. A file that appears at a new path with a size and timestamp matching one that
 has vanished is treated as a rename and keeps everything already known about it, so

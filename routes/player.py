@@ -231,6 +231,31 @@ def native_player_worker(request: Request):
 # The library, as the player sees it
 # =============================================================================
 
+# The last not-ready state logged per root, so a player retrying every ten
+# seconds does not write the same line to the log six times a minute.
+_logged_not_ready: dict[str, str] = {}
+
+
+def _index_not_ready(root: Path, **empty) -> dict:
+    """What the player gets when the index cannot answer: why, and how far along.
+
+    `index_ready` stays for existing clients. The player also shows
+    `index_state` and `index_files`.
+    """
+    status = library_index.player_root_state(root)
+    state = status["state"]
+    if state == "ready":
+        # A published index that still could not answer was busy or broken
+        # just now, not building. The lookup itself logged the exception.
+        state = "unavailable"
+    elif state == "waiting":
+        library_index.start_first_scan(root)
+    if _logged_not_ready.get(str(root)) != state:
+        _logged_not_ready[str(root)] = state
+        print(f"Player: library index for {root} is not ready ({state}, {status['files']} files indexed)")
+    return {"index_ready": False, "index_state": state, "index_files": status["files"], **empty}
+
+
 @router.get("/api/player/browse")
 def browse(http_request: Request, folder: str = "", all: bool = False):
     """One folder of the library: its subfolders and the tracks directly in it.
@@ -238,9 +263,10 @@ def browse(http_request: Request, folder: str = "", all: bool = False):
     With all=1, every track in it and below instead, for "play this folder".
     """
     rel = _clean_rel(folder, allow_empty=True)
-    tracks = library_index.tracks_under(_music_root(http_request.state.user_id), rel)
+    root = _music_root(http_request.state.user_id)
+    tracks = library_index.tracks_under(root, rel)
     if tracks is None:
-        return {"index_ready": False, "folder": rel, "folders": [], "tracks": []}
+        return _index_not_ready(root, folder=rel, folders=[], tracks=[])
 
     if all:
         return {
@@ -268,9 +294,10 @@ def browse(http_request: Request, folder: str = "", all: bool = False):
 @router.get("/api/player/artists")
 def artists(http_request: Request):
     """Every artist in the tags, with track and album counts."""
-    found = library_index.artists(_music_root(http_request.state.user_id))
+    root = _music_root(http_request.state.user_id)
+    found = library_index.artists(root)
     if found is None:
-        return {"index_ready": False, "artists": []}
+        return _index_not_ready(root, artists=[])
     return {"index_ready": True, "artists": found}
 
 
@@ -279,9 +306,10 @@ def artist(http_request: Request, key: str = ""):
     """One artist's tracks, album by album; loose tracks come last."""
     if not key.strip():
         raise HTTPException(status_code=400, detail="No artist given")
-    tracks = library_index.tracks_by_artist(_music_root(http_request.state.user_id), key)
+    root = _music_root(http_request.state.user_id)
+    tracks = library_index.tracks_by_artist(root, key)
     if tracks is None:
-        return {"index_ready": False, "tracks": []}
+        return _index_not_ready(root, tracks=[])
     return {"index_ready": True, "tracks": tracks[:FOLDER_TRACK_LIMIT], "truncated": len(tracks) > FOLDER_TRACK_LIMIT}
 
 
@@ -289,12 +317,10 @@ def artist(http_request: Request, key: str = ""):
 def search(http_request: Request, q: str = "", limit: int = 100):
     """Tracks whose tags or path contain every word of q."""
     root = _music_root(http_request.state.user_id)
-    found = library_index.search_files(root, q, limit=max(1, min(limit, SEARCH_LIMIT)))
+    found = library_index.search_tracks(root, q, limit=max(1, min(limit, SEARCH_LIMIT)))
     if found is None:
-        return {"index_ready": False, "tracks": []}
-    rels = [row["relative_path"] for row in found]
-    indexed = library_index.tracks_by_path(root, rels)
-    return {"index_ready": True, "tracks": [indexed[rel] for rel in rels if rel in indexed]}
+        return _index_not_ready(root, tracks=[])
+    return {"index_ready": True, "tracks": found}
 
 
 @router.get("/api/player/playlists")

@@ -1210,7 +1210,8 @@ function connectivityChanged(offline) {
     renderQueue();
     audio.refreshNext();
     if (offline && !wasOffline) toast(saver ? 'Offline. Saved music still plays; the rest waits for a signal.' : 'Offline. Music that is not already playing waits for a signal.');
-    if (!offline) {
+    if (offline) library.pauseIndexRetry();
+    else {
         if (wasOffline) library.reconnected();
         flushPlays();
         ensurePlaybackCookie().catch(() => {});

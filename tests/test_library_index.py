@@ -916,3 +916,121 @@ def test_paths_under_declines_for_a_directory_outside_the_index(index, library, 
     index.reconcile(library, probe=Probe())
 
     assert index.paths_under(tmp_path / "somewhere-else") is None
+
+
+# --- why the player is waiting -------------------------------------------------
+
+class _SyncThread:
+    """threading.Thread, minus the thread: start() runs the target there and then."""
+
+    def __init__(self, target, args=(), **_kw):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+@pytest.fixture
+def sync_first_scans(index, monkeypatch):
+    import types
+    monkeypatch.setattr(index, "threading", types.SimpleNamespace(Thread=_SyncThread))
+    return index
+
+
+def test_player_root_state_names_each_reason_the_index_cannot_answer(index, library, tmp_path, monkeypatch):
+    assert index.player_root_state(library) == {"state": "waiting", "files": 0}
+    assert not index.is_ready(library)
+
+    _track(library, "Praise You.flac")
+    index.reconcile(library, probe=Probe())
+    assert index.player_root_state(library) == {"state": "ready", "files": 1}
+    assert index.is_ready(library)
+
+    gone = tmp_path / "gone"
+    index._record_failure(str(gone), "root is not a directory")
+    assert index.player_root_state(gone)["state"] == "failed"
+
+    monkeypatch.setattr(index, "reconcile_in_progress", lambda root: str(root) == str(gone))
+    assert index.player_root_state(gone)["state"] == "building", "a running scan beats an old failure"
+
+
+def test_player_root_state_counts_rows_while_a_first_scan_is_still_going(index, library, monkeypatch):
+    for name in ("Praise You.flac", "Right Here.flac"):
+        _track(library, name)
+    seen = {}
+
+    def walker(root, strict=True):
+        for entry in utils.iter_library_audio_files(root, extensions=(".flac",), strict=strict):
+            yield entry
+        # Every row is written by now, and nothing is published yet.
+        seen.update(index.player_root_state(library))
+
+    monkeypatch.setattr(index, "LIBRARY_INDEX_WRITE_BATCH", 1)
+    index.reconcile(library, walker=walker, probe=Probe())
+    assert seen == {"state": "building", "files": 2}
+
+
+def test_player_root_state_is_unavailable_when_the_index_is(index, library, monkeypatch):
+    monkeypatch.setattr(index, "init_index", lambda: False)
+    assert index.player_root_state(library) == {"state": "unavailable", "files": 0}
+
+
+def test_a_root_nobody_has_scanned_gets_scanned_when_someone_waits_on_it(sync_first_scans, library):
+    index = sync_first_scans
+    _track(library, "Praise You.flac")
+
+    assert index.start_first_scan(library) is True
+    assert index.player_root_state(library) == {"state": "ready", "files": 1}
+    assert index.start_first_scan(library) is False, "ready roots are left to the daily pass"
+
+
+def test_a_root_that_cannot_be_scanned_says_failed_rather_than_waiting_for_ever(sync_first_scans, tmp_path):
+    index = sync_first_scans
+    gone = tmp_path / "not-mounted"
+
+    assert index.start_first_scan(gone) is True
+    assert index.player_root_state(gone)["state"] == "failed"
+    assert index.start_first_scan(gone) is False
+
+
+def test_a_first_scan_is_asked_for_at_most_every_ten_minutes(sync_first_scans, library, monkeypatch):
+    import types
+    index = sync_first_scans
+    scans = []
+    monkeypatch.setattr(index, "reconcile", lambda root: scans.append(root) or {"error": None, "ran": False})
+    clock = [1000.0]
+    monkeypatch.setattr(index, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+
+    assert index.start_first_scan(library) is True
+    assert index.start_first_scan(library) is False
+    clock[0] += 599
+    assert index.start_first_scan(library) is False
+    clock[0] += 2
+    assert index.start_first_scan(library) is True
+    assert scans == [str(library), str(library)]
+
+
+def test_a_root_already_being_scanned_is_not_scanned_twice(sync_first_scans, library, monkeypatch):
+    index = sync_first_scans
+    monkeypatch.setattr(index, "reconcile", lambda root: pytest.fail("a second scan was started"))
+    with index._scan_state_lock:
+        index._scans_running.add(str(library))
+    assert index.start_first_scan(library) is False
+
+
+def test_player_search_can_wait_for_a_busy_index(index, library, monkeypatch):
+    _track(library, "Praise You.flac")
+    index.reconcile(library, probe=Probe())
+    loads = []
+    real = index.index_conn
+
+    def spy(**kwargs):
+        loads.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(index, "index_conn", spy)
+    assert [row["path"] for row in index.search_tracks(library, "praise")] == ["Fatboy Slim/Praise You.flac"]
+    assert loads == [{"read_only": True, "wait_ms": index.PLAYER_WAIT_MS}]
+    loads.clear()
+    assert index.search_files(library, "praise")[0]["path"] == str(library / "Fatboy Slim/Praise You.flac")
+    assert loads == [{"read_only": True, "wait_ms": 0}]

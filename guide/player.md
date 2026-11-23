@@ -216,8 +216,13 @@ gapless does not guess which quiet bits an artist meant to keep.
 ## What it will play
 
 Only files in the [library index](library-index.md). Downloads join it the moment
-they land, and anything else turns up after the next index scan. Until the index has
-finished its first scan the panel says it is still being built.
+they land, and anything else turns up after the next index scan. When the index cannot
+answer, the panel says why: it is being built (with a count of files so far), the
+first scan has not started (opening the player starts one for a music folder nobody
+has scanned yet), the last scan failed (the MusicGrabber log says why), or the index
+could not be read just then. Either way it asks again by itself, every 10 seconds
+(every minute after a failure), so the library turns up without a reload, and
+**Try again** asks straight away.
 
 Your browser does the decoding, and not every browser decodes everything: ALAC
 (Apple Lossless in an `.m4a`) is Safari only, and Opus on Safari depends on the
@@ -271,8 +276,18 @@ Install button stays hidden, and the **Saved** view says why it is empty.
 - **Android (Chrome)**: press **Install** in the player's header, or use Chrome's
   own menu, **Add to Home screen**.
 - **iPad and iPhone (Safari)**: press **Install** for a reminder, which is this:
-  tap **Share**, then **Add to Home Screen**, then **Add**.
-- **A computer**: Chrome and Edge offer **Install** in the address bar.
+  tap **Share**, then **Add to Home Screen**. Switch on **Open as Web App** if
+  offered, then tap **Add**.
+- **Android (Firefox)**: open Firefox's menu and choose **Install** (some versions
+  say **Add app to Home screen**). The player's **Install** button says the same.
+- **A computer**: Chrome and Edge offer **Install** in the address bar. On macOS
+  Sonoma or later, Safari has **Add to Dock** in the **File** menu. On Windows,
+  Firefox 143 or later (150 or later from the Microsoft Store) has a **web apps**
+  button in the address bar. On Linux and macOS, Firefox can keep the player in a
+  pinned tab with saved music and offline play.
+
+In a secure browser tab, the player's **Install** button opens the browser's
+install prompt when available, or shows the steps for that browser.
 
 The installed player opens on its own, full screen, from its icon. When a new
 version of MusicGrabber is out, the player fetches it quietly and says so; it

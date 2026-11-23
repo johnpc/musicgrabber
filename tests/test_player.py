@@ -201,10 +201,61 @@ def test_a_folder_path_cannot_climb_out(library, client):
     assert client.get("/api/player/browse", params={"folder": "Albums/../.."}).status_code == 400
 
 
-def test_an_unindexed_root_says_so_rather_than_claiming_to_be_empty(library, client, monkeypatch, tmp_path):
-    monkeypatch.setattr(player, "get_setting", lambda key, default="", user_id=None: str(tmp_path / "elsewhere"))
-    assert client.get("/api/player/browse").json()["index_ready"] is False
-    assert client.get("/api/player/search", params={"q": "praise"}).json()["index_ready"] is False
+@pytest.fixture
+def first_scans(monkeypatch):
+    """The roots the player asked to have scanned, without a real scan thread
+    outliving the test and its temporary index."""
+    asked = []
+    monkeypatch.setattr(library_index, "start_first_scan", lambda root: asked.append(str(root)) or True)
+    return asked
+
+
+def test_an_unindexed_root_says_so_rather_than_claiming_to_be_empty(library, client, monkeypatch, tmp_path, first_scans):
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(player, "get_setting", lambda key, default="", user_id=None: str(elsewhere))
+    for path, params in (("/api/player/browse", {}), ("/api/player/search", {"q": "praise"}),
+                         ("/api/player/artists", {}), ("/api/player/artist", {"key": "blur"})):
+        data = client.get(path, params=params).json()
+        assert data["index_ready"] is False, path
+        assert data["index_state"] == "waiting", path
+        assert data["index_files"] == 0, path
+    assert first_scans and set(first_scans) == {str(elsewhere)}, "someone is waiting, so the first scan is asked for"
+
+
+def test_a_scan_in_progress_is_building_with_a_count(library, client, monkeypatch, tmp_path, first_scans):
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(player, "get_setting", lambda key, default="", user_id=None: str(elsewhere))
+    monkeypatch.setattr(library_index, "reconcile_in_progress", lambda root: str(root) == str(elsewhere))
+    data = client.get("/api/player/browse").json()
+    assert (data["index_ready"], data["index_state"]) == (False, "building")
+    assert first_scans == [], "already scanning"
+
+
+def test_a_failed_scan_says_failed_not_building(library, client, monkeypatch, tmp_path, first_scans):
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(player, "get_setting", lambda key, default="", user_id=None: str(elsewhere))
+    library_index._record_failure(str(elsewhere), "root is not a directory")
+    data = client.get("/api/player/artists").json()
+    assert (data["index_ready"], data["index_state"]) == (False, "failed")
+    assert data["artists"] == []
+    assert first_scans == [], "a failed root waits for the daily pass, not a scan per request"
+
+
+def test_a_published_index_that_cannot_answer_is_unavailable_not_building(library, client, monkeypatch, first_scans):
+    """The likeliest way the old message stuck: a lookup failed, and was reported as a build."""
+    monkeypatch.setattr(library_index, "tracks_under", lambda root, folder="": None)
+    data = client.get("/api/player/browse").json()
+    assert data["index_ready"] is False
+    assert data["index_state"] == "unavailable"
+    assert data["index_files"] == 3, "the rows are there; the read failed"
+    assert first_scans == []
+
+
+def test_player_search_reads_the_track_in_one_lookup(library, client, monkeypatch):
+    monkeypatch.setattr(library_index, "tracks_by_path", lambda *_: pytest.fail("a second lookup"))
+    data = client.get("/api/player/search", params={"q": "praise"}).json()
+    assert [t["path"] for t in data["tracks"]] == [PRAISE_YOU]
+    assert data["tracks"][0]["bitrate_kbps"] == 900
 
 
 def test_search_finds_tracks_with_paths_webamp_can_stream(library, client):

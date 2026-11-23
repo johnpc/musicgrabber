@@ -530,6 +530,267 @@ process.exit(0);
 """)
 
 
+def test_a_library_that_is_not_ready_says_why_and_fills_itself_in_when_it_is():
+    """The old message was fixed text that stayed put after the index finished,
+    because nothing asked again and Browse counted the refusal as loaded."""
+    _run_node(r"""
+import assert from 'node:assert/strict';
+
+class Element extends EventTarget {
+    classList = { add() {}, remove() {}, toggle() {} };
+    children = [];
+    value = '';
+    append(child) { this.children.push(child); }
+    prepend(child) { this.children.unshift(child); }
+    replaceChildren(...children) { this.children = children; }
+    setAttribute() {}
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+}
+const elements = new Map();
+globalThis.document = {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: () => new Element(),
+    addEventListener() {},
+    getElementById(id) {
+        if (id === 'playerHistoryList') return null;
+        if (!elements.has(id)) elements.set(id, new Element());
+        return elements.get(id);
+    },
+};
+globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: true }) });
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.location = { pathname: '/player2' };
+
+// The retries wait 10 s (60 s after a failure); keep those to run by hand.
+const retries = new Map();
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+globalThis.setTimeout = (callback, delay, ...rest) => {
+    if (delay >= 10000) {
+        const id = Symbol();
+        retries.set(id, { callback, delay });
+        return id;
+    }
+    return realSetTimeout(callback, delay, ...rest);
+};
+globalThis.clearTimeout = id => typeof id === 'symbol' ? retries.delete(id) : realClearTimeout(id);
+const scheduledRetry = () => {
+    assert.equal(retries.size, 1);
+    return [...retries.values()][0];
+};
+
+const answers = { browse: [], artists: [], artist: [], search: [] };
+const asked = { browse: 0, artists: 0, artist: 0, search: 0 };
+const json = data => ({ ok: true, json: async () => data });
+globalThis.fetch = async path => {
+    const kind = path.match(/^\/api\/player\/(browse|artists|artist|search)\b/)?.[1];
+    if (!kind) return { status: 401 };
+    asked[kind] += 1;
+    return json(answers[kind].shift());
+};
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+const { $, initLibrary, notReadyText } = await import('./static/js/player-library.js');
+let offline = false;
+const library = initLibrary({ playTracks() {}, addTracks() {}, offline: () => offline });
+const list = $('playerBrowseList');
+
+// Building: says so, with the count, and offers a retry.
+answers.browse.push({ index_ready: false, index_state: 'building', index_files: 1234, folders: [], tracks: [] });
+await library.loadFolder('');
+const message = list.children[0];
+assert.match(message.className, /player-not-ready/);
+assert.equal(message.children[0].textContent,
+    `The library index is being built: ${(1234).toLocaleString()} files so far. This fills itself in when it is done.`);
+assert.equal(message.children[1].textContent, 'Try again');
+assert.equal(scheduledRetry().delay, 10000);
+
+// Other tabs cancel the timer. Coming back to Browse asks again.
+library.showMode('search');
+assert.equal(retries.size, 0, 'no Browse timer remains in Search');
+assert.equal(asked.browse, 1);
+answers.browse.push({ index_ready: false, index_state: 'building', index_files: 2000, folders: [], tracks: [] });
+library.showMode('browse');
+await tick();
+assert.equal(asked.browse, 2, 'Browse asked again rather than keeping the refusal');
+
+// The scan finishes; the retry fills the list without a click.
+answers.browse.push({ index_ready: true, folder: '', folders: [{ name: 'Albums', path: 'Albums', tracks: 2 }], tracks: [] });
+scheduledRetry().callback();
+await tick();
+assert.equal(asked.browse, 3);
+assert.match(list.children[0].className, /is-folder/);
+library.showMode('browse');
+await tick();
+assert.equal(asked.browse, 3, 'once loaded, Browse stays loaded');
+
+// A failed scan retries slowly, and Try again asks at once.
+answers.artists.push({ index_ready: false, index_state: 'failed', index_files: 0, artists: [] });
+$('playerBrowseArtists').dispatchEvent(new Event('click'));
+await tick();
+assert.equal(list.children[0].children[0].textContent, notReadyText({ index_state: 'failed' }));
+assert.equal(scheduledRetry().delay, 60000);
+answers.artists.push({ index_ready: false, index_state: 'failed', index_files: 0, artists: [] });
+list.children[0].children[1].dispatchEvent(new Event('click'));
+await tick();
+assert.equal(asked.artists, 2);
+
+// The artist view survives going offline, with no scheduled work until reconnection.
+offline = true;
+library.pauseIndexRetry();
+assert.equal(retries.size, 0);
+offline = false;
+answers.artists.push({ index_ready: true, artists: [{ key: 'blur', name: 'Blur', tracks: 1, albums: 0 }] });
+library.reconnected();
+await tick();
+assert.equal(asked.artists, 3);
+assert.match(list.children[0].className, /is-folder/);
+
+// An unavailable artist is shown as a retry, not an empty discography.
+answers.artist.push({ index_ready: false, index_state: 'unavailable', tracks: [] });
+list.children[0].children[0].dispatchEvent(new Event('click'));
+await tick();
+assert.equal(list.children[0].children[0].textContent, notReadyText({ index_state: 'unavailable' }));
+answers.artist.push({ index_ready: true, tracks: [{ path: 'song.flac', title: 'Song 2' }] });
+scheduledRetry().callback();
+await tick();
+assert.equal(asked.artist, 2);
+assert.match(list.children[0].className, /player-row/);
+assert.equal(retries.size, 0);
+
+// Search has its own pending read and resumes the same query when reopened.
+library.showMode('search');
+answers.search.push({ index_ready: false, index_state: 'waiting', tracks: [] });
+$('playerSearch').value = 'blur';
+$('playerSearch').dispatchEvent(new Event('input'));
+await new Promise(resolve => realSetTimeout(resolve, 300));
+assert.equal(asked.search, 1);
+assert.equal(scheduledRetry().delay, 10000);
+library.showMode('browse');
+assert.equal(retries.size, 0);
+answers.search.push({ index_ready: true, tracks: [{ path: 'song.flac', title: 'Song 2' }] });
+library.showMode('search');
+await tick();
+assert.equal(asked.search, 2);
+assert.match($('playerSearchList').children[0].className, /player-row/);
+
+// Every reason has its own words, and an older server still gets a sentence.
+const texts = ['building', 'waiting', 'failed', 'unavailable', undefined].map(state => notReadyText({ index_state: state }));
+assert.equal(new Set(texts).size, texts.length);
+assert.match(notReadyText({}), /still being built/);
+assert.doesNotMatch(texts.join(' '), /Give it a minute/);
+process.exit(0);
+""")
+
+
+def test_the_install_dialog_knows_what_each_browser_can_do():
+    """Firefox and Safari fire no install prompt, so the button used to go missing there."""
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { installSteps, stepParts } from './static/js/player-install.mjs';
+const ua = {
+    ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+    iphoneFirefox: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/120.0 Mobile/15E148 Safari/605.1.15',
+    androidChrome: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+    androidFirefox: 'Mozilla/5.0 (Android 14; Mobile; rv:120.0) Gecko/120.0 Firefox/120.0',
+    linuxFirefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
+    windowsFirefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0',
+    windowsEdge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 Edg/120.0',
+    macSafari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+    unknown: 'SomeBrowser/1.0',
+};
+const text = help => help.steps.join(' ');
+
+const ipad = installSteps({ userAgent: ua.ipad, platform: 'MacIntel', maxTouchPoints: 5 });
+assert.match(text(ipad), /Add to Home Screen/, 'an iPad calls itself a Mac, touch screen and all');
+assert.match(text(installSteps({ userAgent: ua.iphoneFirefox, platform: 'iPhone' })), /Share/);
+assert.match(text(installSteps({ userAgent: ua.androidChrome, platform: 'Linux armv8l' })), /Install app/);
+const androidFirefox = installSteps({ userAgent: ua.androidFirefox, platform: 'Linux armv8l' });
+assert.match(text(androidFirefox), /Firefox's/);
+assert.match(text(androidFirefox), /Install/);
+const linuxFirefox = installSteps({ userAgent: ua.linuxFirefox });
+assert.match(linuxFirefox.title, /Firefox cannot install/);
+assert.match(text(linuxFirefox), /Chrome.*Edge/);
+const windowsFirefox = installSteps({ userAgent: ua.windowsFirefox });
+assert.match(text(windowsFirefox), /web apps.*address bar/);
+assert.match(windowsFirefox.note, /Microsoft Store.*150/);
+assert.match(text(installSteps({ userAgent: ua.windowsFirefox.replaceAll('150.0', '142.0') })), /Update Firefox/);
+assert.match(text(installSteps({ userAgent: ua.windowsEdge, platform: 'Win32' })), /address bar/);
+assert.match(text(installSteps({ userAgent: ua.macSafari, platform: 'MacIntel', maxTouchPoints: 0 })), /Add to Dock/);
+assert.match(text(installSteps({ userAgent: ua.unknown })), /browser's.*menu/);
+
+assert.deepEqual(stepParts('Choose **Add to Home Screen**, then **Add**.'), [
+    { text: 'Choose ', bold: false }, { text: 'Add to Home Screen', bold: true },
+    { text: ', then ', bold: false }, { text: 'Add', bold: true }, { text: '.', bold: false },
+]);
+""")
+
+
+def test_the_install_button_shows_without_a_browser_prompt():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+
+class Element extends EventTarget {
+    classList = { add() {}, remove() {}, toggle() {} };
+    children = [];
+    hidden = true;
+    textContent = '';
+    append(child) { this.children.push(child); }
+    replaceChildren(...children) { this.children = children; }
+    setAttribute() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+}
+const elements = new Map();
+globalThis.document = {
+    querySelector: () => null,
+    createElement: () => new Element(),
+    addEventListener() {},
+    body: new Element(),
+    getElementById(id) {
+        if (!elements.has(id)) elements.set(id, new Element());
+        return elements.get(id);
+    },
+};
+globalThis.window = new EventTarget();
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.location = { pathname: '/player2', href: 'https://box/player2' };
+globalThis.isSecureContext = true;
+globalThis.matchMedia = () => ({ matches: false });
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
+    platform: 'Linux x86_64', maxTouchPoints: 0,
+} });
+
+const { initInstall } = await import('./static/js/player-app.js');
+initInstall();
+const $ = id => document.getElementById(id);
+assert.equal($('nativeInstall').hidden, false, 'Firefox fires no beforeinstallprompt, and still gets the button');
+assert.equal($('nativeInstallTitle').textContent, 'Firefox cannot install the player');
+assert.equal($('nativeInstallSteps').children.length, 2);
+assert.equal($('nativeInstallSteps').children[0].children.some(part => part.textContent === 'Chrome'), true, 'bold parts become <strong>');
+assert.equal($('nativeInstallNote').hidden, true, 'no note to show');
+$('nativeInstall').dispatchEvent(new Event('click'));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal($('nativeInstallDialog').open, true, 'with no prompt to hand, the button opens the explanation');
+$('nativeInstallOk').dispatchEvent(new Event('click'));
+const install = new Event('beforeinstallprompt', { cancelable: true });
+let prompted = false;
+install.prompt = async () => { prompted = true; };
+install.userChoice = Promise.resolve({ outcome: 'accepted' });
+window.dispatchEvent(install);
+$('nativeInstall').dispatchEvent(new Event('click'));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(install.defaultPrevented, true);
+assert.equal(prompted, true);
+assert.equal($('nativeInstallDialog').open, false);
+assert.equal($('nativeInstall').hidden, true);
+process.exit(0);
+""")
+
+
 def test_every_player_module_import_is_versioned_by_the_import_map():
     # Without a map entry, a module imported by another keeps last release's
     # copy in the browser cache, and a page importing a new export dies on load.

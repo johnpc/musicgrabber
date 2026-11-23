@@ -390,6 +390,12 @@ body.player-page > .webamp-desktop canvas {
     color: var(--text-secondary);
 }
 
+.player-not-ready {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-3);
+}
+
 .player-toast {
     position: fixed;
     left: 50%;
