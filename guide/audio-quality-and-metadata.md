@@ -58,7 +58,7 @@ What each source supplies:
 | Zarz | Full CD-quality FLAC through `api.zarz.moe`; actual codec, precision, sample rate, and catalogue duration checked. DASH audio is assembled without re-encoding; [verification and limits](search-and-download.md#zarz) |
 | YouTube, SoundCloud | Lossy web audio; converting it to FLAC cannot restore anything |
 | JioSaavn | Usually 320 kbps AAC, sometimes 160, saved as `.m4a` |
-| zvu4no, FreeMp3Cloud | MP3; quality depends on the file |
+| zvu4no | MP3; quality depends on the file |
 | Soulseek, Usenet, torrents | Whatever the uploader had, FLAC included; a `.flac` extension is a claim, so the bytes are checked |
 
 ## Checks every download passes

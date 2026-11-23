@@ -112,7 +112,6 @@
             youtube: 'YT',
             soundcloud: 'SC',
             zvu4no: 'zvu4no',
-            freemp3cloud: 'MP3C',
             jiosaavn: 'Saavn',
             soulseek: 'SLSK',
         };
@@ -1098,7 +1097,7 @@
         // ---------------------------------------------------------------
         // Minimum-quality filter
         //
-        // Only Soulseek, Monochrome, FreeMp3Cloud and JioSaavn declare a quality before
+        // Soulseek, Monochrome, Zarz, and JioSaavn declare a quality before
         // download; YouTube and SoundCloud say nothing at all, so they arrive as
         // tier 0 ("undeclared"). Asking for "Lossless only" and still being handed
         // a YouTube rip is not what anybody meant, so undeclared results are hidden

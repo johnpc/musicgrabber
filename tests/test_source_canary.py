@@ -26,7 +26,7 @@ QUERY = "Kevin MacLeod Monkeys Spinning Monkeys"
 ARTIST_WORD, TITLE_WORD = "macleod", "monkeys"
 
 TRACK_SOURCES = [
-    "youtube", "soundcloud", "zvu4no", "freemp3cloud",
+    "youtube", "soundcloud", "zvu4no",
     "jiosaavn", "monochrome", "zarz", "soulseek",
 ]
 # Album-only sources have no single track to fetch, so they answer a search.

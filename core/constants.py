@@ -20,7 +20,7 @@ def _normalise_root_path(value: str) -> str:
 TIMEOUT_YTDLP_INFO = 30          # Getting video/playlist info
 TIMEOUT_YTDLP_SEARCH = 30        # Search queries
 # Wall-clock ceiling for a whole multi-source search. Fast sources finish in a
-# second or two; this stops one limping source (looking at you, freemp3cloud)
+# second or two; this stops one limping source
 # from holding the entire response hostage. Stragglers are abandoned, not awaited.
 # Set generously enough to let Monochrome's lossless ladder finish on a bad day
 # (direct lookup down, on the slow fallback) rather than silently dropping the one
@@ -166,8 +166,6 @@ AMAZON_ALBUM_TITLE_WAIT = 45     # How long the album script waits for Amazon to
 TIMEOUT_FPCALC = 30              # Audio fingerprinting via fpcalc
 TIMEOUT_ZVU4NO_SEARCH = 15       # zvu4no HTML search
 TIMEOUT_ZVU4NO_DOWNLOAD = int(os.getenv("TIMEOUT_ZVU4NO_DOWNLOAD", "120"))  # zvu4no direct MP3 stream
-TIMEOUT_FREEMP3CLOUD_SEARCH = 20    # FreeMp3Cloud landing + form POST (two round-trips)
-TIMEOUT_FREEMP3CLOUD_DOWNLOAD = int(os.getenv("TIMEOUT_FREEMP3CLOUD_DOWNLOAD", "120"))  # FreeMp3Cloud direct MP3 stream
 TIMEOUT_JIOSAAVN_SEARCH = 15     # JioSaavn api.php search
 TIMEOUT_JIOSAAVN_DOWNLOAD = int(os.getenv("TIMEOUT_JIOSAAVN_DOWNLOAD", "120"))  # JioSaavn direct AAC stream
 TIMEOUT_SOUNDCLOUD_SEARCH = 15   # SoundCloud api-v2 search, and each page fetched hunting its client_id
@@ -235,7 +233,6 @@ SEARCH_MAX_PER_SOURCE = 4        # Baseline contribution cap for an "All" search
 SEARCH_MAX_PER_SOURCE_YOUTUBE = 6
 SEARCH_MAX_PER_SOURCE_SOUNDCLOUD = 4
 SEARCH_MAX_PER_SOURCE_ZVU4NO = 4
-SEARCH_MAX_PER_SOURCE_FREEMP3CLOUD = 4
 SEARCH_MAX_PER_SOURCE_JIOSAAVN = 4
 SEARCH_MAX_PER_SOURCE_SOULSEEK = 6
 SEARCH_MAX_PER_SOURCE_MONOCHROME = 6

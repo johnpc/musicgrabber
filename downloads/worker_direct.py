@@ -2,7 +2,7 @@
 MusicGrabber - Direct source worker
 
 For sources that hand over audio bytes themselves (Monochrome, JioSaavn,
-zvu4no, FreeMp3Cloud): fetch, check, fall back across sources, finish.
+zvu4no): fetch, check, fall back across sources, finish.
 """
 
 from datetime import datetime, timezone
