@@ -8,6 +8,7 @@
             focusLoginPassword: function(event, args) { if(event.key==='Enter') document.getElementById('loginPassword').focus(); },
             loginOnEnter: function(event, args) { if(event.key==='Enter') doLogin(); },
             doLogin: function(event, args) { doLogin(); },
+            doOidcLogin: function(event, args) { doOidcLogin(); },
             changePasswordOnEnter: function(event, args) { if(event.key==='Enter') doChangePassword(); },
             doChangePassword: function(event, args) { doChangePassword(); },
             doLogout: function(event, args) { doLogout(); },
@@ -434,6 +435,21 @@
         // Login / Logout / Password Change
         // =============================================================================
 
+        function stripQueryParams(...names) {
+            /* Remove one-shot query flags so a refresh does not replay the step. */
+            const params = new URLSearchParams(window.location.search);
+            let changed = false;
+            names.forEach((name) => {
+                if (params.has(name)) {
+                    params.delete(name);
+                    changed = true;
+                }
+            });
+            if (!changed) return;
+            const query = params.toString();
+            history.replaceState({}, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+        }
+
         function showLoginScreen() {
             // A modal dialog sits above the sign-in screen and blocks its controls.
             const watchedNameDialog = document.getElementById('watchedNameDialog');
@@ -442,7 +458,55 @@
             document.getElementById('app').style.display = 'none';
             document.getElementById('loginError').style.display = 'none';
             document.getElementById('loginPassword').value = '';
+
+            // A failed SSO callback comes back as ?sso_error=... rather than a raw
+            // JSON page, so show that message where the local login errors go.
+            const params = new URLSearchParams(window.location.search);
+            const ssoError = params.get('sso_error');
+            if (ssoError) {
+                const errorDiv = document.getElementById('loginError');
+                errorDiv.textContent = ssoError;
+                errorDiv.style.display = 'block';
+                stripQueryParams('sso_error');
+            }
+
+            // Offer single sign-on when the server says it is configured. The
+            // local form stays either way: it is the way in when the identity
+            // provider is down, and the only way in for password-only accounts.
+            const oidcBtn = document.getElementById('oidcLoginBtn');
+            const oidcDivider = document.getElementById('loginOidcDivider');
+            const oidcOn = !!(serverConfig && serverConfig.oidc_enabled);
+            if (oidcBtn) {
+                if (oidcOn && serverConfig.oidc_button_label) {
+                    oidcBtn.textContent = serverConfig.oidc_button_label;
+                }
+                oidcBtn.hidden = !oidcOn;
+            }
+            if (oidcDivider) oidcDivider.hidden = !oidcOn;
+
             setTimeout(() => document.getElementById('loginUsername').focus(), 50);
+        }
+
+        function doOidcLogin() {
+            // A full navigation, not fetch: the flow starts and ends at the server.
+            window.location.href = withRootPath('/api/auth/oidc/login');
+        }
+
+        async function collectOidcHandoff() {
+            /* The callback parks the new session in an HttpOnly cookie; swap it
+               for the bearer token the rest of the app already uses. Returns
+               true when a session was picked up. */
+            try {
+                const resp = await fetch(withRootPath('/api/auth/oidc/session'), { method: 'POST' });
+                if (!resp.ok) return false;
+                const data = await resp.json().catch(() => null);
+                if (!data || !data.token) return false;
+                setSessionToken(data.token);
+                setCurrentUser(data.user);
+                return true;
+            } catch {
+                return false;
+            }
         }
 
         function hideLoginScreen() {
@@ -950,6 +1014,19 @@
                 // Multi-user: check if we need a login screen
                 if (config.users_exist) {
                     const token = getSessionToken();
+                    const returningFromSso = new URLSearchParams(window.location.search).get('sso') === '1';
+                    if (returningFromSso) stripQueryParams('sso');
+                    if (!token && config.oidc_enabled && returningFromSso) {
+                        // Just back from the identity provider: the callback left the
+                        // new session in a short-lived cookie, and this is where it
+                        // turns into the bearer token the rest of the app uses. Only
+                        // do this when the callback actually asked us to; every other
+                        // logged-out page load has no handoff to collect.
+                        if (await collectOidcHandoff()) {
+                            window.location.replace(withRootPath('/'));
+                            return;
+                        }
+                    }
                     if (!token) {
                         showLoginScreen();
                         return;

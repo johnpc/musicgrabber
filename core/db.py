@@ -921,6 +921,13 @@ def init_db():
         )
         """)
 
+        # The identity provider's stable subject for an account signed in by SSO.
+        # A plain new column, so no migration; NULL for password-only accounts.
+        _add_columns(conn, "users", "oidc_subject TEXT")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_users_oidc_subject ON users(oidc_subject)"
+        )
+
         conn.execute("""
         CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
