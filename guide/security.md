@@ -78,7 +78,7 @@ are accepted. The new session reaches the page through a one-time HttpOnly cooki
 rather than a URL, and from there it is an ordinary bearer session like any other.
 
 **Linking an existing account.** Sign in with its password, open **Settings,
-Security**, and press **Link Single Sign-On**. You go to the provider and back, and
+System**, and press **Link Single Sign-On**. You go to the provider and back, and
 from then on the SSO button signs you in to that account. **Unlink** undoes it; you
 then need the password again. An admin sees an **SSO** badge beside linked accounts
 in Users, and **Unlink SSO** frees one whose identity was recreated at the provider.
