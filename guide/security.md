@@ -59,6 +59,42 @@ change-password screen and nothing else. The server holds it to that too: until 
 password is changed, every request except `/api/auth/me`, `/api/auth/password` and
 `/api/auth/logout` gets a 403.
 
+### Single sign-on (OIDC)
+
+MusicGrabber can sign people in through an OpenID Connect provider (Pocket ID,
+Authentik, Keycloak, Authelia, and the like) as well as with a password. It is off
+until `OIDC_ENABLED`, `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set; the variables are
+listed under [Security](configuration.md#security). Register a client with the
+provider using the callback `https://<your-host>/api/auth/oidc/callback`. A public
+client with PKCE is enough; a client secret is only needed if the provider insists.
+
+The password form stays underneath the SSO button, so a provider that is down never
+locks you out, and password-only accounts keep working.
+
+Sign-in uses the authorization code flow with PKCE, a nonce, and a state value that
+must come back in the same browser that started it. The provider's id_token is
+checked for signature, issuer, audience and expiry, and only asymmetric algorithms
+are accepted. The new session reaches the page through a one-time HttpOnly cookie
+rather than a URL, and from there it is an ordinary bearer session like any other.
+
+Which local account a sign-in becomes is deliberately conservative:
+
+1. `OIDC_LINK_USERNAME`, if set. The first identity to use it is bound to it.
+2. An account that identity has signed in to before, remembered by the provider's
+   stable subject id.
+3. A username match on `OIDC_USERNAME_CLAIM`, only if `OIDC_MATCH_BY_CLAIM` is on.
+4. A new account, only if `OIDC_AUTO_CREATE` is on. It never adopts an existing one.
+
+Anything else is refused by name rather than given an empty account, and an account
+already tied to one identity is never handed to another. Roles stay local: nothing
+the provider says makes anyone an admin.
+
+Behind a reverse proxy, set `TRUSTED_PROXIES` so `X-Forwarded-Proto` is believed, or
+set `OIDC_REDIRECT_URI`. Without one of them the callback is built as `http://`,
+which a provider expecting `https://` refuses. To turn it off again, set
+`OIDC_ENABLED=false` and restart: the button disappears, the routes answer 404, and
+nothing is deleted.
+
 ### Downloads and playback in the browser
 
 For browser-native file downloads in multi-user mode, the frontend asks
@@ -145,6 +181,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/api/jobs
 - Delete, tag editing and renaming only act on the file MusicGrabber recorded for that download. If it has since moved, nothing else that happens to share its name is touched
 - Before login, `/api/config` only says what the login screen needs; the music path and listen address wait until you are signed in
 - Test buttons that make the server reach out (Apprise, email, cookies) are refused to peons, and the saved SMTP password is only ever used for the saved mail server, login and recipient. Change any of them and the password has to be typed again
+- Each account connects its own ListenBrainz or Last.fm. Personal credentials are masked and stay within that account, and personal environment variables apply in single-user mode. Peons cannot connect either service. Last.fm approval happens on last.fm and MusicGrabber stores the resulting session key. ListenBrainz Test uses the saved server for the saved token. Admins can test a new address before saving by providing a token for it
 - Amazon Music links are only accepted from Amazon's own storefronts, since the server opens them in its own browser
 - Every route that is not the page, the login, or the login screen's config asks who you are; a test fails the build if a new one forgets
 - Each build is scanned: static analysis of the code on every push, and the finished image checked for known vulnerabilities (fixable HIGH and CRITICAL ones fail it) before a release. What is left in a scan is mostly Debian packages Debian has not patched yet, which clear as it does and the image is rebuilt

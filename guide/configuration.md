@@ -40,9 +40,11 @@ user, and each admin, can have their own:
   Navidrome duplicate check
 - **Notifications:** triggers, Apprise, Telegram, webhook and SMTP
 - **Credentials:** YouTube and Spotify cookies, and the Apple Music user token
+- **Scrobbling:** the ListenBrainz token and server, and the Last.fm connection
+  (the Last.fm API key and secret are shared and admin-only)
 
 The music folder itself is shared; each user's subfolders sit inside it.
-Notifications and credentials are private: a user who has not set their own gets a
+Notifications, credentials, and scrobbling are private: a user who has not set their own gets a
 blank, never the admin's. Everything else falls back to the global value whenever a
 user's own is empty, so clearing a field means "use the shared one". That suits the
 media-server connections in particular, since it is one server and one library
@@ -88,6 +90,8 @@ lot.
 - **Jellyfin**: URL and API key for library refresh
 - **Plex**: URL and token for library refresh
 - **Lidarr**: URL and API key for duplicate lookups
+- **ListenBrainz**: your user token, and optionally a compatible server, for [scrobbling](integrations.md#scrobbling-listenbrainz-and-lastfm) what Native plays
+- **Last.fm**: connect your own Last.fm for scrobbling; the API key and shared secret it needs are an admin's to set
 - **YouTube**: upload browser cookies for authenticated downloads and playlist fetching; see [YouTube cookies](integrations.md#youtube-cookies)
 - **Spotify**: upload browser cookies to access private playlists, plus the advanced browser timeouts for very large playlists; see [Spotify private playlists](bulk-import.md#spotify-private-playlists-and-personal-library)
 - **Apple Music**: add a user token for private library playlists
@@ -282,6 +286,22 @@ See [Monochrome](search-and-download.md#monochrome).
 | `LIDARR_URL` | - | Lidarr server URL |
 | `LIDARR_API_KEY` | - | Lidarr API key for duplicate lookups |
 
+### Scrobbling
+
+The personal scrobbling variables apply in single-user mode. On a shared
+install, each account connects in Settings. The Last.fm API key and shared
+secret apply to the whole server. [Scrobbling setup](integrations.md#scrobbling-listenbrainz-and-lastfm).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LISTENBRAINZ_TOKEN` | - | ListenBrainz user token; Native's plays are sent there once set |
+| `LISTENBRAINZ_URL` | *(listenbrainz.org)* | ListenBrainz API address of a compatible server (Maloja, Koito, your own), the part before `/1/submit-listens` |
+| `LISTENBRAINZ_USER` | - | Optional ListenBrainz username when managing the connection through environment variables |
+| `LASTFM_API_KEY` | - | Last.fm API key from last.fm/api; without it and the secret nobody can connect Last.fm |
+| `LASTFM_API_SECRET` | - | Last.fm shared secret for that key |
+| `LASTFM_SESSION_KEY` | - | Existing Last.fm session key to use in single-user mode |
+| `LASTFM_USER` | - | Optional Last.fm username when supplying the session key through environment variables |
+
 ### Soulseek
 
 | Variable | Default | Description |
@@ -348,6 +368,19 @@ See [Monochrome](search-and-download.md#monochrome).
 | `API_KEY` | - | API key for authentication (see [Multi-User and Security](security.md)) |
 | `HTTPS_ONLY` | `false` | Reject non-HTTPS API requests. Useful behind a correctly configured reverse proxy |
 | `TRUSTED_PROXIES` | `127.0.0.1,::1` | Comma-separated IPs and/or CIDRs of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` MusicGrabber believes. Needed when the proxy runs in another container; see [Reverse proxy](networking.md#reverse-proxy). Malformed entries are logged and skipped |
+| `OIDC_ENABLED` | `false` | Offer single sign-on through an OpenID Connect provider. Off unless this and `OIDC_ISSUER` and `OIDC_CLIENT_ID` are all set; see [Single sign-on](security.md#single-sign-on-oidc) |
+| `OIDC_ISSUER` | - | The provider's issuer URL, no trailing slash, e.g. `https://auth.example.com`. Must match the `issuer` in its discovery document exactly |
+| `OIDC_CLIENT_ID` | - | Client id registered with the provider |
+| `OIDC_CLIENT_SECRET` | - | Only for a confidential client. Leave empty for a public client using PKCE |
+| `OIDC_SCOPES` | `openid profile email` | Scopes requested at sign-in |
+| `OIDC_LINK_USERNAME` | - | Pin sign-ins to this existing local account. The first identity to sign in is bound to it; a different identity is then refused |
+| `OIDC_MATCH_BY_CLAIM` | `false` | Match `OIDC_USERNAME_CLAIM` against existing local usernames. Off by default, because the claim is whatever the provider lets someone call themselves |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` | The claim used for claim matching and for naming auto-created accounts |
+| `OIDC_AUTO_CREATE` | `false` | Create an account for an identity nobody has linked. Never adopts an existing account with the same name |
+| `OIDC_DEFAULT_ROLE` | `user` | Role for auto-created accounts: `admin`, `user` or `peon` |
+| `OIDC_ALLOWED_EMAILS` | - | Optional comma-separated allow list. Only a verified email (`email_verified` true) counts |
+| `OIDC_BUTTON_LABEL` | `Sign in with SSO` | Text on the login button |
+| `OIDC_REDIRECT_URI` | - | Set the callback URL explicitly. Otherwise it is built from the request, which behind a proxy needs `TRUSTED_PROXIES` |
 | `HSTS_MAX_AGE` | `31536000` | HSTS max-age sent on HTTPS responses |
 | `ALLOW_API_KEY_QUERY_PARAM` | `false` | Allow `?api_key=` fallback for legacy scripts. Prefer headers unless you enjoy secrets in logs |
 | `LOGIN_MAX_ATTEMPTS` | `5` | Failed login attempts before temporary lockout |

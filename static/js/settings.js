@@ -183,6 +183,11 @@
             'plex_token': 'settingPlexToken',
             'lidarr_url': 'settingLidarrUrl',
             'lidarr_api_key': 'settingLidarrApiKey',
+            'listenbrainz_token': 'settingListenbrainzToken',
+            'listenbrainz_url': 'settingListenbrainzUrl',
+            'listenbrainz_user': 'settingListenbrainzUser',
+            'lastfm_api_key': 'settingLastfmApiKey',
+            'lastfm_api_secret': 'settingLastfmApiSecret',
             'notify_on': 'settingNotifyOn',
             'telegram_webhook_url': 'settingTelegramUrl',
             'webhook_url': 'settingWebhookUrl',
@@ -233,6 +238,8 @@
                 }
                 settingsScope = scope;
                 document.getElementById('settingsScopeHint').textContent = SETTINGS_SCOPE_HINTS[scope];
+                document.getElementById('listenbrainzSettings').hidden = scope === 'shared';
+                document.getElementById('lastfmAccountSettings').hidden = scope === 'shared';
                 await loadSettings(true);
             });
 
@@ -952,7 +959,8 @@
                 'settingSpotifyBrowserTimeout', 'settingSpotifyBrowserStall',
                 'customSubdirInput', 'customPlaylistsSubdirInput', 'customAlbumsSubdirInput',
                 'settingSinglesTemplate', 'settingAlbumsTemplate',  // a preset and Custom instead
-                'zarzVerifyGrant'  // a one-off paste box, not a setting
+                'zarzVerifyGrant',  // a one-off paste box, not a setting
+                'settingListenbrainzUser',  // filled by Test Connection
             ]);
 
             for (const row of document.querySelectorAll('.settings-row')) {
@@ -1231,6 +1239,14 @@
 
                 // Not awaited: Save is done, and the check reports when it is ready.
                 checkSavedSettings(Object.keys(updates));
+                if (data.updated.includes('listenbrainz_token') && updates.listenbrainz_token === '' &&
+                        !envOverrides.includes('listenbrainz_user')) {
+                    document.getElementById('settingListenbrainzUser').value = '';
+                    originalValues.listenbrainz_user = '';
+                }
+                if (data.updated.some(key => key.startsWith('listenbrainz_') || key.startsWith('lastfm_'))) {
+                    loadScrobblingStatus();
+                }
             } catch (error) {
                 console.error('Failed to save settings:', error);
                 resultDiv.textContent = 'Failed to save settings';
@@ -1260,6 +1276,13 @@
                         }
                         rpDiv.style.display = 'block';
                     }
+                }
+                // Whose token it is, for the Username field. Already saved when
+                // the token tested was the saved one; otherwise Save keeps it.
+                if (service === 'listenbrainz' && data.user && settingsScope === 'mine' &&
+                        !envOverrides.includes('listenbrainz_user')) {
+                    document.getElementById('settingListenbrainzUser').value = data.user;
+                    if (data.saved) originalValues['listenbrainz_user'] = data.user;
                 }
             } else {
                 resultDiv.textContent = data.message || 'Connection failed';
@@ -1341,6 +1364,12 @@
                     url: document.getElementById('settingLidarrUrl').value.trim(),
                     api_key: document.getElementById('settingLidarrApiKey').value.trim()
                 };
+            } else if (service === 'listenbrainz') {
+                // A blank token box may just be "saved, but masked": the server
+                // uses the saved token unless a new one was typed.
+                body = { url: document.getElementById('settingListenbrainzUrl').value.trim() };
+                const lbToken = document.getElementById('settingListenbrainzToken').value.trim();
+                if (lbToken) body.token = lbToken;
             } else if (service === 'youtube-cookies') {
                 body = {
                     cookies: document.getElementById('settingYoutubeCookies').value
@@ -1383,6 +1412,122 @@
             } finally {
                 btn.disabled = false;
                 btn.textContent = btnLabel;
+            }
+        }
+
+        // Scrobbling: what each service is doing with this account's plays, and
+        // connecting Last.fm, which happens on last.fm itself (approve, come back).
+        let lastfmToken = '';
+
+        function showStatusLine(div, text, kind) {
+            div.textContent = text;
+            div.className = text ? `test-result ${kind}` : 'test-result';
+        }
+
+        function waitingText(entry) {
+            if (!entry.pending) return '';
+            return ` ${entry.pending} ${entry.pending === 1 ? 'listen is' : 'listens are'} waiting to send.`;
+        }
+
+        function showScrobblingStatus(data) {
+            const lb = data.listenbrainz || {};
+            const lbDiv = document.getElementById('listenbrainzScrobbleStatus');
+            if (!lb.connected) {
+                showStatusLine(lbDiv, '', '');
+            } else if (lb.error) {
+                showStatusLine(lbDiv, `${lb.error}${waitingText(lb)}`, 'warning');
+            } else {
+                const who = lb.user ? ` as ${lb.user}` : '';
+                showStatusLine(lbDiv, `Scrobbling to ${lb.server || 'ListenBrainz'}${who}.${waitingText(lb)}`, 'success');
+            }
+
+            const fm = data.lastfm || {};
+            const fmDiv = document.getElementById('lastfmStatus');
+            const connectBtn = document.getElementById('lastfmConnectBtn');
+            const disconnectBtn = document.getElementById('lastfmDisconnectBtn');
+            connectBtn.hidden = !!fm.connected;
+            connectBtn.disabled = !fm.available;
+            disconnectBtn.hidden = !fm.connected;
+            if (fm.connected) {
+                document.getElementById('lastfmFinish').hidden = true;
+                const who = fm.user ? ` as ${fm.user}` : '';
+                const problem = fm.error || (!fm.available ? 'Last.fm is waiting for an admin to set its API key and shared secret.' : '');
+                showStatusLine(fmDiv, problem ? `${problem}${waitingText(fm)}` : `Scrobbling to Last.fm${who}.${waitingText(fm)}`,
+                    problem ? 'warning' : 'success');
+            } else if (!fm.available) {
+                showStatusLine(fmDiv, isAdmin()
+                    ? 'Last.fm needs an API key and shared secret first: add them above and press Save Settings.'
+                    : 'Last.fm is not set up on this server yet. Ask an admin to add its API key.', 'warning');
+            } else if (!lastfmToken) {
+                showStatusLine(fmDiv, '', '');
+            }
+        }
+
+        async function loadScrobblingStatus() {
+            try {
+                const response = await apiFetch('/api/scrobbling/status');
+                if (response.ok) showScrobblingStatus(await response.json());
+            } catch (error) { /* a status line is not worth a toast */ }
+        }
+
+        async function startLastfmConnect() {
+            const btn = document.getElementById('lastfmConnectBtn');
+            const fmDiv = document.getElementById('lastfmStatus');
+            // Opened now, while the click still counts, or a popup blocker eats it.
+            const popup = window.open('', 'musicgrabber-lastfm');
+            if (popup) popup.opener = null;
+            btn.disabled = true;
+            try {
+                const response = await apiFetch('/api/scrobbling/lastfm/connect', { method: 'POST' });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'Could not start connecting to Last.fm');
+                lastfmToken = data.token;
+                document.getElementById('lastfmAuthLink').href = data.url;
+                document.getElementById('lastfmFinish').hidden = false;
+                if (popup) popup.location.href = data.url;
+                showStatusLine(fmDiv, popup
+                    ? "Approve MusicGrabber in the new tab, then press I've Approved It."
+                    : "Your browser blocked the new tab. Open the link below, approve MusicGrabber, then press I've Approved It.", 'warning');
+            } catch (error) {
+                popup?.close();
+                showStatusLine(fmDiv, error.message, 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function finishLastfmConnect() {
+            const btn = document.getElementById('lastfmFinishBtn');
+            btn.disabled = true;
+            try {
+                const response = await apiFetch('/api/scrobbling/lastfm/finish', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: lastfmToken })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'Last.fm did not accept the connection');
+                lastfmToken = '';
+                document.getElementById('lastfmFinish').hidden = true;
+                showToast('Last.fm connected');
+                await loadScrobblingStatus();
+            } catch (error) {
+                showStatusLine(document.getElementById('lastfmStatus'), error.message, 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function disconnectLastfm() {
+            if (!confirm('Stop scrobbling to Last.fm? Listens still waiting to send are dropped.')) return;
+            try {
+                const response = await apiFetch('/api/scrobbling/lastfm/disconnect', { method: 'POST' });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'Could not disconnect Last.fm');
+                showToast('Last.fm disconnected');
+                await loadScrobblingStatus();
+            } catch (error) {
+                showToast(error.message, true);
             }
         }
 
@@ -1580,6 +1725,7 @@
             'jellyfin': 'jellyfinTestResult',
             'plex': 'plexTestResult',
             'lidarr': 'lidarrTestResult',
+            'listenbrainz': 'listenbrainzTestResult',
             'youtube-cookies': 'youtubeCookiesTestResult',
             'spotify-cookies': 'spotifyCookiesTestResult',
             'apprise': 'appriseTestResult',
@@ -1623,6 +1769,8 @@
                 message: item.message,
                 real_path: item.real_path,
                 real_path_hint: item.real_path_hint,
+                user: item.user,
+                saved: item.saved,
             });
             return true;
         }
@@ -1751,6 +1899,7 @@
                 if (!response.ok) return;
                 const { checks } = await response.json();
                 checks.forEach(showConfigCheckInline);
+                if (checks.some(item => item.id === 'listenbrainz')) loadScrobblingStatus();
                 const wrong = checks.filter(item => item.status === 'error' || item.status === 'warn');
                 if (wrong.length === 1) {
                     showToast(`Saved, but ${wrong[0].label}: ${wrong[0].message}`, wrong[0].status === 'error');
@@ -1778,6 +1927,10 @@
         document.getElementById('testJellyfinBtn').addEventListener('click', () => testConnection('jellyfin'));
         document.getElementById('testPlexBtn').addEventListener('click', () => testConnection('plex'));
         document.getElementById('testLidarrBtn').addEventListener('click', () => testConnection('lidarr'));
+        document.getElementById('testListenbrainzBtn').addEventListener('click', () => testConnection('listenbrainz'));
+        document.getElementById('lastfmConnectBtn').addEventListener('click', startLastfmConnect);
+        document.getElementById('lastfmFinishBtn').addEventListener('click', finishLastfmConnect);
+        document.getElementById('lastfmDisconnectBtn').addEventListener('click', disconnectLastfm);
         document.getElementById('testYoutubeCookiesBtn').addEventListener('click', () => testConnection('youtube-cookies'));
         document.getElementById('testSpotifyCookiesBtn').addEventListener('click', () => testConnection('spotify-cookies'));
         document.getElementById('testMonochromeBtn').addEventListener('click', () => testSourceDownloads('monochrome', 'testMonochromeBtn', 'monochromeTestResult', 'monochromeTestSteps'));

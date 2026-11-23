@@ -327,6 +327,12 @@ class SettingsUpdate(BaseModel):
     # Lidarr
     lidarr_url: Optional[str] = None
     lidarr_api_key: Optional[str] = None
+    # Scrobbling (the Last.fm session is set by connecting, not typed)
+    listenbrainz_token: Optional[str] = None
+    listenbrainz_url: Optional[str] = None
+    listenbrainz_user: Optional[str] = None
+    lastfm_api_key: Optional[str] = None
+    lastfm_api_secret: Optional[str] = None
     # Notifications
     notify_on: Optional[str] = None
     telegram_webhook_url: Optional[str] = None
@@ -413,6 +419,14 @@ class TestNavidromeRequest(BaseModel):
     url: Optional[str] = None
     username: Optional[str] = None
     password: Optional[str] = None
+
+class TestListenbrainzRequest(BaseModel):
+    token: Optional[str] = None
+    url: Optional[str] = None
+
+class LastfmFinishRequest(BaseModel):
+    """The token Last.fm handed out at Connect, now approved (we hope) by its owner."""
+    token: str = Field(min_length=1, max_length=128)
 
 class TestJellyfinRequest(BaseModel):
     url: Optional[str] = None

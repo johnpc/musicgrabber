@@ -72,6 +72,11 @@
     <div id="loginScreen" style="display:none;" class="auth-screen">
         <div class="auth-card">
             <h2 class="auth-title">MusicGrabber</h2>
+            <button id="oidcLoginBtn" data-ui-click="doOidcLogin"
+                    class="btn btn-primary btn-block auth-submit-btn" hidden>
+                Sign in with SSO
+            </button>
+            <div id="loginOidcDivider" class="auth-divider" hidden>or</div>
             <input id="loginUsername" type="text" placeholder="Username" autocomplete="username"
                    class="auth-input"
                    data-ui-keydown="focusLoginPassword">
@@ -1553,6 +1558,62 @@
                     <button type="button" class="btn test-btn" id="testLidarrBtn">Test Connection</button>
                     <div id="lidarrTestResult" class="test-result"></div>
                     <span class="settings-hint">When configured, MusicGrabber checks Lidarr for existing tracks before downloading. Tracks already in your Lidarr library are skipped automatically.</span>
+                </div>
+            </div>
+
+            <div class="settings-section" id="listenbrainzSettings">
+                <h3 class="settings-section-title">ListenBrainz</h3>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingListenbrainzToken">User Token</label>
+                        <div class="password-field">
+                            <input type="password" id="settingListenbrainzToken" placeholder="token" autocomplete="off">
+                            <button type="button" class="password-toggle" data-target="settingListenbrainzToken">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingListenbrainzUrl">Server</label>
+                        <input type="text" id="settingListenbrainzUrl" placeholder="https://api.listenbrainz.org">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingListenbrainzUser">Username</label>
+                        <input type="text" id="settingListenbrainzUser" placeholder="Filled in by Test Connection" readonly>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testListenbrainzBtn">Test Connection</button>
+                    <div id="listenbrainzTestResult" class="test-result"></div>
+                    <div id="listenbrainzScrobbleStatus" class="test-result"></div>
+                    <span class="settings-hint">Sends what you play in the Native player to ListenBrainz, once a track counts as played (half of it, or four minutes). Your token is on listenbrainz.org under Settings, User token; paste it, press Save Settings, then Test Connection. Only plays from then on are sent, never your history. Leave Server empty for listenbrainz.org, or give the ListenBrainz API address of a compatible server (Maloja, Koito, your own ListenBrainz). Clear the token to stop.</span>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h3 class="settings-section-title">Last.fm</h3>
+                <div class="settings-form">
+                    <div class="settings-row admin-only">
+                        <label for="settingLastfmApiKey">API Key</label>
+                        <div class="password-field">
+                            <input type="password" id="settingLastfmApiKey" placeholder="api-key" autocomplete="off">
+                            <button type="button" class="password-toggle" data-target="settingLastfmApiKey">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row admin-only">
+                        <label for="settingLastfmApiSecret">Shared Secret</label>
+                        <div class="password-field">
+                            <input type="password" id="settingLastfmApiSecret" placeholder="shared secret" autocomplete="off">
+                            <button type="button" class="password-toggle" data-target="settingLastfmApiSecret">Show</button>
+                        </div>
+                    </div>
+                    <span class="settings-hint-sm admin-only">Create an API account at last.fm/api, paste its key and shared secret here, and press Save Settings. From 1 December 2026, the key owner needs Last.fm Pro. Listeners connect their own accounts below.</span>
+                    <div id="lastfmAccountSettings" class="settings-form">
+                        <div id="lastfmStatus" class="test-result"></div>
+                        <button type="button" class="btn test-btn" id="lastfmConnectBtn" disabled>Connect Last.fm</button>
+                        <div id="lastfmFinish" class="settings-row" hidden>
+                            <span class="settings-hint">Approve MusicGrabber on Last.fm, then come back and press the button. The approval page is <a id="lastfmAuthLink" href="#" target="_blank" rel="noopener noreferrer">here</a> if the tab did not open.</span>
+                            <button type="button" class="btn test-btn" id="lastfmFinishBtn">I've Approved It</button>
+                        </div>
+                        <button type="button" class="btn test-btn" id="lastfmDisconnectBtn" hidden>Disconnect Last.fm</button>
+                        <span class="settings-hint">Sends what you play in the Native player to Last.fm, once a track counts as played. Approve the connection on Last.fm. Only plays from then on are sent.</span>
+                    </div>
                 </div>
             </div>
 

@@ -228,7 +228,12 @@ def invalidate_users_cache():
 
 
 # Public paths that never require auth
-_PUBLIC_PATHS = {"/api/auth/login", "/api/config"}
+_PUBLIC_PATHS = {
+    "/api/auth/login", "/api/config",
+    # Single sign-on: the browser arrives without a session, and the callback's
+    # handoff is collected before there is a token to send.
+    "/api/auth/oidc/login", "/api/auth/oidc/callback", "/api/auth/oidc/session",
+}
 
 # All a temporary password buys: who am I, change it, or leave.
 _PASSWORD_CHANGE_PATHS = {"/api/auth/me", "/api/auth/password", "/api/auth/logout"}

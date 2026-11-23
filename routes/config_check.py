@@ -52,6 +52,7 @@ _SERVICES = {
     "jellyfin": ("Jellyfin", ("jellyfin_url", "jellyfin_api_key"), tests.test_jellyfin_connection, False),
     "plex": ("Plex", ("plex_url", "plex_token"), tests.test_plex_connection, False),
     "lidarr": ("Lidarr", ("lidarr_url", "lidarr_api_key"), tests.test_lidarr_connection, False),
+    "listenbrainz": ("ListenBrainz", ("listenbrainz_token",), tests.test_listenbrainz_connection, False),
     "youtube-cookies": ("YouTube cookies", ("youtube_cookies",), tests.test_youtube_cookies, False),
     "spotify-cookies": ("Spotify cookies", ("spotify_cookies",), tests.test_spotify_cookies, False),
 }
@@ -163,6 +164,8 @@ def _service(service_id: str, request: Request) -> dict:
         extra = {"real_path": result.get("real_path"), "real_path_hint": result.get("real_path_hint")}
         if status == "ok" and result.get("real_path") is False:
             status = "warn"
+    if service_id == "listenbrainz" and result.get("saved"):
+        extra = {"user": result["user"], "saved": True}
     if needed_by and not switched_on:
         unused = [source.label for source in needed_by]
         message = _sentence(message, f"But {_names(unused)} {'is' if len(unused) == 1 else 'are'} "

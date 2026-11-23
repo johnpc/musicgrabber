@@ -28,30 +28,38 @@ LEGACY_ENV_ALIASES = {
 }
 
 
+# Signed-in accounts opt in with their own scrobbling credentials.
+_SINGLE_USER_ENV_KEYS = {
+    "listenbrainz_token", "listenbrainz_url", "listenbrainz_user",
+    "lastfm_session_key", "lastfm_user",
+}
+
+
+def _env_setting(key: str, user_id: str | None) -> str | None:
+    if user_id is not None and key in _SINGLE_USER_ENV_KEYS:
+        return None
+    env_key = SETTINGS_SCHEMA.get(key, {}).get("env", key.upper().replace(".", "_"))
+    value = os.getenv(env_key)
+    legacy_env_key = LEGACY_ENV_ALIASES.get(key)
+    if value is None and legacy_env_key:
+        value = os.getenv(legacy_env_key)
+    return value
+
+
 def get_setting(key: str, default: str = "", user_id: str | None = None) -> str:
     """Get a setting value.
 
     Lookup order:
-    1. Environment variable (always wins)
+    1. Environment variable, where applicable to this account
     2. user_settings table (if user_id provided and key is a user-scoped setting).
        An empty value there means "use the shared one", except for private keys
        and the few where empty is itself a choice (USER_EMPTY_MEANS_OFF)
     3. Global settings table
     4. Schema default / provided default
     """
-    # Check environment variable first (uppercase, with underscores)
-    env_key = key.upper().replace(".", "_")
-    env_value = os.getenv(env_key)
+    env_value = _env_setting(key, user_id)
     if env_value is not None:
         return env_value
-
-    # Then the pre-rename name, so a compose file written for an older release
-    # keeps doing what its author intended. The current name wins if both are set.
-    legacy_env_key = LEGACY_ENV_ALIASES.get(key)
-    if legacy_env_key:
-        env_value = os.getenv(legacy_env_key)
-        if env_value is not None:
-            return env_value
 
     # Per-user setting (only for user-scoped keys when a user_id is given)
     if user_id and key in USER_SETTINGS_KEYS:
@@ -102,23 +110,29 @@ def get_setting_int(key: str, default: int = 0, user_id: str | None = None) -> i
 
 def set_setting(key: str, value: str) -> None:
     """Set a global setting value in the database."""
-    with db_conn() as conn:
-        conn.execute("""
-            INSERT INTO settings (key, value, updated_at)
-            VALUES (?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(key) DO UPDATE SET value = ?, updated_at = CURRENT_TIMESTAMP
-        """, (key, value, value))
-        conn.commit()
+    set_account_settings(None, {key: value})
 
 
 def set_user_setting(user_id: str, key: str, value: str) -> None:
     """Set a per-user setting in the user_settings table."""
+    set_account_settings(user_id, {key: value})
+
+
+def set_account_settings(user_id: str | None, values: dict[str, str]) -> None:
+    """Write related settings together to the same account's settings."""
     with db_conn() as conn:
-        conn.execute("""
-            INSERT INTO user_settings (user_id, key, value, updated_at)
-            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(user_id, key) DO UPDATE SET value = ?, updated_at = CURRENT_TIMESTAMP
-        """, (user_id, key, value, value))
+        if user_id is None:
+            conn.executemany("""
+                INSERT INTO settings (key, value, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+            """, values.items())
+        else:
+            conn.executemany("""
+                INSERT INTO user_settings (user_id, key, value, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+            """, [(user_id, key, value) for key, value in values.items()])
         conn.commit()
 
 
@@ -148,6 +162,16 @@ def get_all_settings(user_id: str | None = None) -> dict:
     return result
 
 
+def get_private_account_settings(user_id: str | None, *keys: str) -> tuple[str, ...]:
+    """Read related private settings from one snapshot, with environment overrides."""
+    saved = get_all_settings() if user_id is None else get_user_settings(user_id)
+    values = []
+    for key in keys:
+        env_value = _env_setting(key, user_id)
+        values.append(env_value if env_value is not None else (saved.get(key) or ""))
+    return tuple(values)
+
+
 # Settings that belong to each user (stored in user_settings table)
 USER_SETTINGS_KEYS = {
     "player_type",
@@ -164,6 +188,8 @@ USER_SETTINGS_KEYS = {
     "spotify_cookies", "spotify_cookies_expired",
     "apple_music_user_token",
     "webhook_url",
+    "listenbrainz_token", "listenbrainz_url", "listenbrainz_user",
+    "lastfm_session_key", "lastfm_user",
 }
 
 # These user-scoped keys are personal credentials; a new user with no explicit value
@@ -176,6 +202,8 @@ USER_PRIVATE_KEYS = {
     "youtube_cookies",
     "spotify_cookies", "spotify_cookies_expired",
     "apple_music_user_token",
+    "listenbrainz_token", "listenbrainz_url", "listenbrainz_user",
+    "lastfm_session_key", "lastfm_user",
 }
 
 # User-scoped keys where an empty value is a choice, not an absence: no separate
@@ -299,6 +327,16 @@ SETTINGS_SCHEMA = {
     # Lidarr
     "lidarr_url": {"type": "str", "default": "", "env": "LIDARR_URL"},
     "lidarr_api_key": {"type": "str", "default": "", "env": "LIDARR_API_KEY", "sensitive": True},
+
+    # External scrobbling. The token, server, and Last.fm session are each account's
+    # own; the Last.fm API key and secret belong to the install and an admin sets them.
+    "listenbrainz_token": {"type": "str", "default": "", "env": "LISTENBRAINZ_TOKEN", "sensitive": True},
+    "listenbrainz_url": {"type": "str", "default": "", "env": "LISTENBRAINZ_URL"},
+    "listenbrainz_user": {"type": "str", "default": "", "env": "LISTENBRAINZ_USER"},
+    "lastfm_api_key": {"type": "str", "default": "", "env": "LASTFM_API_KEY", "sensitive": True},
+    "lastfm_api_secret": {"type": "str", "default": "", "env": "LASTFM_API_SECRET", "sensitive": True},
+    "lastfm_session_key": {"type": "str", "default": "", "env": "LASTFM_SESSION_KEY", "sensitive": True},
+    "lastfm_user": {"type": "str", "default": "", "env": "LASTFM_USER"},
     # Duplicate checking
     "skip_dupes": {"type": "bool", "default": True, "env": "SKIP_DUPES"},
     "navidrome_dupe_check": {"type": "bool", "default": True, "env": "NAVIDROME_DUPE_CHECK"},
@@ -376,16 +414,9 @@ def _get_typed_setting(key: str, user_id: str | None = None):
     return get_setting(key, default, user_id=user_id)
 
 
-def _is_env_override(key: str) -> bool:
+def _is_env_override(key: str, user_id: str | None = None) -> bool:
     """Check if a setting is being overridden by an environment variable."""
-    schema = SETTINGS_SCHEMA.get(key, {})
-    env_key = schema.get("env", key.upper())
-    if os.getenv(env_key) is not None:
-        return True
-    # A renamed setting is still locked when only the old env var is set, otherwise
-    # the UI would offer an editable field that the environment silently overrules.
-    legacy_env_key = LEGACY_ENV_ALIASES.get(key)
-    return bool(legacy_env_key and os.getenv(legacy_env_key) is not None)
+    return _env_setting(key, user_id) is not None
 
 
 def _join_within_music_dir(music_dir: Path, subdir: str, label: str) -> Path:
