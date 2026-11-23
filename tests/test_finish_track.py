@@ -267,3 +267,36 @@ def test_a_single_with_no_album_takes_no_lock(ending, monkeypatch):
     monkeypatch.setattr(downloads, "_mark_watched_track_downloaded", lambda *a, **k: True)
     downloads._complete_single_job(TrackJob(job_id="job-1"), DONE, "youtube")
     assert ending["locks"] == []
+
+
+def test_a_wav_download_is_lossless_checked_before_it_becomes_opus(stages, monkeypatch):
+    """The verdict is taken from the WAV as it landed, then rides along into the
+    Opus's tags; the check cannot look at the Opus, which is lossy by design."""
+    from library import lossless_check
+
+    _calls, _mb, flac = stages
+    audio = flac.with_name("radiohead - airbag.wav")
+    flac.rename(audio)
+    events, tagged = [], {}
+
+    def convert(path, convert_audio, **k):
+        events.append(("convert", path))
+        return path.with_suffix(".opus")
+
+    def check_wave(path):
+        events.append(("check", path))
+        return {"verdict": "transcode", "codec": "mp3"}
+
+    monkeypatch.setattr(lossless_check, "enabled", lambda: True)
+    monkeypatch.setattr(lossless_check, "available", lambda: True)
+    monkeypatch.setattr(lossless_check, "_check_as_flac", check_wave)
+    monkeypatch.setattr(downloads, "_enforce_target_format", convert)
+    monkeypatch.setattr(downloads, "_probe_duration_secs", lambda path: 284.0)
+    monkeypatch.setattr(downloads, "probe_audio_quality", lambda *a, **k: ("OPUS 256kbps (from WAV)", 256))
+    monkeypatch.setattr(downloads, "apply_metadata_to_file", lambda path, *a, **k: tagged.update(k))
+
+    _finish(audio, job=TrackJob(job_id="job-1", convert_audio=True))
+
+    assert events == [("check", audio), ("convert", audio)]
+    assert tagged["source_quality"] == "OPUS 256kbps (from WAV), checked: probable mp3 transcode"
+    assert tagged["source_codec"] == "mp3"
