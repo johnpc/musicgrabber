@@ -240,10 +240,23 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         $('playerCrumbs').replaceChildren(...crumbs);
     }
 
-    async function folderTracks(folder) {
-        const data = await api(`/api/player/browse?folder=${encodeURIComponent(folder)}&all=1`);
-        if (data.truncated) toast(`A big one: the first ${data.tracks.length} tracks will have to do`);
-        return data.tracks;
+    function folderTracks(folder) {
+        return api(`/api/player/browse?folder=${encodeURIComponent(folder)}&all=1`);
+    }
+
+    function playSelection(selection) {
+        return guarded(async () => {
+            const { tracks, truncated } = await selection();
+            if (truncated) toast(`A big one. Playing the first ${tracks.length} tracks.`);
+            await playTracks(tracks);
+        });
+    }
+
+    function addSelection(selection) {
+        return guarded(async () => {
+            const { tracks, truncated } = await selection();
+            await addTracks(tracks, truncated);
+        });
     }
 
     function folderRow(folder) {
@@ -253,9 +266,9 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                 el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: folder.name }))),
             el('span', { class: 'player-row-meta', text: String(folder.tracks) }),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Play this folder', 'aria-label': `Play ${folder.name}`,
-                onclick: () => guarded(async () => playTracks(await folderTracks(folder.path))) }, icon('fa-play')),
+                onclick: () => playSelection(() => folderTracks(folder.path)) }, icon('fa-play')),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add this folder to the playlist', 'aria-label': `Add ${folder.name} to the playlist`,
-                onclick: () => guarded(async () => addTracks(await folderTracks(folder.path))) }, icon('fa-plus')));
+                onclick: () => addSelection(() => folderTracks(folder.path)) }, icon('fa-plus')));
     }
 
     async function loadFolder(folder) {
@@ -290,8 +303,8 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     // What Play all and Add all take: the folder, artist, or album on show.
     let actionTracks = () => folderTracks(currentFolder);
-    $('playerPlayFolder').addEventListener('click', () => guarded(async () => playTracks(await actionTracks())));
-    $('playerAddFolder').addEventListener('click', () => guarded(async () => addTracks(await actionTracks())));
+    $('playerPlayFolder').addEventListener('click', () => playSelection(actionTracks));
+    $('playerAddFolder').addEventListener('click', () => addSelection(actionTracks));
 
 
     // =============================================================================
@@ -360,7 +373,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         const list = $('playerBrowseList');
         const shown = filterArtists(allArtists, $('playerArtistSearch').value, hideSingles);
         const rows = shown.map((artist) => {
-            const tracks = async () => (await api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`)).tracks;
+            const artistTracks = () => api(`/api/player/artist?key=${encodeURIComponent(artist.key)}`);
             const counts = [artist.albums ? `${artist.albums} ${artist.albums === 1 ? 'album' : 'albums'}` : '', `${artist.tracks} ${artist.tracks === 1 ? 'track' : 'tracks'}`].filter(Boolean).join(' · ');
             return el('li', { class: 'player-row is-folder' },
                 el('button', { type: 'button', class: 'player-row-main', title: `Open ${artist.name}`, onclick: () => loadArtist(artist) },
@@ -369,9 +382,9 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                         el('span', { class: 'player-row-title', text: artist.name }),
                         el('span', { class: 'player-row-sub', text: counts }))),
                 el('button', { type: 'button', class: 'player-row-btn', title: 'Play this artist', 'aria-label': `Play ${artist.name}`,
-                    onclick: () => guarded(async () => playTracks(await tracks())) }, icon('fa-play')),
+                    onclick: () => playSelection(artistTracks) }, icon('fa-play')),
                 el('button', { type: 'button', class: 'player-row-btn', title: 'Add this artist to the playlist', 'aria-label': `Add ${artist.name} to the playlist`,
-                    onclick: () => guarded(async () => addTracks(await tracks())) }, icon('fa-plus')));
+                    onclick: () => addSelection(artistTracks) }, icon('fa-plus')));
         });
         const none = allArtists.length ? 'No artists match that.' : 'No artist tags in the library yet.';
         list.replaceChildren(...(rows.length ? rows : [empty(none)]));
@@ -403,7 +416,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             if (!albums.has(key)) albums.set(key, { name: track.album, tracks: [] });
             albums.get(key).tracks.push(track);
         }
-        actionTracks = async () => data.tracks;
+        actionTracks = () => data;
         $('playerFolderActions').hidden = !data.tracks.length;
         const rows = [
             ...[...albums.values()].map((album) => el('li', { class: 'player-row is-folder' },
@@ -422,7 +435,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
     function showAlbum(artist, album) {
         ++browseSerial;
         artistCrumbs(artist, album);
-        actionTracks = async () => album.tracks;
+        actionTracks = () => ({ tracks: album.tracks });
         $('playerFolderActions').hidden = false;
         const list = $('playerBrowseList');
         list.replaceChildren(...album.tracks.map((track, index) => trackRow(track, index, album.tracks)));

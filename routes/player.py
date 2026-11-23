@@ -59,8 +59,12 @@ def _player_page(request: Request, name: str) -> HTMLResponse:
 
 # A folder of everything plays well enough; a folder of 21,000 things is a
 # request to make Webamp's playlist window cry. Enough for any album or playlist
-# folder, and the response says when it stopped short.
-FOLDER_TRACK_LIMIT = 2000
+# folder, and the response says when it stopped short. The native player's queue
+# holds the same number and no more (MAX_QUEUE in static/js/player-queue.mjs),
+# and a test keeps the two in step.
+FOLDER_TRACK_LIMIT = 500
+# Keep accepting larger M3U exports from existing API clients.
+PLAYLIST_EXPORT_LIMIT = 2000
 SEARCH_LIMIT = 200
 
 _COVER_NAMES = ("cover", "folder", "front", "album")
@@ -242,7 +246,7 @@ def save_queue_as_playlist(body: QueuePlaylistRequest, http_request: Request):
     _forbid_peons(http_request, _NO_PLAYLISTS)
     user_id = http_request.state.user_id
     root = _music_root(user_id)
-    rels = [_clean_rel(path) for path in body.paths[:FOLDER_TRACK_LIMIT]]
+    rels = [_clean_rel(path) for path in body.paths[:PLAYLIST_EXPORT_LIMIT]]
     indexed = library_index.tracks_by_path(root, set(rels))
     entries = [{"file": str(root / rel)} for rel in rels if rel in indexed]
     if not entries:

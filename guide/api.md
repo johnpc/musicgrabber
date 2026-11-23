@@ -311,14 +311,14 @@ installation does not expose this preference.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/player/browse?folder=...` | One folder: its subfolders (`name`, `path`, `tracks` beneath it) and the tracks directly in it. Leave `folder` out for the top. With `all=1`, every track in it and below instead, up to 2,000, with `truncated` saying whether it stopped short |
+| `GET` | `/api/player/browse?folder=...` | One folder: its subfolders (`name`, `path`, `tracks` beneath it) and the tracks directly in it. Leave `folder` out for the top. With `all=1`, every track in it and below instead, up to 500, with `truncated` saying whether it stopped short |
 | `GET` | `/api/player/artists` | Every artist the tags name: `key`, `name`, `tracks`, `albums`, sorted by name |
-| `GET` | `/api/player/artist?key=...` | One artist's tracks (the `key` from the list above): albums by name, each in disc and track order, then tracks with no album. Up to 2,000, with `truncated` |
+| `GET` | `/api/player/artist?key=...` | One artist's tracks (the `key` from the list above): albums by name, each in disc and track order, then tracks with no album. Up to 500, with `truncated` |
 | `GET` | `/api/player/job-track?job_id=...` | What a download became, for the player's queue: `state` is `waiting` until the file is in the library index, then `ready` with `track`, or `failed`. 404 for a job that is not the caller's |
 | `GET` | `/api/player/search?q=...` | Tracks whose artist, title, album or path contain every word (`limit` up to 200) |
 | `GET` | `/api/player/playlists` | The M3U files the player can load: `path`, `name`, `folder`, `entries`, `missing`, and `watched` (a watched playlist's M3U is rewritten on every refresh, so it cannot be added to) |
 | `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped` |
-| `POST` | `/api/player/queue-playlist` | Save a queue as a new M3U in the playlists folder: `{name, paths}`. Paths the index does not hold are left out and counted in `skipped`. 409 if the name is taken. Not available to peons |
+| `POST` | `/api/player/queue-playlist` | Save a queue as a new M3U in the playlists folder: `{name, paths}`. Considers the first 2,000 paths. Paths beyond that limit or missing from the index are counted in `skipped`. 409 if the name is taken. Not available to peons |
 | `POST` | `/api/player/playlist-add` | Add one track to the end of an existing M3U: `{path, track}`, where `path` is the playlist as `/api/player/playlists` gives it and `track` is a library path the index holds (404 otherwise). Returns `path`, `name`, `mtime_ns`, `entries`, and `added`, which is `false` when the track was already in it and nothing was written. 403 for a watched playlist. Not available to peons |
 | `POST` | `/api/player/played` | Report a listen: `{path, listened_seconds}`. Recorded once the time is half the track or 240 seconds, for tracks over 30 seconds; returns `{recorded}`. A repeat within 30 seconds is ignored |
 | `GET` | `/api/player/history` | The caller's plays, newest first (`limit` up to 200): `path`, `artist`, `title`, `album`, `duration`, `played_at`, and `track`, the playable track or `null` if the file has gone |

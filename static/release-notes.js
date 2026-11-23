@@ -37,6 +37,9 @@ const RELEASE_NOTES = {
             heading: "Give the queue a name",
             items: ["Save in the native player's queue now shows how many tracks will go into your new playlist. If the name is already taken, you can edit it and try again without starting from scratch.", "Watched playlist renames and M3U copies now have their own naming dialog too. Clear the name when renaming to bring back the original."]
         }, {
+            heading: "A queue with limits",
+            items: ["The native player's queue now holds up to 500 tracks, which spares your browser from drawing an entire library. Play starts where you picked, and Add fills the space left. Both players report when folder and artist selections hit the 500-track limit. If a saved queue needs trimming, the player keeps your place."]
+        }, {
             heading: "Playlists for everyone",
             items: ["Peon accounts can now see your playlists in the player and press play on them, watched playlists included. They still cannot save new ones or add songs to yours, so the Friday mix stays exactly as you left it."]
         }, {
