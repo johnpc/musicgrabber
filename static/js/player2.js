@@ -1,24 +1,63 @@
 // MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
-import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf } from './player-library.js';
+// Signing in comes first: it may be finishing a single sign-on before anyone reads who is signed in.
+import { initSignIn } from './player-signin.js';
+import { $, api, withRoot, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, offlineUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf } from './player-library.js';
 import { PlayerQueue, MAX_QUEUE } from './player-queue.mjs';
 import { GaplessAudio } from './player-audio.mjs';
+import { SavedStore, Outbox, idbBackend } from './player-store.mjs';
+import { SaveQueue } from './player-saved.mjs';
+import { canSave, standalone, isOffline, onConnectivity, initConnectivity, registerWorker, initInstall, askToKeepStorage, checkServer } from './player-app.js';
+import { initSavedView, capBytes } from './player-saved-view.js';
 
-const queue = new PlayerQueue();
-const audio = new GaplessAudio($('nativeAudio'), { urlFor: streamUrl, authorise: ensurePlaybackCookie, nextTrack: () => queue.peekNext(true), warning: toast });
 const user = currentUser();
 const preferenceKey = `mg_native_player_${user?.id || user?.username || 'default'}`;
-let saved = {};
-try { saved = JSON.parse(storageGet(preferenceKey) || '{}') || {}; } catch { /* fresh settings */ }
+// Saved music and the plays waiting for a signal, per account, on this device.
+// Opened before the queue is restored, so its saved markers are right at once.
+let saved = null;
+let outbox = null;
+if (canSave) {
+    const backend = idbBackend();
+    try {
+        saved = await new SavedStore(backend, user?.id || user?.username || 'default').load();
+        outbox = new Outbox(backend, user?.id || user?.username || 'default');
+    } catch (error) {
+        console.warn('Saved music is unavailable in this browser', error);
+        saved = null;
+    }
+}
+const isSaved = path => Boolean(saved?.has(path));
+const queue = new PlayerQueue();
+// Offline, only what is saved can play; Next and the end of a song skip the rest.
+queue.playable = track => !isOffline() || isSaved(track.path);
+const audio = new GaplessAudio($('nativeAudio'), {
+    urlFor: streamUrl, authorise: ensurePlaybackCookie, nextTrack: () => queue.peekNext(true), warning: toast,
+    local: track => (saved?.has(track.path) ? saved.get(track.path) : Promise.resolve(null)),
+});
+const saver = saved ? new SaveQueue({
+    store: saved, urlFor: offlineUrl, authorise: ensurePlaybackCookie, capBytes,
+    online: () => !isOffline(),
+    loadCover: async (track, signal) => {
+        const timeout = AbortSignal.timeout?.(4000);
+        const response = await fetch(artUrl(track), { signal: timeout ? AbortSignal.any?.([signal, timeout]) || signal : signal });
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return null;
+        const limit = 1024 ** 2;
+        if (Number(response.headers.get('content-length')) > limit) return null;
+        const cover = await response.blob();
+        return cover.size <= limit ? cover : null;
+    },
+}) : null;
+let prefs = {};
+try { prefs = JSON.parse(storageGet(preferenceKey) || '{}') || {}; } catch { /* fresh settings */ }
 const clamp = (value, min, max, fallback = min) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
-let volume = clamp(saved.volume, 0, 1, .8);
+let volume = clamp(prefs.volume, 0, 1, .8);
 let muted = false;
-let visualEnabled = saved.visualEnabled !== false;
-let visualMode = ['spectrum', 'waveform', 'milkdrop'].includes(saved.visualMode) ? saved.visualMode : 'spectrum';
-let eqEnabled = saved.eqEnabled === true;
+let visualEnabled = prefs.visualEnabled !== false;
+let visualMode = ['spectrum', 'waveform', 'milkdrop'].includes(prefs.visualMode) ? prefs.visualMode : 'spectrum';
+let eqEnabled = prefs.eqEnabled === true;
 const frequencies = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
-let eqValues = frequencies.map((_, i) => clamp(saved.eq?.[i], -12, 12, 0));
-let preampDb = clamp(saved.preamp, -12, 6, 0);
-let queueDock = saved.queueDock === 'below' ? 'below' : 'side';
+let eqValues = frequencies.map((_, i) => clamp(prefs.eq?.[i], -12, 12, 0));
+let preampDb = clamp(prefs.preamp, -12, 6, 0);
+let queueDock = prefs.queueDock === 'below' ? 'below' : 'side';
 let audioContext, preamp, headroom, master, analyser, channelAnalysers;
 let filters = [];
 let trackSerial = 0;
@@ -124,10 +163,78 @@ setInterval(() => {
     const duration = listen.track.duration || (Number.isFinite(audio.duration) ? audio.duration : 0);
     if (duration <= 30 || listen.seconds < Math.min(240, duration / 2)) return;
     listen.reported = true;
-    api('/api/player/played', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: listen.track.path, listened_seconds: listen.seconds, duration }) })
-        .then(() => library.refreshHistory())
-        .catch(() => { /* a missed scrobble is not worth interrupting the music for */ });
+    reportPlay({ path: listen.track.path, listened_seconds: listen.seconds, duration });
 }, 1000);
+
+// One play to the server: 'sent', 'drop' (refused for good, say the file has
+// left the library), or 'retry' (no signal, the server busy, or signed out).
+async function postPlay(play) {
+    const token = storageGet('sessionToken') || '';
+    let response;
+    try {
+        response = await fetch(withRoot('/api/player/played'), {
+            method: 'POST', body: JSON.stringify(play), signal: AbortSignal.timeout?.(8000),
+            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        });
+    } catch { return 'retry'; }
+    if (response.ok) return 'sent';
+    return response.status >= 500 || response.status === 401 || response.status === 429 ? 'retry' : 'drop';
+}
+
+// A play heard with no signal waits in the outbox with the moment it counted,
+// and goes once there is one; the server backdates it to then.
+async function reportPlay(play) {
+    play = { ...play, played_at: Date.now() / 1000 };
+    const outcome = isOffline() ? 'retry' : await postPlay(play);
+    if (outcome === 'sent') { library.refreshHistory(); flushPlays(); return; }
+    if (outcome === 'retry' && outbox) {
+        try { await outbox.add(play); } catch { /* a missed scrobble is not worth interrupting the music for */ }
+    }
+}
+
+async function flushPlays() {
+    if (!outbox || isOffline()) return;
+    try {
+        const before = (await outbox.list()).length;
+        if (!before) return;
+        await outbox.flush(item => postPlay({ path: item.path, listened_seconds: item.listened_seconds, duration: item.duration, played_at: item.played_at }));
+        if ((await outbox.list()).length < before) library.refreshHistory();
+    } catch { /* tried; the next signal tries again */ }
+}
+
+// Saving music onto this device. Explicit only: nothing downloads unless asked.
+let askedToKeep = false;
+function saveTracks(tracks) {
+    if (!saver) { toast('Saving music needs MusicGrabber on an HTTPS address.'); return; }
+    if (isOffline()) { toast('You are offline. Saving has to wait for a signal.'); return; }
+    if (!askedToKeep) { askedToKeep = true; askToKeepStorage(); }
+    const added = saver.add(tracks);
+    if (added) toast(`Saving ${added} ${added === 1 ? 'track' : 'tracks'} on this device`);
+    else toast(tracks.length === 1 ? 'Already saved on this device' : 'Those are already saved on this device');
+}
+
+// After a save or a removal: markers on the queue, the library, the playing
+// track, and the Saved view itself.
+function savedChanged() {
+    renderQueue();
+    library.refreshSavedMarks();
+    syncSaveTrack();
+    if (library.currentMode() === 'saved') savedView.render();
+    renderArtwork(queue.current);
+    audio.refreshNext();
+}
+
+function syncSaveTrack() {
+    const button = $('nativeSaveTrack');
+    const track = queue.current;
+    button.hidden = !saver;
+    const done = Boolean(track && isSaved(track.path));
+    button.disabled = !track || done || isOffline();
+    button.replaceChildren(icon(done ? 'fa-circle-check' : 'fa-download'));
+    const label = done ? 'Saved on this device' : 'Save this track on this device';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+}
 
 // The queue, saved as a new playlist. The paths are taken when the dialog
 // opens, so the queue moving on whilst a name is typed changes nothing, which
@@ -376,7 +483,7 @@ async function resumeInterrupted() {
     interrupted = false;
     try {
         await ensureAudio();
-        await ensurePlaybackCookie();
+        if (audio.mode === 'streaming' && !audio.playingSaved) await ensurePlaybackCookie();
         if (audio.paused && queue.current) await audio.play();
     } catch { status('PRESS PLAY TO CARRY ON'); }
 }
@@ -506,14 +613,23 @@ function addTracks(tracks, truncated = false) {
 
 async function togglePlay() {
     if (loadingTrack) return;
-    if (!queue.current && queue.tracks.length) { queue.select(0); await loadCurrent(); return; }
+    if (!audio.getAttribute('src') || lastLoadFailed) {
+        if (!queue.current || !queue.playable(queue.current)) {
+            if (!queue.next()) {
+                const index = queue.tracks.findIndex(queue.playable);
+                if (index < 0) { toast(isOffline() ? 'There are no saved tracks in the queue.' : 'Pick a track from your library first.'); return; }
+                queue.select(index);
+            }
+        }
+        await loadCurrent();
+        return;
+    }
     if (!queue.current) { toast('Pick a track from your library first.'); return; }
     if (!audio.paused) { interrupted = false; audio.pause(); return; }
     interrupted = false;
     try {
         const resume = ensureAudio();
-        if (lastLoadFailed || !audio.getAttribute('src')) { await loadCurrent(); return; }
-        await ensurePlaybackCookie();
+        if (audio.mode === 'streaming' && !audio.playingSaved) await ensurePlaybackCookie();
         await resume;
         if (audio.ended) audio.currentTime = 0;
         await audio.play();
@@ -523,8 +639,8 @@ async function togglePlay() {
 async function nextTrack(automatic = false) {
     audio.sync();
     if (queue.next(automatic)) await loadCurrent();
-    else if (automatic) { audio.pause(); quietSink(); status('QUEUE FINISHED'); syncTransport(); }
-    else toast('You have reached the end of the queue.');
+    else if (automatic) { audio.pause(); quietSink(); status(isOffline() ? 'NOTHING SAVED TO PLAY NEXT' : 'QUEUE FINISHED'); syncTransport(); }
+    else toast(isOffline() ? 'Nothing further on in the queue is saved on this device.' : 'You have reached the end of the queue.');
 }
 
 // Past the first three seconds, Previous means "from the top", as every player agrees.
@@ -545,6 +661,8 @@ function showFormat() {
     let shown = original;
     if (sent && codec === sent.codec.toUpperCase() && track.bitrate_kbps > 0) shown = `${codec} / ${track.bitrate_kbps} → ${sent.kbps} KBPS`;
     else if (sent) shown = `${codec || 'ORIGINAL'} → ${sent.codec.toUpperCase()} / ${sent.kbps} KBPS`;
+    // Off this device rather than the network: "SAVED · OPUS / 160 KBPS".
+    if (audio.track === track && audio.playingSaved) shown = `SAVED · ${sent ? `${sent.codec.toUpperCase()} / ${sent.kbps} KBPS` : original}`;
     $('nativeFormat').textContent = shown;
 }
 
@@ -552,21 +670,17 @@ function renderCurrent() {
     const track = queue.current;
     $('nativeIdle').hidden = !!track;
     $('nativeNow').hidden = !track;
-    if ($('nativeAddToPlaylist')) $('nativeAddToPlaylist').disabled = !track;
+    if ($('nativeAddToPlaylist')) $('nativeAddToPlaylist').disabled = !track || isOffline();
     if (track) {
         $('nativeTitle').textContent = trackName(track);
         $('nativeTitle').title = trackName(track);
         $('nativeArtist').textContent = track.artist || 'Unknown artist';
         $('nativeAlbum').textContent = track.album || 'NOW PLAYING';
         showFormat();
-        const art = $('nativeArt');
-        art.hidden = true;
-        art.onload = () => { art.hidden = false; };
-        art.onerror = () => { art.hidden = true; };
-        art.src = artUrl(track);
     }
     document.title = track ? `${trackName(track)} · MusicGrabber` : 'MusicGrabber Native Player';
-    updateMediaSession();
+    syncSaveTrack();
+    renderArtwork(track);
     updateProgress();
 }
 
@@ -574,19 +688,24 @@ function renderQueue() {
     const list = $('nativeQueue');
     $('nativeQueueCount').textContent = `${queue.tracks.length} ${queue.tracks.length === 1 ? 'track' : 'tracks'}`;
     $('nativeQueueClear').disabled = !queue.tracks.length;
-    if ($('nativeQueueSave')) $('nativeQueueSave').disabled = !queue.tracks.length;
+    if ($('nativeQueueSave')) $('nativeQueueSave').disabled = !queue.tracks.length || isOffline();
     if (!queue.tracks.length) {
         list.replaceChildren(el('li', { class: 'player-empty', text: 'An empty queue. A world of questionable musical decisions awaits.' }));
         return;
     }
     const oldScroll = list.scrollTop;
+    const offline = isOffline();
     list.replaceChildren(...queue.tracks.map((track, index) => {
         const current = track === queue.current;
+        const onDevice = isSaved(track.path);
+        // Offline, a track that is not saved cannot play; it stays put, greyed, for later.
+        const unavailable = offline && !onDevice;
         const button = (label, symbol, action, disabled = false) => el('button', { type: 'button', class: 'player-row-btn', title: label, 'aria-label': label, disabled, onclick: action }, icon(symbol));
-        return el('li', { class: `np-queue-row${current ? ' is-current' : ''}`, 'aria-current': current ? 'true' : undefined },
+        return el('li', { class: `np-queue-row${current ? ' is-current' : ''}${onDevice ? ' is-saved' : ''}${unavailable ? ' is-unavailable' : ''}`, 'aria-current': current ? 'true' : undefined },
             el('span', { class: 'np-queue-number', text: current ? '›' : String(index + 1) }),
-            el('button', { type: 'button', class: 'player-row-main', title: `Play ${trackName(track)}`, onclick: () => { audio.sync(); queue.select(queue.tracks.indexOf(track)); loadCurrent(); } },
+            el('button', { type: 'button', class: 'player-row-main', disabled: unavailable, title: unavailable ? 'Not saved on this device, so it waits for a signal' : `Play ${trackName(track)}`, onclick: () => { audio.sync(); queue.select(queue.tracks.indexOf(track)); loadCurrent(); } },
                 el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: trackName(track) }), el('span', { class: 'player-row-sub', text: track.artist || 'Unknown artist' }))),
+            onDevice ? el('span', { class: 'np-saved-dot', title: 'Saved on this device', role: 'img', 'aria-label': 'Saved on this device' }, icon('fa-circle-check')) : null,
             el('span', { class: 'player-row-meta', text: clock(track.duration) }),
             el('span', { class: 'np-queue-move' },
                 button('Move up', 'fa-angle-up', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), -1); audio.refreshNext(); renderQueue(); rememberQueueSoon(); }, index === 0),
@@ -629,10 +748,34 @@ function syncTransport() {
     syncVisuals();
 }
 
-function updateMediaSession() {
+let coverSerial = 0;
+let coverObjectUrl = '';
+async function renderArtwork(track) {
+    const serial = ++coverSerial;
+    const image = $('nativeArt');
+    image.hidden = true;
+    image.removeAttribute('src');
+    if (coverObjectUrl) URL.revokeObjectURL(coverObjectUrl);
+    coverObjectUrl = '';
+    let src = track && !isOffline() ? artUrl(track) : '';
+    if (track && isSaved(track.path)) {
+        updateMediaSession(track, '');
+        const cover = await saved.cover(track.path).catch(() => null);
+        if (serial !== coverSerial) return;
+        if (cover) src = coverObjectUrl = URL.createObjectURL(cover);
+    }
+    if (src) {
+        image.onload = () => { image.hidden = false; };
+        image.onerror = () => { image.hidden = true; };
+        image.src = src;
+    }
+    updateMediaSession(track, src);
+}
+
+function updateMediaSession(track, src) {
     if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
-    const track = queue.current;
-    navigator.mediaSession.metadata = track ? new MediaMetadata({ title: trackName(track), artist: track.artist || '', album: track.album || '', artwork: [{ src: new URL(artUrl(track), location.href).href }] }) : null;
+    const artwork = src ? [{ src: new URL(src, location.href).href }] : [];
+    navigator.mediaSession.metadata = track ? new MediaMetadata({ title: trackName(track), artist: track.artist || '', album: track.album || '', artwork }) : null;
 }
 
 // EQ controls use native range inputs, including keyboard and touch support.
@@ -886,7 +1029,13 @@ function placeQueue() {
 
 for (const query of Object.values(queueSideRoom)) query.addEventListener('change', placeQueue);
 
-const library = initLibrary({ playTracks, addTracks, onVisibilityChange: placeQueue });
+const library = initLibrary({
+    playTracks, addTracks, onVisibilityChange: placeQueue,
+    saveTracks: saver ? saveTracks : null, isSaved, offline: isOffline,
+    onShowMode: mode => { if (mode === 'saved') savedView.render(); },
+});
+const savedView = initSavedView({ store: saved, saver, playTracks, addTracks, onChanged: savedChanged });
+$('nativeSaveTrack').addEventListener('click', () => { if (queue.current) saveTracks([queue.current]); });
 $('nativePlay').addEventListener('click', togglePlay);
 $('nativeDisplayPlay').addEventListener('click', togglePlay);
 $('nativeDisplayNext').addEventListener('click', () => nextTrack());
@@ -1048,10 +1197,34 @@ const themeChanged = () => { readAccent(); drawResting(); };
 new MutationObserver(themeChanged).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeChanged);
 library.setVisible(storageGet('mg_player_library') !== '0');
-library.showMode('browse');
-library.loadFolder('');
+// Launched with no signal, the only music within reach is the saved music.
+if (isOffline() && saver) library.showMode('saved');
+else library.showMode('browse');
 renderEQ(); updateEQ(); updateVolume(); updateVisualControls(); renderQueue();
-if (saved.visualEnabled === undefined && reducedMotion.matches) { visualEnabled = false; updateVisualControls(); }
+if (prefs.visualEnabled === undefined && reducedMotion.matches) { visualEnabled = false; updateVisualControls(); }
 ensurePlaybackCookie().catch(() => {});
+// What needs a signal is switched off without one, and back on with it.
+let wasOffline = false;
+function connectivityChanged(offline) {
+    renderCurrent();
+    renderQueue();
+    audio.refreshNext();
+    if (offline && !wasOffline) toast(saver ? 'Offline. Saved music still plays; the rest waits for a signal.' : 'Offline. Music that is not already playing waits for a signal.');
+    if (!offline) {
+        if (wasOffline) library.reconnected();
+        flushPlays();
+        ensurePlaybackCookie().catch(() => {});
+    }
+    wasOffline = offline;
+}
+onConnectivity(connectivityChanged);
+initConnectivity();
+registerWorker();
+initInstall();
+initSignIn();
+if (standalone && saver) askToKeepStorage();
+checkServer().then(() => {
+    if (isOffline() && saver && library.currentMode() === 'browse') library.showMode('saved');
+});
 if (!new URLSearchParams(location.search).get('playlist')) restoreQueue();
 await library.playRequestedPlaylist();

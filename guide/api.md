@@ -29,6 +29,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/?search=...` | The main page, with a Tracks search for those words started on arrival (how the player hands over a search) |
 | `GET` | `/player` | The [player](player.md) page. Public like `/`, since it is a shell; what it loads from `/api` is not |
 | `GET` | `/player2` | The [native player](player.md#native-player) page, with the same authentication and library endpoints as Winamp |
+| `GET` | `/player2.webmanifest` | The native player's web app manifest, for [installing it](player.md#installing-the-player-and-listening-offline) on a phone or tablet. Public, like the page |
+| `GET` | `/player2-sw.js` | The native player's service worker, carrying this build's list of files to keep for offline use. Public, served with `Cache-Control: no-cache` |
 | `GET` | `/favicon.ico` | Favicon |
 | `GET` | `/api/config` | Get server config (version, defaults, auth_required, configured `listen_addr` and integer `listen_port`). On installs that need a login, an unauthenticated caller only gets `version`, `root_path`, `auth_required`, `auth_mode` and `users_exist`; send a Bearer token or `X-API-Key` for the rest |
 | `GET` | `/api/update-check` | Running version, latest release on GitLab, and whether an update is available. Successful checks are cached for 12 hours, failures for one hour; never contacts GitLab when the update check is off |
@@ -45,8 +47,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `POST` | `/api/auth/download-token` | Issue single-use download token for a job file |
 | `POST` | `/api/auth/stream-token` | Set an HttpOnly playback cookie; returns only `expires_in`. Renew during playback. Query-string playback credentials are refused |
 | `PUT` | `/api/auth/password` | Change own password |
-| `GET` | `/api/auth/oidc/login` | Start a single sign-on: redirects to the provider and sets a short-lived state cookie. 404 when SSO is off |
-| `GET` | `/api/auth/oidc/callback` | The provider's return leg. Requires the state cookie from the same browser, then redirects to `/?sso=1`, or to `/?sso_error=...` with a message. 404 when SSO is off |
+| `GET` | `/api/auth/oidc/login` | Start a single sign-on: redirects to the provider and sets a short-lived state cookie. 404 when SSO is off. `next=player2` brings the browser back to the native player instead; any other value is ignored |
+| `GET` | `/api/auth/oidc/callback` | The provider's return leg. Requires the state cookie from the same browser, then redirects to `/?sso=1`, or to `/?sso_error=...` with a message (`/player2?sso=1` and `/player2?sso_error=...` for a sign-in started with `next=player2`). 404 when SSO is off |
 | `POST` | `/api/auth/oidc/session` | Trade the callback's one-time HttpOnly cookie for `{"token", "user"}`. 401 without it, 404 when SSO is off |
 | `GET` | `/api/auth/oidc/link` | `{"linked": bool}` for the signed-in account. 404 when SSO is off |
 | `POST` | `/api/auth/oidc/link` | Start linking the signed-in account: sets the state cookie and returns `{"url"}` for the browser to follow. The callback then redirects to `/?sso_linked=1` |
@@ -333,7 +335,7 @@ installation does not expose this preference.
 | `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped` |
 | `POST` | `/api/player/queue-playlist` | Save a queue as a new M3U in the playlists folder: `{name, paths}`. Considers the first 2,000 paths. Paths beyond that limit or missing from the index are counted in `skipped`. 409 if the name is taken. Not available to peons |
 | `POST` | `/api/player/playlist-add` | Add one track to the end of an existing M3U: `{path, track}`, where `path` is the playlist as `/api/player/playlists` gives it and `track` is a library path the index holds (404 otherwise). Returns `path`, `name`, `mtime_ns`, `entries`, and `added`, which is `false` when the track was already in it and nothing was written. 403 for a watched playlist. Not available to peons |
-| `POST` | `/api/player/played` | Report a listen: `{path, listened_seconds}`. Recorded once the time is half the track or 240 seconds, for tracks over 30 seconds; returns `{recorded}`. A repeat within 30 seconds is ignored. A recorded listen is also queued for ListenBrainz and Last.fm, if the caller has connected them |
+| `POST` | `/api/player/played` | Report a listen: `{path, listened_seconds}`. Recorded once the time is half the track or 240 seconds, for tracks over 30 seconds; returns `{recorded}`. A repeat within 30 seconds is ignored. A recorded listen is also queued for ListenBrainz and Last.fm, if the caller has connected them. Optional `played_at` (seconds since the epoch) backdates a listen heard offline and sent later: the history, the repeat check, and the scrobble use that moment. A value more than 30 days old or more than a minute ahead is ignored and the listen counts as now |
 | `GET` | `/api/player/history` | The caller's plays, newest first (`limit` up to 200): `path`, `artist`, `title`, `album`, `duration`, `played_at`, and `track`, the playable track or `null` if the file has gone |
 | `GET` | `/api/player/most-played` | Tracks by play count, grouped by artist and title: adds `plays` and `last_played`. `days` limits it to recent plays; 0, the default, is all time |
 | `GET` | `/api/player/top-artists` | Artists by play count: `artist`, `plays`, `tracks`, `last_played`. Takes `days` and `limit` |

@@ -227,6 +227,9 @@ def invalidate_users_cache():
     _users_exist_cache_time = 0.0
 
 
+# Pages and app furniture anyone may fetch; see dispatch() for why.
+_PUBLIC_PAGES = ("/", "/player", "/player2", "/player2.webmanifest", "/player2-sw.js", "/docs", "/redoc")
+
 # Public paths that never require auth
 _PUBLIC_PATHS = {
     "/api/auth/login", "/api/config",
@@ -257,8 +260,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # Static files and the page shells are always public; what they
         # load from /api is not. The API viewers are shells too: their schema,
         # /openapi.json, still needs the login (B7, a browser cannot send one
-        # from the address bar).
-        if path in ("/", "/player", "/player2", "/docs", "/redoc") or path.startswith("/static/"):
+        # from the address bar). The native player's manifest and service
+        # worker are fetched by the browser itself, which sends no login, and
+        # hold only addresses of static files.
+        if path in _PUBLIC_PAGES or path.startswith("/static/"):
             return _apply_security_headers(request, await call_next(request))
 
         # Rate limiting on all API paths

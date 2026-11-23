@@ -1,0 +1,201 @@
+"""The Native player in Chromium: install its service worker, save a track, lose
+the signal, and play the saved track anyway.
+
+A service worker only registers in a secure context, and a Playwright route on
+a made-up origin is not one, so this serves the real app on 127.0.0.1 (which
+browsers treat as secure) through a small stdlib HTTP server that hands each
+request to FastAPI's in-process client. No uvicorn, no container, no network.
+
+The library is one generated WAV, so the browser can decode it with no
+converting, and offline quality is set to Original so saving needs no ffmpeg.
+"""
+
+import math
+import os
+import re
+import shutil
+import sqlite3
+import struct
+import sys
+import threading
+import wave
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ModuleNotFoundError as exc:
+    if exc.name != "playwright":
+        raise
+    pytest.skip("Playwright is missing. Run tests/run_tests.sh to install it.", allow_module_level=True)
+
+from core import middleware
+from core import utils as core_utils
+from library import library_index
+from routes import player
+
+pytestmark = pytest.mark.ui
+
+TONE = "Tone.wav"
+
+
+def _write_tone(path: Path, seconds: float = 10.0, rate: int = 22050):
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(b"".join(
+            struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / rate))) for i in range(int(seconds * rate))))
+
+
+class Probe:
+    def __call__(self, path):
+        return {
+            "artist": "Test Pilots", "title": "Tone", "album": "Calibration", "codec": "wav",
+            "bitrate_kbps": 352, "duration": 10.0, "source": None, "source_quality": None,
+            "source_codec": None, "source_bitrate_kbps": 0, "file_id": "fid-tone",
+        }
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    monkeypatch.setattr(library_index, "LIBRARY_INDEX_DB_PATH", tmp_path / "index.db")
+    monkeypatch.setattr(library_index, "library_problem", lambda: None)
+    library_index.reset_for_tests()
+    root = tmp_path / "music"
+    root.mkdir()
+    _write_tone(root / TONE)
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "static/icons/pwa-192.png", root / "cover.png")
+    summary = library_index.reconcile(root, probe=Probe())
+    assert not summary.get("error"), summary
+    music_dir = lambda key, default="", user_id=None: str(root) if key == "music_dir" else default
+    monkeypatch.setattr(player, "get_setting", music_dir)
+    monkeypatch.setattr(core_utils, "get_setting", music_dir)
+    yield root
+    library_index.reset_for_tests()
+
+
+@pytest.fixture
+def origin(library, monkeypatch, tmp_path):
+    """The app at http://127.0.0.1:<port>, in single-user mode."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    import app
+    from routes import basic
+
+    monkeypatch.setattr(middleware, "_check_users_exist", lambda: False)
+    monkeypatch.setattr(middleware, "get_setting", lambda key, default="": default)
+    monkeypatch.setattr(middleware, "_check_rate_limit", lambda ip: (True, 1))
+    db = tmp_path / "config.db"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("CREATE TABLE users (id TEXT)")
+    monkeypatch.setattr(basic, "db_conn", lambda: closing(sqlite3.connect(db)))
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    client = TestClient(app.app, base_url=base, follow_redirects=False, raise_server_exceptions=False)
+    lock = threading.Lock()
+    skip = {"content-length", "transfer-encoding", "connection", "content-encoding"}
+
+    class Bridge(BaseHTTPRequestHandler):
+        def forward(self):
+            length = int(self.headers.get("content-length") or 0)
+            body = self.rfile.read(length) if length else None
+            headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
+            with lock:
+                client.cookies.clear()
+                response = client.request(self.command, self.path, headers=headers, content=body)
+            self.send_response(response.status_code)
+            for key, value in response.headers.multi_items():
+                if key.lower() not in skip:
+                    self.send_header(key, value)
+            self.send_header("Content-Length", str(len(response.content)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(response.content)
+
+        do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = forward
+
+        def log_message(self, *args):
+            pass
+
+    server.RequestHandlerClass = Bridge
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield base
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def browser():
+    with sync_playwright() as playwright:
+        executable = playwright.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Chromium is missing. Run tests/run_tests.sh to install it.")
+        chromium = playwright.chromium.launch(executable_path=executable, args=["--autoplay-policy=no-user-gesture-required"])
+        try:
+            yield chromium
+        finally:
+            chromium.close()
+
+
+def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="allow")
+    # Original, so saving a WAV is a straight copy and needs no ffmpeg on the test machine.
+    context.add_init_script("localStorage.setItem('mg_player_offline_quality', 'original')")
+    page = context.new_page()
+    problems = []
+    page.on("pageerror", lambda error: problems.append(f"uncaught: {error}"))
+    page.on("console", lambda message: problems.append(f"CSP: {message.text}")
+            if message.type == "error" and "Content Security Policy" in message.text else None)
+    try:
+        page.goto(f"{origin}/player2")
+        # The first activation claims the page as soon as its shell is cached.
+        assert page.evaluate("""() => Promise.race([
+            navigator.serviceWorker.controller || new Promise(resolve =>
+                navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true })),
+            new Promise(resolve => setTimeout(() => resolve(false), 10000)),
+        ]).then(Boolean)""")
+        page.reload()
+
+        row = page.locator("#playerBrowseList .player-row", has_text="Tone")
+        expect(row).to_have_count(1)
+        row.locator(".np-save-btn").click()
+        expect(page.locator("#playerBrowseList .player-row.is-saved")).to_have_count(1)
+
+        # Wi-Fi can still be up when the server cannot be reached.
+        page.route("**/api/config", lambda route: route.fulfill(status=503))
+        page.reload()
+        expect(page.locator("#nativeOffline")).to_be_visible()
+        assert page.evaluate("navigator.onLine")
+        expect(page.locator('#playerModePills .pill.active[data-value="saved"]')).to_have_count(1)
+        page.unroute("**/api/config")
+
+        page.set_viewport_size({"width": 375, "height": 800})
+        context.set_offline(True)
+        page.reload()
+        expect(page.locator("#nativeOffline")).to_be_visible()
+        assert page.evaluate("document.querySelector('.player-bar').scrollWidth <= innerWidth")
+        expect(page.locator('#playerModePills .pill.active[data-value="saved"]')).to_have_count(1)
+        saved = page.locator("#playerSavedList .player-row")
+        expect(saved).to_have_count(1)
+        saved.locator(".player-row-main").click()
+        expect(page.locator("#nativeFormat")).to_contain_text("SAVED")
+        expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
+        expect(page.locator("#nativeArt")).to_be_visible()
+        expect(page.locator("#nativeArt")).to_have_attribute("src", re.compile(r"^blob:"))
+        assert page.evaluate("caches.match('/api/player/art?path=Tone.wav').then(response => !response)")
+    except Exception as error:
+        error.add_note(f"Browser errors: {problems!r}\nLast toast: {page.locator('#playerToast').text_content()!r}")
+        raise
+    finally:
+        context.close()
+    assert not problems, "The page misbehaved:\n" + "\n".join(problems)

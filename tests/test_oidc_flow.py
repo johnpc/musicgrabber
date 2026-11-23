@@ -816,3 +816,81 @@ def test_a_provider_that_is_down_returns_the_browser_to_the_login_screen(client,
     assert response.status_code == 303
     assert response.headers["location"].startswith("/?sso_error=")
     assert client.get("/api/auth/oidc/login").status_code == 502
+
+
+# --- coming back to the Native player -----------------------------------------
+#
+# An app installed on an iPad cannot see Safari's sign-in, so the player starts
+# single sign-on itself with next=player2 and expects to be sent back to itself.
+# Only names on a short list are believed, so ?next= is no open redirect.
+
+def test_sign_in_started_from_the_player_returns_to_the_player(client, monkeypatch):
+    from core import oidc
+
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", {"alice@example.com"})
+    start = client.get("/api/auth/oidc/login", params={"next": "player2"})
+    assert start.status_code == 302
+    assert client.cookies.get("mg_oidc_next") == "player2"
+    query = parse_qs(urlparse(start.headers["location"]).query)
+    _Provider.nonce = query["nonce"][0]
+
+    callback = client.get("/api/auth/oidc/callback", params={"code": "good-code", "state": query["state"][0]})
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/player2?sso=1"
+    assert not client.cookies.get("mg_oidc_next"), "spent with the state"
+    assert client.post("/api/auth/oidc/session").status_code == 200
+
+
+@pytest.mark.parametrize("next_page", ["https://evil.example/", "//evil.example", "/settings", "player"])
+def test_any_other_next_is_ignored(client, monkeypatch, next_page):
+    from core import oidc
+
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", {"alice@example.com"})
+    start = client.get("/api/auth/oidc/login", params={"next": next_page})
+    assert start.status_code == 302
+    assert not client.cookies.get("mg_oidc_next")
+    query = parse_qs(urlparse(start.headers["location"]).query)
+    _Provider.nonce = query["nonce"][0]
+    callback = client.get("/api/auth/oidc/callback", params={"code": "good-code", "state": query["state"][0]})
+    assert callback.headers["location"] == "/?sso=1"
+
+
+def test_a_new_sign_in_forgets_the_previous_return_page(client):
+    assert client.get("/api/auth/oidc/login", params={"next": "player2"}).status_code == 302
+    assert client.cookies.get("mg_oidc_next") == "player2"
+    assert client.get("/api/auth/oidc/login").status_code == 302
+    assert not client.cookies.get("mg_oidc_next")
+
+
+@pytest.mark.parametrize("cookie, page", [
+    ("player2", "/player2"), ("https://evil.example/", "/"), ("//evil.example", "/"), ("", "/"), (None, "/"),
+])
+def test_the_next_cookie_is_only_ever_a_name_to_look_up(cookie, page):
+    """A forged cookie cannot name an address: anything not on the list is the main app."""
+    from types import SimpleNamespace
+    from routes import auth
+
+    request = SimpleNamespace(cookies={} if cookie is None else {"mg_oidc_next": cookie})
+    assert auth._oidc_return_page(request) == page
+
+
+def test_a_failed_sign_in_from_the_player_says_so_in_the_player(client, monkeypatch):
+    start = client.get("/api/auth/oidc/login", params={"next": "player2"})
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    response = client.get(
+        "/api/auth/oidc/callback",
+        params={"state": state, "error": "access_denied", "error_description": "User cancelled"},
+        headers={"Accept": "text/html"},
+    )
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/player2?sso_error=")
+
+    from core import oidc
+
+    def _down():
+        raise oidc.OIDCError("Could not reach the identity provider: nope")
+
+    monkeypatch.setattr(oidc, "discovery", _down)
+    down = client.get("/api/auth/oidc/login", params={"next": "player2"}, headers={"Accept": "text/html"})
+    assert down.status_code == 303
+    assert down.headers["location"].startswith("/player2?sso_error=")

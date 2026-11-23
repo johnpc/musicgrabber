@@ -11,6 +11,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Collection
 from pathlib import Path
 from typing import NamedTuple, Optional
 from urllib.parse import parse_qs, unquote, urlparse
@@ -591,7 +592,8 @@ def _find_audio_match_in_dir(directory: Path, stems: list[str]) -> Optional[Path
     return None
 
 
-def authoritative_audio_file(raw_path: str | None, user_id: str | None = None) -> Optional[Path]:
+def authoritative_audio_file(raw_path: str | None, user_id: str | None = None, *,
+                             extensions: Collection[str] = AUDIO_EXTENSIONS) -> Optional[Path]:
     """Vet a stored path before we serve, retag, move or delete whatever it points at.
 
     `jobs.final_path` and `*.resolved_path` are the fast route to a file, and were
@@ -618,7 +620,7 @@ def authoritative_audio_file(raw_path: str | None, user_id: str | None = None) -
         music_root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)).resolve()
     except OSError:
         return None
-    if resolved.suffix.lower() not in AUDIO_EXTENSIONS:
+    if resolved.suffix.lower() not in extensions:
         return None
     if music_root not in resolved.parents:
         return None

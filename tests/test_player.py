@@ -100,6 +100,7 @@ def test_an_indexed_file_streams_with_range_requests(library, client):
     assert r.status_code == 206
     assert r.content == b"audio:"
     assert r.headers["content-type"] == "audio/flac"
+    assert r.headers["cache-control"] == "private, no-store"
 
 
 def test_a_file_on_disk_the_index_does_not_hold_is_not_served(library, client):
@@ -147,6 +148,7 @@ def test_a_folder_cover_stands_in_when_nothing_is_embedded(library, client):
     r = client.get("/api/player/art", params={"path": RIGHT_HERE})
     assert r.status_code == 200
     assert r.content == b"\xff\xd8\xff jpeg"
+    assert set(r.headers["vary"].split(", ")) == {"Cookie", "Authorization", "X-API-Key"}
 
 
 def test_art_is_held_to_the_same_index_rule_as_the_stream(library, client):
@@ -283,7 +285,7 @@ def test_the_playlist_list_says_which_ones_are_watched(library, client, monkeypa
 # --- the page -------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", ["/player", "/player2"])
-def test_the_page_relaxes_the_csp_for_webassembly_and_nothing_else(client, path):
+def test_the_page_policy_allows_webassembly_and_player_assets(client, path):
     page = client.get(path)
     assert page.status_code == 200
     assert 'type="module"' in page.text and "__ROOT_PATH__" not in page.text
@@ -295,12 +297,105 @@ def test_the_page_relaxes_the_csp_for_webassembly_and_nothing_else(client, path)
     assert len(inline) == 1 and "?v=" in inline[0] and "__CACHE_BUST__" not in inline[0]
     allowed = f" 'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'"
     assert f"script-src 'self'{allowed} 'wasm-unsafe-eval';" in csp
-    assert csp.replace(allowed, "").replace(" 'wasm-unsafe-eval'", "") == middleware.CONTENT_SECURITY_POLICY
+    # The native player can draw saved artwork from a blob URL.
+    app_furniture = "; worker-src 'self'; manifest-src 'self'"
+    assert csp.endswith(app_furniture)
+    remaining = csp.replace(allowed, "").replace(" 'wasm-unsafe-eval'", "").removesuffix(app_furniture)
+    if path == "/player2":
+        assert "img-src 'self' https: data: blob:;" in remaining
+        remaining = remaining.replace("img-src 'self' https: data: blob:;", "img-src 'self' https: data:;")
+    assert remaining == middleware.CONTENT_SECURITY_POLICY
     assert "unsafe-eval'" not in csp.replace("'wasm-unsafe-eval'", "") and "unsafe-inline" not in csp.split("script-src")[1].split(";")[0]
 
 
 def test_the_main_page_keeps_the_strict_policy(client):
-    assert "wasm-unsafe-eval" not in client.get("/").headers["content-security-policy"]
+    csp = client.get("/").headers["content-security-policy"]
+    assert "wasm-unsafe-eval" not in csp
+    assert "worker-src" not in csp and "manifest-src" not in csp
+
+
+# --- the installable app ----------------------------------------------------------
+
+def _precache(body: str) -> list[str]:
+    import json
+    import re
+    return json.loads(re.search(r"const PRECACHE = (\[.*?\]);", body, re.S).group(1))
+
+
+def test_the_manifest_installs_the_native_player_at_its_root_path(client, monkeypatch):
+    from routes import common
+    monkeypatch.setattr(common, "ROOT_PATH", "/mg")
+    response = client.get("/player2.webmanifest")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/manifest+json")
+    manifest = response.json()
+    assert manifest["start_url"] == manifest["scope"] == manifest["id"] == "/mg/player2"
+    assert manifest["display"] == "standalone"
+    purposes = {icon["purpose"] for icon in manifest["icons"]}
+    assert purposes == {"any", "maskable"}
+    for icon in manifest["icons"]:
+        assert icon["src"].startswith("/mg/static/icons/")
+        assert (Path(__file__).resolve().parents[1] / icon["src"].removeprefix("/mg/")).is_file(), icon["src"]
+
+
+def test_the_worker_carries_this_builds_shell_and_nothing_missing(client):
+    from routes.basic import _static_cache_bust
+    response = client.get("/player2-sw.js")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/javascript")
+    assert response.headers["cache-control"] == "no-cache"
+    body = response.text
+    assert "__ROOT_PATH__" not in body and "__CACHE_BUST__" not in body and "__PRECACHE__" not in body
+    assert _static_cache_bust() in body
+    assert "self.skipWaiting(" not in body, "a new build waits for the next launch"
+    shell = _precache(body)
+    assert shell[0] == "/player2"
+    root = Path(__file__).resolve().parents[1]
+    for url in shell[1:]:
+        assert url.startswith("/static/"), url
+        assert (root / url.split("?")[0].lstrip("/")).is_file(), f"{url} is not on disk"
+    files = {url.split("?")[0] for url in shell}
+    for needed in ("/static/js/player2.js", "/static/js/player-store.mjs", "/static/js/player-saved.mjs",
+                   "/static/js/player-app.js", "/static/js/player-signin.js", "/static/js/player-saved-view.js",
+                   "/static/style.css", "/static/player2.css", "/static/theme.js",
+                   "/static/vendor/fontawesome/css/all.min.css", "/static/vendor/fontawesome/webfonts/fa-solid-900.woff2",
+                   "/static/icons/apple-touch-icon.png"):
+        assert needed in files, f"{needed} is missing from the offline shell"
+    assert any(url.startswith("/static/fonts/") for url in files), "the app's own fonts come from style.css"
+    # Unused Font Awesome faces are named by the stylesheet but not shipped, so not precached.
+    assert "/static/vendor/fontawesome/webfonts/fa-brands-400.woff2" not in files
+    assert not any("butterchurn" in url for url in files), "Milkdrop is cached on first use, not at install"
+
+
+def test_an_html_only_change_gives_the_player_a_new_worker(client, monkeypatch):
+    original = client.get("/player2-sw.js").text
+    render = player.page_shell
+
+    def changed(*args, **kwargs):
+        page = render(*args, **kwargs)
+        page.body += b"<!-- new page -->"
+        return page
+
+    monkeypatch.setattr(player, "page_shell", changed)
+    updated = client.get("/player2-sw.js").text
+    assert _precache(updated) == _precache(original)
+    assert updated != original
+
+
+@pytest.mark.parametrize("path", ["/player2.webmanifest", "/player2-sw.js"])
+def test_the_app_furniture_is_public_even_when_the_library_requires_a_login(client, monkeypatch, path):
+    monkeypatch.setattr(middleware, "_check_users_exist", lambda: True)
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_the_native_page_is_installable_and_brings_its_own_icons(client):
+    page = client.get("/player2").text
+    assert '<link rel="manifest" href="/player2.webmanifest">' in page
+    assert 'rel="apple-touch-icon"' in page
+    assert "cdnjs.cloudflare.com" not in page, "the installed app must have its icons with no signal"
+    assert "/static/vendor/fontawesome/css/all.min.css?v=" in page
 
 
 @pytest.mark.parametrize("path", ["/player", "/player2"])
@@ -444,13 +539,73 @@ def test_reporting_a_play_records_it_once(library, client, plays):
 def test_a_recorded_play_is_handed_to_scrobbling_once(library, client, plays, monkeypatch):
     from library import scrobbles
     handed = []
-    monkeypatch.setattr(scrobbles, "enqueue", lambda user_id, track, listened, file_path=None:
-                        handed.append((user_id, track["title"], listened, file_path)))
+    monkeypatch.setattr(scrobbles, "enqueue", lambda user_id, track, listened, file_path=None, played_at=None:
+                        handed.append((user_id, track["title"], listened, file_path, played_at)))
     body = {"path": SONG_2, "listened_seconds": 150}
     client.post("/api/player/played", json=body)
     client.post("/api/player/played", json=body)  # the double report is nobody's scrobble
     client.post("/api/player/played", json={"path": RIGHT_HERE, "listened_seconds": 20})  # nor a skip
-    assert handed == [(None, "Song 2", 150, library / SONG_2)]
+    assert handed == [(None, "Song 2", 150, library / SONG_2, None)]
+
+
+def test_a_play_heard_offline_keeps_the_time_it_was_heard(library, client, plays, monkeypatch):
+    import time
+    from datetime import datetime, timezone
+    from library import scrobbles
+    handed = []
+    monkeypatch.setattr(scrobbles, "enqueue", lambda user_id, track, listened, file_path=None, played_at=None:
+                        handed.append(played_at))
+    heard = time.time() - 3 * 3600
+    body = {"path": SONG_2, "listened_seconds": 150, "played_at": heard}
+    assert client.post("/api/player/played", json=body).json() == {"recorded": True}
+    # The reply lost on a bad signal, so the phone sends it again: still one play.
+    assert client.post("/api/player/played", json=body).json() == {"recorded": False}
+    # A different listen of the same track, heard now, is not mistaken for it.
+    assert client.post("/api/player/played", json={"path": SONG_2, "listened_seconds": 150}).json() == {"recorded": True}
+    with plays() as conn:
+        stamps = [row[0] for row in conn.execute("SELECT played_at FROM plays ORDER BY id")]
+    assert stamps[0] == datetime.fromtimestamp(heard, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    assert handed == [heard, None]
+
+
+def test_concurrent_retries_of_an_offline_play_record_it_once(plays):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from library import play_history
+
+    heard = time.time() - 3600
+    ready = Barrier(2)
+
+    def send():
+        ready.wait(timeout=5)
+        return play_history.record(None, {"path": SONG_2, "duration": 300.0}, 150, played_at=heard)
+
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.submit(send), pool.submit(send)
+        assert sorted([first.result(), second.result()]) == [False, True]
+
+
+@pytest.mark.parametrize("offset", [-40 * 86400, 3600])
+def test_a_played_at_from_a_confused_clock_counts_as_now(library, client, plays, offset):
+    import time
+    from datetime import datetime, timezone
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    body = {"path": SONG_2, "listened_seconds": 150, "played_at": time.time() + offset}
+    assert client.post("/api/player/played", json=body).json() == {"recorded": True}
+    with plays() as conn:
+        (stamp,) = conn.execute("SELECT played_at FROM plays").fetchone()
+    recorded = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    assert abs((recorded - before).total_seconds()) < 5
+
+
+def test_played_at_is_believed_only_within_its_window():
+    now = 1_800_000_000.0
+    assert player._played_at(None, now) is None
+    assert player._played_at(now - 86400, now) == now - 86400
+    assert player._played_at(now + 30, now) == now  # a clock a little fast is pulled back to now
+    assert player._played_at(now + 3600, now) is None
+    assert player._played_at(now - 31 * 86400, now) is None
 
 
 def test_a_peons_play_stays_local(library, peon_client, plays, monkeypatch):
