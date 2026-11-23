@@ -45,6 +45,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `POST` | `/api/auth/download-token` | Issue single-use download token for a job file |
 | `POST` | `/api/auth/stream-token` | Set an HttpOnly playback cookie; returns only `expires_in`. Renew during playback. Query-string playback credentials are refused |
 | `PUT` | `/api/auth/password` | Change own password |
+| `GET` | `/api/auth/oidc/login` | Start a single sign-on: redirects to the provider and sets a short-lived state cookie. 404 when SSO is off |
+| `GET` | `/api/auth/oidc/callback` | The provider's return leg. Requires the state cookie from the same browser, then redirects to `/?sso=1`, or to `/?sso_error=...` with a message. 404 when SSO is off |
+| `POST` | `/api/auth/oidc/session` | Trade the callback's one-time HttpOnly cookie for `{"token", "user"}`. 401 without it, 404 when SSO is off |
 
 ## User Management (admin only)
 

@@ -72,6 +72,11 @@
     <div id="loginScreen" style="display:none;" class="auth-screen">
         <div class="auth-card">
             <h2 class="auth-title">MusicGrabber</h2>
+            <button id="oidcLoginBtn" data-ui-click="doOidcLogin"
+                    class="btn btn-primary btn-block auth-submit-btn" hidden>
+                Sign in with SSO
+            </button>
+            <div id="loginOidcDivider" class="auth-divider" hidden>or</div>
             <input id="loginUsername" type="text" placeholder="Username" autocomplete="username"
                    class="auth-input"
                    data-ui-keydown="focusLoginPassword">

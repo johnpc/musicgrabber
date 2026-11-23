@@ -368,6 +368,19 @@ secret apply to the whole server. [Scrobbling setup](integrations.md#scrobbling-
 | `API_KEY` | - | API key for authentication (see [Multi-User and Security](security.md)) |
 | `HTTPS_ONLY` | `false` | Reject non-HTTPS API requests. Useful behind a correctly configured reverse proxy |
 | `TRUSTED_PROXIES` | `127.0.0.1,::1` | Comma-separated IPs and/or CIDRs of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` MusicGrabber believes. Needed when the proxy runs in another container; see [Reverse proxy](networking.md#reverse-proxy). Malformed entries are logged and skipped |
+| `OIDC_ENABLED` | `false` | Offer single sign-on through an OpenID Connect provider. Off unless this and `OIDC_ISSUER` and `OIDC_CLIENT_ID` are all set; see [Single sign-on](security.md#single-sign-on-oidc) |
+| `OIDC_ISSUER` | - | The provider's issuer URL, no trailing slash, e.g. `https://auth.example.com`. Must match the `issuer` in its discovery document exactly |
+| `OIDC_CLIENT_ID` | - | Client id registered with the provider |
+| `OIDC_CLIENT_SECRET` | - | Only for a confidential client. Leave empty for a public client using PKCE |
+| `OIDC_SCOPES` | `openid profile email` | Scopes requested at sign-in |
+| `OIDC_LINK_USERNAME` | - | Pin sign-ins to this existing local account. The first identity to sign in is bound to it; a different identity is then refused |
+| `OIDC_MATCH_BY_CLAIM` | `false` | Match `OIDC_USERNAME_CLAIM` against existing local usernames. Off by default, because the claim is whatever the provider lets someone call themselves |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` | The claim used for claim matching and for naming auto-created accounts |
+| `OIDC_AUTO_CREATE` | `false` | Create an account for an identity nobody has linked. Never adopts an existing account with the same name |
+| `OIDC_DEFAULT_ROLE` | `user` | Role for auto-created accounts: `admin`, `user` or `peon` |
+| `OIDC_ALLOWED_EMAILS` | - | Optional comma-separated allow list. Only a verified email (`email_verified` true) counts |
+| `OIDC_BUTTON_LABEL` | `Sign in with SSO` | Text on the login button |
+| `OIDC_REDIRECT_URI` | - | Set the callback URL explicitly. Otherwise it is built from the request, which behind a proxy needs `TRUSTED_PROXIES` |
 | `HSTS_MAX_AGE` | `31536000` | HSTS max-age sent on HTTPS responses |
 | `ALLOW_API_KEY_QUERY_PARAM` | `false` | Allow `?api_key=` fallback for legacy scripts. Prefer headers unless you enjoy secrets in logs |
 | `LOGIN_MAX_ATTEMPTS` | `5` | Failed login attempts before temporary lockout |

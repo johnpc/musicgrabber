@@ -5,11 +5,16 @@ Logging in and out, short-lived download and stream tokens, passwords, and the
 admin's user management.
 """
 
-from fastapi import APIRouter, HTTPException, Request, Response
+import hmac
+from urllib.parse import quote
 
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from core import oidc
 from core.auth import (
     verify_password, create_session, delete_session, get_user_by_username, get_user_by_id,
-    list_users, create_user, update_password, delete_user, clear_failed_login,
+    get_session_user, list_users, create_user, update_password, delete_user, clear_failed_login,
     create_download_token, create_stream_token, is_login_allowed, password_hash_for_timing,
     record_failed_login, revoke_stream_token,
 )
@@ -77,6 +82,149 @@ def get_me(request: Request):
     if request.state.user_id is None:
         return {"id": None, "username": "admin", "role": "admin", "force_password_change": False}
     return request.state.user
+
+
+# =============================================================================
+# Single sign-on (OIDC)
+# =============================================================================
+
+OIDC_SESSION_HANDOFF = "mg_oidc_handoff"
+OIDC_STATE_COOKIE = "mg_oidc_state"
+
+
+def _oidc_base_url(request: Request) -> str:
+    """scheme://host for this install, as the browser sees it.
+
+    Behind a reverse proxy the app is reached over http on the inside and https on
+    the outside, and the provider will only accept the registered https callback.
+    X-Forwarded-Proto is what says so, but only from a proxy we trust: a client that
+    spoofs it must not be able to choose the callback we send it to. Configure
+    TRUSTED_PROXIES for the proxy, or set OIDC_REDIRECT_URI explicitly.
+    """
+    scheme = "https" if _is_https_request(request) else request.url.scheme
+    host = request.url.netloc
+    root_path = (request.scope.get("root_path") or "").rstrip("/")
+    return f"{scheme}://{host}{root_path}"
+
+
+def _clear_oidc_state(request: Request, response: Response) -> None:
+    response.delete_cookie(OIDC_STATE_COOKIE, path=_app_path("/api/auth/oidc", request))
+
+
+def _oidc_callback_error(request: Request, message: str, status_code: int = 401):
+    """Refuse a callback, sending a browser back to the login screen.
+
+    A page cannot read a JSON body from a navigation, so a browser gets a redirect
+    carrying a short message. An API client that asked for JSON still gets a real
+    status and the detail.
+    """
+    if "text/html" in (request.headers.get("accept") or "").lower():
+        target = _app_path("/", request) + "?sso_error=" + quote(message, safe="")
+        response = RedirectResponse(target, status_code=303)
+    else:
+        response = JSONResponse({"detail": message}, status_code=status_code)
+    _clear_oidc_state(request, response)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/api/auth/oidc/login")
+def oidc_login(request: Request):
+    """Send the browser off to the identity provider."""
+    if not oidc.is_enabled():
+        raise HTTPException(status_code=404, detail="Single sign-on is not enabled")
+    base = _oidc_base_url(request)
+    redirect = oidc.redirect_uri(base.split("://", 1)[0], base.split("://", 1)[1], "")
+    try:
+        target, state = oidc.begin_login(redirect)
+    except oidc.OIDCError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    response = RedirectResponse(target, status_code=302)
+    # The state goes in the pending table and in this browser's cookie jar. The
+    # callback needs both to match, so another client cannot finish a sign-in
+    # that this browser never started.
+    response.set_cookie(
+        OIDC_STATE_COOKIE, state, max_age=600,
+        path=_app_path("/api/auth/oidc", request), httponly=True, samesite="lax",
+        secure=_is_https_request(request),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/api/auth/oidc/callback")
+def oidc_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_description: str = "",
+):
+    """The provider's return leg: exchange the code, then hand the session over."""
+    if not oidc.is_enabled():
+        raise HTTPException(status_code=404, detail="Single sign-on is not enabled")
+    if error:
+        return _oidc_callback_error(request, error_description or error)
+    if not code or not state:
+        return _oidc_callback_error(
+            request, "The identity provider's reply was incomplete", 400
+        )
+
+    # Checked before finish_login touches the pending table: the state cookie is
+    # what proves this browser started the sign-in, not someone who copied a URL.
+    cookie_state = request.cookies.get(OIDC_STATE_COOKIE, "")
+    if not cookie_state or not hmac.compare_digest(
+        cookie_state.encode("utf-8"), state.encode("utf-8")
+    ):
+        return _oidc_callback_error(request, "This sign-in was not started in this browser.")
+
+    try:
+        claims = oidc.finish_login(code, state)
+        user = oidc.resolve_local_user(claims)
+    except oidc.OIDCError as exc:
+        return _oidc_callback_error(request, str(exc))
+
+    token = create_session(user["id"])
+    response = RedirectResponse(_app_path("/", request) + "?sso=1", status_code=303)
+    # Handed to the UI exactly once, then cleared by /api/auth/oidc/session.
+    # HttpOnly, so nothing on the page can read it, and scoped to the OIDC routes
+    # so it never rides along with an ordinary app request.
+    response.set_cookie(
+        OIDC_SESSION_HANDOFF, token, max_age=120,
+        path=_app_path("/api/auth/oidc", request), httponly=True, samesite="lax",
+        secure=_is_https_request(request),
+    )
+    _clear_oidc_state(request, response)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/api/auth/oidc/session")
+def oidc_session(request: Request):
+    """Trade the callback's one-shot cookie for the Bearer token the UI stores."""
+    # Checked before the cookie: with SSO off the whole group must look absent, as
+    # /login and /callback already do, rather than answering 401 to a stranger.
+    if not oidc.is_enabled():
+        raise HTTPException(status_code=404, detail="Single sign-on is not enabled")
+    token = request.cookies.get(OIDC_SESSION_HANDOFF, "")
+    if not token:
+        raise HTTPException(status_code=401, detail="No single sign-on session to collect")
+    user = get_session_user(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="That single sign-on session has expired")
+
+    response = JSONResponse({
+        "token": token,
+        "user": {
+            "id": user["id"],
+            "username": user["username"],
+            "role": user["role"],
+            "force_password_change": bool(user["force_password_change"]),
+        },
+    })
+    response.delete_cookie(OIDC_SESSION_HANDOFF, path=_app_path("/api/auth/oidc", request))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.post("/api/auth/download-token")

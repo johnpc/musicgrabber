@@ -13,6 +13,7 @@ from downloads import name_templates
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, FileResponse
 
+from core import oidc
 from core.constants import VERSION, MUSIC_DIR
 from core.db import db_conn
 from core.middleware import CONTENT_SECURITY_POLICY
@@ -186,16 +187,24 @@ def get_config(request: Request):
     users_exist = user_count >= 2
 
     if (users_exist or api_key) and not _caller_is_authenticated(request, api_key):
-        return {
+        config = {
             "version": VERSION,
             "root_path": _request_root_path(request),
             "auth_required": bool(api_key),
             "auth_mode": "session",
             "users_exist": users_exist,
         }
+        # The login screen is the only thing that reads these, and it cannot
+        # render a working SSO button without them. Installs that never turned
+        # SSO on must keep returning exactly the pre-login payload upstream does,
+        # so the keys are added only when they mean something.
+        if oidc.is_enabled():
+            config["oidc_enabled"] = True
+            config["oidc_button_label"] = oidc.button_label()
+        return config
 
     default_convert_audio = get_setting_bool("default_convert_audio", False)
-    return {
+    config = {
         "version": VERSION,
         "listen_addr": os.getenv("LISTEN_ADDR") or "0.0.0.0",  # nosec B104 (reporting the default, not binding it)
         "player_type": get_setting("player_type", "native", user_id=getattr(request.state, "user_id", None)),
@@ -218,6 +227,11 @@ def get_config(request: Request):
         "volume_mounted": _is_volume_mounted(),
         "singles_only_mode": get_setting_bool("singles_only_mode", False),
     }
+    # Same rule as the pre-login payload: no oidc keys unless SSO is on.
+    if oidc.is_enabled():
+        config["oidc_enabled"] = True
+        config["oidc_button_label"] = oidc.button_label()
+    return config
 
 
 @router.get("/api/update-check")

@@ -4220,6 +4220,22 @@ h1 {
 
 /* .auth-submit-btn now driven by .btn .btn-primary .btn-block. */
 
+/* The SSO button is a .btn, which sets its own display; let [hidden] win. */
+#oidcLoginBtn[hidden],
+.auth-divider[hidden] {
+    display: none;
+}
+
+/* "or" between the single sign-on button and the local password form */
+.auth-divider {
+    margin: var(--space-4) 0;
+    text-align: center;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+}
+
 .auth-error {
     color: var(--error, #f87171);
     margin-top: var(--space-2-5);
