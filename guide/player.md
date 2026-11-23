@@ -184,6 +184,11 @@ longer where it was stays in the list, greyed, without a play button. **Clear**
 unsend anything already scrobbled. Removing an
 account removes its history. Winamp does not record plays.
 
+Your history is also what Find New Artists listens to: once the last 30 days hold at
+least 20 plays, they decide whose lookalikes you are shown and what goes on your
+weekly [Made for you](watched-artists.md#made-for-you) list. Clearing the history
+takes that signal away again.
+
 ### Gapless limits
 
 **GAPLESS READY** means the following track has been decoded and scheduled.

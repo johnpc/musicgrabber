@@ -18,7 +18,9 @@ Its verdict is evidence, not proof, and is used as such:
   Singles or Playlists a Track Upgrades candidate, tagged by us or not;
 - a lossless download is checked as it lands, before any conversion, and a
   probable transcode has the detected codec recorded as its origin in place of
-  whatever the source claimed.
+  whatever the source claimed. The engine reads only FLAC, so a WAV, AIFF,
+  APE, WavPack, or ALAC download is checked through a throwaway FLAC when
+  its decoded samples can be stored in FLAC without losing precision.
 
 Off by default (`lossless_check_enabled`): about three seconds of CPU a file,
 which across a big library is an evening, not a coffee.
@@ -32,6 +34,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,10 +45,13 @@ from core.constants import (
     LOSSLESS_CHECK_PYTHON,
     LOSSLESS_CHECK_TIMEOUT_SECONDS,
     LOSSLESS_CHECK_WORKERS,
+    LOSSLESS_TO_FLAC_EXTENSIONS,
+    TIMEOUT_FFMPEG_CONVERT,
 )
 from core.settings import get_setting_bool
 from core.utils import spawn_daemon_thread
-from library import audio_provenance, library_index
+from library import audio_probe, audio_provenance, library_index
+from toolkit.ffprobe import probe_stream
 
 # What the engine says, in our words.
 _VERDICTS = {
@@ -365,18 +371,76 @@ def _run_pass(root: str) -> None:
 # Downloads
 # =============================================================================
 
-def check_download(path: Path) -> dict | None:
+def checkable(path: Path) -> bool:
+    """Whether a download is lossless audio the check can be asked about.
+
+    FLAC as it is, WAV, AIFF, APE, and WavPack by their extension, and an .m4a only
+    if it holds ALAC, since AAC wears the same extension and is lossy already.
+    """
+    suffix = path.suffix.lower()
+    if suffix == ".flac" or suffix in LOSSLESS_TO_FLAC_EXTENSIONS:
+        return True
+    if suffix == ".m4a":
+        return (audio_probe.probe_file(path) or {}).get("codec") == "alac"
+    return False
+
+
+def _check_as_flac(path: Path) -> dict | None:
+    """Check a non-FLAC lossless file through a throwaway FLAC copy of it.
+
+    The copy goes in its own folder beside the source, as the conversion's own
+    scratch file does, and the folder goes with it whatever happens. None if
+    ffmpeg would not make one, which says nothing about the audio either way.
+    """
+    stream = probe_stream(path, "sample_fmt") or {}
+    # FLAC stores integer PCM up to 32 bits. FFmpeg would quantise floating-point
+    # samples or truncate wider integers, which could change the evidence.
+    if stream.get("sample_fmt") not in ("u8", "u8p", "s16", "s16p", "s32", "s32p"):
+        print(f"Lossless check: could not copy {path.name}'s audio to FLAC without changing its samples")
+        return None
+
+    with tempfile.TemporaryDirectory(prefix=".lossless-check-", dir=path.parent) as scratch:
+        flac = Path(scratch) / "audio.flac"
+        try:
+            proc = subprocess.run(
+                ["nice", "-n", "19", "ffmpeg", "-y", "-v", "error", "-xerror", "-i", str(path),
+                 "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "flac",
+                 # FFmpeg 7 otherwise truncates 32-bit PCM to 24 bits.
+                 "-strict", "experimental", str(flac)],
+                capture_output=True, text=True, errors="replace", timeout=TIMEOUT_FFMPEG_CONVERT,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"Lossless check: could not make a FLAC of {path.name} to check (timed out)")
+            return None
+        except OSError as exc:
+            print(f"Lossless check: could not make a FLAC of {path.name} to check ({exc})")
+            return None
+        if proc.returncode != 0 or not flac.is_file():
+            reason = (proc.stderr or "").strip().splitlines()[-1:] or [f"exit {proc.returncode}"]
+            print(f"Lossless check: could not make a FLAC of {path.name} to check ({reason[0][:300]})")
+            return None
+        return check_file(flac)
+
+
+def check_download(path: Path, *, on_check: Callable[[], None] | None = None) -> dict | None:
     """The verdict on a lossless download as it lands, or None if not asked for.
 
     Never raises: a download is not failed because its quality check could not
     run. The caller decides what the verdict changes; nothing is rejected here.
+    Call on_check to report progress once the file is eligible and the engine
+    is available. The download itself is only ever read.
     """
-    if path.suffix.lower() != ".flac" or not (enabled() and available()):
+    if not (enabled() and available()) or not checkable(path):
         return None
+    if on_check is not None:
+        on_check()
     try:
-        check = check_file(path)
-    except EngineUnavailable as exc:
+        check = check_file(path) if path.suffix.lower() == ".flac" else _check_as_flac(path)
+    except (EngineUnavailable, OSError) as exc:
+        # OSError: nowhere to put the throwaway FLAC, which is no fault of the audio.
         print(f"Lossless check: could not check {path.name} ({exc})")
+        return None
+    if check is None:
         return None
     print(f"Lossless check: {path.name}: {label(check)}")
     return check

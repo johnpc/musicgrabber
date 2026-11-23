@@ -25,6 +25,9 @@ const RELEASE_NOTES = {
             heading: "Find an artist without the scrolling",
             items: ["The Artists list in the player now has a filter box: type a few letters of a name and everyone else steps aside. There is also a Hide one-track artists button, for when you would rather not wade through every act a playlist ever dragged in. The player remembers that one for next time."]
         }, {
+            heading: "A playlist made for you, every week",
+            items: ["Find New Artists now opens with Made for you, with up to 25 tracks you have not got, built the first time you look each week and kept until the next one, so it stops reshuffling while you are trying to choose. Most are from artists like the ones you play; some are the songs you are missing by artists you already love. Preview any of them, Grab it, or hit the cross on anything that is not for you and it will not be back. Grab the lot makes a playlist of the week, and nothing downloads until you click.", "What you play in the native player now counts too. Once the last 30 days hold at least 20 plays, those plays decide whose lookalikes you see."]
+        }, {
             heading: "The version you saved",
             items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
         }, {
@@ -51,6 +54,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Monochrome, honestly labelled",
             items: ["We ran our lossless check over Monochrome's FLACs, and most turned out to be MP3s in a nice frock. They now show as \"FLAC, 320kbps grade\" and rank alongside other 320 kbps sources, so a genuinely lossless copy wins. When Monochrome's main route is down, its backup now grabs the same 320 kbps AAC that Indiachrome plays in your browser."]
+        }, {
+            heading: "WAVs get a closer look",
+            items: ["Switch on Lossless Check in Settings and new WAV, AIFF, APE, WavPack, and Apple Lossless downloads can get the same check as FLACs. The check looks for signs the audio used to be lossy and saves the verdict in the track's tags, even if you convert it to Opus."]
         }, {
             heading: "Zarz search is back",
             items: ["Zarz can search Tidal directly when you configure a Tidal developer app. Otherwise it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]

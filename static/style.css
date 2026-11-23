@@ -7934,6 +7934,115 @@ h1 {
     font-size: 12px;
 }
 
+/* Made for you: this week's track list, above the artist rows. It borrows the
+   artist cards' art, name button and play/grab buttons, so the two halves of the
+   page look related rather than introduced. */
+.made-for-you {
+    margin-bottom: var(--space-5);
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.made-for-you-header {
+    flex-wrap: wrap;
+}
+
+.made-for-you-header-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-1-5);
+}
+
+.made-for-you-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.made-for-you-track {
+    display: flex;
+    flex-wrap: wrap;            /* on a phone the buttons drop under the title */
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--border);
+}
+
+.made-for-you-track:first-child {
+    border-top: none;
+}
+
+.made-for-you-track .discover-card-art {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+}
+
+.made-for-you-info {
+    flex: 1 1 140px;
+    min-width: 0;               /* or a long title stretches the row instead of ellipsising */
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-0-5);
+}
+
+.made-for-you-title {
+    max-width: 100%;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.made-for-you-artist {
+    text-align: left;
+}
+
+.made-for-you-reason {
+    max-width: 100%;
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.made-for-you-badge {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent);
+    white-space: nowrap;
+}
+
+.made-for-you-actions {
+    margin-top: 0;
+    margin-left: auto;
+}
+
+/* Already on the shelf: still there to hear, just no longer a suggestion. */
+.made-for-you-owned .made-for-you-info,
+.made-for-you-owned .discover-card-art {
+    opacity: 0.55;
+}
+
+.made-for-you-empty {
+    padding: var(--space-5) var(--space-4-5);
+}
+
+.made-for-you-empty .empty-state-icon {
+    font-size: 32px;
+    margin-bottom: var(--space-2);
+}
+
+.made-for-you-note {
+    margin: 0 0 var(--space-2);
+}
+
 /* Sticky, because new rows land at the bottom and the way out used to be
    3,000px back up the page by the second hop */
 .discover-breadcrumb {
