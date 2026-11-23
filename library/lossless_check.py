@@ -4,12 +4,15 @@ MusicGrabber - The lossless check: is this FLAC really lossless?
 A FLAC is a lossless container, not a lossless recording. An MP3 converted to
 FLAC is a 30 MB file of 320 kbps audio wearing a very convincing waistcoat, and
 nothing in its tags or its bitrate will say so. This asks the FLAC Verifier by
-FraysKosher (https://github.com/FraysKosher/flac-verifier, MIT licence), which
-reads the audio itself: the cut-off a lossy encoder leaves, the quantisation
-lattice MP3, AAC and Opus stamp on everything they touch, 16-bit audio padded
-out to look like 24, and a good deal more. The Dockerfile installs it in its
-own Python environment, pinned to one commit, and it runs as a separate
-process, so its numpy and scipy never meet anything of ours.
+FraysKosher (https://github.com/FraysKosher/flac-verifier, AGPL-3.0-or-later
+since v2.10.6), which reads the audio itself: the cut-off a lossy encoder
+leaves, the quantisation lattice MP3, AAC and Opus stamp on everything they
+touch, 16-bit audio padded out to look like 24, and a good deal more. The
+Dockerfile installs it in its own Python environment, pinned to one commit, and
+it runs unmodified as a separate process, so its numpy and scipy never meet
+anything of ours. When the pin changes, the background pass checks the files
+again. The previous verdict stays visible while its file is unchanged, until
+the new engine replaces it.
 
 Its verdict is evidence, not proof, and is used as such:
 
@@ -194,6 +197,8 @@ CREATE TABLE IF NOT EXISTS lossless_checks (
 """
 # A verdict counts only while the file is the one that was checked: same path,
 # same size, same modification time. Anything else and it is checked again.
+# One from an older engine still shows until the new engine replaces it (see
+# pending), so the Audit is never blank whilst a new version catches up.
 _MATCHES = (
     "c.root_path = f.root_path AND c.relative_path = f.relative_path "
     "AND c.size_bytes = f.size_bytes AND c.mtime_ns = f.mtime_ns"
@@ -252,7 +257,7 @@ def transcodes(root: Path | str) -> dict[str, str]:
 
 
 def pending(root: Path | str, limit: int = BATCH) -> list[tuple[str, int, int]]:
-    """FLACs in the index with no verdict that still fits them, as (path, size, mtime)."""
+    """FLACs still to check with the pinned engine, as (path, size, mtime)."""
     try:
         if not _ensure_table():
             return []
@@ -261,9 +266,10 @@ def pending(root: Path | str, limit: int = BATCH) -> list[tuple[str, int, int]]:
                 f"""SELECT f.relative_path, f.size_bytes, f.mtime_ns
                     FROM library_files f LEFT JOIN lossless_checks c ON {_MATCHES}
                     WHERE f.root_path = ? AND f.codec = 'flac' AND f.size_bytes > 0
-                      AND f.mtime_ns >= 0 AND c.relative_path IS NULL
+                      AND f.mtime_ns >= 0
+                      AND (c.relative_path IS NULL OR c.engine != ?)
                     ORDER BY f.relative_path LIMIT ?""",
-                (str(root), limit),
+                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, limit),
             ).fetchall()
     except sqlite3.Error as exc:
         print(f"Lossless check: could not list unchecked FLACs under {root}: {exc}")

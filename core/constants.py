@@ -397,12 +397,14 @@ PLAYER_TRANSCODE_CACHE_FILES = 24
 PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
 
 # The lossless check (library/lossless_check.py): the FLAC Verifier by
-# FraysKosher, MIT licence, installed by the Dockerfile in its own Python
-# environment and pinned to one commit. Moving the pin means moving the
-# Dockerfile's commit and checksum together, and this version with them.
+# FraysKosher, AGPL-3.0-or-later since v2.10.6, installed unmodified by the
+# Dockerfile in its own Python environment and pinned to one commit. Moving the
+# pin means moving the Dockerfile's commit and checksum together, and this
+# version with them; every verdict recorded under another version is then
+# checked again by the background pass.
 LOSSLESS_CHECK_PYTHON = "/opt/flac-verifier/bin/python"
 LOSSLESS_CHECK_ENGINE = "/opt/flac-verifier/engine/motor_flac.py"
-LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 9e17f9f"
+LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 4f6cf54"
 # A file usually takes about three seconds; a long live recording, longer.
 LOSSLESS_CHECK_TIMEOUT_SECONDS = 300
 # Files checked at once by the background library pass. Each is one CPU core
