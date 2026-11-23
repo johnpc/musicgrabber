@@ -7,6 +7,8 @@ library in the trial of 2026-11-16. The slow suite runs the real one.
 
 import json
 import os
+import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -143,6 +145,218 @@ def test_downloads_are_checked_only_when_asked_and_never_fail_over_it(monkeypatc
 
     monkeypatch.setattr(lossless_check, "check_file", broken)
     assert lossless_check.check_download(flac) is None
+
+
+# =============================================================================
+# Non-FLAC lossless downloads, asked through a throwaway FLAC
+# =============================================================================
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
+GENUINE = {"verdict": "genuine", "score": 0.9, "codec": None, "detail": "Spectral ceiling 22.0 kHz"}
+
+
+def _sine(path, codec_args):
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "sine=frequency=440:duration=0.3", *codec_args, str(path)], check=True)
+    return path
+
+
+def _check_on(monkeypatch, verdict=GENUINE):
+    """Switch the check on and stand in for the engine, noting what it was handed."""
+    asked = []
+
+    def engine(path):
+        asked.append({"path": path, "existed": path.is_file(), "magic": path.read_bytes()[:4]})
+        return dict(verdict)
+
+    monkeypatch.setattr(lossless_check, "available", lambda: True)
+    monkeypatch.setattr(lossless_check, "enabled", lambda: True)
+    monkeypatch.setattr(lossless_check, "check_file", engine)
+    return asked
+
+
+@pytest.mark.parametrize("name", ["a.flac", "a.FLAC", "a.wav", "a.aif", "a.aiff", "a.ape", "a.wv", "a.wvp"])
+def test_lossless_extensions_are_checkable(tmp_path, name):
+    assert lossless_check.checkable(tmp_path / name)
+
+
+@pytest.mark.parametrize("name", ["a.mp3", "a.opus", "a.ogg", "a.aac"])
+def test_lossy_extensions_are_not(tmp_path, name):
+    assert not lossless_check.checkable(tmp_path / name)
+
+
+@needs_ffmpeg
+def test_an_m4a_is_checkable_only_when_it_is_alac(tmp_path):
+    assert lossless_check.checkable(_sine(tmp_path / "alac.m4a", ["-c:a", "alac"]))
+    assert not lossless_check.checkable(_sine(tmp_path / "aac.m4a", ["-c:a", "aac"]))
+    # Unreadable is not lossless.
+    (tmp_path / "junk.m4a").write_bytes(b"not an mp4 at all")
+    assert not lossless_check.checkable(tmp_path / "junk.m4a")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("name, codec_args", [
+    ("Track.wav", ["-c:a", "pcm_s24le"]),
+    ("Track.wav", ["-c:a", "pcm_s32le"]),
+    ("Track.aiff", ["-c:a", "pcm_s24be"]),
+    ("Track.wv", ["-c:a", "wavpack"]),
+    # Usenet's vinyl rips arrive as ".wv.wvp", staged under the last suffix.
+    ("Track.wvp", ["-c:a", "wavpack", "-f", "wv"]),
+    ("Track.m4a", ["-c:a", "alac"]),
+])
+def test_a_non_flac_download_is_checked_through_a_throwaway_flac(monkeypatch, tmp_path, name, codec_args):
+    source = _sine(tmp_path / name, codec_args)
+    before = source.read_bytes()
+    asked = _check_on(monkeypatch)
+
+    assert lossless_check.check_download(source) == GENUINE
+    [seen] = asked
+    assert seen["path"] != source and seen["path"].suffix == ".flac"
+    assert seen["existed"] and seen["magic"] == b"fLaC"
+    # The download is only read, and the copy leaves nothing behind it.
+    assert source.read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == [name]
+
+
+@needs_ffmpeg
+def test_a_32_bit_wav_retains_all_its_pcm_bits(monkeypatch, tmp_path):
+    source = tmp_path / "Track.wav"
+    samples = struct.pack("<4096i", *(n * 1000001 - 2048000000 for n in range(4096)))
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "s32le", "-ar", "44100", "-ac", "1",
+         "-i", "pipe:0", "-c:a", "pcm_s32le", str(source)],
+        input=samples, check=True,
+    )
+    _check_on(monkeypatch)
+
+    def engine(path):
+        decoded = subprocess.check_output(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-f", "s32le", "pipe:1"],
+        )
+        assert decoded == samples
+        return GENUINE
+
+    monkeypatch.setattr(lossless_check, "check_file", engine)
+    assert lossless_check.check_download(source) == GENUINE
+
+
+@needs_ffmpeg
+def test_floating_point_wav_is_skipped_to_avoid_changing_its_samples(monkeypatch, tmp_path):
+    source = _sine(tmp_path / "Track.wav", ["-c:a", "pcm_f32le"])
+    asked = _check_on(monkeypatch)
+    assert lossless_check.check_download(source) is None
+    assert asked == []
+    assert list(tmp_path.iterdir()) == [source]
+
+
+@needs_ffmpeg
+def test_a_transcode_verdict_comes_back_from_the_copy(monkeypatch, tmp_path):
+    source = _sine(tmp_path / "Track.wav", ["-c:a", "pcm_s16le"])
+    _check_on(monkeypatch, {"verdict": "transcode", "score": 0.1, "codec": "mp3", "detail": "PQMF-576"})
+    check = lossless_check.check_download(source)
+    assert lossless_check.is_transcode(check) and check["codec"] == "mp3"
+
+
+def test_an_ape_download_is_copied_by_ffmpeg_with_its_first_audio_stream(monkeypatch, tmp_path):
+    """ffmpeg cannot write APE, so there is no real one to hand; its command line is checked instead."""
+    source = tmp_path / "Track.ape"
+    source.write_bytes(b"MAC fake")
+    asked = _check_on(monkeypatch)
+    calls = []
+
+    def ffmpeg(argv, **kwargs):
+        calls.append((argv, kwargs))
+        Path(argv[-1]).write_bytes(b"fLaC fake")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(lossless_check, "probe_stream", lambda *a: {"sample_fmt": "s16p"})
+    monkeypatch.setattr(lossless_check.subprocess, "run", ffmpeg)
+    assert lossless_check.check_download(source) == GENUINE
+    [(argv, kwargs)] = calls
+    assert argv[argv.index("-i") + 1] == str(source)
+    assert argv[argv.index("-c:a") + 1] == "flac" and argv[argv.index("-map") + 1] == "0:a:0"
+    assert kwargs["timeout"] == lossless_check.TIMEOUT_FFMPEG_CONVERT
+    assert asked[0]["path"] == Path(argv[-1])
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.ape"]
+
+
+@needs_ffmpeg
+def test_a_wav_ffmpeg_cannot_read_gets_no_verdict_and_no_error(monkeypatch, tmp_path):
+    source = tmp_path / "Track.wav"
+    source.write_bytes(b"RIFF and nothing else")
+    asked = _check_on(monkeypatch)
+    assert lossless_check.check_download(source) is None
+    assert asked == []
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.wav"]
+
+
+@pytest.mark.parametrize("failure", [
+    pytest.param(subprocess.TimeoutExpired("ffmpeg", 120), id="timeout"),
+    pytest.param(OSError("no ffmpeg"), id="missing"),
+    pytest.param(None, id="decode-error"),
+])
+def test_ffmpeg_failure_discards_a_partial_copy(monkeypatch, tmp_path, failure):
+    source = tmp_path / "Track.wv"
+    source.write_bytes(b"wvpk")
+    asked = _check_on(monkeypatch)
+
+    def ffmpeg(argv, **kwargs):
+        Path(argv[-1]).write_bytes(b"half a FLAC")
+        if failure is not None:
+            raise failure
+        return SimpleNamespace(returncode=1, stderr="Error while decoding")
+
+    monkeypatch.setattr(lossless_check, "probe_stream", lambda *a: {"sample_fmt": "s32p"})
+    monkeypatch.setattr(lossless_check.subprocess, "run", ffmpeg)
+    assert lossless_check.check_download(source) is None
+    assert asked == []
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.wv"]
+
+
+@needs_ffmpeg
+def test_the_engine_failing_on_the_copy_is_not_fatal_and_tidies_up(monkeypatch, tmp_path):
+    source = _sine(tmp_path / "Track.wav", ["-c:a", "pcm_s16le"])
+    _check_on(monkeypatch)
+
+    def broken(path):
+        raise lossless_check.EngineUnavailable("exit 1")
+
+    monkeypatch.setattr(lossless_check, "check_file", broken)
+    assert lossless_check.check_download(source) is None
+    assert [p.name for p in tmp_path.iterdir()] == ["Track.wav"]
+
+
+def test_nowhere_to_put_the_copy_is_not_fatal(monkeypatch, tmp_path):
+    source = tmp_path / "Track.wav"
+    source.write_bytes(b"RIFF")
+    asked = _check_on(monkeypatch)
+
+    def no_room(*a, **k):
+        raise PermissionError("read-only staging")
+
+    monkeypatch.setattr(lossless_check, "probe_stream", lambda *a: {"sample_fmt": "s16"})
+    monkeypatch.setattr(lossless_check.tempfile, "TemporaryDirectory", no_room)
+    assert lossless_check.check_download(source) is None
+    assert asked == []
+
+
+def test_a_flac_download_is_still_checked_where_it_lies(monkeypatch, tmp_path):
+    source = tmp_path / "Track.flac"
+    source.write_bytes(b"fLaC fake")
+    asked = _check_on(monkeypatch)
+    monkeypatch.setattr(lossless_check.subprocess, "run",
+                        lambda *a, **k: pytest.fail("a FLAC needs no copy"))
+    assert lossless_check.check_download(source) == GENUINE
+    assert asked[0]["path"] == source
+
+
+def test_an_aac_m4a_is_never_handed_to_the_engine(monkeypatch, tmp_path):
+    source = tmp_path / "Track.m4a"
+    source.write_bytes(b"pretend AAC")
+    asked = _check_on(monkeypatch)
+    monkeypatch.setattr(lossless_check.audio_probe, "probe_file", lambda path: {"codec": "aac"})
+    assert lossless_check.check_download(source) is None
+    assert asked == []
 
 
 # =============================================================================
