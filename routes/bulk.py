@@ -47,8 +47,10 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
         if len(line) > 200:
             continue
 
-        # Try to parse "Artist - Song" format
-        match = re.match(r'^(.+?)\s*[-–—]\s*(.+)$', line)
+        # Keep hyphens inside names such as Jay-Z. Still accept compact pasted lines.
+        match = re.match(r'^(.+?)\s+[-\u2013\u2014]\s+(.+)$', line)
+        if not match:
+            match = re.match(r'^(.+?)\s*[-\u2013\u2014]\s*(.+)$', line)
         if not match:
             continue
 

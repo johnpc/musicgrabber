@@ -1119,6 +1119,9 @@
                 if (currentTab === 'artists') {
                     // Same reason as the Watched pills above: measure once visible.
                     initPillGroup(document.getElementById('artistsModePills'));
+                    if (document.querySelector('#artistsModePills .pill[data-value="discover"].active')) {
+                        initDiscoverPanel();
+                    }
                     loadWatchedArtists();
                 }
 

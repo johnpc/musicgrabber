@@ -1166,6 +1166,49 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_user_time ON plays (user_id, played_at)")
 
+        # The weekly "Made for you" list (library/made_for_you.py). One row per track
+        # offered; `status` is live (on this week's list), replaced (Rebuild threw it
+        # away) or dismissed ("Not for me"). Rows are kept for eight weeks whatever
+        # their status, because that is the memory that stops a list repeating itself.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS made_for_you (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id          TEXT,
+            week             TEXT NOT NULL,
+            position         INTEGER NOT NULL DEFAULT 0,
+            kind             TEXT NOT NULL,
+            artist           TEXT NOT NULL,
+            title            TEXT NOT NULL,
+            artist_key       TEXT NOT NULL DEFAULT '',
+            title_key        TEXT NOT NULL DEFAULT '',
+            reason           TEXT NOT NULL DEFAULT '',
+            seed             TEXT NOT NULL DEFAULT '',
+            deezer_artist_id INTEGER,
+            deezer_track_id  INTEGER,
+            preview_url      TEXT,
+            cover_url        TEXT,
+            duration         REAL,
+            status           TEXT NOT NULL DEFAULT 'live',
+            created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_made_for_you_user_week ON made_for_you (user_id, week)")
+
+        # "Not for me". A blank title_key bans the whole artist; a title_key bans just
+        # that track. Never offered to that account again.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS made_for_you_dismissed (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    TEXT,
+            artist_key TEXT NOT NULL,
+            title_key  TEXT NOT NULL DEFAULT '',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_made_for_you_dismissed_user ON made_for_you_dismissed (user_id)"
+        )
+
         # One live import per album folder, enforced by SQLite rather than by
         # hopeful timing. queue_album_download() checks for an in-flight import
         # and then creates one, and two impatient clicks can both pass the check

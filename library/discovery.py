@@ -38,11 +38,15 @@ Design notes, because the measurements behind them are not obvious from the code
    library index cannot say what is owned, nothing is filtered, because showing
    a few familiar names beats showing an empty page.
 
-6. **Taste seeds: Navidrome, then Plex, then the library, then downloads, in
-   that order, never blended.** Measured (see docs/music-discovery-research.md
+6. **Taste seeds: Native, then Navidrome, then Plex, then the library, then
+   downloads, in that order, never blended.** Native's own play history leads,
+   but only once the last thirty days hold twenty plays: it is this account's
+   own listening and the most recent signal there is, yet a fresh install has
+   three test plays and a media server has years of counts, so a thin history
+   must not outvote a rich one. Measured (see docs/music-discovery-research.md
    sections 6 and 9): Navidrome's play counts are the cleanest weighted signal on
    offer when it is configured; Plex's are the same kind of signal, added later
-   (2026-11-03) and so far unmeasured on a real library, and sit second only
+   (2026-11-03) and so far unmeasured on a real library, and sit third only
    because Navidrome was first. The library index is the dependable, unweighted
    floor underneath them, and download history is a distant last, on one real
    box actively led by `jawed`, a YouTube test video, not a taste. Averaging
@@ -61,9 +65,11 @@ from pathlib import Path
 import httpx
 
 from toolkit import deezer
-from library import library_index
+from library import library_index, play_history
 from core.constants import (
     MUSIC_DIR,
+    NATIVE_SEED_DAYS,
+    NATIVE_SEED_MIN_PLAYS,
     TIMEOUT_HTTP_REQUEST,
     TIMEOUT_LISTENBRAINZ,
     VERSION,
@@ -271,7 +277,9 @@ def similar_artists(
     cache_key = f"{name}\x00{user_id or ''}\x00{int(exclude_owned)}"
     cached = _cached("similar", cache_key)
     if cached is not None:
-        return cached[:limit]
+        ordered, exhausted = cached
+        if exhausted or len(ordered) >= limit:
+            return ordered[:limit]
 
     owned = _owned_artists(user_id) if exclude_owned else None
 
@@ -289,10 +297,10 @@ def similar_artists(
                     continue      # they have this one already
             seen.add(key)
             ordered.append(entry)
-        if len(ordered) >= limit:
+        if source is _deezer_related and len(ordered) >= limit:
             break                 # Deezer answered; no need to trouble MusicBrainz
 
-    _remember("similar", cache_key, ordered)
+    _remember("similar", cache_key, [ordered, source is _listenbrainz_related])
     return ordered[:limit]
 
 
@@ -373,6 +381,33 @@ def _owns(root: str, artist: str, title: str) -> bool:
 
 def _is_various_artists(name: str | None) -> bool:
     return (name or "").strip().casefold() == "various artists"
+
+
+def _native_seeds(user_id: str | None, limit: int) -> list[dict]:
+    """Seed artists from what this account has played in Native lately.
+
+    Our own scrobbles (`library/play_history.py`), so no service to configure and
+    no other account's listening mixed in. It answers only when the recent window
+    holds `NATIVE_SEED_MIN_PLAYS` real plays: below that it is a handful of test
+    plays rather than a taste, and the rest of the chain, which has far more to go
+    on, should be asked instead. "Various Artists" is not a taste here either.
+    """
+    try:
+        artists = play_history.top_artists(user_id, days=NATIVE_SEED_DAYS, limit=limit + 1)
+    except Exception:
+        return []
+
+    artists = [a for a in artists if a.get("artist") and not _is_various_artists(a["artist"])]
+    if sum(int(a.get("plays") or 0) for a in artists) < NATIVE_SEED_MIN_PLAYS:
+        return []
+    return [
+        {
+            "artist": a["artist"],
+            "reason": f"Because you have been playing {a['artist']}",
+            "weight": int(a["plays"]),
+        }
+        for a in artists[:limit]
+    ]
 
 
 def _navidrome_seeds(user_id: str | None, limit: int) -> list[dict]:
@@ -571,11 +606,11 @@ def pick_seeds(pool: list[dict], limit: int) -> list[dict]:
 def taste_seeds(user_id: str | None = None, limit: int = 12) -> tuple[list[dict], str]:
     """Artists to build "Find New Artists" rows from, and which source they came from.
 
-    Navidrome, then Plex, then the library index, then download history, in
-    that fixed order; the first one that yields anything wins outright, never a
-    blend. The signals live on different scales, so averaging them would be
-    inventing a ranking none of them actually gave us. See the module
-    docstring, point 6, for the measurements behind the ordering.
+    Native's own play history (once there is enough of it), then Navidrome, then
+    Plex, then the library index, then download history, in that fixed order; the
+    first one that yields anything wins outright, never a blend. The signals
+    live on different scales, so averaging them would invent a ranking none of
+    them actually gave us. See point 6 for the measurements behind the ordering.
 
     Whichever source answers is asked for a deep pool and then drawn from at
     random by `pick_seeds`, so two visits are not the same five rows. Ranking
@@ -586,6 +621,7 @@ def taste_seeds(user_id: str | None = None, limit: int = 12) -> tuple[list[dict]
     result here, not an error.
     """
     for signal, source in (
+        ("native", lambda: _native_seeds(user_id, _SEED_POOL)),
         ("navidrome", lambda: _navidrome_seeds(user_id, _SEED_POOL)),
         ("plex", lambda: _plex_seeds(user_id, _SEED_POOL)),
         ("library", lambda: _library_seeds(user_id, _SEED_POOL)),

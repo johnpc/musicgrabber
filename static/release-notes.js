@@ -22,6 +22,9 @@ const RELEASE_NOTES = {
             heading: "Find an artist without the scrolling",
             items: ["The Artists list in the player now has a filter box: type a few letters of a name and everyone else steps aside. There is also a Hide one-track artists button, for when you would rather not wade through every act a playlist ever dragged in. The player remembers that one for next time."]
         }, {
+            heading: "A playlist made for you, every week",
+            items: ["Find New Artists now opens with Made for you, with up to 25 tracks you have not got, built the first time you look each week and kept until the next one, so it stops reshuffling while you are trying to choose. Most are from artists like the ones you play; some are the songs you are missing by artists you already love. Preview any of them, Grab it, or hit the cross on anything that is not for you and it will not be back. Grab the lot makes a playlist of the week, and nothing downloads until you click.", "What you play in the native player now counts too. Once the last 30 days hold at least 20 plays, those plays decide whose lookalikes you see."]
+        }, {
             heading: "The version you saved",
             items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
         }, {
