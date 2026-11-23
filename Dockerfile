@@ -62,7 +62,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     "apprise>=1.13.1,<2" \
     bcrypt~=4.3.0 \
     pycryptodome~=4.2.0 \
-    "PyJWT[crypto]>=2.9,<3" \
+    "PyJWT[crypto]~=2.15.1" \
     "certifi>=2026.10.18"
 
 # SeleniumBase is kept beside Playwright rather than replacing the working

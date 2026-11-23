@@ -48,6 +48,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `GET` | `/api/auth/oidc/login` | Start a single sign-on: redirects to the provider and sets a short-lived state cookie. 404 when SSO is off |
 | `GET` | `/api/auth/oidc/callback` | The provider's return leg. Requires the state cookie from the same browser, then redirects to `/?sso=1`, or to `/?sso_error=...` with a message. 404 when SSO is off |
 | `POST` | `/api/auth/oidc/session` | Trade the callback's one-time HttpOnly cookie for `{"token", "user"}`. 401 without it, 404 when SSO is off |
+| `GET` | `/api/auth/oidc/link` | `{"linked": bool}` for the signed-in account. 404 when SSO is off |
+| `POST` | `/api/auth/oidc/link` | Start linking the signed-in account: sets the state cookie and returns `{"url"}` for the browser to follow. The callback then redirects to `/?sso_linked=1` |
+| `DELETE` | `/api/auth/oidc/link` | Unlink the signed-in account from its identity |
 
 ## User Management (admin only)
 
@@ -59,6 +62,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 | `PUT` | `/api/users/{id}/password` | Reset user password |
 | `PUT` | `/api/users/{id}/role` | Change user role |
 | `PUT` | `/api/users/{id}/force-password-change` | Flag user to change password on next login. Until they do, their requests other than `/api/auth/me`, `/password` and `/logout` get a 403 |
+| `DELETE` | `/api/users/{id}/oidc` | Unlink a user's single sign-on identity, say after it was recreated at the provider. The account and its password stay |
 
 ## Settings
 

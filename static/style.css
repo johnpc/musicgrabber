@@ -4222,6 +4222,7 @@ h1 {
 
 /* The SSO button is a .btn, which sets its own display; let [hidden] win. */
 #oidcLoginBtn[hidden],
+.sso-link-actions .btn[hidden],
 .auth-divider[hidden] {
     display: none;
 }
@@ -6186,6 +6187,17 @@ h1 {
 }
 
 /* .change-password-btn now driven by .btn .btn-ghost. */
+
+/* Settings > Security: the SSO link state, then its one relevant button */
+.sso-link-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.user-row-sso {
+    color: var(--accent);
+}
 
 /* --------------------------------------------------------------------------
    Settings tab - floating save bar

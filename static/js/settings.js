@@ -2063,8 +2063,10 @@
                     <div class="user-row">
                         <span class="user-row-name${u.id === currentUser?.id ? ' is-self' : ''}">${escapeHtml(u.username)}</span>
                         <span class="user-row-note">${u.role}</span>
+                        ${u.oidc_linked ? '<span class="user-row-note user-row-sso" title="Linked to single sign-on">SSO</span>' : ''}
                         ${u.id !== currentUser?.id
-                            ? `<button class="user-action-btn warning" ${uiAction('forcePasswordReset', [u.id, u.username])}>Force reset</button>
+                            ? `${u.oidc_linked ? `<button class="user-action-btn" ${uiAction('unlinkUserSso', [u.id, u.username])}>Unlink SSO</button>` : ''}
+                               <button class="user-action-btn warning" ${uiAction('forcePasswordReset', [u.id, u.username])}>Force reset</button>
                                <button class="user-action-btn" ${uiAction('deleteUser', [u.id, u.username])}>Remove</button>`
                             : `<span class="user-row-note">(you)</span>`}
                     </div>
@@ -2128,6 +2130,21 @@
                 await loadUsers();
             } catch {
                 alert('Error removing user.');
+            }
+        }
+
+        async function unlinkUserSso(userId, username) {
+            if (!confirm(`Unlink single sign-on from "${username}"?\n\nThey can link again from Settings after signing in with a password.`)) return;
+            try {
+                const resp = await apiFetch(`/api/users/${userId}/oidc`, { method: 'DELETE' });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => ({}));
+                    alert(data.detail || 'Failed to unlink single sign-on.');
+                    return;
+                }
+                await loadUsers();
+            } catch {
+                alert('Error unlinking single sign-on.');
             }
         }
 

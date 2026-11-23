@@ -297,7 +297,8 @@ def list_users() -> list[dict]:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT id, username, role, force_password_change, created_at "
+            "SELECT id, username, role, force_password_change, created_at, "
+            "oidc_subject IS NOT NULL AS oidc_linked "
             "FROM users ORDER BY created_at"
         ).fetchall()
     return [dict(r) for r in rows]

@@ -138,8 +138,15 @@ def oidc_login(request: Request):
     try:
         target, state = oidc.begin_login(redirect)
     except oidc.OIDCError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        # A browser that clicked the button gets the login screen and a message,
+        # not a bare JSON page; the helper keeps the 502 for API clients.
+        return _oidc_callback_error(request, str(exc), 502)
     response = RedirectResponse(target, status_code=302)
+    _set_oidc_state(request, response, state)
+    return response
+
+
+def _set_oidc_state(request: Request, response: Response, state: str) -> None:
     # The state goes in the pending table and in this browser's cookie jar. The
     # callback needs both to match, so another client cannot finish a sign-in
     # that this browser never started.
@@ -149,7 +156,6 @@ def oidc_login(request: Request):
         secure=_is_https_request(request),
     )
     response.headers["Cache-Control"] = "no-store"
-    return response
 
 
 @router.get("/api/auth/oidc/callback")
@@ -163,27 +169,51 @@ def oidc_callback(
     """The provider's return leg: exchange the code, then hand the session over."""
     if not oidc.is_enabled():
         raise HTTPException(status_code=404, detail="Single sign-on is not enabled")
-    if error:
-        return _oidc_callback_error(request, error_description or error)
-    if not code or not state:
+    if not state:
         return _oidc_callback_error(
             request, "The identity provider's reply was incomplete", 400
         )
 
-    # Checked before finish_login touches the pending table: the state cookie is
-    # what proves this browser started the sign-in, not someone who copied a URL.
+    # Checked before anything else in the reply is believed, the provider's error
+    # text included: the state cookie is what proves this browser started the
+    # sign-in. Without it, anyone could link people to /callback?error_description=
+    # and have the login screen read out whatever they liked.
     cookie_state = request.cookies.get(OIDC_STATE_COOKIE, "")
     if not cookie_state or not hmac.compare_digest(
         cookie_state.encode("utf-8"), state.encode("utf-8")
     ):
         return _oidc_callback_error(request, "This sign-in was not started in this browser.")
 
+    if error:
+        oidc.discard(state)
+        return _oidc_callback_error(request, error_description or error)
+    if not code:
+        oidc.discard(state)
+        return _oidc_callback_error(
+            request, "The identity provider's reply was incomplete", 400
+        )
+
+    link_user_id = oidc.pending_link_target(state)
     try:
         claims = oidc.finish_login(code, state)
-        user = oidc.resolve_local_user(claims)
+        if link_user_id:
+            oidc.link_to_user(claims, link_user_id)
+        else:
+            user = oidc.resolve_local_user(claims)
     except oidc.OIDCError as exc:
         return _oidc_callback_error(request, str(exc))
 
+    if link_user_id:
+        # The browser already holds that account's session; there is nothing to
+        # hand over, only a page to go back to.
+        response = RedirectResponse(_app_path("/", request) + "?sso_linked=1", status_code=303)
+        _clear_oidc_state(request, response)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    # OIDC_AUTO_CREATE may just have added an account; let the users-exist check
+    # notice now rather than whenever its cache next expires.
+    invalidate_users_cache()
     token = create_session(user["id"])
     response = RedirectResponse(_app_path("/", request) + "?sso=1", status_code=303)
     # Handed to the UI exactly once, then cleared by /api/auth/oidc/session.
@@ -225,6 +255,59 @@ def oidc_session(request: Request):
     response.delete_cookie(OIDC_SESSION_HANDOFF, path=_app_path("/api/auth/oidc", request))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def _require_sso_account(request: Request) -> str:
+    """The signed-in account for the link routes, or a reason there is none."""
+    if not oidc.is_enabled():
+        raise HTTPException(status_code=404, detail="Single sign-on is not enabled")
+    if request.state.user_id is None:
+        raise HTTPException(status_code=400, detail="Linking needs a signed-in account")
+    return request.state.user_id
+
+
+@router.get("/api/auth/oidc/link")
+def oidc_link_status(request: Request):
+    """Whether the signed-in account is linked to an identity."""
+    return {"linked": oidc.is_linked(_require_sso_account(request))}
+
+
+@router.post("/api/auth/oidc/link")
+def oidc_link_start(request: Request):
+    """Start linking the signed-in account to an identity at the provider.
+
+    The safe way to tie an existing account to SSO: the caller has proved who they
+    are here with a session, and the round trip proves who they are there. The
+    page cannot navigate with a Bearer header, so this returns the provider URL
+    for the page to follow, and sets the same state cookie a sign-in does.
+    """
+    user_id = _require_sso_account(request)
+    base = _oidc_base_url(request)
+    scheme, host = base.split("://", 1)
+    try:
+        target, state = oidc.begin_login(oidc.redirect_uri(scheme, host, ""), link_user_id=user_id)
+    except oidc.OIDCError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    response = JSONResponse({"url": target})
+    _set_oidc_state(request, response, state)
+    return response
+
+
+@router.delete("/api/auth/oidc/link")
+def oidc_unlink_self(request: Request):
+    """Unlink the signed-in account. Its password, if it has one, still works."""
+    oidc.unlink_user(_require_sso_account(request))
+    return {"ok": True}
+
+
+@router.delete("/api/users/{user_id}/oidc")
+def oidc_unlink_user(request: Request, user_id: str):
+    """Admin: unlink someone's identity, say after it was recreated at the provider."""
+    _require_admin(request)
+    if not get_user_by_id(user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+    oidc.unlink_user(user_id)
+    return {"ok": True}
 
 
 @router.post("/api/auth/download-token")

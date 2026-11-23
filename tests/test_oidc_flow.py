@@ -2,7 +2,7 @@
 
 No network, no live MusicGrabber: a throwaway SQLite database, a fake provider on
 loopback, and the same code paths a browser would drive. What this proves is the
-part that is easy to get subtly wrong and impossible to eyeball — that the
+part that is easy to get subtly wrong and impossible to eyeball: that the
 authorization URL carries PKCE, that the code exchange verifies the id_token, and
 that a verified identity lands on the *existing* local account rather than a new
 empty one (per-user rows are keyed on the real user id, so a nameless principal
@@ -47,12 +47,12 @@ _JWK.update({"kid": _KID, "use": "sig", "alg": "RS256"})
 SUBJECT = "subject-0001"
 
 
-def _id_token(nonce: str = "") -> str:
+def _id_token(nonce: str = "", subject: str = SUBJECT) -> str:
     now = int(time.time())
     claims = {
         "iss": ISSUER,
         "aud": CLIENT_ID,
-        "sub": SUBJECT,
+        "sub": subject,
         "iat": now,
         "exp": now + 300,
         "email": "alice@example.com",
@@ -66,6 +66,7 @@ def _id_token(nonce: str = "") -> str:
 
 class _Provider(BaseHTTPRequestHandler):
     nonce = ""
+    subject = SUBJECT
 
     def log_message(self, *args):  # keep pytest output readable
         pass
@@ -108,7 +109,7 @@ class _Provider(BaseHTTPRequestHandler):
             {
                 "access_token": "access-1",
                 "token_type": "Bearer",
-                "id_token": _id_token(self.nonce),
+                "id_token": _id_token(self.nonce, self.subject),
             }
         )
 
@@ -279,6 +280,7 @@ def test_state_is_single_use(state_and_redirect):
 def test_login_lands_on_the_existing_local_account(monkeypatch, state_and_redirect):
     from core import db, oidc
 
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", {"alice@example.com"})
     query = state_and_redirect()
     claims = oidc.finish_login("good-code", query["state"][0])
     assert claims["sub"] == SUBJECT
@@ -387,6 +389,7 @@ def test_preferred_username_match_works_when_explicitly_enabled(monkeypatch):
     monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "")
     monkeypatch.setattr(oidc, "OIDC_MATCH_BY_CLAIM", True)
     monkeypatch.setattr(oidc, "OIDC_AUTO_CREATE", False)
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", {"bob@example.com"})
     with sqlite3.connect(db.DB_PATH) as conn:
         conn.execute("DELETE FROM users WHERE username = 'bob'")
         conn.execute(
@@ -478,8 +481,11 @@ def test_login_route_redirects_to_the_provider(client):
     assert client.cookies.get("mg_oidc_state") == query["state"][0]
 
 
-def test_full_round_trip_yields_a_working_bearer_token(client):
+def test_full_round_trip_yields_a_working_bearer_token(client, monkeypatch):
+    from core import oidc
     from core.auth import get_session_user
+
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", {"alice@example.com"})
 
     start = client.get("/api/auth/oidc/login")
     query = parse_qs(urlparse(start.headers["location"]).query)
@@ -537,9 +543,11 @@ def test_callback_from_a_different_browser_is_refused(_app_ready):
 
 
 def test_provider_error_is_surfaced_on_the_login_screen(client):
+    start = client.get("/api/auth/oidc/login")
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
     response = client.get(
         "/api/auth/oidc/callback",
-        params={"error": "access_denied", "error_description": "User cancelled"},
+        params={"state": state, "error": "access_denied", "error_description": "User cancelled"},
         headers={"Accept": "text/html"},
     )
     assert response.status_code == 303
@@ -615,3 +623,196 @@ def test_config_before_login_offers_sso_when_enabled(database):
     }
     assert config["oidc_enabled"] is True
     assert config["oidc_button_label"] == oidc.button_label()
+
+
+# =============================================================================
+# Env-var linking needs an allow list; linking from a signed-in session does not
+# =============================================================================
+
+
+def _seed_user(user_id, username, role="user", subject=None):
+    from core import db
+    from core.middleware import invalidate_users_cache
+
+    with db.db_conn() as conn:
+        conn.execute("DELETE FROM users WHERE id = ? OR username = ?", (user_id, username))
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role, oidc_subject)"
+            " VALUES (?, ?, 'x', ?, ?)",
+            (user_id, username, role, subject),
+        )
+        conn.commit()
+    invalidate_users_cache()
+
+
+def _subject_of(user_id):
+    from core import db
+
+    with sqlite3.connect(db.DB_PATH) as conn:
+        return conn.execute(
+            "SELECT oidc_subject FROM users WHERE id = ?", (user_id,)
+        ).fetchone()[0]
+
+
+def test_a_pin_without_an_allow_list_binds_nobody(monkeypatch):
+    """On a shared provider, 'first to sign in owns the account' is a race."""
+    from core import oidc
+
+    _seed_user("u0000010", "carol", role="admin")
+    monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "carol")
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", set())
+    with pytest.raises(oidc.OIDCError) as refused:
+        oidc.resolve_local_user(
+            {"sub": "subject-first-come", "email": "x@example.com", "email_verified": True}
+        )
+    assert "OIDC_ALLOWED_EMAILS" in str(refused.value)
+    assert _subject_of("u0000010") is None
+
+
+def test_a_claim_match_without_an_allow_list_binds_nobody(monkeypatch):
+    from core import oidc
+
+    _seed_user("u0000010", "carol", role="admin")
+    monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "")
+    monkeypatch.setattr(oidc, "OIDC_MATCH_BY_CLAIM", True)
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", set())
+    with pytest.raises(oidc.OIDCError):
+        oidc.resolve_local_user({"sub": "subject-claims-carol", "preferred_username": "carol"})
+    assert _subject_of("u0000010") is None
+
+
+def test_an_identity_linked_before_keeps_working_without_an_allow_list(monkeypatch):
+    """Upgrading must not lock out someone whose pin already bound them."""
+    from core import oidc
+
+    _seed_user("u0000010", "carol", role="admin", subject="subject-carol")
+    monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "carol")
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", set())
+    user = oidc.resolve_local_user({"sub": "subject-carol"})
+    assert user["id"] == "u0000010"
+
+
+def test_a_linked_identity_beats_the_pin(monkeypatch):
+    """Someone linked to their own account is not dragged onto the pinned one."""
+    from core import oidc
+
+    _seed_user("u0000010", "carol", role="admin")
+    _seed_user("u0000011", "dave", subject="subject-dave")
+    monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "carol")
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", {"dave@example.com"})
+    user = oidc.resolve_local_user(
+        {"sub": "subject-dave", "email": "dave@example.com", "email_verified": True}
+    )
+    assert user["id"] == "u0000011"
+
+
+def test_auto_create_as_admin_needs_an_allow_list(monkeypatch):
+    from core import oidc
+
+    monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "")
+    monkeypatch.setattr(oidc, "OIDC_AUTO_CREATE", True)
+    monkeypatch.setattr(oidc, "OIDC_DEFAULT_ROLE", "admin")
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", set())
+    with pytest.raises(oidc.OIDCError) as refused:
+        oidc.resolve_local_user({"sub": "subject-wannabe", "preferred_username": "wannabe"})
+    assert "OIDC_DEFAULT_ROLE=admin" in str(refused.value)
+
+
+def _bearer(user_id):
+    from core.auth import create_session
+
+    return {"Authorization": f"Bearer {create_session(user_id)}"}
+
+
+def _link_round_trip(client, headers, subject):
+    start = client.post("/api/auth/oidc/link", headers=headers)
+    assert start.status_code == 200, start.text
+    query = parse_qs(urlparse(start.json()["url"]).query)
+    assert client.cookies.get("mg_oidc_state") == query["state"][0]
+    _Provider.nonce = query["nonce"][0]
+    _Provider.subject = subject
+    try:
+        return client.get(
+            "/api/auth/oidc/callback",
+            params={"code": "good-code", "state": query["state"][0]},
+        )
+    finally:
+        _Provider.subject = SUBJECT
+
+
+def test_linking_from_a_signed_in_session_then_unlinking(monkeypatch):
+    from core import oidc
+
+    monkeypatch.setattr(oidc, "OIDC_LINK_USERNAME", "")
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", set())
+    _seed_user("u0000011", "dave")
+    client = _make_client()
+    headers = _bearer("u0000011")
+
+    assert client.get("/api/auth/oidc/link", headers=headers).json() == {"linked": False}
+    callback = _link_round_trip(client, headers, "subject-dave-new")
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/?sso_linked=1"
+    # Already signed in: there is no session to hand over.
+    assert not client.cookies.get("mg_oidc_handoff")
+    assert _subject_of("u0000011") == "subject-dave-new"
+    assert client.get("/api/auth/oidc/link", headers=headers).json() == {"linked": True}
+
+    # And the identity now signs in as dave, with no pin and no allow list.
+    assert oidc.resolve_local_user({"sub": "subject-dave-new"})["id"] == "u0000011"
+
+    assert client.delete("/api/auth/oidc/link", headers=headers).json() == {"ok": True}
+    assert _subject_of("u0000011") is None
+
+
+def test_linking_an_identity_that_belongs_to_someone_else_is_refused(monkeypatch):
+    from core import oidc
+
+    monkeypatch.setattr(oidc, "OIDC_ALLOWED_EMAILS", set())
+    _seed_user("u0000010", "carol", role="admin", subject="subject-carol")
+    _seed_user("u0000011", "dave")
+    client = _make_client()
+    callback = _link_round_trip(client, _bearer("u0000011"), "subject-carol")
+    assert callback.status_code == 401
+    assert "carol" in callback.json()["detail"]
+    assert _subject_of("u0000011") is None
+    assert _subject_of("u0000010") == "subject-carol"
+
+
+def test_linking_needs_a_session():
+    _seed_user("u0000011", "dave")
+    client = _make_client()
+    assert client.post("/api/auth/oidc/link").status_code == 401
+
+
+def test_only_an_admin_can_unlink_someone_else():
+    _seed_user("u0000010", "carol", role="admin")
+    _seed_user("u0000011", "dave", subject="subject-dave")
+    client = _make_client()
+    assert client.delete("/api/users/u0000010/oidc", headers=_bearer("u0000011")).status_code == 403
+    assert client.delete("/api/users/u0000011/oidc", headers=_bearer("u0000010")).json() == {"ok": True}
+    assert _subject_of("u0000011") is None
+
+
+def test_a_forged_error_cannot_put_words_on_the_login_screen(client):
+    """No state cookie, no reading out the provider's 'error' text."""
+    response = client.get(
+        "/api/auth/oidc/callback",
+        params={"state": "forged", "error": "x", "error_description": "Call 0800 SCAMMER"},
+        headers={"Accept": "text/html"},
+    )
+    assert response.status_code == 303
+    assert "SCAMMER" not in unquote(response.headers["location"])
+
+
+def test_a_provider_that_is_down_returns_the_browser_to_the_login_screen(client, monkeypatch):
+    from core import oidc
+
+    def _down():
+        raise oidc.OIDCError("Could not reach the identity provider: nope")
+
+    monkeypatch.setattr(oidc, "discovery", _down)
+    response = client.get("/api/auth/oidc/login", headers={"Accept": "text/html"})
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/?sso_error=")
+    assert client.get("/api/auth/oidc/login").status_code == 502

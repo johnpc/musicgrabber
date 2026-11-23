@@ -147,6 +147,9 @@
             showQueueFailures: function(event, args) { showQueueFailures(args[0]); },
             forcePasswordReset: function(event, args) { forcePasswordReset(args[0], args[1]); },
             deleteUser: function(event, args) { deleteUser(args[0], args[1]); },
+            unlinkUserSso: function(event, args) { unlinkUserSso(args[0], args[1]); },
+            linkSso: function(event, args) { linkSso(); },
+            unlinkSso: function(event, args) { unlinkSso(); },
         });
 
         function uiAction(name, args, event = 'click') {
@@ -507,6 +510,69 @@
             } catch {
                 return false;
             }
+        }
+
+        async function refreshSsoLinkStatus() {
+            /* Settings > Security: say whether this account is linked, and offer
+               whichever of Link or Unlink applies. */
+            const section = document.getElementById('ssoLinkSection');
+            if (!section || section.hidden) return;
+            const status = document.getElementById('ssoLinkStatus');
+            const linkBtn = document.getElementById('ssoLinkBtn');
+            const unlinkBtn = document.getElementById('ssoUnlinkBtn');
+            try {
+                const resp = await apiFetch('/api/auth/oidc/link');
+                if (!resp.ok) return;
+                const { linked } = await resp.json();
+                status.textContent = linked
+                    ? 'This account is linked to your identity provider.'
+                    : 'Link this account to your identity provider to sign in with SSO.';
+                linkBtn.hidden = linked;
+                unlinkBtn.hidden = !linked;
+            } catch {}
+        }
+
+        async function linkSso() {
+            // The provider round trip is a full navigation, which cannot carry a
+            // Bearer header, so the server hands back the URL to follow instead.
+            try {
+                const resp = await apiFetch('/api/auth/oidc/link', { method: 'POST' });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok || !data.url) {
+                    showToast(data.detail || 'Could not start linking.', true);
+                    return;
+                }
+                window.location.href = data.url;
+            } catch {
+                showToast('Could not start linking.', true);
+            }
+        }
+
+        async function unlinkSso() {
+            if (!confirm('Unlink single sign-on from this account?\n\nYou will need your password to sign in afterwards. No password? Ask an admin to set one first.')) return;
+            try {
+                const resp = await apiFetch('/api/auth/oidc/link', { method: 'DELETE' });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => ({}));
+                    showToast(data.detail || 'Could not unlink.', true);
+                    return;
+                }
+                showToast('Single sign-on unlinked.');
+                refreshSsoLinkStatus();
+            } catch {
+                showToast('Could not unlink.', true);
+            }
+        }
+
+        function announceSsoReturn() {
+            /* Back from a link round trip while signed in: say how it went, once. */
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('sso_linked') === '1') {
+                showToast('Single sign-on linked. Next time, the SSO button will do.');
+            } else if (params.get('sso_error')) {
+                showToast(params.get('sso_error'), true);
+            }
+            stripQueryParams('sso_linked', 'sso_error');
         }
 
         function hideLoginScreen() {
@@ -1046,6 +1112,7 @@
                             showChangePasswordScreen(true); // forced
                             return;
                         }
+                        announceSsoReturn();
                     } catch {
                         showLoginScreen();
                         return;
@@ -1473,6 +1540,14 @@
             const changePwSection = document.getElementById('changePasswordSection');
             if (changePwSection) {
                 changePwSection.style.display = (serverConfig && serverConfig.users_exist) ? '' : 'none';
+            }
+
+            // ...and the SSO link block, when there is a provider to link to
+            const ssoLinkSection = document.getElementById('ssoLinkSection');
+            if (ssoLinkSection) {
+                const ssoOn = !!(serverConfig && serverConfig.users_exist && serverConfig.oidc_enabled);
+                ssoLinkSection.hidden = !ssoOn;
+                if (ssoOn) refreshSsoLinkStatus();
             }
 
             // Singles-only mode used to hide the whole Albums tab; now that album

@@ -67,7 +67,7 @@ tests:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg libchromaprint-tools
     # The Dockerfile's pins, so this tests what ships. Unpinned FastAPI is not harmless:
     # 0.162 wraps included routers lazily and test_route_order stops seeing any routes.
-    - pip install -q pytest requests 'fastapi~=0.162.0' 'httpx~=0.28.1' 'pydantic~=2.14.1' 'mutagen~=1.48.1' 'apprise>=1.13.1,<2' 'bcrypt~=4.3.0' 'pycryptodome~=4.2.0' 'PyJWT[crypto]>=2.9,<3'
+    - pip install -q pytest requests 'fastapi~=0.162.0' 'httpx~=0.28.1' 'pydantic~=2.14.1' 'mutagen~=1.48.1' 'apprise>=1.13.1,<2' 'bcrypt~=4.3.0' 'pycryptodome~=4.2.0' 'PyJWT[crypto]~=2.15.1'
   script:
     - python -m pytest tests -m "not slow" -q -o addopts="" -p no:cacheprovider
 

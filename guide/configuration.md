@@ -373,12 +373,12 @@ secret apply to the whole server. [Scrobbling setup](integrations.md#scrobbling-
 | `OIDC_CLIENT_ID` | - | Client id registered with the provider |
 | `OIDC_CLIENT_SECRET` | - | Only for a confidential client. Leave empty for a public client using PKCE |
 | `OIDC_SCOPES` | `openid profile email` | Scopes requested at sign-in |
-| `OIDC_LINK_USERNAME` | - | Pin sign-ins to this existing local account. The first identity to sign in is bound to it; a different identity is then refused |
-| `OIDC_MATCH_BY_CLAIM` | `false` | Match `OIDC_USERNAME_CLAIM` against existing local usernames. Off by default, because the claim is whatever the provider lets someone call themselves |
+| `OIDC_LINK_USERNAME` | - | Pin sign-ins to this existing local account. The first identity to sign in is bound to it; a different identity is then refused. Needs `OIDC_ALLOWED_EMAILS`. The **Link Single Sign-On** button in Settings is usually the better way |
+| `OIDC_MATCH_BY_CLAIM` | `false` | Match `OIDC_USERNAME_CLAIM` against existing local usernames. Off by default, because the claim is whatever the provider lets someone call themselves. Needs `OIDC_ALLOWED_EMAILS` |
 | `OIDC_USERNAME_CLAIM` | `preferred_username` | The claim used for claim matching and for naming auto-created accounts |
 | `OIDC_AUTO_CREATE` | `false` | Create an account for an identity nobody has linked. Never adopts an existing account with the same name |
-| `OIDC_DEFAULT_ROLE` | `user` | Role for auto-created accounts: `admin`, `user` or `peon` |
-| `OIDC_ALLOWED_EMAILS` | - | Optional comma-separated allow list. Only a verified email (`email_verified` true) counts |
+| `OIDC_DEFAULT_ROLE` | `user` | Role for auto-created accounts: `admin`, `user` or `peon`. `admin` needs `OIDC_ALLOWED_EMAILS` |
+| `OIDC_ALLOWED_EMAILS` | - | Optional comma-separated allow list. Only a verified email (`email_verified` true) counts. Required by `OIDC_LINK_USERNAME`, `OIDC_MATCH_BY_CLAIM` and an admin `OIDC_DEFAULT_ROLE` |
 | `OIDC_BUTTON_LABEL` | `Sign in with SSO` | Text on the login button |
 | `OIDC_REDIRECT_URI` | - | Set the callback URL explicitly. Otherwise it is built from the request, which behind a proxy needs `TRUSTED_PROXIES` |
 | `HSTS_MAX_AGE` | `31536000` | HSTS max-age sent on HTTPS responses |

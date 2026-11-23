@@ -67,6 +67,10 @@ fi
 if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'pycryptodome~=4.2.0'
 fi
+# Single sign-on verifies id_tokens with PyJWT, and its tests sign them with cryptography.
+if ! "$VENV/bin/python" -c "import jwt, cryptography" >/dev/null 2>&1; then
+    "$VENV/bin/pip" install -q 'PyJWT[crypto]~=2.15.1'
+fi
 
 # test_album_browser.py uses Playwright's bundled Chromium in headless mode. A cached
 # copy is enough, and CI can skip the browser tests when Playwright is absent.

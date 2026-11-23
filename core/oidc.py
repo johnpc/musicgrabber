@@ -31,6 +31,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import sqlite3
 import threading
 import time
 from urllib.parse import urlencode
@@ -44,7 +45,7 @@ except Exception:  # pragma: no cover - only reached on a stripped-down image
     pyjwt = None
     PyJWKSet = None
 
-from core.auth import create_user, get_user_by_username
+from core.auth import create_user, get_user_by_id, get_user_by_username
 from core.db import db_conn
 
 # An in-flight authorization lives at most this long. A sign-in that takes longer
@@ -282,6 +283,23 @@ def _take(state: str) -> dict | None:
     return entry
 
 
+def pending_link_target(state: str) -> str | None:
+    """The signed-in account a pending authorization means to link, if any.
+
+    A peek, not a take: finish_login still consumes the entry, so the single-use
+    rule is unchanged. None means an ordinary sign-in.
+    """
+    with _pending_lock:
+        entry = _pending.get(state)
+    return (entry or {}).get("link_user_id")
+
+
+def discard(state: str) -> None:
+    """Forget a pending authorization the provider has already refused."""
+    with _pending_lock:
+        _pending.pop(state, None)
+
+
 def pending_count() -> int:
     """Test/debug helper: how many authorizations are in flight."""
     return len(_pending)
@@ -291,19 +309,26 @@ def pending_count() -> int:
 # The two halves of the flow
 # =============================================================================
 
-def begin_login(redirect: str) -> tuple[str, str]:
+def begin_login(redirect: str, link_user_id: str | None = None) -> tuple[str, str]:
     """Build the authorization URL and remember the state behind it.
 
     Returns the URL and the state value. The caller also stores that state in a
     browser cookie, so the callback can prove this browser started the sign-in
     rather than one someone else began and handed over.
+
+    `link_user_id` turns the round trip into "link this identity to the account
+    that is already signed in" rather than a sign-in. Only a route that has
+    authenticated that account may pass it.
     """
     doc = discovery()
     state = secrets.token_urlsafe(24)
     nonce = secrets.token_urlsafe(24)
     verifier = new_verifier()
 
-    _remember(state, {"verifier": verifier, "nonce": nonce, "redirect_uri": redirect})
+    _remember(state, {
+        "verifier": verifier, "nonce": nonce, "redirect_uri": redirect,
+        "link_user_id": link_user_id,
+    })
 
     params = {
         "response_type": "code",
@@ -422,8 +447,11 @@ def _by_subject(subject: str) -> dict | None:
     if not subject:
         return None
     with db_conn() as conn:
+        # Named columns, as core.auth's lookups do; a bare tuple will not dict().
+        conn.row_factory = sqlite3.Row
         row = conn.execute(
-            "SELECT id, username, role, force_password_change FROM users WHERE oidc_subject = ?",
+            "SELECT id, username, role, force_password_change, oidc_subject"
+            " FROM users WHERE oidc_subject = ?",
             (subject,),
         ).fetchone()
     return dict(row) if row else None
@@ -449,25 +477,84 @@ def _link_existing(user: dict, subject: str) -> dict:
     return user
 
 
+def _check_allowed(claims: dict) -> None:
+    """The email allow list, applied to sign-ins and links alike."""
+    if not OIDC_ALLOWED_EMAILS:
+        return
+    email = (claims.get("email") or "").strip().lower()
+    # A provider that lets people type an address without proving they own it
+    # makes the allow-list decoration, so an unverified email is not enough.
+    if claims.get("email_verified") is not True or email not in OIDC_ALLOWED_EMAILS:
+        raise OIDCError("This account is not allowed to sign in here.")
+
+
+def link_to_user(claims: dict, user_id: str) -> dict:
+    """Link a verified identity to an account that started the link signed in.
+
+    The safe way in for an existing account: the person proved they own the local
+    account (a live session) and the identity (the round trip) in one go, so no
+    env var has to guess which is which.
+    """
+    _check_allowed(claims)
+    subject = (claims.get("sub") or "").strip()
+    if not subject:
+        raise OIDCError("The identity provider did not say who signed in.")
+    user = get_user_by_id(user_id)
+    if not user:
+        raise OIDCError("The account that started this link no longer exists.")
+    other = _by_subject(subject)
+    if other and other["id"] != user_id:
+        raise OIDCError(
+            f"That identity is already linked to the account '{other['username']}'. "
+            "Unlink it there first."
+        )
+    existing = (user.get("oidc_subject") or "").strip()
+    if existing and existing != subject:
+        raise OIDCError(
+            "This account is already linked to a different identity. Unlink it first."
+        )
+    return _link_existing(user, subject)
+
+
+def unlink_user(user_id: str) -> None:
+    """Forget the identity an account is linked to. The account itself stays."""
+    with db_conn() as conn:
+        conn.execute("UPDATE users SET oidc_subject = NULL WHERE id = ?", (user_id,))
+        conn.commit()
+
+
+def is_linked(user_id: str) -> bool:
+    with db_conn() as conn:
+        row = conn.execute(
+            "SELECT oidc_subject FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    return bool(row and row[0])
+
+
 def resolve_local_user(claims: dict) -> dict:
     """The local account this verified identity signs in as.
 
-    Order: the pinned OIDC_LINK_USERNAME, then a subject we have seen before, then
-    (only if OIDC_MATCH_BY_CLAIM is on) the configured username claim, then (only
-    if explicitly enabled) a fresh account. Anything else is refused by name,
-    because silently creating an account that owns no history reads to the user as
-    a broken login.
+    Order: a subject we have seen before (however it was linked), then the pinned
+    OIDC_LINK_USERNAME, then (only if OIDC_MATCH_BY_CLAIM is on) the configured
+    username claim, then (only if explicitly enabled) a fresh account. Anything
+    else is refused by name, because silently creating an account that owns no
+    history reads to the user as a broken login.
+
+    The pin and the claim match bind an account to whoever turns up first, which
+    on a provider shared with other people is a race nobody should be running. So
+    both are skipped unless OIDC_ALLOWED_EMAILS says who may turn up at all. An
+    identity they linked before keeps working either way; it is matched by subject.
     """
+    _check_allowed(claims)
     email = (claims.get("email") or "").strip().lower()
-    if OIDC_ALLOWED_EMAILS:
-        # A provider that lets people type an address without proving they own it
-        # makes the allow-list decoration, so an unverified email is not enough.
-        if claims.get("email_verified") is not True or email not in OIDC_ALLOWED_EMAILS:
-            raise OIDCError("This account is not allowed to sign in here.")
-
     subject = (claims.get("sub") or "").strip()
+    env_linking = bool(OIDC_ALLOWED_EMAILS)
 
-    if OIDC_LINK_USERNAME:
+    user = _by_subject(subject)
+    if user:
+        return user
+
+    if OIDC_LINK_USERNAME and env_linking:
         user = get_user_by_username(OIDC_LINK_USERNAME)
         if not user:
             raise OIDCError(
@@ -476,11 +563,7 @@ def resolve_local_user(claims: dict) -> dict:
             )
         return _link_existing(user, subject)
 
-    user = _by_subject(subject)
-    if user:
-        return user
-
-    if OIDC_MATCH_BY_CLAIM:
+    if OIDC_MATCH_BY_CLAIM and env_linking:
         # Only the configured claim, matched verbatim. Falling back to the email
         # local part would let anyone who can set an unverified address claim
         # "alice" and walk into Alice's account.
@@ -491,12 +574,25 @@ def resolve_local_user(claims: dict) -> dict:
                 return _link_existing(user, subject)
 
     if not OIDC_AUTO_CREATE:
+        if (OIDC_LINK_USERNAME or OIDC_MATCH_BY_CLAIM) and not env_linking:
+            raise OIDCError(
+                "No MusicGrabber account is linked to this identity. "
+                "OIDC_LINK_USERNAME and OIDC_MATCH_BY_CLAIM need OIDC_ALLOWED_EMAILS set; "
+                "or sign in with a password and use Link single sign-on in Settings."
+            )
         raise OIDCError(
             "No MusicGrabber account is linked to this identity. "
-            "Sign in with a password and set OIDC_LINK_USERNAME, or enable OIDC_AUTO_CREATE."
+            "Sign in with a password and use Link single sign-on in Settings."
         )
 
     role = OIDC_DEFAULT_ROLE if OIDC_DEFAULT_ROLE in ("admin", "user", "peon") else "user"
+    if role == "admin" and not env_linking:
+        # Everyone the provider knows would become an admin here. Not a default
+        # anybody means without also saying who they are.
+        raise OIDCError(
+            "OIDC_DEFAULT_ROLE=admin needs OIDC_ALLOWED_EMAILS set, "
+            "or every account on the identity provider becomes an admin here."
+        )
     username = _normalise_username(
         (claims.get(OIDC_USERNAME_CLAIM) or "") or (email.split("@", 1)[0] if email else "")
     )

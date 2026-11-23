@@ -77,17 +77,34 @@ checked for signature, issuer, audience and expiry, and only asymmetric algorith
 are accepted. The new session reaches the page through a one-time HttpOnly cookie
 rather than a URL, and from there it is an ordinary bearer session like any other.
 
+**Linking an existing account.** Sign in with its password, open **Settings,
+Security**, and press **Link Single Sign-On**. You go to the provider and back, and
+from then on the SSO button signs you in to that account. **Unlink** undoes it; you
+then need the password again. An admin sees an **SSO** badge beside linked accounts
+in Users, and **Unlink SSO** frees one whose identity was recreated at the provider.
+An account made by SSO has a password nobody knows, so before unlinking it, an admin
+should set one.
+
 Which local account a sign-in becomes is deliberately conservative:
 
-1. `OIDC_LINK_USERNAME`, if set. The first identity to use it is bound to it.
-2. An account that identity has signed in to before, remembered by the provider's
-   stable subject id.
-3. A username match on `OIDC_USERNAME_CLAIM`, only if `OIDC_MATCH_BY_CLAIM` is on.
+1. An account that identity is already linked to, remembered by the provider's
+   stable subject id. However it was linked, this always comes first.
+2. `OIDC_LINK_USERNAME`, if set and `OIDC_ALLOWED_EMAILS` is set too. The first
+   identity to use it is bound to it.
+3. A username match on `OIDC_USERNAME_CLAIM`, only if `OIDC_MATCH_BY_CLAIM` is on
+   and `OIDC_ALLOWED_EMAILS` is set.
 4. A new account, only if `OIDC_AUTO_CREATE` is on. It never adopts an existing one.
 
 Anything else is refused by name rather than given an empty account, and an account
 already tied to one identity is never handed to another. Roles stay local: nothing
 the provider says makes anyone an admin.
+
+> **Why steps 2 and 3 need an allow list:** both bind an account to whoever turns up
+> first. On a provider with other people on it (the family Authentik, say) that is
+> a race with your account as the prize. Without `OIDC_ALLOWED_EMAILS` they link
+> nobody new, though an identity they linked before keeps working. The Link button
+> needs neither. For the same reason, `OIDC_DEFAULT_ROLE=admin` is refused without
+> an allow list.
 
 Behind a reverse proxy, set `TRUSTED_PROXIES` so `X-Forwarded-Proto` is believed, or
 set `OIDC_REDIRECT_URI`. Without one of them the callback is built as `http://`,

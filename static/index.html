@@ -2017,6 +2017,19 @@
                             Change Password
                         </button>
                     </div>
+                    <!-- Single sign-on link (shown in session mode with OIDC on) -->
+                    <div id="ssoLinkSection" hidden>
+                        <h4 class="change-password-heading">Single Sign-On</h4>
+                        <span id="ssoLinkStatus" class="settings-hint-sm"></span>
+                        <div class="sso-link-actions">
+                            <button id="ssoLinkBtn" data-ui-click="linkSso" class="btn btn-ghost change-password-btn" hidden>
+                                Link Single Sign-On
+                            </button>
+                            <button id="ssoUnlinkBtn" data-ui-click="unlinkSso" class="btn btn-ghost change-password-btn" hidden>
+                                Unlink
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
