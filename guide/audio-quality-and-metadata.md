@@ -74,7 +74,7 @@ is checked for the tricks a bad upload plays:
 - **Short manual picks.** Choosing a specific result bypasses the playlist or MusicBrainz duration check. The independent completeness check still rejects audio shorter than the selected result's advertised duration by more than both 10% and 15 seconds. Files still pass the usual integrity checks when the source supplied no duration.
 - **Unwanted versions** (opt-in): `REJECT_LIVE_VERSIONS` bins a confidently identified live recording when you did not ask for one, and `REJECT_VERSION_KEYWORDS` does the same for words such as `demo, acoustic, radio edit, remix`, matched only inside a version annotation so "Demolition Man" survives the word "demo"
 - **Minimum bitrate** (opt-in): `MIN_AUDIO_BITRATE` rejects lossy files below a threshold; lossless always passes
-- **Really lossless?** (opt-in): with the [lossless check](#lossless-check) on, a FLAC download is read for the marks a lossy encoder leaves, before it is converted to anything. Nothing is rejected on the answer; a probable transcode is recorded as lossy, so the Audit and Track Upgrades treat it as what it is
+- **Really lossless?** (opt-in): with the [lossless check](#lossless-check) on, a lossless download (FLAC, WAV, AIFF, APE, WavPack, or ALAC) is read for the marks a lossy encoder leaves, before it is converted to anything. Nothing is rejected on the answer; a probable transcode is recorded as lossy, so the Audit and Track Upgrades treat it as what it is
 
 A file turned away as the wrong recording (the wrong length, an unwanted version, or
 a watched-playlist mismatch) is moved to the [Trash](queue.md#trash) rather than
@@ -400,10 +400,15 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
 - **Track Upgrades:** a FLAC in Singles or a playlist folder judged a probable
   transcode becomes an upgrade candidate (see [Track upgrades](#track-upgrades)).
   Albums stay out, as they always have.
-- **Downloads:** a FLAC download is checked as it lands, before conversion. Its
+- **Downloads:** a lossless download is checked as it lands, before conversion. Its
   `SOURCE_QUALITY` tag gains the verdict (for example `FLAC 44.1kHz 16bit, checked:
   genuine lossless`), and a probable transcode has the detected codec written as
-  its `SOURCE_CODEC`, in place of the source's claim of FLAC. Nothing is rejected.
+  its `SOURCE_CODEC`. The check never rejects a download.
+  For WAV, AIFF, APE, WavPack, and ALAC, the checker reads a temporary FLAC copy
+  that is deleted after the check. The check skips files whose samples FLAC
+  cannot represent exactly, such as floating-point WAVs, and lossy formats
+  such as AAC `.m4a`. The verdict tags are written whatever format the download
+  ends up in. The Audit and the background pass only check FLACs in your library.
 
 | Verdict | Meaning |
 |---|---|

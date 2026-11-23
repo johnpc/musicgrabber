@@ -54,12 +54,13 @@ async function playTracks(tracks, startAt = 0) {
     if (startAt > 0) webamp.setCurrentTrack(startAt);
 }
 
-async function addTracks(tracks) {
+async function addTracks(tracks, truncated = false) {
     if (!webamp || !tracks.length) return;
     await ensurePlaybackCookie().catch(() => {});
     reopenIfClosed();
     webamp.appendTracks(tracks.map(toWebampTrack));
-    toast(tracks.length === 1 ? 'Added to the playlist' : `Added ${tracks.length} tracks to the playlist`);
+    if (truncated) toast(`Added the first ${tracks.length} tracks to the playlist.`);
+    else toast(tracks.length === 1 ? 'Added to the playlist' : `Added ${tracks.length} tracks to the playlist`);
 }
 
 function reopenIfClosed() {

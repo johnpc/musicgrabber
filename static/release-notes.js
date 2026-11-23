@@ -40,6 +40,9 @@ const RELEASE_NOTES = {
             heading: "Give the queue a name",
             items: ["Save in the native player's queue now shows how many tracks will go into your new playlist. If the name is already taken, you can edit it and try again without starting from scratch.", "Watched playlist renames and M3U copies now have their own naming dialog too. Clear the name when renaming to bring back the original."]
         }, {
+            heading: "A queue with limits",
+            items: ["The native player's queue now holds up to 500 tracks, which spares your browser from drawing an entire library. Play starts where you picked, and Add fills the space left. Both players report when folder and artist selections hit the 500-track limit. If a saved queue needs trimming, the player keeps your place."]
+        }, {
             heading: "Playlists for everyone",
             items: ["Peon accounts can now see your playlists in the player and press play on them, watched playlists included. They still cannot save new ones or add songs to yours, so the Friday mix stays exactly as you left it."]
         }, {
@@ -48,6 +51,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Monochrome, honestly labelled",
             items: ["We ran our lossless check over Monochrome's FLACs, and most turned out to be MP3s in a nice frock. They now show as \"FLAC, 320kbps grade\" and rank alongside other 320 kbps sources, so a genuinely lossless copy wins. When Monochrome's main route is down, its backup now grabs the same 320 kbps AAC that Indiachrome plays in your browser."]
+        }, {
+            heading: "WAVs get a closer look",
+            items: ["Switch on Lossless Check in Settings and new WAV, AIFF, APE, WavPack, and Apple Lossless downloads can get the same check as FLACs. The check looks for signs the audio used to be lossy and saves the verdict in the track's tags, even if you convert it to Opus."]
         }, {
             heading: "Zarz search is back",
             items: ["Zarz can search Tidal directly when you configure a Tidal developer app. Otherwise it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]

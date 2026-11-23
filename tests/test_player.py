@@ -187,6 +187,14 @@ def test_play_folder_stops_short_of_a_whole_library_and_says_so(library, client,
     assert data["truncated"] is True
 
 
+def test_the_folder_limit_is_the_native_queues_ceiling():
+    """Play folder must hand over exactly what the queue will keep, or a few hundred tracks go missing quietly."""
+    import re
+    queue = (Path(__file__).resolve().parents[1] / "static" / "js" / "player-queue.mjs").read_text()
+    ceiling = int(re.search(r"export const MAX_QUEUE = (\d+);", queue).group(1))
+    assert player.FOLDER_TRACK_LIMIT == ceiling == 500
+
+
 def test_a_folder_path_cannot_climb_out(library, client):
     assert client.get("/api/player/browse", params={"folder": "Albums/../.."}).status_code == 400
 
@@ -482,6 +490,10 @@ def test_the_queue_saves_as_a_playlist_of_what_the_library_holds(library, client
     assert made["entries"] == [{"file": str(library / SONG_2)}, {"file": str(library / RIGHT_HERE)}]
     assert (data["entries"], data["skipped"]) == (2, 1)
     assert client.post("/api/player/queue-playlist", json={"name": "Empty", "paths": ["Singles/Gone.flac"]}).status_code == 400
+    # Older clients can still export a queue larger than the playback limit.
+    exported = client.post("/api/player/queue-playlist", json={"name": "Long Friday", "paths": [SONG_2] * 2001})
+    assert exported.status_code == 200
+    assert (exported.json()["entries"], exported.json()["skipped"]) == (2000, 1)
 
 
 # --- adding the current track to a playlist -------------------------------------
@@ -663,7 +675,7 @@ def test_artists_are_listed_with_their_counts(library, client):
         ("Blur", 1, 1), ("Fatboy Slim", 2, 1)]
 
 
-def test_an_artists_tracks_come_album_by_album_in_track_order(library, client):
+def test_an_artists_tracks_come_album_by_album_in_track_order(library, client, monkeypatch):
     for rel in (RIGHT_HERE, PRAISE_YOU):
         (library / rel).write_bytes(b"changed:" + rel.encode())
     library_index.reconcile(library, probe=NumberedProbe())
@@ -673,6 +685,11 @@ def test_an_artists_tracks_come_album_by_album_in_track_order(library, client):
     assert [t["path"] for t in tracks] == [PRAISE_YOU, RIGHT_HERE]
     assert client.get("/api/player/artist", params={"key": "nobody at all"}).json()["tracks"] == []
     assert client.get("/api/player/artist").status_code == 400
+
+    monkeypatch.setattr(player, "FOLDER_TRACK_LIMIT", 1)
+    limited = client.get("/api/player/artist", params={"key": key}).json()
+    assert limited["truncated"] is True
+    assert [t["path"] for t in limited["tracks"]] == [PRAISE_YOU]
 
 
 # --- a download joining the queue -----------------------------------------------

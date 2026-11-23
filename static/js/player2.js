@@ -1,6 +1,6 @@
 // MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
 import { $, api, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf } from './player-library.js';
-import { PlayerQueue } from './player-queue.mjs';
+import { PlayerQueue, MAX_QUEUE } from './player-queue.mjs';
 import { GaplessAudio } from './player-audio.mjs';
 
 const queue = new PlayerQueue();
@@ -64,7 +64,7 @@ function remember() {
 // The queue outlives a reload: an accidental refresh, or a phone throwing the
 // tab away behind a lock screen, comes back paused where it was.
 // The place is kept apart from the list: it is saved every few seconds, and
-// rewriting two thousand tracks each time to move one number would be rude.
+// rewriting the entire queue each time to move one number would be rude.
 function rememberPlace() {
     if (!queue.tracks.length) return;
     const position = resumePoint?.track === queue.current ? resumePoint.position : audio.track && audio.track === queue.current ? audio.currentTime : 0;
@@ -87,7 +87,7 @@ function restoreQueue() {
     try { stored = JSON.parse(storageGet(queueKey) || 'null'); place = JSON.parse(storageGet(placeKey) || 'null') || {}; } catch { return; }
     const tracks = Array.isArray(stored?.tracks) ? stored.tracks.filter(track => track && typeof track.path === 'string') : [];
     if (!tracks.length) return;
-    queue.replace(tracks, clamp(place.index, 0, tracks.length - 1, 0));
+    const dropped = queue.replace(tracks, clamp(place.index, 0, tracks.length - 1, 0));
     if (stored.shuffle === true) queue.setShuffle(true);
     if (['all', 'one'].includes(stored.repeat)) queue.repeat = stored.repeat;
     const position = Number(place.position);
@@ -95,6 +95,10 @@ function restoreQueue() {
     showQueueModes();
     renderCurrent(); renderQueue();
     status('PRESS PLAY TO CARRY ON');
+    if (dropped) {
+        toast(`Your saved queue exceeded the ${MAX_QUEUE}-track limit. Kept ${queue.tracks.length} tracks and your place.`);
+        rememberQueueSoon();
+    }
 }
 
 function showQueueModes() {
@@ -481,18 +485,23 @@ async function playTracks(tracks, startAt = 0) {
     if (!tracks.length) return;
     // Unlock the context before loadCurrent reaches its first network wait.
     try { ensureAudio().catch(() => {}); } catch (error) { toast(error.message); return; }
-    queue.replace(tracks, startAt);
+    const dropped = queue.replace(tracks, startAt);
+    if (dropped) toast(`Queued ${queue.tracks.length} of ${tracks.length} tracks. The queue holds up to ${MAX_QUEUE}.`);
     await loadCurrent();
 }
 
-function addTracks(tracks) {
+function addTracks(tracks, truncated = false) {
     if (!tracks.length) return;
     audio.sync();
-    queue.append(tracks);
+    const dropped = queue.append(tracks);
+    const added = tracks.length - dropped;
+    if (!added) { toast(`The queue is full at ${MAX_QUEUE} tracks. Remove some to make room.`); return; }
     audio.refreshNext();
     renderQueue();
     rememberQueueSoon();
-    toast(tracks.length === 1 ? 'Added to the queue' : `Added ${tracks.length} tracks to the queue`);
+    if (dropped) toast(`Added ${added} of ${truncated ? 'the first ' : ''}${tracks.length} tracks. The queue is full at ${MAX_QUEUE} tracks.`);
+    else if (truncated) toast(`Added the first ${added} tracks. The queue is full at ${MAX_QUEUE} tracks.`);
+    else toast(tracks.length === 1 ? 'Added to the queue' : `Added ${tracks.length} tracks to the queue`);
 }
 
 async function togglePlay() {

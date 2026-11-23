@@ -511,12 +511,10 @@ def _finish_track(
         )
         raise Exception(manual_reason)
 
-    # Before conversion, which replaces the original: is the FLAC we were given
-    # really lossless? Nothing is rejected on the answer; it is written down.
-    check = None
-    if audio_file.suffix.lower() == ".flac" and lossless_check.enabled():
-        job.stage("Checking it is really lossless")
-        check = lossless_check.check_download(audio_file)
+    # Check the delivered audio before conversion can change the evidence.
+    check = lossless_check.check_download(
+        audio_file, on_check=lambda: job.stage("Checking it is really lossless"),
+    )
 
     job.stage("Converting audio")
     served = audio_file

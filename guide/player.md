@@ -53,17 +53,19 @@ and Native adds a fourth.
   Above the list, **Filter artists** keeps only the names containing every word
   you type, and **Hide one-track artists** drops anyone with a single track. The
   toggle is off by default, and the player remembers your choice on each device.
-  Either way, **Play all** and **Add all** take everything you are looking at and
-  below it, up to 2,000 tracks.
+  Both players consider up to 500 tracks from a folder and its subfolders, or
+  from an artist, for **Play all** and **Add all**. The player tells you when the
+  selection was cut short.
 - **Search** finds tracks whose artist, title, album or path contain every word you
   type. **Play all** and **Add all** take the results. The last row, **Find "..."
   to download**, is for when the library does not have it: it sends your words to
   the Tracks search in the main app, in a MusicGrabber tab you already have open
   or a new one, where you pick a result to download as usual. Whatever you
   download from that search is added to the end of the player's queue when it
-  arrives, without interrupting what is playing; if the download fails, the
-  player says so and adds nothing. Searching for something else in the main app
-  yourself ends that, so only the results the player asked for are sent back.
+  arrives, if there is room, without interrupting what is playing. The player
+  tells you if the download failed or the queue is full. Searching for something
+  else in the main app yourself ends that, so only the results the player asked
+  for are sent back.
 - **Playlists** lists your M3U files, the same ones the
   [M3U editor](watched-playlists.md) knows. Tap one to play it, or **+** to add it.
   Entries that are not in your library (missing files, or paths from another
@@ -113,6 +115,11 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
   so you can change it and try again. The saved tracks are the ones in the queue
   when you opened the dialog. Saving is available to standard users and admins.
   **Clear** empties the queue.
+  The queue holds 500 tracks at most. **Play** keeps the first 500 of what you
+  picked. If you start beyond the first 500, it keeps up to 500 from that track
+  onwards. **Add** fills the available space and tells you how many tracks fit
+  or when the queue is full. The next time you open the player, any oversized
+  queue saved in this browser is trimmed and keeps your track and playback position.
   The **Add to playlist** button beside Shuffle and Repeat puts the playing track
   on the end of a playlist you already have: pick one from the list and press
   **OK**. A track already in that playlist is not added twice. Watched playlists
