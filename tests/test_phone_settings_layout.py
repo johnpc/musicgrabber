@@ -5,10 +5,9 @@ how they lasted: the five Settings pills wrapped into a ragged 3 + 2, the
 placeholders in the Watched tab's inside-button inputs were cut off mid-word,
 and a long label beside a toggle squeezed the toggle's track to nothing.
 
-There is no browser in this suite, so these read the stylesheet and the page
-the way test_inline_spacing.py does. They cannot tell you it looks right; they
-can tell you the rules that make it look right are still there, and that the
-numbers which have to agree with each other still do.
+The album browser tests cover a workflow. These layout tests read the stylesheet
+and the page, like test_inline_spacing.py, to check the relevant rules and
+make sure their spacing values still agree.
 """
 
 import re

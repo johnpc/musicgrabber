@@ -43,6 +43,7 @@ Freshly unwrapped. Mind the polystyrene.
 - **FreeMp3Cloud stays, and the canary gives it longer to wake up**: a check on whether FreeMp3Cloud had died found it alive, with 262 completed downloads to its name, but its own site served empty results to everything for two to three minutes at a time, across every server it answers from. A fresh session and an instant retry got nothing either, so there was no scraper to fix, only a patient to wait for. The source canary now asks eight times rather than four, with half a minute between, which gives any source three and a half minutes to come round before it is declared dead. On the live run FreeMp3Cloud found its track on the seventh go. Your own searches still retry once and wait no longer than before.
 
 ### Verified
+- **The album browser gets a test in Chromium.** It covers artist search, choosing an album and its missing tracks, queueing the selection with a playlist, and retrying a failed search.
 - **Winamp on iPhone Safari.** On a real iPhone, the scaled playlist window followed a finger drag, music kept playing while switching apps and with the screen locked, and the lock-screen controls paused and resumed playback.
 - **Native on iPhone Safari.** On a real iPhone, the native player kept playing when the screen locked. Both players can now claim to have survived lights out.
 
