@@ -744,6 +744,38 @@
             setTheme(nextTheme(getTheme()));
         });
 
+        // =============================================================================
+        // Reading font - Settings, System, Appearance
+        // =============================================================================
+
+        // Per browser, like the theme. theme.js applies it before first paint on
+        // every page (the players included); this only changes it. 'elms' is the
+        // default and is stored as no attribute at all. Keep in step with theme.js
+        // and the :root[data-font] rules in style.css.
+        const FONT_CHOICES = ['elms', 'system', 'atkinson', 'dyslexic'];
+
+        function getFont() {
+            try {
+                const font = localStorage.getItem('font');
+                return FONT_CHOICES.includes(font) ? font : 'elms';
+            } catch {
+                return 'elms';
+            }
+        }
+
+        function setFont(font) {
+            if (!FONT_CHOICES.includes(font)) font = 'elms';
+            if (font === 'elms') document.documentElement.removeAttribute('data-font');
+            else document.documentElement.setAttribute('data-font', font);
+            try { localStorage.setItem('font', font); } catch { /* private window: this visit only */ }
+        }
+
+        const fontSelect = document.getElementById('settingFont');
+        if (fontSelect) {
+            fontSelect.value = getFont();
+            fontSelect.addEventListener('change', () => setFont(fontSelect.value));
+        }
+
         // The player lives in its own window so the music carries on whatever
         // the app gets up to. One already open is focused, not reloaded, since
         // reloading it stops the song: the one thing a player must never do.

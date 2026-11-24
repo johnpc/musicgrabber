@@ -499,6 +499,10 @@ def test_the_worker_carries_this_builds_shell_and_nothing_missing(client):
                    "/static/icons/apple-touch-icon.png"):
         assert needed in files, f"{needed} is missing from the offline shell"
     assert any(url.startswith("/static/fonts/") for url in files), "the app's own fonts come from style.css"
+    # The optional reading fonts too, or a player opened offline drops the one you chose.
+    for font in ("atkinson-hyperlegible-next-wght-latin.woff2", "atkinson-hyperlegible-next-wght-latin-ext.woff2",
+                 "opendyslexic-400-latin.woff2", "opendyslexic-700-latin.woff2"):
+        assert f"/static/fonts/{font}" in files, f"{font} is missing from the offline shell"
     # Unused Font Awesome faces are named by the stylesheet but not shipped, so not precached.
     assert "/static/vendor/fontawesome/webfonts/fa-brands-400.woff2" not in files
     assert not any("butterchurn" in url for url in files), "Milkdrop is cached on first use, not at install"
