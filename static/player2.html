@@ -149,6 +149,10 @@
                         <span class="player-bar-spacer"></span>
                         <button type="button" class="btn btn-sm" id="playerSavedClear" title="Remove every saved track from this device">Remove all</button>
                     </div>
+                    <div class="np-saved-updates" id="playerSavedUpdates" hidden>
+                        <div class="np-saved-update" id="playerSavedChanged" hidden><span id="playerSavedChangedText"></span><button type="button" class="btn btn-sm btn-primary" id="playerSavedUpdate" title="Save the changed files again, over the old copies"><i class="fa-solid fa-rotate"></i> Update saved copies</button></div>
+                        <div class="np-saved-update" id="playerSavedGone" hidden><span id="playerSavedGoneText"></span><button type="button" class="btn btn-sm" id="playerSavedRemoveGone" title="Remove the saved copies of files that have left the library">Remove those</button></div>
+                    </div>
                     <div class="np-saved-settings">
                         <label>Offline quality <select id="playerOfflineQuality" title="How new saves are stored on this device. Already saved tracks stay as they were."><option value="original">Original</option><option value="high">High, 256 kbps</option><option value="medium">Medium, 160 kbps</option><option value="low">Low, 96 kbps</option></select></label>
                         <label>Room for <select id="playerSavedCap" title="The most saved music this device keeps"><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option></select></label>

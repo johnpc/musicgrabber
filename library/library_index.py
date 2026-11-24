@@ -30,6 +30,7 @@ Design rules, in descending order of how cross you should be if one is broken:
 """
 
 import functools
+import hashlib
 import os
 import sqlite3
 import threading
@@ -595,6 +596,9 @@ def _root_is_published(conn, root: str) -> bool:
     ).fetchone() is not None
 
 
+_PLAYER_COLUMNS = "relative_path, artist, title, album, duration, codec, bitrate_kbps, size_bytes, mtime_ns"
+
+
 def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms: int) -> list[dict] | None:
     """Match every word across the artist, title, album and path of each file."""
     words = [w for w in (query or "").split() if w][:8]
@@ -619,7 +623,7 @@ def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms
                 return None
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                f"""SELECT relative_path, artist, title, album, codec, duration, bitrate_kbps
+                f"""SELECT {_PLAYER_COLUMNS}
                     FROM library_files
                     WHERE root_path = ? AND {' AND '.join(clauses)}
                     ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE
@@ -833,8 +837,22 @@ def paths_under(directory: Path | str) -> list[Path] | None:
         return None
 
 
+def track_rev(size_bytes: int | None, mtime_ns: int | None) -> str:
+    """A short fingerprint of a file's size and mtime, as the index last saw them.
+
+    The native player keeps it with each saved copy, so it can tell when the
+    file behind a copy has been retagged or re-encoded since. Opaque on
+    purpose: the player only ever compares two for equality. Empty when the
+    index does not know (a row marked stale, waiting for its tags to be read
+    again), which the player takes as "cannot say", not as "changed".
+    """
+    if size_bytes is None or mtime_ns is None or mtime_ns < 0:
+        return ""
+    return hashlib.blake2s(f"{size_bytes}:{mtime_ns}".encode(), digest_size=6).hexdigest()
+
+
 def _player_track(row) -> dict:
-    """One indexed row as the player wants it: a path beneath the root, and tags."""
+    """One indexed row as the player wants it: a path beneath the root, tags, and its rev."""
     return {
         "path": row["relative_path"],
         "artist": row["artist"] or "",
@@ -843,6 +861,7 @@ def _player_track(row) -> dict:
         "duration": float(row["duration"] or 0.0),
         "codec": row["codec"] or "",
         "bitrate_kbps": row["bitrate_kbps"],
+        "rev": track_rev(row["size_bytes"], row["mtime_ns"]),
     }
 
 
@@ -889,14 +908,14 @@ def tracks_under(root: Path | str, folder: str = "") -> list[dict] | None:
             if folder:
                 start, end = _prefix_range(folder)
                 rows = conn.execute(
-                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
+                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
                     "FROM library_files WHERE root_path = ? "
                     "AND relative_path >= ? AND relative_path < ?",
                     (target, start, end),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
+                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
                     "FROM library_files WHERE root_path = ?",
                     (target,),
                 ).fetchall()
@@ -947,7 +966,7 @@ def tracks_by_artist(root: Path | str, artist_key: str) -> list[dict] | None:
                 return None
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps, track_no, disc_no "
+                f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
                 "FROM library_files WHERE root_path = ? AND artist_key = ?",
                 (target, artist_key),
             ).fetchall()
@@ -968,16 +987,36 @@ def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
     Paths the index does not hold are simply absent, which is the point: the
     player streams only what is in here. An unavailable index is an empty dict.
     """
+    return _tracks_by_path(root, relative_paths, published_only=False) or {}
+
+
+def published_tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict] | None:
+    """As tracks_by_path(), but None unless the answer can be trusted for absence.
+
+    The native player asks this whether its saved copies are still in the
+    library. "Not here" has to mean the file has gone, so a root with no
+    finished scan, or an index that could not answer just now, is None
+    rather than an empty dict that would read as "every one of them vanished".
+    """
+    return _tracks_by_path(root, relative_paths, published_only=True)
+
+
+def _tracks_by_path(root: Path | str, relative_paths, *, published_only: bool) -> dict[str, dict] | None:
     found: dict[str, dict] = {}
     try:
         if not init_index():
-            return found
+            return None
         target = str(root)
         with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if published_only:
+                # Judge every path against the same snapshot as the published-root check.
+                conn.execute("BEGIN")
+                if not _root_is_published(conn, target):
+                    return None
             conn.row_factory = sqlite3.Row
             for rel in relative_paths:
                 row = conn.execute(
-                    "SELECT relative_path, artist, title, album, duration, codec, bitrate_kbps "
+                    f"SELECT {_PLAYER_COLUMNS} "
                     "FROM library_files WHERE root_path = ? AND relative_path = ?",
                     (target, rel),
                 ).fetchone()
@@ -985,6 +1024,8 @@ def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
                     found[rel] = _player_track(row)
     except Exception as exc:
         print(f"Library index track lookup failed: {exc}")
+        if published_only:
+            return None
     return found
 
 

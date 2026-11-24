@@ -26,7 +26,7 @@ from core.middleware import CONTENT_SECURITY_POLICY
 from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
-from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest
+from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest
 from library import library_index, play_history, player_transcode, playlist_files, scrobbles
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -428,6 +428,32 @@ def job_track(http_request: Request, job_id: str = ""):
     track = library_index.tracks_by_path(root, [rel]).get(rel)
     # Completed but not yet in the index: a moment's wait, not a failure.
     return {"state": "ready", "track": track} if track else {"state": "waiting", "track": None}
+
+
+@router.post("/api/player/saved-check")
+def saved_check(body: SavedCheckRequest, http_request: Request):
+    """The current track, rev included, for each saved path still in the index.
+
+    The native player sends the paths of the copies it keeps on the device and
+    compares each rev with the one it saved: a different rev means the file was
+    retagged or re-encoded since, and a path missing from the answer means it
+    has left the library. So absence must be meant: with no finished scan, or
+    an index that cannot answer, the reply is the usual not-ready one and the
+    player flags nothing. A malformed path is simply not in the library.
+    """
+    root = _music_root(http_request.state.user_id)
+    wanted = []
+    for path in body.paths:
+        try:
+            rel = clean_relative(path, strict=True)
+        except ValueError:
+            continue
+        if rel:
+            wanted.append(rel)
+    found = library_index.published_tracks_by_path(root, dict.fromkeys(wanted))
+    if found is None:
+        return _index_not_ready(root, tracks=[])
+    return {"index_ready": True, "tracks": list(found.values())}
 
 
 # =============================================================================

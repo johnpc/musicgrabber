@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from datetime import date as _date
 from typing import Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
-from core.constants import DEFAULT_CONVERT_AUDIO, MAX_SEARCH_QUERY_LENGTH
+from core.constants import DEFAULT_CONVERT_AUDIO, MAX_SEARCH_QUERY_LENGTH, SAVED_CHECK_LIMIT
 
 _UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
 
@@ -665,6 +665,11 @@ class QueuePlaylistRequest(BaseModel):
     """The player's queue, to be saved as an M3U of this name."""
     name: str
     paths: list[str]
+
+
+class SavedCheckRequest(BaseModel):
+    """The library paths of the native player's saved copies, to be checked against the index."""
+    paths: list[str] = Field(max_length=SAVED_CHECK_LIMIT)
 
 
 class PlaylistAddRequest(BaseModel):
