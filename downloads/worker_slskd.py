@@ -21,7 +21,8 @@ from downloads.jobs import _job_was_cancelled, _update_job, _wait_for_library
 from downloads.staging import _clear_staging_dir, _make_staging_dir
 from metadata.tags import read_artist_title
 from toolkit.slskd import (
-    download_from_slskd, extract_track_info_from_path, search_slskd, should_retry_slskd_error,
+    SlskdDownloadStopped, download_from_slskd, extract_track_info_from_path, search_slskd,
+    should_retry_slskd_error,
 )
 
 
@@ -144,7 +145,10 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
             tried_candidates.add(candidate_key)
 
             try:
-                downloaded_file = download_from_slskd(cand_username, cand_filename, staging, size=cand_size)
+                downloaded_file = download_from_slskd(
+                    cand_username, cand_filename, staging, size=cand_size,
+                    should_stop=lambda: _job_was_cancelled(job_id),
+                )
                 if not downloaded_file or not downloaded_file.exists():
                     raise Exception("Download completed but file not found")
 
@@ -164,6 +168,8 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
                     raise Exception(f"Invalid downloaded audio from {cand_username}: {raw_reason}")
                 _update_job(job_id, slskd_username=cand_username, slskd_filename=cand_filename, slskd_size=cand_size)
                 break
+            except SlskdDownloadStopped:
+                raise
             except Exception as e:
                 last_error = str(e)
                 print(f"slskd download attempt failed: {last_error}")
@@ -182,6 +188,11 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
 
         if not downloaded_file:
             raise Exception(last_error or "Soulseek download failed")
+
+        # A cancel that arrived as the last bytes did: the staged file goes with
+        # the staging folder, and the library never hears about it.
+        if _job_was_cancelled(job_id):
+            raise SlskdDownloadStopped("Cancelled")
 
         # The remote path tells us where the peer stored the file, not who made
         # the music. Prefer the raw file's ARTIST tag before naming, metadata
@@ -232,6 +243,10 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
 
         if _complete_single_job(job, done, "soulseek"):
             print(f"slskd: Successfully downloaded {done.artist} - {done.title}")
+
+    except SlskdDownloadStopped:
+        # The job already says cancelled; there is nothing to fail or announce.
+        print(f"slskd: job {job_id} cancelled, so nothing reaches the library")
 
     except Exception as e:
         print(f"slskd download failed: {e}")

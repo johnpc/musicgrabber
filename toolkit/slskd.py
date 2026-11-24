@@ -12,7 +12,7 @@ import shutil
 import time
 import hashlib
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import httpx
 
@@ -252,6 +252,37 @@ def prune_empty_dirs(start: Path, roots: list[Path]) -> None:
 
 class AmbiguousSlskdMatch(Exception):
     """Several files answer to the same name and size, so none of them get picked."""
+
+
+class SlskdDownloadStopped(Exception):
+    """The caller asked the transfer to stop, its job having been cancelled."""
+
+
+def _remove_transfer(client: httpx.Client, slskd_url: str, username: str, transfer_id: str | None) -> None:
+    """Cancel a transfer in slskd and drop it from the list, best effort.
+
+    Walking away is not enough: slskd carries on downloading into a folder
+    nobody is reading, and a slow peer can take twenty minutes to get there.
+    slskd only cancels a running transfer, leaving it listed as Completed,
+    Cancelled; asking again once it has settled removes it from the list.
+    """
+    if not transfer_id:
+        return
+    try:
+        for _ in range(5):
+            client.delete(
+                f"{slskd_url}/api/v0/transfers/downloads/{username}/{transfer_id}",
+                params={"remove": "true"},
+            )
+            listing = client.get(f"{slskd_url}/api/v0/transfers/downloads/{username}")
+            if listing.status_code == 404 or (
+                listing.status_code == 200 and transfer_id not in listing.text
+            ):
+                return
+            time.sleep(1)
+        print(f"slskd: cancelled transfer {transfer_id} from {username}, but it is still listed")
+    except httpx.HTTPError as e:
+        print(f"slskd: could not remove transfer {transfer_id} from {username}: {e}")
 
 
 def _pick_sized_match(root: Path, filename: str, expected_size: int) -> Path | None:
@@ -1225,10 +1256,13 @@ def resolve_album_folder(artist: str, album_title: str, titles: list[str],
     return best["results"], best["lossless"]
 
 
-def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_secs: int = TIMEOUT_SLSKD_DOWNLOAD, size: int | None = None) -> Optional[Path]:
+def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_secs: int = TIMEOUT_SLSKD_DOWNLOAD, size: int | None = None, should_stop: Callable[[], bool] | None = None) -> Optional[Path]:
     """
     Download a file from Soulseek via slskd.
     Returns the path to the downloaded file, or None on failure.
+
+    should_stop is asked between polls; when it says yes, or the wait runs out,
+    the transfer is removed from slskd. Stopping raises SlskdDownloadStopped.
 
     Uses slskd_downloads_path setting if set; otherwise falls back to common download locations.
     slskd typically organises downloads as: {downloads_path}/{username}/{filename}
@@ -1292,6 +1326,7 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
             abort_count = 0
             max_abort_requeues = 3  # Re-queue up to 3 times on abort before giving up
             last_state = ""
+            transfer_id = None
 
             while time.time() - start_time < timeout_secs:
                 time.sleep(5)
@@ -1300,6 +1335,9 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                 status_response = client.get(f"{slskd_url}/api/v0/transfers/downloads/{username}")
 
                 if status_response.status_code != 200:
+                    if should_stop and should_stop():
+                        _remove_transfer(client, slskd_url, username, transfer_id)
+                        raise SlskdDownloadStopped("Cancelled")
                     continue
 
                 downloads_data = status_response.json()
@@ -1324,6 +1362,7 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                     dl_base = Path(dl_norm).name
                     if dl_norm == target_norm or dl_base == source_filename or dl_norm.endswith(f"/{source_filename}"):
                         file_found = True
+                        transfer_id = dl.get("id") or transfer_id
                         state = _normalise_transfer_state(dl.get("stateDescription", dl.get("state", "")))
                         progress = dl.get("percentComplete", 0)
 
@@ -1385,7 +1424,14 @@ def download_from_slskd(username: str, filename: str, dest_dir: Path, timeout_se
                         print("slskd: Re-queued successfully")
                     last_state = ""
 
+                # Asked here rather than before the poll, so the transfer's id
+                # is known on the very first lap.
+                if should_stop and should_stop():
+                    _remove_transfer(client, slskd_url, username, transfer_id)
+                    raise SlskdDownloadStopped("Cancelled")
+
             if not download_complete:
+                _remove_transfer(client, slskd_url, username, transfer_id)
                 raise Exception(f"Download timed out after {timeout_secs}s")
 
             # File should now be in slskd's downloads folder

@@ -41,7 +41,7 @@ counts it as pending, cancelling its import withdraws the question, and
 
 ## When a download goes wrong
 
-- **Cancel:** a queued or downloading job has a Cancel button on its card. No further source is tried; a file already arriving may still land, and then the job says completed, because it did. **Clear Queue** clears cancelled jobs along with the failures
+- **Cancel:** a queued or downloading job has a Cancel button on its card. No further source is tried. A Soulseek download stops within a few seconds and is removed from slskd. From other sources, a file already arriving may still land, and then the job says completed, because it did. **Clear Queue** clears cancelled jobs along with the failures
 - **Ignore track:** a failed or cancelled job from a watched playlist or artist can ignore the track behind it, so refreshes stop fetching it until you press **Unignore track** (on the card, or in the watched playlist's track list or the artist's Missing list). Cancel alone would not stick: a refresh opens a new job for any track it still lacks
 - **Retry next option:** failed automatic jobs open a new numbered acquisition cycle, keep the failed Queue row, and try saved untried candidates before performing a fresh quality-led search across the original allowed sources
 - **Choose version:** inspect the candidates saved during automatic search, preview them where supported, explicitly retry one (including an option already attempted), or search the allowed sources again. Album/playlist destination, expected identity, conversion choice, and source exclusions survive the rescue

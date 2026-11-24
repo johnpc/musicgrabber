@@ -38,6 +38,9 @@ ATTEMPTS = 3
 SEARCH_TRIES = 4
 SEARCH_PAUSE_SECONDS = 30
 _TERMINAL = ("completed", "failed", "completed_with_errors")
+# Past this, a download is cancelled and tidied away (tidy_up) rather than left
+# to land in the library after the test has stopped watching.
+DOWNLOAD_SECONDS = 300
 
 
 def _listed(api, base_url):
@@ -111,7 +114,7 @@ def _download(api, base_url, result, token):
     return data.get("job_id") or data.get("id")
 
 
-def _wait(api, base_url, job_id, timeout=240):
+def _wait(api, base_url, job_id, timeout=DOWNLOAD_SECONDS):
     deadline = time.time() + timeout
     job = {}
     while time.time() < deadline:
@@ -158,7 +161,7 @@ def test_source_finds_and_delivers_a_track(api, base_url, source):
                 f"status={job.get('status')} source={job.get('source')} error={job.get('error')}"
             )
         finally:
-            tidy_up(api, base_url, job_id)
+            tidy_up(api, base_url, job_id, timeout=0)
 
     pytest.fail(f"{source} delivered nothing in {len(candidates)} attempts:\n  " + "\n  ".join(failures))
 

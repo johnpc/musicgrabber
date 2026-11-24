@@ -133,7 +133,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 | `GET` | `/api/jobs/{id}/download` | Download the audio file to browser (completed jobs only; use bearer auth, a short-lived `download_token`, or `X-API-Key`) |
 | `GET` | `/api/jobs/{id}/stream` | Stream audio file for in-browser playback (completed jobs only) |
 | `POST` | `/api/jobs/{id}/retry` | Retry a failed download |
-| `POST` | `/api/jobs/{id}/cancel` | Cancel a queued, downloading or Unsure job; no further source is tried. `409` if it has already finished |
+| `POST` | `/api/jobs/{id}/cancel` | Cancel a queued, downloading or Unsure job; no further source is tried, and a Soulseek transfer is removed from slskd. `409` if it has already finished |
 | `POST` | `/api/jobs/{id}/ignore` | Ignore the watched playlist or artist track behind this job: refreshes stop fetching it, and the job is cancelled if still running. `400` for a job that is not from a watched source. `GET /api/jobs` marks such jobs with `watched_track` and `watched_track_ignored` |
 | `POST` | `/api/jobs/{id}/unignore` | Undo Ignore for the track behind this job |
 | `POST` | `/api/jobs/{id}/retry-next` | Append a Queue row and run the next automatic rescue cycle using the target's original identity, destination, conversion, and source allowlist |

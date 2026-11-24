@@ -67,6 +67,9 @@ def search_song():
     return random.choice(SEARCH_SONGS)
 
 
+_FINISHED = ("completed", "failed", "completed_with_errors")
+
+
 def tidy_up(api, base_url, job_id, timeout=180):
     """Wait for a queued download to finish, then delete its file.
 
@@ -74,14 +77,22 @@ def tidy_up(api, base_url, job_id, timeout=180):
     exist yet; it then lands in the library a few seconds later and stays
     there. The next run's test on the same clip is then waved through by the
     dupe check without downloading anything.
+
+    A download still going at the deadline is cancelled, then watched until its
+    worker lets go, so a slow one cannot file itself into the library after the
+    test has moved on (a Soulseek peer at 38 KB/s did, 2026-11-24).
     """
     deadline = time.time() + timeout
-    job = {}
-    while time.time() < deadline:
+    while True:
         job = api.get(f"{base_url}/api/jobs/{job_id}", timeout=10).json()
-        if job.get("status") in ("completed", "failed", "completed_with_errors"):
+        if job.get("status") in _FINISHED + ("cancelled",) or time.time() >= deadline:
             break
         time.sleep(3)
+    if job.get("status") not in _FINISHED + ("cancelled",):
+        api.post(f"{base_url}/api/jobs/{job_id}/cancel", timeout=10)
+        job = _until_let_go(api, base_url, job_id)
+    if job.get("status") not in _FINISHED:
+        return
     resp = api.delete(f"{base_url}/api/jobs/{job_id}/file", timeout=10)
     # A download that completed and left nothing to bin has left its file
     # somewhere the job does not know about. Say so here, rather than two tests
@@ -93,3 +104,27 @@ def tidy_up(api, base_url, job_id, timeout=180):
             f"Job {job_id} completed but its file was not where it recorded "
             f"({job.get('final_path')}), so the test left a file in the library"
         )
+
+
+def _until_let_go(api, base_url, job_id, quiet=15, timeout=300):
+    """After a cancel: the job as it stands once its worker has stopped.
+
+    A cancel leaves the job saying cancelled with no progress stage. A worker
+    already finishing the file writes a stage again and may still complete it,
+    which the caller then bins. Fifteen quiet seconds means it has let go.
+    """
+    deadline = time.time() + timeout
+    quiet_since = time.time()
+    while time.time() < deadline:
+        job = api.get(f"{base_url}/api/jobs/{job_id}", timeout=10).json()
+        if job.get("status") in _FINISHED:
+            return job
+        if job.get("progress_stage"):
+            quiet_since = time.time()
+        elif time.time() - quiet_since >= quiet:
+            return job
+        time.sleep(3)
+    raise AssertionError(
+        f"Job {job_id} was cancelled but its worker was still busy {timeout}s later; "
+        "check the library for a file it may yet leave there"
+    )

@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from package_view import downloads
 from downloads.finish import TrackJob, UnwantedVersion, WrongRecording, retag_download_destination
+from toolkit.slskd import SlskdDownloadStopped
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
 
@@ -992,7 +993,7 @@ def test_a_direct_track_that_fails_its_finish_leaves_the_library_untouched(worke
 
 
 def _run_slskd(w, monkeypatch, delivered=b"audio"):
-    def deliver(username, filename, dest_dir, size=None):
+    def deliver(username, filename, dest_dir, size=None, should_stop=None):
         path = dest_dir / "02. Ignorance.flac"
         path.write_bytes(delivered)
         return path
@@ -1024,6 +1025,57 @@ def test_a_soulseek_track_that_fails_its_finish_leaves_no_folder_behind(workers,
 
     _run_slskd(w, monkeypatch)
 
+    assert not (w.lib.music / "Singles").exists()
+    assert not (w.lib.music / ".mg_staging").exists()
+
+
+def _run_cancelled_slskd(w, monkeypatch, deliver):
+    """The Soulseek worker, with the job cancelled part-way through."""
+    w.seen["notified"] = []
+    monkeypatch.setattr(downloads, "send_notification", lambda **k: w.seen["notified"].append(k))
+    monkeypatch.setattr(downloads, "_job_was_cancelled", lambda job_id: w.seen.get("cancelled", False))
+    monkeypatch.setattr(downloads, "download_from_slskd", deliver)
+    monkeypatch.setattr(downloads, "_load_track_job", lambda job_id, **k: w.new_job())
+    monkeypatch.setattr(downloads, "read_artist_title", lambda _p: ("Paramore", "Ignorance"))
+    downloads.process_slskd_download(
+        "job-1", "peer", r"Music\Paramore\Brand New Eyes\02. Ignorance.flac", "Paramore", "Ignorance",
+        convert_audio=False, slskd_size=1234, skip_dupe_check=True,
+    )
+
+
+def test_a_cancel_mid_transfer_stops_the_soulseek_worker_quietly(workers, monkeypatch):
+    """No failure, no notification, no second peer: the job already says cancelled."""
+    w = workers
+    tries = []
+
+    def deliver(username, filename, dest_dir, size=None, should_stop=None):
+        tries.append(username)
+        w.seen["cancelled"] = True
+        assert should_stop(), "the worker must hand slskd a way to ask about the cancel"
+        raise SlskdDownloadStopped("Cancelled")
+
+    _run_cancelled_slskd(w, monkeypatch, deliver)
+
+    assert tries == ["peer"]
+    assert w.seen["finished"] == []
+    assert not any(u.get("status") == "failed" for u in w.seen["updates"])
+    assert w.seen["notified"] == []
+    assert not (w.lib.music / ".mg_staging").exists()
+
+
+def test_a_soulseek_file_that_lands_after_a_cancel_never_reaches_the_library(workers, monkeypatch):
+    w = workers
+
+    def deliver(username, filename, dest_dir, size=None, should_stop=None):
+        path = dest_dir / "02. Ignorance.flac"
+        path.write_bytes(b"audio")
+        w.seen["cancelled"] = True
+        return path
+
+    _run_cancelled_slskd(w, monkeypatch, deliver)
+
+    assert w.seen["finished"] == []
+    assert w.seen["notified"] == []
     assert not (w.lib.music / "Singles").exists()
     assert not (w.lib.music / ".mg_staging").exists()
 
