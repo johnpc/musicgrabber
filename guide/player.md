@@ -101,7 +101,9 @@ something is playing.
 ## Native player
 
 Native uses the app's fonts, colours, and light or dark theme, with panels that
-resize for a large monitor. No magnified bitmap buttons from the last millennium.
+resize for a large monitor. It uses the browser's [font choice](configuration.md#font-choice)
+when it opens, even offline. An installed copy with its own browser storage uses
+Elms Sans. No magnified bitmap buttons from the last millennium.
 
 - **Playback**: previous, play/pause, next, a seek bar, volume, and mute. Space
   toggles playback when focus is outside a control or text field. Your browser's

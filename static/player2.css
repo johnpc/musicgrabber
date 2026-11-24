@@ -1,5 +1,5 @@
 /* Native player. Shared fonts, colours, spacing, and library rows come from the app. */
-.native-page .player-bar { margin: 0; min-height: 64px; padding: var(--space-3) var(--space-5); }
+.native-page .player-bar { margin: 0; min-height: 64px; padding: var(--space-3) var(--space-5); flex-wrap: wrap; }
 .native-page button, .native-page select, .native-page input { accent-color: var(--accent); }
 .native-page button:focus-visible, .native-page select:focus-visible, .native-page input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .native-page [hidden] { display: none !important; }
@@ -197,7 +197,7 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
     .np-gapless { display: block; flex-basis: 100%; font-size: 7px; letter-spacing: 0; }
     .np-signal { flex-wrap: wrap; row-gap: var(--space-1); }
     body.native-page { overflow: auto; height: auto; min-height: 100dvh; }
-    .native-page .player-bar { position: sticky; top: 0; z-index: 10; flex-wrap: wrap; padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) var(--space-2) max(var(--space-3), env(safe-area-inset-left)); min-height: 56px; gap: var(--space-1); }
+    .native-page .player-bar { position: sticky; top: 0; z-index: 10; padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) var(--space-2) max(var(--space-3), env(safe-area-inset-left)); min-height: 56px; gap: var(--space-1); }
     .np-save-progress { padding: var(--space-1-5) var(--space-3); }
     .native-page .player-home { font-size: 14px; }
     .native-page .player-home img { width: 22px; height: 22px; }

@@ -104,6 +104,7 @@ lot.
 - Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings; see [Notifications](notifications.md)
 
 **System**
+- **Appearance**: the font for the whole app and both players. It applies as soon as you pick it, needs no Save, and is kept per browser. See [Font choice](#font-choice)
 - **Player**: the headphones button opens Native unless **Classic Winamp Player** is on. Save, then open the player to switch. This is a per-user choice; [Player](player.md) covers both interfaces
 - **Updates** (admin only): whether to check GitLab for new releases
 - **User Management** (admin only): create and manage user accounts, reset passwords
@@ -134,6 +135,13 @@ get everything; standard users get the checks for their own settings.
 - **Update notice:** when a newer release is out, a banner above the search box says so, with a link to the changelog. It checks GitLab's public list of release tags, caches successful answers for 12 hours, and retries failed checks after an hour. It sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. The comparison uses the running version number, so a development build ahead of the latest release sees no banner; an older development build can still see one
 - **Release notes:** shown once after each update, and any time from the Settings tab
 - **Theme:** follows your system's light or dark setting by default, changing with it; the header button cycles System, Light and Dark, and the choice is saved per browser
+
+## Font choice
+
+In **Settings, System, Appearance**, choose Elms Sans (the default), your system
+font, Atkinson Hyperlegible, or OpenDyslexic. The page updates as soon as you pick,
+with no Save. Other tabs and both players use the choice when opened or reloaded
+in the same browser. Restricted accounts use the browser's current choice.
 
 ## Environment variables
 

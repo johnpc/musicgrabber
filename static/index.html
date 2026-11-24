@@ -1924,6 +1924,22 @@
 
             <div class="mode-panel mode-hidden" data-mode="system">
             <div class="settings-section">
+                <h3 class="settings-section-title">Appearance</h3>
+                <div class="settings-form">
+                    <!-- Kept in this browser, not saved with the rest: core.js applies it on change. -->
+                    <div class="settings-row">
+                        <label for="settingFont">Font</label>
+                        <select id="settingFont" class="settings-input-path" aria-describedby="settingFontHint">
+                            <option value="elms">Elms Sans (default)</option>
+                            <option value="system">System font</option>
+                            <option value="atkinson">Atkinson Hyperlegible</option>
+                            <option value="dyslexic">OpenDyslexic</option>
+                        </select>
+                        <span class="settings-hint-sm" id="settingFontHint">Applies straight away and is kept in this browser. Both players use it when they open.</span>
+                    </div>
+                </div>
+            </div>
+            <div class="settings-section">
                 <h3 class="settings-section-title">Player</h3>
                 <div class="settings-grid">
                     <label class="settings-label settings-label-wrap">
