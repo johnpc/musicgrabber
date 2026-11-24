@@ -91,8 +91,9 @@ your library, otherwise what you have downloaded) and lays out rows of artists l
 them that you have not got, each row saying why it is there. The rows are drawn at random from the forty artists you play
 most, weighted towards your favourites, so no two visits give quite the same page.
 Every suggestion comes with a thirty-second preview, deliberately not their biggest
-hit, since that is the one you most likely already own. **Grab it** fetches that
-artist's taster track, and **Grab the lot** takes a whole row as a single playlist.
+hit, since that is the one you most likely already own. Each card names that taster
+track as it scrolls into view. **Grab it** fetches it, and **Grab the lot** takes a
+whole row as a single playlist.
 Click any artist's name and their own lookalikes appear as a new row, with a
 breadcrumb back out, for as long as you care to keep going. To start from someone in
 particular, name them in the box at the top and press **Find Similar**.
@@ -111,8 +112,12 @@ one, so it holds still while the rows below keep reshuffling. About two thirds a
 one track each from new artists like the ones you play. The rest are popular tracks
 by artists you already play that your library does not have; those are checked
 against the [library index](library-index.md), and until its first scan has finished
-they are left out, so the list is new artists only. A remaster of something you own
-does not count as missing, though a live version does.
+they are left out, so the list is new artists only. Any studio version of a song you
+own counts as owning it: an edit, a radio or club mix, or a remaster. So does a song
+filed under a credit the artist shares, so "CamelPhat & Elderbrook - Cola (Dark Matter
+edit)" means CamelPhat's Cola is not missing. A live, acoustic, instrumental, or
+remixed take is a different recording and can still be offered. One list never
+carries two versions of the same song.
 
 The list skips tracks the library index already knows about. It checks again each
 time you open it, so something you grabbed on Tuesday reads **In library** on Wednesday.

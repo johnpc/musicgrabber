@@ -61,7 +61,7 @@ from core.constants import (
 )
 from core.db import db_conn
 from core.settings import get_setting
-from core.utils import artist_credit_lookup_variants
+from core.utils import artist_credit_lookup_variants, bare_title_key
 from library import discovery, library_index
 from toolkit import deezer
 
@@ -74,6 +74,23 @@ _REMASTER_SUFFIX_RE = re.compile(
     r"(?:\s+[-\u2013\u2014]\s+|\s*[\[(])(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?[\])]?$",
     re.IGNORECASE,
 )
+# A bracket or dash suffix that names a different take of the song, not just a
+# different cut of the same studio recording. Edits, mixes, versions, and
+# remasters fold together (owning "Cola (Dark Matter edit)" is owning Cola);
+# these stay apart, so the studio song is still offered to someone who has
+# only the live one.
+_DISTINCT_TAKES = (
+    ("live", r"live|concert"),
+    ("acoustic", r"acoustic|unplugged|stripped"),
+    ("demo", r"demo|rough cut"),
+    ("instrumental", r"instrumental|karaoke"),
+    ("acappella", r"a\s?capp?ella|acc?app?ella|vocals? only|isolated vocals"),
+    ("remix", r"remix|rmx"),
+    ("altered", r"slowed|reverb|sped up|speed up|nightcore|8d audio|bass boosted"),
+    ("medley", r"medley"),
+)
+_DISTINCT_TAKE_RES = tuple((name, re.compile(rf"\b(?:{pattern})\b", re.IGNORECASE)) for name, pattern in _DISTINCT_TAKES)
+_TITLE_EXTRAS_RE = re.compile(r"[\(\[]([^\)\]]*)[\)\]]|\s+[-\u2013\u2014]\s+(.*)$")
 _log = logging.getLogger(__name__)
 
 _locks: dict[str, threading.Lock] = {}
@@ -114,21 +131,38 @@ def _without_remaster(title: str) -> str:
     return _REMASTER_SUFFIX_RE.sub("", title).rstrip() or title
 
 
+def _song_key(title: str) -> tuple[str, tuple[str, ...]]:
+    """The song a title names, and which distinct takes of it, if any.
+
+    "Choose Life (Original 12'' Mix)" and "Choose Life" are the same song;
+    "Losing My Religion (Live / Acoustic)" is ("losing my religion", ("acoustic",
+    "live")), which is not. Only the brackets and dash suffix are read for takes,
+    so "Live and Let Die" is not mistaken for a concert recording.
+    """
+    extras = " ".join(a or b or "" for a, b in _TITLE_EXTRAS_RE.findall(title or ""))
+    takes = tuple(name for name, pattern in _DISTINCT_TAKE_RES if pattern.search(extras))
+    return bare_title_key(title), takes
+
+
 def _owned(root: str, artist: str, title: str) -> bool | None:
-    """Whether the library holds this track. None means the index cannot say."""
+    """Whether the library holds this song. None means the index cannot say."""
     credits = artist_credit_lookup_variants(artist) or [artist]
     hits = library_index.find_by_tags(root, credits, title)
     if hits is None:
         return None
     if hits:
         return True
-    # The catalogue might say "Song" and our tags say "Song - Remaster".
-    # The near-miss lookup supplies candidates only; a live take or edit must still match.
-    candidates = library_index.find_near_misses(root, credits, title)
-    if candidates is None:
+    # Any studio cut of the song counts, under any credit the artist shares:
+    # "CamelPhat & Elderbrook - Cola (Dark Matter edit)" owns CamelPhat's Cola.
+    # The near-miss lookup matches the credit by normalised key, which catches
+    # spellings a plain LIKE would not ("Beyonce" for "Beyoncé").
+    shared = library_index.titles_by_credit(root, artist)
+    near = library_index.find_near_misses(root, credits, title)
+    if shared is None or near is None:
         return None
-    title_key = _keys(artist, title)[1]
-    return any(_keys(hit["artist"], hit["title"])[1] == title_key for hit in candidates)
+    titles = [*shared, *(hit["title"] for hit in near)]
+    wanted = _song_key(title)
+    return bool(wanted[0]) and any(_song_key(owned) == wanted for owned in titles)
 
 
 def _music_root(user_id: str | None) -> str:
@@ -212,6 +246,7 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
 
     picked: list[dict] = []
     seen_artists = set()
+    seen_songs = set()  # one version of a song per list
     for seed, artist, tracks in fetched:
         if not tracks:
             continue
@@ -227,6 +262,9 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
                 continue
             keys = _keys(name, title)
             if not all(keys) or keys in avoid.tracks:
+                continue
+            song = (artist_key, _song_key(title))
+            if song in seen_songs:
                 continue
             owned = _owned(root, name, title)
             if owned is None:
@@ -244,6 +282,7 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
             )
             picked.append(row)
             avoid.remember(row)
+            seen_songs.add(song)
             taken += 1
             if taken >= WEEKLY_PICKS_PER_ARTIST or len(picked) >= want:
                 break

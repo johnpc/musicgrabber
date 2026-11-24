@@ -44,9 +44,15 @@
                 }
                 if (bulkInput.dataset.originalYoutubeVideoMap) {
                     const originalRows = JSON.parse(bulkInput.dataset.originalYoutubeVideoMap);
+                    // Keyed by line text, like playlist_durations, so a blank,
+                    // comment, or skipped line cannot hand a neighbour's id along.
                     const idsByTrack = new Map(originalRows.map(row => [row.track, row.video_id]));
-                    requestBody.original_youtube_video_ids = songs.split('\n')
-                        .map(line => idsByTrack.get(line.trim()) || null);
+                    const keptIds = {};
+                    for (const line of songs.split('\n')) {
+                        const track = line.trim();
+                        if (idsByTrack.get(track)) keptIds[track] = idsByTrack.get(track);
+                    }
+                    if (Object.keys(keptIds).length) requestBody.original_youtube_video_ids = keptIds;
                 }
                 if (bulkInput.dataset.playlistDurationMap) {
                     // Keyed by line text, so editing the list cannot shift a

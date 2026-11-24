@@ -314,6 +314,32 @@ def test_the_manual_import_route_matches_lengths_by_line_text(fresh_db, monkeypa
     assert [tuple(r) for r in rows] == [("Song 2", 121.0), ("Common People", 251.5), ("Live Forever", None)]
 
 
+def test_the_manual_import_route_matches_youtube_ids_by_line_text(fresh_db, monkeypatch):
+    """A blank, comment, or unparseable line must not hand a track its neighbour's video id."""
+    from core.models import AsyncBulkImportRequest
+    from routes import bulk
+
+    monkeypatch.setattr(bulk, "spawn_daemon_thread", lambda *a, **k: None)
+    monkeypatch.setattr(bulk, "_enforce_peon_format", lambda *a, **k: None)
+    body = AsyncBulkImportRequest(
+        songs=(
+            "\n# a comment\nBlur - Song 2\n\nthis line has no separator\n"
+            "Pulp - Common People\nOasis - Live Forever"
+        ),
+        original_youtube_video_ids={"Blur - Song 2": "idBLUR", "Pulp - Common People": "idPULP"},
+    )
+    request = SimpleNamespace(state=SimpleNamespace(user_id=None, is_admin=True))
+
+    response = bulk.bulk_import_async(body, request)
+
+    with fresh_db() as conn:
+        rows = conn.execute(
+            "SELECT song, original_youtube_video_id FROM bulk_import_tracks WHERE import_id = ? ORDER BY line_num",
+            (response["import_id"],),
+        ).fetchall()
+    assert [tuple(r) for r in rows] == [("Song 2", "idBLUR"), ("Common People", "idPULP"), ("Live Forever", None)]
+
+
 def _seed_watched(db_conn):
     from ingest import watched_playlists as wp
 

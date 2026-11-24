@@ -152,7 +152,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately). The optional `playlist_durations` object maps each trimmed line of `songs` to its expected length in seconds, including fractional seconds. Omit unknown lengths or send `null` |
+| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately). The optional `playlist_durations` object maps each trimmed line of `songs` to its expected length in seconds, including fractional seconds. Omit unknown lengths or send `null`. The optional `original_youtube_video_ids` object likewise maps each trimmed line to the YouTube video id it came from |
 | `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress. `stage` says what an album import is busy with before its tracks have jobs (a Usenet download, say), and is `null` otherwise. `skipped` counts tracks the library already had, which never get a job; `unsure` counts those waiting in the Queue for an answer |
 | `POST` | `/api/bulk-import/{id}/cancel` | Cancel untouched work; up to two active files may finish and completed files/Queue rows are retained |
 | `GET` | `/api/bulk-imports` | List recent bulk imports |

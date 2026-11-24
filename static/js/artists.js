@@ -17,6 +17,39 @@
         let _discoverPlayingCard = null;   // card element currently sounding off
         let _discoverBreadcrumb = [];      // trail of artist names for the rabbit hole
 
+        // A card used to say which track it meant only once someone pressed
+        // Preview or Grab it. Now each one looks its taster up as it scrolls into
+        // view, a few at a time, so the title is there before anyone asks. The
+        // server caches tasters, so the later Preview costs nothing extra.
+        const _discoverTitleQueue = [];
+        let _discoverTitleActive = 0;
+        const DISCOVER_TITLE_CONCURRENCY = 3;
+
+        function _discoverPumpTitles() {
+            while (_discoverTitleActive < DISCOVER_TITLE_CONCURRENCY && _discoverTitleQueue.length) {
+                const card = _discoverTitleQueue.shift();
+                if (!card.isConnected || card._taster || card._taster404) continue;
+                _discoverTitleActive++;
+                discoverResolveTaster(card._artist.artist, card._artist.deezer_id, card)
+                    .catch(() => {})  // a title is a nicety; Preview still reports a real failure
+                    .finally(() => {
+                        _discoverTitleActive--;
+                        _discoverPumpTitles();
+                    });
+            }
+        }
+
+        const _discoverTitleObserver = 'IntersectionObserver' in window
+            ? new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    _discoverTitleObserver.unobserve(entry.target);
+                    _discoverTitleQueue.push(entry.target);
+                });
+                _discoverPumpTitles();
+            }, { rootMargin: '0px 200px' })
+            : null;
+
         function _stopDiscoverPreview() {
             if (_discoverAudio) {
                 _discoverAudio.pause();
@@ -483,7 +516,11 @@
             }
             const scroll = document.createElement('div');
             scroll.className = 'discover-row-scroll';
-            artists.forEach(a => scroll.appendChild(discoverBuildCard(a)));
+            artists.forEach(a => {
+                const card = discoverBuildCard(a);
+                scroll.appendChild(card);
+                _discoverTitleObserver?.observe(card);
+            });
             body.innerHTML = '';
             body.appendChild(scroll);
             if (grabBtn) grabBtn.disabled = false;
@@ -563,7 +600,10 @@
             cardEl._taster = data;
 
             const titleEl = cardEl.querySelector('.discover-card-title');
-            if (titleEl && data.title) titleEl.textContent = data.title;
+            if (titleEl && data.title) {
+                titleEl.textContent = data.title;
+                titleEl.title = data.title;  // the card truncates; hovering shows the lot
+            }
             const badge = cardEl.querySelector('.discover-owned-badge');
             if (badge && data.owned) badge.hidden = false;
 

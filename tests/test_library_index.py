@@ -221,6 +221,35 @@ def test_an_index_that_is_not_ready_finds_no_near_miss(index, duplicate_library)
     assert utils.check_near_miss("Fatboy Slim", "Praise You", "alice") is None
 
 
+def test_titles_by_credit_finds_the_artist_inside_a_shared_credit(index, library):
+    """Made for you asks about "CamelPhat"; the shelf says "CamelPhat & Elderbrook"."""
+    credits = {
+        "cola": ("CamelPhat & Elderbrook", "Cola (Dark Matter edit)"),
+        "choose": ("PF Project feat. Ewan McGregor", "Choose Life"),
+        "panic": ("CamelPhat", "Panic Room"),
+        "decoy": ("CamelPhatty", "Not Theirs"),
+    }
+    for stem in credits:
+        _track(library, f"{stem}.flac")
+
+    def probe(path):
+        artist, title = credits[Path(path).stem]
+        return {**Probe()(path), "artist": artist, "title": title}
+
+    index.reconcile(library, probe=probe)
+
+    assert sorted(index.titles_by_credit(library, "CAMELPHAT")) == ["Cola (Dark Matter edit)", "Panic Room"]
+    assert index.titles_by_credit(library, "PF Project") == ["Choose Life"]
+    assert index.titles_by_credit(library, "Elderbrook") == ["Cola (Dark Matter edit)"]
+    assert index.titles_by_credit(library, "Nobody") == []
+
+
+def test_titles_by_credit_says_none_before_the_first_scan(index, library):
+    _track(library, "Praise You.flac")
+
+    assert index.titles_by_credit(library, "Fatboy Slim") is None
+
+
 def _track(root, name, payload=b"audio", artist="Fatboy Slim"):
     path = root / "Fatboy Slim" / name
     path.write_bytes(payload)

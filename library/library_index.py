@@ -32,6 +32,7 @@ Design rules, in descending order of how cross you should be if one is broken:
 import functools
 import hashlib
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -529,6 +530,46 @@ def find_near_misses(root: Path | str, artist: str | list[str], title: str) -> l
         ]
     except Exception:
         return None
+
+
+# Where one credited artist ends and the next begins: "CamelPhat & Elderbrook",
+# "PF Project feat. Ewan McGregor", "Sigala, Ella Eyre".
+_CREDIT_SPLIT_RE = re.compile(
+    r"\s*(?:,|;|&|\+|/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bvs\.?|\bx\b|\band\b)\s*",
+    re.IGNORECASE,
+)
+
+
+def titles_by_credit(root: Path | str, artist: str) -> list[str] | None:
+    """Titles of files credited to `artist`, alone or alongside anyone else.
+
+    find_by_tags wants the credit as tagged, so "CamelPhat" never finds a file
+    tagged "CamelPhat & Elderbrook", and Made for you kept offering songs that
+    were on the shelf under a shared credit. None when the index cannot answer.
+    """
+    wanted = _tag_keys(artist, "x")[0]
+    if not wanted:
+        return []
+    try:
+        with index_conn(read_only=True) as conn:
+            if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                return None
+            if not _root_is_published(conn, str(root)):
+                return None
+            # LIKE narrows it cheaply; the split below decides.
+            rows = conn.execute(
+                "SELECT artist, title FROM library_files "
+                "WHERE root_path = ? AND artist LIKE ? ESCAPE '\\' AND title IS NOT NULL",
+                (str(root), f"%{_like_escape(artist.strip())}%"),
+            ).fetchall()
+    except Exception:
+        return None
+    titles = []
+    for credit, title in rows:
+        members = [credit, *_CREDIT_SPLIT_RE.split(credit or "")]
+        if any(_tag_keys(member, "x")[0] == wanted for member in members if member):
+            titles.append(title)
+    return titles
 
 
 _HINT_SQL = """

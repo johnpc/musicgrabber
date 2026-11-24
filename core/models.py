@@ -179,7 +179,9 @@ class AsyncBulkImportRequest(BaseModel):
     use_playlists_dir: bool = False  # Save files to Playlists folder instead of Singles
     preferred_sources: Optional[str] = None  # Comma-separated source IDs or "all"
     priority_source: Optional[str] = None  # Tie-breaker within the same automatic quality tier
-    original_youtube_video_ids: Optional[list[Optional[str]]] = None
+    # The YouTube video each "Artist - Title" line came from, keyed by line text
+    # for the same reason as playlist_durations below.
+    original_youtube_video_ids: Optional[dict[str, Optional[str]]] = None
     # A playlist read's own lengths in seconds, keyed by the "Artist - Title"
     # line as the read gave it. Keyed by text rather than position so a line the
     # user edits or deletes, or the server skips, cannot shift every length after it.

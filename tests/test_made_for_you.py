@@ -8,6 +8,7 @@ the storage are the real thing, against a real (temporary) SQLite file.
 The calendar is pinned to Monday 23 November 2026, ISO week 48.
 """
 
+import re
 import sys
 import sqlite3
 import zlib
@@ -86,6 +87,7 @@ class World:
         monkeypatch.setattr(made_for_you.deezer, "artist_top_tracks", self._top)
         monkeypatch.setattr(made_for_you.library_index, "find_by_tags", self._find)
         monkeypatch.setattr(made_for_you.library_index, "find_near_misses", self._near_misses)
+        monkeypatch.setattr(made_for_you.library_index, "titles_by_credit", self._titles_by_credit)
         monkeypatch.setattr(made_for_you.library_index, "is_ready", lambda root: self.owned is not None)
         monkeypatch.setattr(made_for_you.library_index, "known_artists", lambda root: set())
         monkeypatch.setattr(made_for_you, "get_setting", lambda key, default=None, user_id=None: "/music")
@@ -132,6 +134,12 @@ class World:
         if self.owned is None:
             return None
         return [Path("/music/owned.flac") for artist in artists if (artist.lower(), title.lower()) in self.owned]
+
+    def _titles_by_credit(self, root, artist):
+        if self.owned is None:
+            return None
+        return [title for credit, title in self.owned
+                if artist.lower() in re.split(r"\s*(?:&|,|feat\.)\s*", credit)]
 
     def _near_misses(self, root, artists, title):
         credits = {artist.lower() for artist in artists}
@@ -245,9 +253,10 @@ def test_a_track_you_already_own_is_never_offered(store, world):
     assert not any(t["owned"] for t in tracks)
 
 
-def test_a_remaster_of_something_you_own_is_not_a_gap_but_a_live_version_is(store, world):
-    """Deezer says "Song - 2011 Remaster"; the library has "Song". A live take is a
-    different recording, and is still a fair thing to offer."""
+def test_a_remaster_or_edit_of_something_you_own_is_not_a_gap_but_a_live_version_is(store, world):
+    """Deezer says "Song - 2011 Remaster"; the library has "Song". Any studio cut
+    of a song counts as owning it. A live take is a different recording, and is
+    still a fair thing to offer."""
     world.tops = {"Seed 0": ["Seed 0 hit 0 - 2011 Remaster", "Seed 0 hit 1 - Live Version",
                              "Seed 0 hit 2", "Seed 0 hit 3 - Radio Edit"]}
     world.owned = {("seed 0", "seed 0 hit 0"), ("seed 0", "seed 0 hit 1"),
@@ -256,7 +265,43 @@ def test_a_remaster_of_something_you_own_is_not_a_gap_but_a_live_version_is(stor
     gaps = [t["title"] for t in made_for_you.weekly(None)["tracks"]
             if t["kind"] == "missing" and t["artist"] == "Seed 0"]
 
-    assert gaps == ["Seed 0 hit 1 - Live Version", "Seed 0 hit 3 - Radio Edit"]
+    assert gaps == ["Seed 0 hit 1 - Live Version"]
+
+
+def test_a_song_owned_under_a_shared_credit_and_a_named_edit_is_not_a_gap(store, world):
+    """The VM offered CamelPhat's Cola to someone with the whole album it is on."""
+    world.tops = {"Seed 0": ["Seed 0 hit 0", "Seed 0 hit 1", "Seed 0 hit 2"]}
+    world.owned = {("seed 0 & elderbrook", "seed 0 hit 0 (dark matter edit)"),
+                   ("seed 0 feat. ewan mcgregor", "seed 0 hit 1")}
+
+    gaps = [t["title"] for t in made_for_you.weekly(None)["tracks"]
+            if t["kind"] == "missing" and t["artist"] == "Seed 0"]
+
+    assert gaps == ["Seed 0 hit 2"]
+
+
+def test_one_list_carries_one_version_of_a_song(store, world):
+    world.tops = {"Seed 0": ["Seed 0 hit 0", "Seed 0 hit 0 (Original 12'' Mix)", "Seed 0 hit 1"]}
+
+    gaps = [t["title"] for t in made_for_you.weekly(None)["tracks"]
+            if t["kind"] == "missing" and t["artist"] == "Seed 0"]
+
+    assert gaps == ["Seed 0 hit 0", "Seed 0 hit 1"]
+
+
+@pytest.mark.parametrize("title, song", [
+    ("Cola (Dark Matter edit)", ("cola", ())),
+    ("Choose Life (Original 12'' Mix)", ("choose life", ())),
+    ("Song - 2011 Remaster", ("song", ())),
+    ("Song (Club Mix)", ("song", ())),
+    ("Losing My Religion (Live / Acoustic)", ("losing my religion", ("live", "acoustic"))),
+    ("Song - Live at Wembley", ("song", ("live",))),
+    ("Song (Someone Remix)", ("song", ("remix",))),
+    ("Song (Instrumental)", ("song", ("instrumental",))),
+    ("Live and Let Die", ("live and let die", ())),
+])
+def test_studio_cuts_fold_together_and_other_takes_stay_apart(title, song):
+    assert made_for_you._song_key(title) == song
 
 
 def test_a_fresh_library_read_overrides_a_cached_taster_flag(store, world):
