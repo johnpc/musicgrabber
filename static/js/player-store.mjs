@@ -69,6 +69,28 @@ export function savedOrder(a, b) {
         || a.path.localeCompare(b.path);
 }
 
+// Saved copies against the library as it is now. `fresh` is what
+// /api/player/saved-check returned for `asked` (the paths sent): a track per
+// path still in the library, each with its current rev. `asked` holds the saved
+// records at the time of the check, so a new copy never gets an older verdict.
+// A path that did not come back has left the library ("gone"); one whose
+// rev differs was retagged or re-encoded since it was saved ("changed", with
+// the fresh track to save in its place). A copy saved before revs existed has
+// none, so it counts as changed and is refreshed once. An empty fresh rev
+// means the index cannot say just now, so that copy is left alone.
+export function compareSaved(records, fresh, asked) {
+    const current = new Map(fresh.map((track) => [track.path, track]));
+    const changed = [];
+    const gone = [];
+    for (const record of records) {
+        if (asked.get(record.path) !== record) continue;
+        const now = current.get(record.path);
+        if (!now) gone.push(record.path);
+        else if (now.rev && now.rev !== record.track.rev) changed.push(now);
+    }
+    return { changed, gone };
+}
+
 // The saved music of one account. load() once; after that has(), usage() and
 // list() answer from memory, which the queue's markers need on every render.
 export class SavedStore {

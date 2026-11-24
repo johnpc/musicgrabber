@@ -201,6 +201,95 @@ def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
     assert not problems, "The page misbehaved:\n" + "\n".join(problems)
 
 
+def test_a_saved_copy_whose_file_changed_or_left_is_offered_an_update_or_removal(library, origin, browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    context.add_init_script("localStorage.setItem('mg_player_offline_quality', 'original')")
+    page = context.new_page()
+    problems = []
+    page.on("pageerror", lambda error: problems.append(f"uncaught: {error}"))
+    saved_pill = '#playerModePills .pill[data-value="saved"]'
+    check_url = "**/api/player/saved-check"
+    banner = page.locator("#playerSavedUpdates")
+    rows = page.locator("#playerSavedList .player-row")
+    duration = page.locator("#nativeDuration")
+    try:
+        page.goto(f"{origin}/player2")
+        page.locator("#playerBrowseList .player-row", has_text="Tone").locator(".np-save-btn").click()
+        expect(page.locator("#playerBrowseList .player-row.is-saved")).to_have_count(1)
+
+        # Nothing has changed yet, so the check finds nothing to say.
+        with page.expect_response(check_url) as first_check:
+            page.locator(saved_pill).click()
+        assert first_check.value.json()["index_ready"]
+        expect(rows).to_have_count(1)
+        expect(banner).to_be_hidden()
+        rows.first.locator(".player-row-main").click()
+        expect(duration).to_have_text("0:10")
+
+        # Retagged in place: same path, new bytes and mtime.
+        context.set_offline(True)
+        expect(page.locator("#nativeOffline")).to_be_visible()
+        tone = library / TONE
+        _write_tone(tone, seconds=12.0)
+        stat = tone.stat()
+        os.utime(tone, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        assert not library_index.reconcile(library, probe=Probe()).get("error")
+        # Reconnecting while Saved is open checks again, even within the throttle.
+        context.set_offline(False)
+        expect(page.locator("#playerSavedChanged")).to_be_visible()
+        expect(page.locator("#playerSavedChangedText")).to_contain_text("1 saved track has changed")
+        expect(page.locator("#playerSavedGone")).to_be_hidden()
+        expect(rows.first).to_contain_text("Changed in the library")
+        page.locator("#playerSavedUpdate").click()
+        expect(banner).to_be_hidden()
+        expect(rows).to_have_count(1)
+        expect(rows.first).not_to_contain_text("Changed in the library")
+        expect(duration).to_have_text("0:10")
+        rows.first.locator(".player-row-main").click()
+        expect(duration).to_have_text("0:12")
+
+        # Upgraded to a new path: the old copy is an orphan, kept until removed.
+        tone.rename(library / "Tone (upgraded).wav")
+        assert not library_index.reconcile(library, probe=Probe()).get("error")
+        page.reload()
+        page.locator(saved_pill).click()
+        expect(page.locator("#playerSavedGone")).to_be_visible()
+        expect(page.locator("#playerSavedGoneText")).to_contain_text("1 saved track is no longer in your library")
+        expect(page.locator("#playerSavedChanged")).to_be_hidden()
+        expect(rows.first).to_contain_text("No longer in the library")
+        remove = page.locator("#playerSavedRemoveGone")
+        remove.click()
+        expect(remove).to_have_text("Really remove them?")
+        expect(rows).to_have_count(1)
+
+        # Connection loss clears the old verdict and its removal confirmation.
+        context.set_offline(True)
+        expect(banner).to_be_hidden()
+        page.route(check_url, lambda route: route.fulfill(status=503))
+        with page.expect_response(check_url) as failed_check:
+            context.set_offline(False)
+        assert failed_check.value.status == 503
+        expect(banner).to_be_hidden()
+        expect(rows).to_have_count(1)
+        context.set_offline(True)
+        expect(page.locator("#nativeOffline")).to_be_visible()
+        page.unroute(check_url)
+        context.set_offline(False)
+        expect(remove).to_have_text("Remove those")
+        remove.click()
+        expect(remove).to_have_text("Really remove them?")
+        expect(rows).to_have_count(1)
+        remove.click()
+        expect(rows).to_have_count(0)
+        expect(banner).to_be_hidden()
+    except Exception as error:
+        error.add_note(f"Browser errors: {problems!r}\nLast toast: {page.locator('#playerToast').text_content()!r}")
+        raise
+    finally:
+        context.close()
+    assert not problems, "The page misbehaved:\n" + "\n".join(problems)
+
+
 def test_compact_playback_controls_fit_and_follow_the_two_rows(origin, browser):
     context = browser.new_context(viewport={"width": 320, "height": 700}, is_mobile=True, has_touch=True)
     try:

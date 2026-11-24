@@ -263,6 +263,92 @@ def test_search_finds_tracks_with_paths_webamp_can_stream(library, client):
     assert [t["path"] for t in data["tracks"]] == [PRAISE_YOU]
 
 
+# --- saved copies: revs and the saved-check -------------------------------------
+
+def _revs(tracks):
+    return {track["path"]: track["rev"] for track in tracks}
+
+
+def test_every_player_track_carries_the_same_rev_whichever_way_it_was_found(library, client):
+    import re
+    folder = _revs(client.get("/api/player/browse", params={"all": 1}).json()["tracks"])
+    assert set(folder) == {RIGHT_HERE, PRAISE_YOU, SONG_2}
+    assert all(re.fullmatch(r"[0-9a-f]{12}", rev) for rev in folder.values()), folder
+
+    assert _revs(client.get("/api/player/search", params={"q": "praise"}).json()["tracks"]) == {PRAISE_YOU: folder[PRAISE_YOU]}
+    blur = next(a["key"] for a in client.get("/api/player/artists").json()["artists"] if a["name"] == "Blur")
+    assert _revs(client.get("/api/player/artist", params={"key": blur}).json()["tracks"]) == {SONG_2: folder[SONG_2]}
+    assert library_index.tracks_by_path(library, [RIGHT_HERE])[RIGHT_HERE]["rev"] == folder[RIGHT_HERE]
+
+
+def test_a_rev_changes_with_the_file_and_not_otherwise(library):
+    import os
+    before = library_index.tracks_by_path(library, [SONG_2])[SONG_2]["rev"]
+    library_index.reconcile(library, probe=Probe())
+    assert library_index.tracks_by_path(library, [SONG_2])[SONG_2]["rev"] == before, "a rescan alone is no change"
+
+    path = library / SONG_2
+    path.write_bytes(b"retagged audio, and a little longer for it")
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    library_index.reconcile(library, probe=Probe())
+    after = library_index.tracks_by_path(library, [SONG_2])[SONG_2]["rev"]
+    assert after and after != before
+
+
+def test_a_row_waiting_to_have_its_tags_read_again_has_no_rev(library):
+    with library_index.index_conn() as conn:
+        conn.execute("UPDATE library_files SET mtime_ns = -1 WHERE relative_path = ?", (SONG_2,))
+        conn.commit()
+    assert library_index.tracks_by_path(library, [SONG_2])[SONG_2]["rev"] == ""
+    assert library_index.track_rev(10, -1) == "" and library_index.track_rev(None, 5) == ""
+    assert library_index.track_rev(10, 5) == library_index.track_rev(10, 5)
+    assert library_index.track_rev(10, 5) != library_index.track_rev(11, 5) != library_index.track_rev(10, 6)
+
+
+def test_saved_check_returns_what_is_still_in_the_library_with_its_rev(library, client):
+    revs = _revs(client.get("/api/player/browse", params={"all": 1}).json()["tracks"])
+    response = client.post("/api/player/saved-check", json={
+        "paths": [SONG_2, "Singles/Gone/Away.flac", "../outside.flac", "", SONG_2, PRAISE_YOU],
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["index_ready"] is True
+    # The vanished and the malformed are simply absent; the duplicate is answered once.
+    assert [(t["path"], t["rev"]) for t in data["tracks"]] == [(SONG_2, revs[SONG_2]), (PRAISE_YOU, revs[PRAISE_YOU])]
+    assert data["tracks"][0]["artist"] == "Blur", "the whole fresh track, ready to be saved again"
+
+
+def test_saved_check_never_reads_an_unscanned_root_as_everything_gone(library, client, monkeypatch, tmp_path, first_scans):
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(player, "get_setting", lambda key, default="", user_id=None: str(elsewhere))
+    data = client.post("/api/player/saved-check", json={"paths": [SONG_2]}).json()
+    assert (data["index_ready"], data["index_state"], data["tracks"]) == (False, "waiting", [])
+
+
+def test_saved_check_never_reads_a_failed_lookup_as_everything_gone(library, client, monkeypatch):
+    def broken(row):
+        raise RuntimeError("disk on fire")
+    monkeypatch.setattr(library_index, "_player_track", broken)
+    assert library_index.published_tracks_by_path(library, [SONG_2]) is None
+    assert library_index.tracks_by_path(library, [SONG_2]) == {}, "the old callers keep their empty dict"
+    data = client.post("/api/player/saved-check", json={"paths": [SONG_2]}).json()
+    assert (data["index_ready"], data["index_state"], data["tracks"]) == (False, "unavailable", [])
+
+
+def test_saved_check_limits_paths_per_request(library, client):
+    from core.constants import SAVED_CHECK_LIMIT
+    paths = [f"Singles/x{i}.flac" for i in range(SAVED_CHECK_LIMIT + 1)]
+    assert client.post("/api/player/saved-check", json={"paths": paths}).status_code == 422
+    assert client.post("/api/player/saved-check", json={"paths": paths[:SAVED_CHECK_LIMIT]}).status_code == 200
+
+
+def test_saved_check_needs_a_login_when_the_library_does(library, client, monkeypatch):
+    monkeypatch.setattr(middleware, "_check_users_exist", lambda: True)
+    assert client.post("/api/player/saved-check", json={"paths": [SONG_2]}).status_code == 401
+    assert middleware._is_audio_stream_path("/api/player/saved-check") is False, "no playback cookie for this one"
+
+
 # --- playlists ------------------------------------------------------------------
 
 def test_a_playlist_plays_what_the_index_holds_and_counts_the_rest(library, client, monkeypatch):

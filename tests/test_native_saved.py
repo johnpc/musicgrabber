@@ -147,7 +147,7 @@ assert.equal(queue.add([{ path: 'a' }, { path: 'b' }, { path: 'a' }, { path: 'br
 await until(() => done.length === 1);
 assert.deepEqual(store.list().map(r => r.path), ['a', 'b']);
 assert.equal(store.list()[0].source, '/stream?path=a&quality=medium');
-assert.deepEqual(done[0], { done: 2, failed: 1, total: 3, busy: false, stopped: '', waiting: 0 });
+assert.deepEqual(done[0], { done: 2, updated: 0, failed: 1, total: 3, busy: false, stopped: '', waiting: 0 });
 assert.equal(authorised, 3);
 assert.equal(queue.add([{ path: 'a' }]), 0, 'already saved');
 
@@ -195,6 +195,120 @@ flaky.cancel();
 await until(() => flakyDone.length === 1);
 assert.equal(flakyDone[0].stopped, 'offline');
 assert.equal(flakyDone[0].done, 0);
+""")
+
+
+def test_saved_copies_are_compared_with_the_library_as_it_is_now():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { SavedStore, compareSaved } from './static/js/player-store.mjs';
+/*BACKEND*/
+const store = await new SavedStore(memoryBackend(), 'u1').load();
+const blob = () => new Blob(['x']);
+await store.put({ path: 'same', rev: 'r1' }, blob(), '/s');
+await store.put({ path: 'retagged', rev: 'r1', title: 'Old' }, blob(), '/s');
+await store.put({ path: 'upgraded', rev: 'r1' }, blob(), '/s');
+await store.put({ path: 'before-revs' }, blob(), '/s');
+await store.put({ path: 'mid-rescan', rev: 'r1' }, blob(), '/s');
+await store.put({ path: 'replaced-since', rev: 'r1' }, blob(), '/s');
+const asked = new Map(store.records);
+await store.put({ path: 'saved-since', rev: 'r1' }, blob(), '/s');
+await store.put({ path: 'replaced-since', rev: 'r2' }, blob(), '/s');
+const fresh = [
+    { path: 'same', rev: 'r1' },
+    { path: 'retagged', rev: 'r2', title: 'New' },
+    { path: 'before-revs', rev: 'r9' },
+    { path: 'mid-rescan', rev: '' },
+];
+const { changed, gone } = compareSaved(store.list(), fresh, asked);
+// Changed comes back as the fresh track, new tags and rev included, ready to save.
+assert.deepEqual(changed.map(t => [t.path, t.rev]).sort(), [['before-revs', 'r9'], ['retagged', 'r2']]);
+assert.equal(changed.find(t => t.path === 'retagged').title, 'New');
+// A copy added or replaced after the check is not judged.
+assert.deepEqual(gone, ['upgraded']);
+// An index that cannot say (empty rev) leaves the copy alone.
+assert.ok(!changed.some(t => t.path === 'mid-rescan'));
+// Nothing asked, nothing judged.
+assert.deepEqual(compareSaved(store.list(), [], new Map()), { changed: [], gone: [] });
+""")
+
+
+def test_updating_a_saved_copy_replaces_it_only_once_the_new_one_has_arrived():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { SavedStore, compareSaved } from './static/js/player-store.mjs';
+import { SaveQueue } from './static/js/player-saved.mjs';
+/*BACKEND*/
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const until = async test => { for (let i = 0; i < 200 && !test(); i++) await settle(); assert.ok(test(), 'timed out'); };
+const response = (body, ok = true, status = 200) => ({ ok, status, headers: new Map([['content-length', String(body.length)]]), blob: async () => new Blob([body]) });
+
+const store = await new SavedStore(memoryBackend(), 'u1').load();
+await store.put({ path: 'a', rev: 'old', title: 'Old A' }, new Blob(['aaaa']), '/s?path=a&quality=low');
+await store.put({ path: 'b', rev: 'old' }, new Blob(['bbbb']), '/s?path=b');
+let cap = 9;
+let body = 'NEWA!';
+const queue = new SaveQueue({
+    store, capBytes: () => cap, urlFor: track => `/s?path=${track.path}&quality=medium`,
+    fetchFile: async url => (url.includes('broken') || url.includes('path=b') ? response('', false, 500) : response(body)),
+    online: () => true,
+});
+const done = [];
+queue.addEventListener('done', event => done.push(event.detail));
+const updated = [];
+queue.addEventListener('updated', event => updated.push(event.detail));
+
+// A plain save still skips what is saved; an update skips what is not.
+assert.equal(queue.add([{ path: 'a', rev: 'new' }]), 0);
+assert.equal(queue.add([{ path: 'never-saved', rev: 'new' }], { replace: true }), 0);
+
+// 8 of 9 bytes used. The new 5-byte copy fits only because the old 4 make way.
+assert.equal(queue.add([{ path: 'a', rev: 'new', title: 'New A' }], { replace: true }), 1);
+await until(() => done.length === 1);
+assert.deepEqual([done[0].done, done[0].updated, done[0].failed, done[0].stopped], [1, 1, 0, '']);
+assert.equal(store.usage(), 9);
+const a = await store.get('a');
+assert.equal(await a.blob.text(), 'NEWA!');
+assert.equal(a.record.track.rev, 'new');
+assert.equal(a.record.track.title, 'New A');
+assert.equal(a.source, '/s?path=a&quality=medium');
+assert.equal(queue.replacing.size, 0);
+assert.deepEqual(compareSaved(store.list(), [{ path: 'a', rev: 'new' }, { path: 'b', rev: 'old' }], new Map(store.records)),
+    { changed: [], gone: [] }, 'an updated copy drops out of the banner');
+
+// A failed fetch leaves the old copy exactly where it was, still playable.
+assert.equal(queue.add([{ path: 'b', rev: 'new' }], { replace: true }), 1);
+await until(() => done.length === 2);
+assert.deepEqual([done[1].done, done[1].updated, done[1].failed], [0, 0, 1]);
+const b = await store.get('b');
+assert.equal(await b.blob.text(), 'bbbb');
+assert.equal(b.record.track.rev, 'old');
+
+// Too big even with the old copy gone: the round stops at the cap and keeps the old one.
+body = 'far too long for the cap';
+assert.equal(queue.add([{ path: 'a', rev: 'newer' }], { replace: true }), 1);
+await until(() => done.length === 3);
+assert.equal(done[2].stopped, 'full');
+assert.equal((await store.get('a')).record.track.rev, 'new');
+
+// A cancelled round leaves no replacement pending behind it.
+let release;
+const slow = new SaveQueue({
+    store, capBytes: () => Infinity, urlFor: track => track.path, online: () => true, concurrency: 1,
+    fetchFile: (url, { signal }) => new Promise((resolve, reject) => {
+        release = () => resolve(response('x'));
+        signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')));
+    }),
+});
+const slowDone = [];
+slow.addEventListener('done', event => slowDone.push(event.detail));
+assert.equal(slow.add([{ path: 'a', rev: 'z' }, { path: 'b', rev: 'z' }], { replace: true }), 2);
+await until(() => Boolean(release));
+slow.cancel();
+await until(() => slowDone.length === 1);
+assert.equal(slow.replacing.size, 0);
+assert.equal((await store.get('a')).record.track.rev, 'new', 'cancelled, so untouched');
+assert.deepEqual(updated, ['a'], 'only a committed replacement invalidates playback');
 """)
 
 

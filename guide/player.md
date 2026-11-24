@@ -327,8 +327,26 @@ Saved tracks wear a tick, in the library and in the queue, and the **Saved** vie
 
 Saving only runs while the player is open. iPads and iPhones give web apps no
 downloads in the background, so leave the player on screen until the strip has
-gone. A saved track is a copy of the file as it was: if the file is upgraded or
-retagged later, remove it and save it again.
+gone.
+
+A saved track is a copy of the file as it was. When you open **Saved** with a
+signal, the player checks the library at most once a minute. It checks again
+when the signal comes back while **Saved** is open. A banner shows any changes:
+
+- **Changed in the library**: the file was retagged or re-encoded where it
+  stands. **Update saved copies** saves each one again at your offline quality.
+  The old copy keeps playing until the new one has fully arrived, so a failed or
+  cancelled update loses nothing.
+- **No longer in the library**: the file was deleted, or upgraded to a new name
+  (an MP3 that became a FLAC, say). The copy still plays from the device until
+  you press **Remove those** (twice). The upgraded file is an ordinary track in
+  the library, ready to save like any other.
+
+Nothing downloads until you press the button. The check reads the library index,
+so a file changed a moment ago shows up once the index has noticed it. Until the
+library has finished its first scan the player says nothing, rather than claim
+your whole collection has left. Tracks saved before this check existed show as
+changed once, and are up to date after one update.
 
 Saved music belongs to your account on that device. Signing out keeps it, ready
 for when you sign back in; **Remove all** is how to get the space back.

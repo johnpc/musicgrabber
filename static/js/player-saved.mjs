@@ -24,36 +24,42 @@ export class SaveQueue extends EventTarget {
         Object.assign(this, { store, urlFor, authorise, fetchFile, capBytes, loadCover, online, concurrency });
         this.pending = [];
         this.active = new Map();
+        // Paths being saved again over an older copy: "Update saved copies".
+        this.replacing = new Set();
         this.writing = Promise.resolve();
         this.resetCounts();
     }
 
-    resetCounts() { this.done = 0; this.failed = 0; this.total = 0; this.stopped = ''; }
+    resetCounts() { this.done = 0; this.updated = 0; this.failed = 0; this.total = 0; this.stopped = ''; this.replacing.clear(); }
 
     get busy() { return this.pending.length > 0 || this.active.size > 0; }
 
     state() {
-        return { done: this.done, failed: this.failed, total: this.total, busy: this.busy, stopped: this.stopped, waiting: this.pending.length + this.active.size };
+        return { done: this.done, updated: this.updated, failed: this.failed, total: this.total, busy: this.busy, stopped: this.stopped, waiting: this.pending.length + this.active.size };
     }
 
-    emit(type) {
+    emit(type, detail = this.state()) {
         const event = new Event(type);
-        event.detail = this.state();
+        event.detail = detail;
         this.dispatchEvent(event);
     }
 
     isQueued(path) { return this.active.has(path) || this.pending.some((track) => track.path === path); }
 
     // Returns how many tracks joined; saved and already-waiting ones are skipped.
-    add(tracks) {
+    // With replace, saved ones are fetched again and take the old copy's place,
+    // which stays put (and playable) until the new one has fully arrived.
+    add(tracks, { replace = false } = {}) {
         if (!this.busy) this.resetCounts();
         const seen = new Set();
         const fresh = tracks.filter((track) => {
-            if (!track?.path || seen.has(track.path) || this.store.has(track.path) || this.isQueued(track.path)) return false;
+            if (!track?.path || seen.has(track.path) || this.isQueued(track.path)) return false;
+            if (replace ? !this.store.has(track.path) : this.store.has(track.path)) return false;
             seen.add(track.path);
             return true;
         });
         if (!fresh.length) return 0;
+        if (replace) for (const track of fresh) this.replacing.add(track.path);
         this.pending.push(...fresh);
         this.total += fresh.length;
         this.emit('change');
@@ -63,8 +69,15 @@ export class SaveQueue extends EventTarget {
 
     cancel() { if (this.busy) this.stop('cancelled'); }
 
+    // Room in use, not counting a copy that this save is about to replace.
+    usageFor(path) {
+        const held = this.replacing.has(path) ? (this.store.records.get(path)?.bytes || 0) : 0;
+        return this.store.usage() - held;
+    }
+
     stop(reason) {
         if (!this.stopped) this.stopped = reason;
+        for (const track of this.pending) this.replacing.delete(track.path);
         this.pending = [];
         if (reason === 'cancelled') for (const controller of this.active.values()) controller.abort();
         this.emit('change');
@@ -81,7 +94,7 @@ export class SaveQueue extends EventTarget {
         // each write accounts for the one that has just finished.
         const writing = this.writing.then(async () => {
             if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-            const remaining = this.capBytes() - this.store.usage() - blob.size;
+            const remaining = this.capBytes() - this.usageFor(track.path) - blob.size;
             if (remaining < 0) throw new SaveStopped('full');
             await this.store.put(track, blob, url, cover?.size <= remaining ? cover : null);
         });
@@ -94,21 +107,25 @@ export class SaveQueue extends EventTarget {
         this.active.set(track.path, controller);
         try {
             const cap = this.capBytes();
-            if (this.store.usage() >= cap) throw new SaveStopped('full');
+            if (this.usageFor(track.path) >= cap) throw new SaveStopped('full');
             await this.authorise();
             const url = this.urlFor(track);
             const response = await this.fetchFile(url, { signal: controller.signal, cache: 'no-store' });
             if (!response.ok) throw new Error(`Could not fetch ${track.path} (${response.status})`);
             const declared = Number(response.headers?.get?.('content-length')) || 0;
-            if (declared && this.store.usage() + declared > cap) {
+            if (declared && this.usageFor(track.path) + declared > cap) {
                 await response.body?.cancel?.();
                 throw new SaveStopped('full');
             }
             const blob = await response.blob();
-            if (this.store.usage() + blob.size > this.capBytes()) throw new SaveStopped('full');
+            if (this.usageFor(track.path) + blob.size > this.capBytes()) throw new SaveStopped('full');
             const cover = await this.loadCover(track, controller.signal).catch(() => null);
             await this.save(track, blob, url, cover, controller.signal);
             this.done += 1;
+            if (this.replacing.has(track.path)) {
+                this.updated += 1;
+                this.emit('updated', track.path);
+            }
         } catch (error) {
             if (error instanceof SaveStopped) this.stop(error.reason);
             else if (error?.name === 'AbortError') { /* cancelled: already counted as stopped */ }
@@ -117,6 +134,7 @@ export class SaveQueue extends EventTarget {
             else this.failed += 1;
         } finally {
             this.active.delete(track.path);
+            this.replacing.delete(track.path);
             this.emit('change');
             this.pump();
         }
