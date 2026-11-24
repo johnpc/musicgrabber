@@ -944,6 +944,6 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
 export {
     $, withRoot, storageGet, storageSet, currentUser, api, OfflineError, ensurePlaybackCookie, fileStem, streamUrl, streamUrlFor, offlineUrl, artUrl,
-    el, icon, formatTime, toast, getStreamQuality, setStreamQuality, getOfflineQuality, setOfflineQuality, streamedFormatOf, filterArtists, onSignedOut,
+    el, icon, formatTime, toast, getStreamQuality, setStreamQuality, getOfflineQuality, setOfflineQuality, reducedFormat, streamedFormatOf, filterArtists, onSignedOut,
     notReadyText,
 };

@@ -1,13 +1,13 @@
 // MusicGrabber's native player. Browser decoding, real EQ, and audio-driven visuals.
 // Signing in comes first: it may be finishing a single sign-on before anyone reads who is signed in.
 import { initSignIn } from './player-signin.js';
-import { $, api, withRoot, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, offlineUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf } from './player-library.js';
+import { $, api, withRoot, storageGet, storageSet, currentUser, ensurePlaybackCookie, fileStem, streamUrl, offlineUrl, artUrl, el, icon, toast, initLibrary, getStreamQuality, setStreamQuality, streamedFormatOf, getOfflineQuality, reducedFormat } from './player-library.js';
 import { PlayerQueue, MAX_QUEUE } from './player-queue.mjs';
 import { GaplessAudio } from './player-audio.mjs';
 import { SavedStore, Outbox, idbBackend } from './player-store.mjs';
-import { SaveQueue } from './player-saved.mjs';
+import { SaveQueue, queueSaveOrder, estimateBytes, fitInRoom } from './player-saved.mjs';
 import { canSave, standalone, isOffline, onConnectivity, initConnectivity, registerWorker, initInstall, askToKeepStorage, checkServer } from './player-app.js';
-import { initSavedView, capBytes } from './player-saved-view.js';
+import { initSavedView, capBytes, formatBytes } from './player-saved-view.js';
 
 const user = currentUser();
 const preferenceKey = `mg_native_player_${user?.id || user?.username || 'default'}`;
@@ -213,6 +213,7 @@ function saveTracks(tracks) {
     if (isOffline()) { toast('You are offline. Saving has to wait for a signal.'); return; }
     if (!askedToKeep) { askedToKeep = true; askToKeepStorage(); }
     const added = saver.add(tracks);
+    if (added) renderQueue();
     if (added) toast(`Saving ${added} ${added === 1 ? 'track' : 'tracks'} on this device`);
     else toast(tracks.length === 1 ? 'Already saved on this device' : 'Those are already saved on this device');
 }
@@ -238,6 +239,61 @@ function syncSaveTrack() {
     const label = done ? 'Saved on this device' : 'Save this track on this device';
     button.title = label;
     button.setAttribute('aria-label', label);
+}
+
+// The whole queue onto this device in one press, from the playing track on and
+// then round to the start, so what plays next is safe first. If the lot will
+// not fit in the room left, a dialog says so first and offers what does. The
+// tracks are taken on the press, so the queue moving on changes nothing.
+let savingToDevice = null;
+
+const queueToSave = () => queueSaveOrder(queue.tracks, queue.index, path => isSaved(path) || Boolean(saver?.isQueued(path)));
+const offlineEstimate = track => estimateBytes(track, reducedFormat(track, getOfflineQuality())?.kbps ?? null);
+
+function syncQueueDevice() {
+    const button = $('nativeQueueDevice');
+    button.hidden = !saver;
+    if (!saver) return;
+    const allSaved = queue.tracks.length > 0 && queue.tracks.every(track => isSaved(track.path));
+    button.disabled = !queue.tracks.length || isOffline() || !queueToSave().length;
+    const label = allSaved ? 'Everything in the queue is saved on this device' : 'Save the queue on this device';
+    button.replaceChildren(icon(allSaved ? 'fa-circle-check' : 'fa-download'), el('span', { text: allSaved ? 'Saved' : 'Save to device' }));
+    button.title = label;
+    button.setAttribute('aria-label', label);
+}
+
+function saveQueueToDevice() {
+    const dialog = $('nativeQueueRoomDialog');
+    if (!saver || dialog.open) return;
+    if (isOffline()) { toast('You are offline. Saving has to wait for a signal.'); return; }
+    const tracks = queueToSave();
+    if (!tracks.length) { toast('Everything in the queue is saved on this device, or on its way'); return; }
+    const { fits, needed, room } = fitInRoom(tracks, capBytes() - saver.estimatedUsage(offlineEstimate), offlineEstimate);
+    if (fits.length === tracks.length) { saveTracks(tracks); return; }
+    savingToDevice = fits;
+    const size = `${tracks.length === 1 ? 'The remaining track needs' : `The remaining ${tracks.length} tracks need`} about ${formatBytes(needed)}`;
+    $('nativeQueueRoomText').textContent = fits.length
+        ? `${size}, and there is about ${formatBytes(room)} of room left. The first ${fits.length} should fit. For more, raise Room for under Saved.`
+        : `${size}, and there is ${room ? `only about ${formatBytes(room)}` : 'no room'} left. Remove some saved music, or raise Room for under Saved.`;
+    $('nativeQueueRoomOk').hidden = !fits.length;
+    $('nativeQueueRoomOk').textContent = fits.length === 1 ? 'Save the first one' : `Save the first ${fits.length}`;
+    $('nativeQueueRoomCancel').textContent = fits.length ? 'Cancel' : 'Close';
+    dialog.showModal();
+}
+
+function closeQueueRoom() {
+    savingToDevice = null;
+    const dialog = $('nativeQueueRoomDialog');
+    if (dialog.open) {
+        dialog.close();
+        $('nativeQueueDevice')?.focus();
+    }
+}
+
+function confirmQueueRoom() {
+    const tracks = savingToDevice;
+    closeQueueRoom();
+    if (tracks?.length) saveTracks(tracks);
 }
 
 // The queue, saved as a new playlist. The paths are taken when the dialog
@@ -731,6 +787,7 @@ function renderQueue() {
     $('nativeQueueCount').textContent = `${queue.tracks.length} ${queue.tracks.length === 1 ? 'track' : 'tracks'}`;
     $('nativeQueueClear').disabled = !queue.tracks.length;
     if ($('nativeQueueSave')) $('nativeQueueSave').disabled = !queue.tracks.length || isOffline();
+    syncQueueDevice();
     if (!queue.tracks.length) {
         list.replaceChildren(el('li', { class: 'player-empty', text: 'An empty queue. A world of questionable musical decisions awaits.' }));
         return;
@@ -747,7 +804,10 @@ function renderQueue() {
             el('span', { class: 'np-queue-number', text: current ? '›' : String(index + 1) }),
             el('button', { type: 'button', class: 'player-row-main', disabled: unavailable, title: unavailable ? 'Not saved on this device, so it waits for a signal' : `Play ${trackName(track)}`, onclick: () => { audio.sync(); queue.select(queue.tracks.indexOf(track)); loadCurrent(); } },
                 el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: trackName(track) }), el('span', { class: 'player-row-sub', text: track.artist || 'Unknown artist' }))),
-            onDevice ? el('span', { class: 'np-saved-dot', title: 'Saved on this device', role: 'img', 'aria-label': 'Saved on this device' }, icon('fa-circle-check')) : null,
+            onDevice ? el('span', { class: 'np-saved-dot', title: 'Saved on this device', role: 'img', 'aria-label': 'Saved on this device' }, icon('fa-circle-check'))
+                : !saver ? null
+                : saver.isQueued(track.path) ? el('span', { class: 'np-saved-dot np-saving-dot', title: 'Saving on this device', role: 'img', 'aria-label': 'Saving on this device' }, icon('fa-spinner fa-spin'))
+                : el('button', { type: 'button', class: 'player-row-btn np-save-btn', title: `Save ${trackName(track)} on this device`, 'aria-label': `Save ${trackName(track)} on this device`, disabled: offline, onclick: () => saveTracks([track]) }, icon('fa-download')),
             el('span', { class: 'player-row-meta', text: clock(track.duration) }),
             el('span', { class: 'np-queue-move' },
                 button('Move up', 'fa-angle-up', () => { audio.sync(); queue.move(queue.tracks.indexOf(track), -1); audio.refreshNext(); renderQueue(); rememberQueueSoon(); }, index === 0),
@@ -1098,6 +1158,12 @@ $('nativeRepeat').addEventListener('click', () => {
     audio.refreshNext();
     rememberQueueSoon();
 });
+$('nativeQueueDevice').addEventListener('click', saveQueueToDevice);
+$('nativeQueueRoomOk').addEventListener('click', confirmQueueRoom);
+$('nativeQueueRoomCancel').addEventListener('click', closeQueueRoom);
+$('nativeQueueRoomClose').addEventListener('click', closeQueueRoom);
+$('nativeQueueRoomDialog').addEventListener('click', event => { if (event.target === event.currentTarget) closeQueueRoom(); });
+$('nativeQueueRoomDialog').addEventListener('cancel', event => { event.preventDefault(); closeQueueRoom(); });
 $('nativeQueueSave').addEventListener('click', saveQueueAsPlaylist);
 if (user?.role === 'peon') $('nativeQueueSave').remove();
 $('nativeQueueSaveForm').addEventListener('submit', event => { event.preventDefault(); confirmSaveQueue(); });

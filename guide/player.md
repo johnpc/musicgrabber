@@ -118,7 +118,7 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
   one at the end; a paused player stays paused. Adding tracks queues them without
   interrupting playback. The queue, the playing track, and your place in it are
   remembered per account in this browser: after a reload the player comes back
-  paused where it was, and Play carries on. **Save** opens a dialog showing how
+  paused where it was, and Play carries on. **Save as playlist** opens a dialog showing how
   many tracks will go into a new M3U in your playlists folder. Type a name and
   press Enter or **Save**. If the name is taken, the dialog keeps what you typed
   so you can change it and try again. The saved tracks are the ones in the queue
@@ -307,6 +307,18 @@ an artist, or an album), Search, and each playlist have **Save all**. The
 **download** button beside **Add to playlist** saves the track that is playing.
 A strip under the header counts them in, with **Cancel**. Nothing downloads unless
 you asked: there is no automatic caching.
+
+To keep whatever is in the queue, press **Save to device** at the top of **Up
+next**. It saves every track not already on the device, starting at the playing
+one and going round to the start, so what plays next is safe first. Each unsaved
+row in the queue also has its own **download** button (beside the player, it
+shows when you point at the row), and a track on its way shows a spinner. If the
+queue looks too big for the room left, the player says so before starting, with
+a rough size, and offers to save the first few that fit, or cancel. The size is
+a guess from each track's length, so lossless files at **Original** can come out
+a little different; saving still stops at the limit if the guess was short.
+**Save to device** and **Save as playlist** shrink to icons on a narrow screen
+or when the queue is docked beside the player.
 
 Saved tracks wear a tick, in the library and in the queue, and the **Saved** view
 (beside **Played**) lists them by artist, album, and track, with **Play all**,
