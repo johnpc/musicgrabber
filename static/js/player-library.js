@@ -234,6 +234,12 @@ function toast(message) {
     toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
 }
 
+function resetListScroll(list) {
+    list.scrollTop = 0;
+    // On phones, Winamp scrolls the controls and list together.
+    if (list.parentElement) list.parentElement.scrollTop = 0;
+}
+
 // The Native player signs in for itself (player-signin.js); Winamp still
 // points at the main app.
 let signedOutHandler = null;
@@ -441,7 +447,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             ...data.tracks.map((track, index) => trackRow(track, index, data.tracks)),
         ];
         list.replaceChildren(...(rows.length ? rows : [empty('Nothing in here.')]));
-        list.scrollTop = 0;
+        resetListScroll(list);
     }
 
     // What Play all and Add all take: the folder, artist, or album on show.
@@ -541,7 +547,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         });
         const none = allArtists.length ? 'No artists match that.' : 'No artist tags in the library yet.';
         list.replaceChildren(...(rows.length ? rows : [empty(none)]));
-        list.scrollTop = 0;
+        resetListScroll(list);
     }
 
     // An artist opens as albums, with loose tracks (no album tag) listed after them.
@@ -587,7 +593,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             ...loose.map((track, index) => trackRow(track, index, loose)),
         ];
         list.replaceChildren(...(rows.length ? rows : [empty('Nothing by this artist any more.')]));
-        list.scrollTop = 0;
+        resetListScroll(list);
     }
 
     function showAlbum(artist, album) {
@@ -598,7 +604,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         $('playerFolderActions').hidden = false;
         const list = $('playerBrowseList');
         list.replaceChildren(...album.tracks.map((track, index) => trackRow(track, index, album.tracks)));
-        list.scrollTop = 0;
+        resetListScroll(list);
     }
 
     $('playerBrowseFolders').addEventListener('click', () => loadFolder(currentFolder));
@@ -662,7 +668,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                     el('span', { class: 'player-row-title', text: `Find "${query}" to download` }),
                     el('span', { class: 'player-row-sub', text: 'Searches the web in MusicGrabber' })))));
         list.replaceChildren(...rows);
-        list.scrollTop = 0;
+        resetListScroll(list);
     }
 
     // An open MusicGrabber tab takes the search and says so; if none answers,

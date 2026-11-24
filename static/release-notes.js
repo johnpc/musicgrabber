@@ -52,6 +52,9 @@ const RELEASE_NOTES = {
             heading: "Player buttons you can actually hit",
             items: ["On a phone, the native player's buttons were packed in like commuters at rush hour, and the volume slider had fallen off the edge of the screen. Previous, play, and next now get a row of their own with bigger buttons, and the rest sit underneath with room to spare. Tap the speaker for volume: drag up for louder, down for quieter, and tap the little speaker under the slider to mute."],
         }, {
+            heading: "Winamp makes room for your music",
+            items: ["On a phone, Winamp fits a compact playlist above the library. Swipe below Browse, Search, and Playlists to scroll through your music."],
+        }, {
             heading: "Settings that fit your phone",
             items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the Watched boxes show their hints in full instead of stopping mid-wo."]
         }, {

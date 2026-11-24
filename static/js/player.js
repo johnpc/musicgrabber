@@ -10,7 +10,6 @@ const SEG_H = 29;
 // The gap round Webamp's windows on a computer: the library panel's own top
 // padding (var(--space-3)), so the two line up across the page.
 const STAGE_PAD = 12;
-const PHONE_PLAYLIST_ROWS = 3;
 const PHONE_MILKDROP_ROWS = 3;
 
 const narrowQuery = window.matchMedia('(max-width: 720px)');
@@ -88,12 +87,10 @@ $('playerVisualiserToggle').addEventListener('click', () => {
     webamp.store.dispatch({ type: 'TOGGLE_WINDOW', windowId: 'milkdrop' });
 });
 
-// On a phone the windows are scaled up to fill the width (zoom keeps the
-// layout and the pointer maths in step, which a transform would not), and the
-// stage is as tall as the windows that are open. With the library showing,
-// the windows get at most this share of the height, so a short screen keeps
-// some library to tap rather than a one-pixel strip of it.
-const PHONE_STAGE_SHARE = 0.6;
+// Fit the compact mobile stack to the available width and height. Zoom keeps
+// layout and pointer coordinates in step. Reserve most of the height for the
+// library whenever it is visible, even if the stack needs to scale below 1.
+const PHONE_STAGE_SHARE = 0.45;
 
 function fitStage() {
     if (!narrowQuery.matches) {
@@ -101,20 +98,17 @@ function fitStage() {
         stage.style.height = '';
         return;
     }
-    const byWidth = document.documentElement.clientWidth / WIN_W;
-    if (shell.classList.contains('library-hidden')) {
-        stage.style.zoom = String(Math.max(1, Math.min(byWidth, 3)));
-        stage.style.height = '';
-        return;
-    }
-    let height = WIN_H + WIN_H + SEG_H * PHONE_PLAYLIST_ROWS;
+    const libraryHidden = shell.classList.contains('library-hidden');
+    const byWidth = shell.clientWidth / WIN_W;
+    let height = WIN_H * 2;
     if (milkdropOpen) height += WIN_H + SEG_H * PHONE_MILKDROP_ROWS;
-    const byHeight = (shell.clientHeight * PHONE_STAGE_SHARE) / height;
-    stage.style.zoom = String(Math.max(1, Math.min(byWidth, byHeight, 3)));
-    stage.style.height = `${height}px`;
+    const byHeight = shell.clientHeight * (libraryHidden ? 1 : PHONE_STAGE_SHARE) / height;
+    stage.style.zoom = String(Math.min(byWidth, byHeight, 3));
+    stage.style.height = libraryHidden ? '' : `${height}px`;
+    pinDesktopToStage();
 }
 
-window.addEventListener('resize', fitStage);
+new ResizeObserver(fitStage).observe(shell);
 
 // Milkdrop's Desktop Mode puts the visualiser in a div of Webamp's own on
 // <body>, where nothing here can reach it, so player.css pins that div to the
@@ -134,11 +128,10 @@ new ResizeObserver(pinDesktopToStage).observe(stage);
 
 function windowLayout() {
     if (narrowQuery.matches) {
-        const playlistHeight = WIN_H + SEG_H * PHONE_PLAYLIST_ROWS;
         return {
             main: { position: { top: 0, left: 0 } },
-            playlist: { position: { top: WIN_H, left: 0 }, size: { extraHeight: PHONE_PLAYLIST_ROWS, extraWidth: 0 } },
-            milkdrop: { position: { top: WIN_H + playlistHeight, left: 0 }, size: { extraHeight: PHONE_MILKDROP_ROWS, extraWidth: 0 }, closed: true },
+            playlist: { position: { top: WIN_H, left: 0 }, size: { extraHeight: 0, extraWidth: 0 } },
+            milkdrop: { position: { top: WIN_H * 2, left: 0 }, size: { extraHeight: PHONE_MILKDROP_ROWS, extraWidth: 0 }, closed: true },
         };
     }
     const { playlistRows, milkdropRows, milkdropCols } = desktopFit();

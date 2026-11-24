@@ -25,9 +25,10 @@ to go back. The choice belongs to your account
   whatever you do in the main app. Press the button again and the window you
   already have comes to the front; it is not reloaded, so nothing stops.
 - **On a phone** it opens in a new tab, with the library underneath. Native
-  rearranges its controls to fit. Winamp scales its classic windows. In Safari
-  on iPhone, drag the playlist by its title bar. Hide the library with the list
-  button to give the window more room to move.
+  rearranges its controls to fit. Winamp fits its controls and a compact playlist
+  above the library. Swipe in the library below Browse, Search, and Playlists to
+  scroll its controls and results. In Safari on iPhone, drag the playlist by its
+  title bar. Hide the library with the list button to give Winamp more room.
 
 Winamp is also at `/player`, and Native at `/player2` (after your `ROOT_PATH`, if
 you set one). You can bookmark either, regardless of the selected default.
