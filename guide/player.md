@@ -106,6 +106,9 @@ resize for a large monitor. No magnified bitmap buttons from the last millennium
 - **Playback**: previous, play/pause, next, a seek bar, volume, and mute. Space
   toggles playback when focus is outside a control or text field. Your browser's
   media keys and lock-screen controls are supported where available.
+  On a phone or an iPad held upright, the controls take two rows. Tap the speaker
+  to show the vertical volume slider. Drag it up or down, and use the small
+  speaker beneath it to mute. Tap outside or press Escape to close the slider.
 - **Gapless** is automatic for buffered tracks. Native decodes the current file
   and prepares the next one, then schedules the join on the audio clock. It
   does not crossfade or trim intentional silence. The first track may take a

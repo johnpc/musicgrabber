@@ -961,3 +961,157 @@ process.exit(0);
 """
     result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
+
+
+def test_on_a_small_screen_the_speaker_opens_a_volume_slider_and_mutes_from_inside_it():
+    """Eight controls in one phone-width row pushed the slider off the edge. Compact, it lives behind the speaker."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for native player checks")
+    source = (ROOT / "static" / "js" / "player2.js").read_text()
+    html = (ROOT / "static" / "player2.html").read_text()
+    pop = re.search(r'<div class="np-volume-pop" id="nativeVolumePop">(.*?)</div>', html, re.S).group(1)
+    for element in ("nativeVolume", "nativeVolumeValue", "nativeMutePop"):
+        assert f'id="{element}"' in pop, f"{element} belongs in the popover"
+    assert 'id="nativeMute"' not in pop, "the speaker stays outside, or opening the slider would hide its own button"
+    assert "const compactControls = matchMedia('(max-width: 900px)');" in source
+    functions = "\n".join(
+        re.search(rf"^function {name}\(.*?^\}}", source, re.S | re.M).group(0)
+        for name in ("updateVolume", "setVolumePop", "closeVolumePopOnEscape"))
+    binding_start = source.index("$('nativeVolume').addEventListener")
+    binding_end = source.index("$('nativeEqToggle').addEventListener", binding_start)
+    bindings = source[binding_start:binding_end]
+    script = r"""
+import assert from 'node:assert/strict';
+const elements = {};
+let focused = null;
+const $ = id => elements[id] ||= {
+    id, value: '', title: '', icon: null, attributes: {}, classes: new Set(), listeners: {}, inside: new Set([id]),
+    classList: { toggle(name, on) { on ? elements[id].classes.add(name) : elements[id].classes.delete(name); }, contains(name) { return elements[id].classes.has(name); } },
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; },
+    replaceChildren(child) { this.icon = child; },
+    contains(target) { return this.inside.has(target.id); },
+    focus() { focused = id; },
+    getBoundingClientRect() { return { top: 0, bottom: 0 }; },
+};
+$('nativeVolumePop').inside.add('nativeVolume').add('nativeMutePop').add('nativeVolumeValue');
+const documentListeners = {};
+const document = {
+    addEventListener(type, listener) { documentListeners[type] = listener; },
+    querySelector() { return $('header'); },
+};
+const compactControls = { matches: true, listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } };
+const icon = name => name;
+const remember = () => {};
+const setParam = () => {};
+let master = null, volume = .8, muted = false;
+const click = id => $(id).listeners.click({ currentTarget: $(id) });
+const key = (id, name) => { const event = { key: name, stopped: false, stopPropagation() { this.stopped = true; } }; $(id).listeners.keydown(event); return event; };
+const tap = id => documentListeners.pointerdown({ target: $(id) });
+const open = () => $('nativeVolumePop').classList.contains('is-open');
+""" + functions + "\n" + bindings + r"""
+updateVolume(); setVolumePop(false);
+assert.equal($('nativeMute').attributes['aria-label'], 'Volume');
+assert.equal($('nativeMute').attributes['aria-expanded'], 'false');
+assert.equal($('nativeMute').attributes['aria-controls'], 'nativeVolumePop');
+assert.equal($('nativeMutePop').attributes['aria-label'], 'Mute');
+
+click('nativeMute');
+assert.equal(open(), true);
+assert.equal(muted, false); // Opening the slider is not muting.
+assert.equal($('nativeMute').attributes['aria-expanded'], 'true');
+click('nativeMute');
+assert.equal(open(), false); // The speaker closes what it opened.
+
+click('nativeMute');
+$('nativeVolume').value = '30';
+$('nativeVolume').listeners.input();
+assert.equal(volume, .3);
+assert.equal($('nativeVolumeValue').value, '30');
+assert.equal($('nativeMute').icon, 'fa-volume-low');
+click('nativeMutePop');
+assert.equal(muted, true);
+assert.equal(open(), true); // Stays open, so you can hear what you did.
+assert.equal($('nativeMute').icon, 'fa-volume-xmark');
+assert.equal($('nativeMutePop').icon, 'fa-volume-xmark');
+assert.equal($('nativeMutePop').attributes['aria-label'], 'Unmute');
+assert.equal($('nativeMute').attributes['aria-label'], 'Volume');
+click('nativeMutePop');
+assert.equal(muted, false);
+
+tap('nativeVolume');
+tap('nativeMutePop');
+assert.equal(open(), true); // Taps inside leave it be.
+tap('nativeMute');
+assert.equal(open(), true); // The speaker's own click decides, or one tap would close and reopen it.
+tap('nativeSeek');
+assert.equal(open(), false); // Anywhere else puts it away.
+
+click('nativeMute');
+assert.equal(key('nativeVolumePop', 'Escape').stopped, true);
+assert.equal(open(), false);
+assert.equal(focused, 'nativeMute');
+click('nativeMute');
+key('nativeMute', 'Escape');
+assert.equal(open(), false);
+assert.equal(key('nativeMute', 'Escape').stopped, false); // Closed, Escape is someone else's business.
+
+click('nativeMute');
+compactControls.matches = false; // Turned the iPad sideways.
+compactControls.listeners.change();
+assert.equal(open(), false);
+assert.equal('aria-expanded' in $('nativeMute').attributes, false);
+assert.equal('aria-controls' in $('nativeMute').attributes, false);
+assert.equal($('nativeMute').attributes['aria-label'], 'Mute');
+
+click('nativeMute');
+assert.equal(muted, true); // Wide, the speaker mutes as it always has.
+assert.equal(open(), false);
+assert.equal($('nativeMute').attributes['aria-label'], 'Unmute');
+click('nativeMute');
+assert.equal(muted, false);
+process.exit(0);
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_small_screen_gives_the_player_buttons_two_rows_and_room_to_press_them():
+    css = re.sub(r"/\*.*?\*/", "", (ROOT / "static" / "player2.css").read_text(), flags=re.S)
+
+    def media(query):
+        match = re.search(r"@media \(" + re.escape(query) + r"\)\s*\{", css)
+        depth, index = 1, match.end()
+        while depth:
+            depth += {"{": 1, "}": -1}.get(css[index], 0)
+            index += 1
+        return css[match.end():index - 1]
+
+    def rule(block, selector):
+        return re.search(r"(?:^|\n)\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", block).group(1)
+
+    compact = media("max-width: 900px")
+    assert 'grid-template-areas: "primary primary" "extras volume"' in rule(compact, ".np-control-row")
+    assert "grid-area: primary" in rule(css, ".np-primary-controls")
+    assert "grid-area: extras" in rule(css, ".np-extra-controls")
+    assert "width: 44px; height: 44px" in rule(compact, ".np-transport .np-icon-btn")
+    assert "display: none" in rule(compact, ".np-volume-pop")
+    assert "display: flex" in rule(compact, ".np-volume-pop.is-open")
+    slider = rule(compact, '.np-volume-pop input[type="range"]')
+    assert "writing-mode: vertical-lr" in slider and "touch-action: none" in slider
+    # Wide, the wrapper must vanish from the layout and never hide the slider.
+    assert "display: contents" in rule(css, ".np-volume-pop")
+    assert "display: none" in rule(css, "#nativeMutePop")
+
+    phone = media("max-width: 720px")
+    for gone in (".np-volume input", ".np-control-group", ".np-play", ".np-control-row"):
+        assert not re.search(r"(?:^|\n)\s*" + re.escape(gone) + r"\s*\{", phone), f"{gone} at 720px undoes the compact layout"
+    assert ".np-volume output" not in compact, "the popover shows the percentage"
+
+    offenders = []
+    for selector in (".np-control-row", ".np-primary-controls", ".np-volume-pop"):
+        for match in re.finditer(r"\b(margin|padding|gap)[a-z-]*\s*:\s*([^;]*);", rule(compact, selector)):
+            offenders += [f"{selector}: {match.group(0)}" for length in re.findall(r"(?<![\w.-])(\d+(?:\.\d+)?(?:px|rem|em))(?!\w)", match.group(2)) if length != "1px"]
+    assert offenders == [], "Raw spacing in the compact controls, use var(--space-N):\n" + "\n".join(offenders)

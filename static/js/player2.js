@@ -91,6 +91,9 @@ let sinkAudio = null;
 // Read on arrival: a ?playlist= hand-over clears the address before the first tap builds the audio.
 const sinkChoice = new URLSearchParams(location.search).get('sink');
 const touchDevice = matchMedia('(pointer: coarse)').matches;
+// At 900px and under the speaker opens a vertical volume slider instead of
+// muting, and the mute button lives inside it. Keep in step with player2.css.
+const compactControls = matchMedia('(max-width: 900px)');
 const lockScreenKey = 'mg_player_lock_screen';
 const queueKey = `${preferenceKey}_queue`;
 const placeKey = `${preferenceKey}_queue_place`;
@@ -525,10 +528,48 @@ function updateVolume() {
     if (master) setParam(master.gain, muted ? 0 : volume);
     $('nativeVolume').value = Math.round(volume * 100);
     $('nativeVolumeValue').value = muted ? '0' : String(Math.round(volume * 100));
-    $('nativeMute').replaceChildren(icon(muted || volume === 0 ? 'fa-volume-xmark' : volume < .5 ? 'fa-volume-low' : 'fa-volume-high'));
-    $('nativeMute').setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-    $('nativeMute').title = muted ? 'Unmute' : 'Mute';
+    const speaker = muted || volume === 0 ? 'fa-volume-xmark' : volume < .5 ? 'fa-volume-low' : 'fa-volume-high';
+    const action = muted ? 'Unmute' : 'Mute';
+    // Compact, the speaker only opens the slider; the button inside it mutes.
+    const label = compactControls.matches ? 'Volume' : action;
+    $('nativeMute').replaceChildren(icon(speaker));
+    $('nativeMute').setAttribute('aria-label', label);
+    $('nativeMute').title = label;
+    $('nativeMutePop').replaceChildren(icon(speaker));
+    $('nativeMutePop').setAttribute('aria-label', action);
+    $('nativeMutePop').title = action;
     remember();
+}
+
+function setVolumePop(open) {
+    const pop = $('nativeVolumePop');
+    pop.classList.toggle('is-open', open);
+    // A disclosure only where there is something to disclose: wide, the slider is always on show.
+    if (compactControls.matches) {
+        $('nativeMute').setAttribute('aria-controls', 'nativeVolumePop');
+        $('nativeMute').setAttribute('aria-expanded', String(open));
+    } else {
+        $('nativeMute').removeAttribute('aria-controls');
+        $('nativeMute').removeAttribute('aria-expanded');
+    }
+    if (open) {
+        // The popover can open behind the sticky header or above the tablet's scrolling panel.
+        const main = $('nativeMain');
+        const header = document.querySelector('.player-bar');
+        const visibleTop = Math.max(main.getBoundingClientRect().top, header.getBoundingClientRect().bottom);
+        const clipped = Math.ceil(visibleTop - pop.getBoundingClientRect().top);
+        if (clipped > 0) {
+            const scroller = main.scrollTop ? main : window;
+            scroller.scrollBy(0, -clipped);
+        }
+    }
+}
+
+function closeVolumePopOnEscape(event) {
+    if (event.key !== 'Escape' || !$('nativeVolumePop').classList.contains('is-open')) return;
+    event.stopPropagation();
+    setVolumePop(false);
+    $('nativeMute').focus();
 }
 
 function trackName(track) { return track.title || fileStem(track.path); }
@@ -1098,7 +1139,19 @@ $('nativeSeek').addEventListener('change', () => {
     seeking = false; updateProgress();
 });
 $('nativeVolume').addEventListener('input', () => { volume = Number($('nativeVolume').value) / 100; muted = false; updateVolume(); });
-$('nativeMute').addEventListener('click', () => { muted = !muted; updateVolume(); });
+$('nativeMute').addEventListener('click', () => {
+    if (compactControls.matches) setVolumePop(!$('nativeVolumePop').classList.contains('is-open'));
+    else { muted = !muted; updateVolume(); }
+});
+$('nativeMutePop').addEventListener('click', () => { muted = !muted; updateVolume(); });
+$('nativeMute').addEventListener('keydown', closeVolumePopOnEscape);
+$('nativeVolumePop').addEventListener('keydown', closeVolumePopOnEscape);
+// A tap anywhere else puts the slider away. The speaker is left to its own click, or it would close and reopen in one tap.
+document.addEventListener('pointerdown', event => {
+    if (!$('nativeVolumePop').classList.contains('is-open') || $('nativeVolumePop').contains(event.target) || $('nativeMute').contains(event.target)) return;
+    setVolumePop(false);
+});
+compactControls.addEventListener('change', () => { setVolumePop(false); updateVolume(); });
 $('nativeEqToggle').addEventListener('click', () => {
     const visible = $('nativeEqualiser').hidden;
     $('nativeEqualiser').hidden = !visible;
@@ -1200,7 +1253,7 @@ library.setVisible(storageGet('mg_player_library') !== '0');
 // Launched with no signal, the only music within reach is the saved music.
 if (isOffline() && saver) library.showMode('saved');
 else library.showMode('browse');
-renderEQ(); updateEQ(); updateVolume(); updateVisualControls(); renderQueue();
+renderEQ(); updateEQ(); updateVolume(); setVolumePop(false); updateVisualControls(); renderQueue();
 if (prefs.visualEnabled === undefined && reducedMotion.matches) { visualEnabled = false; updateVisualControls(); }
 ensurePlaybackCookie().catch(() => {});
 // What needs a signal is switched off without one, and back on with it.

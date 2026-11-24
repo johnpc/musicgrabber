@@ -60,13 +60,17 @@
 .np-seek-row > span:last-child { text-align: right; }
 .native-page input[type="range"] { height: 24px; cursor: pointer; background: transparent; }
 .np-seek-row input { flex: 1; width: 0; }
-.np-control-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
+.np-control-row { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-areas: "extras primary volume"; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
 .np-control-group { display: flex; align-items: center; gap: var(--space-2); }
-.np-primary-controls { gap: var(--space-5); }
+.np-primary-controls { grid-area: primary; gap: var(--space-5); }
+.np-extra-controls { grid-area: extras; }
 .np-play { display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: var(--accent); color: var(--bg-primary); font-size: 20px; cursor: pointer; transition: filter .15s, transform .15s; }
 .np-play:hover { filter: brightness(1.1); transform: scale(1.04); }
 .np-play:disabled { opacity: .5; cursor: wait; }
-.np-volume { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+.np-volume { grid-area: volume; position: relative; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+/* The slider sits in the row above 900px and in a popover at narrower widths. */
+.np-volume-pop { display: contents; }
+#nativeMutePop { display: none; }
 .np-volume input { width: clamp(60px, 8vw, 120px); }
 .np-volume output { width: 26px; text-align: right; font: 10px var(--font-mono); color: var(--text-secondary); }
 #nativeRepeatOne { position: absolute; right: 3px; top: 2px; font: 9px var(--font-mono); }
@@ -172,11 +176,22 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
     .native-page .player-shell { grid-template-columns: minmax(0, 1fr) 300px; }
     .np-main { padding: var(--space-3); gap: var(--space-3); }
     .np-edition, .np-clock, .np-toolbar-btn > span { display: none; }
-    .np-primary-controls { gap: var(--space-2); }
     .np-now { gap: var(--space-3); padding: var(--space-4); }
     .np-display-top, .np-display-foot { padding: var(--space-3); }
     .np-stereo .np-meter { width: 35px; }
-    .np-volume output { display: none; }
+    /* Two rows: the big three on their own, and everything else underneath with room to breathe. */
+    .np-control-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "primary primary" "extras volume"; gap: var(--space-2) var(--space-4); }
+    .np-primary-controls { justify-content: center; }
+    .np-extra-controls { justify-content: space-between; }
+    .np-transport .np-icon-btn { width: 44px; height: 44px; }
+    .np-play { width: 60px; height: 60px; }
+    /* The speaker opens a vertical slider above itself (player2.js toggles is-open). */
+    .np-volume-pop { position: absolute; z-index: 5; right: 0; bottom: calc(100% + var(--space-2)); display: none; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-1) var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
+    .np-volume-pop.is-open { display: flex; }
+    .np-volume-pop output { order: -1; width: auto; text-align: center; }
+    /* touch-action: none, or a drag down the slider scrolls the page instead on a phone. */
+    .np-volume-pop input[type="range"] { writing-mode: vertical-lr; direction: rtl; width: 44px; height: 140px; touch-action: none; }
+    #nativeMutePop { display: inline-flex; }
 }
 @media (max-width: 720px) {
     .np-gapless { display: block; flex-basis: 100%; font-size: 7px; letter-spacing: 0; }
@@ -197,11 +212,7 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
     .np-eq-bands { gap: var(--space-1); padding: var(--space-3) var(--space-1); }
     .np-eq-band { font-size: 8px; }
     .np-eq-band input[type="range"] { width: 20px; }
-    .np-control-row { gap: var(--space-1); }
-    .np-volume input { width: 55px; }
-    .np-control-group { gap: var(--space-0-5); }
     .np-icon-btn { width: 34px; }
-    .np-play { width: 50px; height: 50px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .native-page *, .native-page *::after { transition: none !important; }

@@ -199,3 +199,106 @@ def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
     finally:
         context.close()
     assert not problems, "The page misbehaved:\n" + "\n".join(problems)
+
+
+def test_compact_playback_controls_fit_and_follow_the_two_rows(origin, browser):
+    context = browser.new_context(viewport={"width": 320, "height": 700}, is_mobile=True, has_touch=True)
+    try:
+        page = context.new_page()
+        page.goto(f"{origin}/player2")
+        speaker = page.locator("#nativeMute")
+        slider = page.locator("#nativeVolume")
+        readout = page.locator("#nativeVolumeValue")
+        mute = page.locator("#nativeMutePop")
+        save = page.locator("#nativeSaveTrack")
+        expect(speaker).to_have_attribute("aria-expanded", "false")
+        expect(save).to_be_visible()
+        expect(slider).to_be_hidden()
+
+        # Check the actual layout both with the Save button and without it.
+        for width in (320, 390, 768, 900):
+            page.set_viewport_size({"width": width, "height": 700})
+            for show_save in (True, False):
+                save.evaluate("(button, show) => { button.hidden = !show; }", show_save)
+                upper = [page.locator(f"#native{button}").bounding_box() for button in ("Previous", "Play", "Next")]
+                lower = [page.locator(f"#native{button}").bounding_box()
+                         for button in ("Shuffle", "Repeat", "AddToPlaylist", "SaveTrack", "Mute")
+                         if button != "SaveTrack" or show_save]
+                assert max(box["y"] + box["height"] for box in upper) < min(box["y"] for box in lower)
+                assert all(box["width"] >= 44 and box["height"] >= 44 for box in upper + lower)
+                assert all(left["x"] + left["width"] < right["x"] for left, right in zip(lower, lower[1:]))
+                assert 0 <= lower[0]["x"] and lower[-1]["x"] + lower[-1]["width"] <= width
+
+        page.set_viewport_size({"width": 390, "height": 700})
+        page.locator("#nativePrevious").focus()
+        for button in ("Play", "Next", "Shuffle", "Repeat", "Mute"):
+            page.keyboard.press("Tab")
+            expect(page.locator(f"#native{button}")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(speaker).to_have_attribute("aria-expanded", "true")
+        expect(readout).to_have_text("80")
+        page.keyboard.press("Tab")
+        expect(slider).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(slider).to_be_hidden()
+        expect(speaker).to_be_focused()
+
+        # The speaker can be just below the sticky header when the page is scrolled.
+        speaker.evaluate("""button => {
+            const header = document.querySelector('.player-bar');
+            window.scrollBy(0, button.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 8);
+        }""")
+        speaker.tap()
+        box = slider.bounding_box()
+        header = page.locator(".player-bar").bounding_box()
+        assert readout.bounding_box()["y"] >= header["y"] + header["height"]
+        assert box["height"] > box["width"]
+        assert box["y"] + box["height"] < speaker.bounding_box()["y"]
+        x = box["x"] + box["width"] / 2
+        page.touchscreen.tap(x, box["y"] + box["height"] * .75)
+        quieter = int(slider.input_value())
+        page.touchscreen.tap(x, box["y"] + box["height"] * .25)
+        louder = int(slider.input_value())
+        assert 0 < quieter < louder < 100
+        expect(readout).to_have_text(str(louder))
+
+        touch = context.new_cdp_session(page)
+        scroll = page.evaluate("scrollY")
+        touch.send("Input.dispatchTouchEvent", {
+            "type": "touchStart", "touchPoints": [{"x": x, "y": box["y"] + box["height"] * .25}],
+        })
+        touch.send("Input.dispatchTouchEvent", {
+            "type": "touchMove", "touchPoints": [{"x": x, "y": box["y"] + box["height"] * .75}],
+        })
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        assert page.evaluate("scrollY") == scroll
+        dragged = int(slider.input_value())
+        assert dragged < louder
+
+        mute.tap()
+        expect(mute).to_have_attribute("aria-label", "Unmute")
+        expect(readout).to_have_text("0")
+        mute.tap()
+        expect(readout).to_have_text(str(dragged))
+        page.locator("#nativeShuffle").tap()
+        expect(slider).to_be_hidden()
+
+        # At tablet widths the player panel is the scrolling container.
+        page.set_viewport_size({"width": 768, "height": 450})
+        main = page.locator("#nativeMain")
+        main.evaluate("panel => { panel.scrollTop = panel.scrollHeight; }")
+        speaker.tap()
+        assert readout.bounding_box()["y"] >= main.bounding_box()["y"]
+
+        page.set_viewport_size({"width": 1024, "height": 768})
+        expect(speaker).to_have_attribute("aria-label", "Mute")
+        expect(mute).to_be_hidden()
+        expect(slider).to_be_visible()
+        assert page.locator("#nativeShuffle").bounding_box()["x"] < page.locator("#nativePlay").bounding_box()["x"]
+        box = slider.bounding_box()
+        assert box["width"] > box["height"]
+        speaker.tap()
+        expect(speaker).to_have_attribute("aria-label", "Unmute")
+        expect(readout).to_have_text("0")
+    finally:
+        context.close()
