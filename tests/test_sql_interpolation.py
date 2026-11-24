@@ -52,6 +52,7 @@ REVIEWED = {
     ('library/library_index.py', 'SCHEMA_VERSION'),
     ('library/library_index.py', 'placeholders'),
     ('library/library_index.py', "' AND '.join(clauses)"),
+    ('library/library_index.py', '_PLAYER_COLUMNS'),  # fixed index column names (2026-11-24)
     ('library/library_index.py', "', '.join(_PARSED_COLUMNS)"),  # fixed column tuple (2026-11-15)
     ('library/library_index.py', 'column'),  # "track_no" or "disc_no", a literal tuple (2026-11-15)
     ('library/lossless_check.py', '_MATCHES'),  # fixed join condition, no input reaches it (2026-11-16)

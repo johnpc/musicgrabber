@@ -110,10 +110,13 @@ export class TrackBufferLoader {
         return { encoded, url };
     }
 
+    forget(path, { abort = true } = {}) {
+        if (abort) this.cache.get(path)?.controller.abort();
+        this.cache.delete(path);
+    }
+
     retain(paths) {
-        for (const [path, entry] of this.cache) {
-            if (!paths.includes(path)) { entry.controller.abort(); this.cache.delete(path); }
-        }
+        for (const path of this.cache.keys()) if (!paths.includes(path)) this.forget(path);
     }
 }
 
@@ -348,6 +351,14 @@ export class GaplessAudio extends EventTarget {
         ++this.nextGeneration;
         this.loader?.retain([this.track.path]);
         this.refreshNext();
+    }
+
+    savedCopyUpdated(path) {
+        this.sync();
+        // Let the current track finish, including any decode already in flight.
+        const current = path === this.track?.path;
+        this.loader?.forget(path, { abort: !current });
+        if (!current && this.upcoming?.track.path === path) this.forgetNext();
     }
 
     async refreshNext() {

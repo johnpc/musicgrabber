@@ -38,7 +38,7 @@ const saver = saved ? new SaveQueue({
     online: () => !isOffline(),
     loadCover: async (track, signal) => {
         const timeout = AbortSignal.timeout?.(4000);
-        const response = await fetch(artUrl(track), { signal: timeout ? AbortSignal.any?.([signal, timeout]) || signal : signal });
+        const response = await fetch(artUrl(track), { cache: 'reload', signal: timeout ? AbortSignal.any?.([signal, timeout]) || signal : signal });
         if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return null;
         const limit = 1024 ** 2;
         if (Number(response.headers.get('content-length')) > limit) return null;
@@ -46,6 +46,7 @@ const saver = saved ? new SaveQueue({
         return cover.size <= limit ? cover : null;
     },
 }) : null;
+saver?.addEventListener('updated', event => audio.savedCopyUpdated(event.detail));
 let prefs = {};
 try { prefs = JSON.parse(storageGet(preferenceKey) || '{}') || {}; } catch { /* fresh settings */ }
 const clamp = (value, min, max, fallback = min) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
@@ -1073,7 +1074,7 @@ for (const query of Object.values(queueSideRoom)) query.addEventListener('change
 const library = initLibrary({
     playTracks, addTracks, onVisibilityChange: placeQueue,
     saveTracks: saver ? saveTracks : null, isSaved, offline: isOffline,
-    onShowMode: mode => { if (mode === 'saved') savedView.render(); },
+    onShowMode: mode => { if (mode === 'saved') { savedView.check(); savedView.render(); } },
 });
 const savedView = initSavedView({ store: saved, saver, playTracks, addTracks, onChanged: savedChanged });
 $('nativeSaveTrack').addEventListener('click', () => { if (queue.current) saveTracks([queue.current]); });
@@ -1263,9 +1264,15 @@ function connectivityChanged(offline) {
     renderQueue();
     audio.refreshNext();
     if (offline && !wasOffline) toast(saver ? 'Offline. Saved music still plays; the rest waits for a signal.' : 'Offline. Music that is not already playing waits for a signal.');
-    if (offline) library.pauseIndexRetry();
-    else {
-        if (wasOffline) library.reconnected();
+    if (offline) {
+        library.pauseIndexRetry();
+        savedView.disconnected();
+        if (library.currentMode() === 'saved') savedView.render();
+    } else {
+        if (wasOffline) {
+            if (library.currentMode() === 'saved') savedView.check({ force: true });
+            library.reconnected();
+        }
         flushPlays();
         ensurePlaybackCookie().catch(() => {});
     }

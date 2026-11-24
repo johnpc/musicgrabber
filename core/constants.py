@@ -392,6 +392,8 @@ STREAM_COOKIE_NAME = "musicgrabber_playback"
 # keep in the temp folder, and how long one conversion may take.
 PLAYER_TRANSCODE_CACHE_FILES = 24
 PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
+# Maximum number of paths per Native player's saved-check request.
+SAVED_CHECK_LIMIT = 5000
 
 # The lossless check (library/lossless_check.py): the FLAC Verifier by
 # FraysKosher, AGPL-3.0-or-later since v2.10.6, installed unmodified by the
