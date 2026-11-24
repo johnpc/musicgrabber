@@ -43,7 +43,7 @@ def _import_search_or_skip():
     ("AAC 128", TIER_LOSSY_128),
     ("OGG/Opus", TIER_UNKNOWN),   # No bitrate given, so we do not invent one
     ("Unknown", TIER_UNKNOWN),
-    # FreeMp3Cloud
+    # A bare bitrate, no codec named
     ("320kbps", TIER_LOSSY_320),
     ("128kbps", TIER_LOSSY_128),
     # Monochrome / Tidal tiers

@@ -61,6 +61,12 @@ def _info(codec, **extra):
             "recorded_lossless",
         ),
         (
+            # The lossless check's name for an MDCT-1024 lattice it cannot split.
+            _info("flac", source_codec="vorbis/aac"),
+            "known_lossy_transcode",
+            "lossy_unknown",
+        ),
+        (
             _info("flac", source=None),
             "historical_unknown",
             "unknown",

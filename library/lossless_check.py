@@ -76,8 +76,11 @@ LABELS = {
 # not as hi-res as it claims, so it never counts as a transcode.
 LOSSY_FAMILIES = {"spectral_cutoff", "filterbank_lattice", "temporal_modulation", "stereo_collapse"}
 # Which codec a transform lattice names ("PQMF-576 (MP3)", "MDCT-1024
-# (Vorbis/AAC)", "CELT-960 (Opus)").
-_LATTICE_CODECS = (("MP3", "mp3"), ("OPUS", "opus"), ("AAC", "aac"))
+# (Vorbis/AAC)", "CELT-960 (Opus)"). The MDCT-1024 lattice cannot tell Vorbis
+# from AAC, so it is named as both: calling it AAC got 17 of 17 Vorbis fakes wrong.
+_LATTICE_CODECS = (("MP3", "mp3"), ("OPUS", "opus"), ("VORBIS/AAC", "vorbis/aac"))
+# How a codec reads in a label, where its plain upper case would not do.
+_CODEC_NAMES = {"vorbis/aac": "Vorbis/AAC"}
 # The verifier has emitted typed findings since v2.10.3. In a trial of about 300
 # files, sfb21 islands and the unopposed 20 kHz shelf identified some MP3 and
 # Opus samples, respectively. The SBR hits were of unknown origin, and none of
@@ -182,7 +185,8 @@ def label(check: dict | None) -> str:
         return "Not checked"
     text = LABELS.get(check["verdict"], check["verdict"])
     if check["verdict"] == "transcode" and check.get("codec") not in (None, "lossy"):
-        text = f"Probable {check['codec'].upper()} transcode"
+        name = _CODEC_NAMES.get(check["codec"], check["codec"].upper())
+        text = f"Probable {name} transcode"
     return text
 
 

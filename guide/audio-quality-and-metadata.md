@@ -412,7 +412,9 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
 - **Downloads:** a lossless download is checked as it lands, before conversion. Its
   `SOURCE_QUALITY` tag gains the verdict (for example `FLAC 44.1kHz 16bit, checked:
   genuine lossless`), and a probable transcode has the detected codec written as
-  its `SOURCE_CODEC`. The check never rejects a download.
+  its `SOURCE_CODEC`. Vorbis and AAC leave the same transform pattern, so a fake
+  from either is named `vorbis/aac` ("Probable Vorbis/AAC transcode") rather
+  than guessed. The check never rejects a download.
   For WAV, AIFF, APE, WavPack, and ALAC, the checker reads a temporary FLAC copy
   that is deleted after the check. The check skips files whose samples FLAC
   cannot represent exactly, such as floating-point WAVs, and lossy formats

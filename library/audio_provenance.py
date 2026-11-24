@@ -65,8 +65,10 @@ LOSSY_CODECS = {
     "opus",
     "vorbis",
     "wma",
-    # Written by the lossless check for a transcode whose codec it could not name.
+    # Written by the lossless check for a transcode whose codec it could not name,
+    # and for one it could narrow only to Vorbis or AAC.
     "lossy",
+    "vorbis/aac",
 }
 LOSSY_PROVIDERS = {
     "freemp3cloud",
@@ -82,6 +84,8 @@ _CODEC_ALIASES = {
     "mp4a": "aac",
     "ogg": "vorbis",
     "oga": "vorbis",
+    # Normalising strips the slash; this puts it back.
+    "vorbisaac": "vorbis/aac",
     "wave": "wav",
     "wv": "wavpack",
 }

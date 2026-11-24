@@ -312,7 +312,7 @@ def test_transcode_origin_tags_roundtrip(tmp_path):
     p = tmp_path / "track.opus"
     _gen(p, ["-c:a", "libopus", "-b:a", "256k"])
     apply_metadata_to_file(
-        p, "A", "B", source="freemp3cloud",
+        p, "A", "B", source="youtube",
         source_quality="OPUS 320kbps (from MP3 128kbps)",
     )
     info = probe_file(p)

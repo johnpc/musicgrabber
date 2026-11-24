@@ -35,7 +35,7 @@ ALBUM_SOURCES = ["prowlarr", "torrents"]
 # A peer can be offline and a CDN link can be stale, so one bad result is not a
 # dead source. Three in a row is.
 ATTEMPTS = 3
-SEARCH_TRIES = 8
+SEARCH_TRIES = 4
 SEARCH_PAUSE_SECONDS = 30
 _TERMINAL = ("completed", "failed", "completed_with_errors")
 
@@ -65,10 +65,9 @@ def _search(api, base_url, source, query=QUERY):
 def _search_patiently(api, base_url, source, query=QUERY):
     """A search, asked again if it comes back empty.
 
-    FreeMp3Cloud served empty pages for queries that returned tracks before and
-    after spells of up to three minutes on 2026-11-20. Seven 30-second pauses
-    give the source three and a half minutes, plus the time each search takes,
-    to return results before the canary fails.
+    A web source can answer "no results" to everything for a minute or so and
+    then find the track again. Three 30-second pauses give it a minute and a
+    half to come round; one that has not by then is broken, and fails here.
     """
     for attempt in range(SEARCH_TRIES):
         results, token = _search(api, base_url, source, query)

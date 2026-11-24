@@ -44,7 +44,7 @@ def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None,
     (_raw("GENUINE LOSSLESS", score=0.92), "genuine", None),
     (_raw("PROBABLY LOSSLESS"), "probably_genuine", None),
     (_raw("PROBABLE UPSCALE", ["filterbank_lattice", "spectral_cutoff"], "PQMF-576 (MP3)"), "transcode", "mp3"),
-    (_raw("PROBABLE UPSCALE", ["filterbank_lattice"], "MDCT-1024 (Vorbis/AAC)"), "transcode", "aac"),
+    (_raw("PROBABLE UPSCALE", ["filterbank_lattice"], "MDCT-1024 (Vorbis/AAC)"), "transcode", "vorbis/aac"),
     (_raw("PROBABLE UPSCALE", ["filterbank_lattice"], "CELT-960 (Opus)"), "transcode", "opus"),
     # A cut-off says lossy without saying which codec.
     (_raw("PROBABLE UPSCALE", ["spectral_cutoff"]), "transcode", "lossy"),
@@ -116,7 +116,7 @@ def test_the_lattice_outranks_the_finding_codes():
                "PQMF-576 (MP3)", codes=["psychoacoustic_mod_20k", "lapped_codec_lattice", "opus_20k_cutoff"])
     assert lossless_check.interpret(raw)["codec"] == "mp3"
     raw = _raw("PROBABLE UPSCALE", ["filterbank_lattice"], "MDCT-1024 (Vorbis/AAC)", codes=["mp3_sfb21_islands"])
-    assert lossless_check.interpret(raw)["codec"] == "aac"
+    assert lossless_check.interpret(raw)["codec"] == "vorbis/aac"
 
 
 def test_the_shared_shelf_does_not_relabel_a_musepack_lattice_as_opus():
@@ -155,6 +155,7 @@ def test_labels_never_say_from():
             assert "from" not in lossless_check.label({"verdict": verdict, "codec": codec}).lower()
     assert lossless_check.label({"verdict": "transcode", "codec": "mp3"}) == "Probable MP3 transcode"
     assert lossless_check.label({"verdict": "transcode", "codec": "lossy"}) == "Probable lossy transcode"
+    assert lossless_check.label({"verdict": "transcode", "codec": "vorbis/aac"}) == "Probable Vorbis/AAC transcode"
     assert lossless_check.label(None) == "Not checked"
 
 

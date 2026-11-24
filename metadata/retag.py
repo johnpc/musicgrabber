@@ -1,7 +1,7 @@
 """
 MusicGrabber - Apply a MusicBrainz release to an album folder
 
-GitLab #114 part 3. Downloads have carried MusicBrainz IDs since 4.6.2, and an
+GitLab #114 part 3. Downloads have carried MusicBrainz IDs since 4.7.0, and an
 album folder of older tracks deliberately keeps newcomers ID-less too, so that
 one tagged track does not become an album of its own. This is the other half:
 pick the release a folder is, see what would change, and tag the lot at once.
