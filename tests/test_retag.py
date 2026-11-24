@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from metadata import retag
 from metadata.tags import (
-    BASIC_TAGS, MB_ALL_TAGS, apply_metadata_to_file, read_basic_tags, read_musicbrainz_tags,
-    write_basic_tags, write_musicbrainz_tags,
+    BASIC_TAGS, MB_ALL_TAGS, apply_metadata_to_file, read_basic_tags, read_embedded_cover, read_musicbrainz_tags,
+    write_basic_tags, write_cover, write_musicbrainz_tags,
 )
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
@@ -268,7 +268,7 @@ def test_a_file_that_cannot_take_tags_is_listed_and_left_alone(tmp_path):
     video.write_bytes(b"not really")
     plan = retag.build_plan([video], RELEASE)
     assert plan["files"][0]["unsupported"] and plan["changes"] == 0
-    assert retag.apply_plan(plan) == {"written": [], "failed": [], "unchanged": 1}
+    assert retag.apply_plan(plan) == {"written": [], "failed": [], "unchanged": 1, "skipped": []}
     assert video.read_bytes() == b"not really"
 
 
@@ -657,8 +657,14 @@ def test_a_file_directly_in_the_library_can_be_retagged(library, client):
     {"folder": ALBUM, "position": 2},
     {"file": f"{ALBUM}/01.flac", "disc": 2},
     {"file": f"{ALBUM}/01.flac", "track_mbid": "not-a-uuid"},
+    {"folder": ALBUM, "files": [f"{ALBUM}/01.flac"]},
+    {"file": f"{ALBUM}/01.flac", "files": [f"{ALBUM}/01.flac"]},
+    {"files": []},
+    {"files": [f"{ALBUM}/01.flac"], "position": 2},
+    {"files": [""]},
+    {"folder": ALBUM, "cover": "frame it"},
 ])
-def test_exactly_one_of_folder_or_file_is_wanted(library, client, body):
+def test_exactly_one_of_folder_file_or_files_is_wanted(library, client, body):
     r = client.post("/api/retag/preview", json={"release_mbid": RELEASE_ID, **body})
     assert r.status_code == 422, r.text
 
@@ -776,3 +782,184 @@ def test_recording_releases_browse_past_the_lookup_cap(monkeypatch):
     result = musicbrainz.recording_with_releases(recording_id)
     assert offsets == [0, 25]
     assert result["releases"] == initial + [album]
+
+
+# --- several singles from one release ------------------------------------------
+
+
+@needs_ffmpeg
+def test_selected_files_each_need_their_own_track_and_the_rest_still_go(tmp_path):
+    airbag = _audio(tmp_path, "Airbag", title="Airbag", track=7, album="Singles")
+    android = _audio(tmp_path, "Paranoid Android", title="Paranoid Android", album="Singles")
+    creep = _audio(tmp_path, "Creep", title="Creep", track=1, album="Pablo Honey")
+    before = creep.read_bytes()
+
+    plan = retag.build_plan([airbag, android, creep], copy.deepcopy(RELEASE), selected=True)
+    files = _by_name(plan)
+    assert files["Airbag.flac"]["matched"] and files["Airbag.flac"]["track"]["position"] == 1
+    assert files["Paranoid Android.flac"]["matched"]
+    assert files["Creep.flac"]["skipped"] and files["Creep.flac"]["reason"] == "Not on this release"
+    assert plan["selected"] and not plan["mixed"]
+    assert any("cannot be matched" in w for w in plan["warnings"])
+    assert not any("The folder has" in w or "different album IDs" in w for w in plan["warnings"])
+
+    result = retag.apply_plan(plan)
+    assert sorted(p.name for p in result["written"]) == ["Airbag.flac", "Paranoid Android.flac"]
+    assert result["skipped"] == [{"name": "Creep.flac", "reason": "Not on this release"}]
+    assert creep.read_bytes() == before
+    assert read_basic_tags(airbag)["tracknumber"] == "1"
+
+
+@needs_ffmpeg
+def test_a_selected_file_on_the_release_twice_waits_to_be_retagged_alone(tmp_path):
+    release = copy.deepcopy(RELEASE)
+    release["media"].append({"position": 2, "format": "CD", "track-count": 1,
+                             "tracks": [copy.deepcopy(release["media"][0]["tracks"][0])]})
+    airbag = _audio(tmp_path, "Airbag", title="Airbag")
+    plan = retag.build_plan([airbag], release, selected=True)
+    entry = _by_name(plan)["Airbag.flac"]
+    assert entry["skipped"] and "retag it on its own" in entry["reason"]
+
+
+@needs_ffmpeg
+def test_selected_files_previewed_then_applied_through_the_api(library, client, monkeypatch):
+    from routes import retag as retag_routes
+
+    folder = library / SINGLES
+    airbag = _audio(folder, "Airbag", title="Airbag", album="Singles")
+    android = _audio(folder, "Paranoid Android", title="Paranoid Android", album="Singles")
+    creep = _audio(folder, "Creep", title="Creep", album="Pablo Honey")
+    busy = _audio(folder, "Subterranean Homesick Alien", title="Subterranean Homesick Alien", album="Singles")
+    (folder / ".albuminfo").write_text('{"release_mbid": "untouched"}')
+    names = [f"{SINGLES}/{p.name}" for p in (airbag, android, creep, busy)]
+    body = {"files": names, "release_mbid": RELEASE_ID}
+
+    preview = client.post("/api/retag/preview", json=body)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["files"][0]["name"] == "Airbag.flac" and preview.json()["selected"]
+    assert sum(1 for f in preview.json()["files"] if f.get("skipped")) == 1
+
+    monkeypatch.setattr(retag_routes, "_download_in_progress",
+                        lambda folder, file=None: file is not None and file.name == busy.name)
+    before = busy.read_bytes(), creep.read_bytes()
+    applied = client.post("/api/retag/apply", json=body)
+    assert applied.status_code == 200, applied.text
+    data = applied.json()
+    assert data["written"] == 2 and data["files"] == names
+    assert {s["name"]: s["reason"] for s in data["skipped"]} == {
+        "Creep.flac": "Not on this release",
+        "Subterranean Homesick Alien.flac": "A download is writing this file",
+    }
+    assert (busy.read_bytes(), creep.read_bytes()) == before
+    assert read_musicbrainz_tags(android)["musicbrainz_albumid"] == [RELEASE_ID]
+    assert (folder / ".albuminfo").read_text() == '{"release_mbid": "untouched"}'
+
+
+# --- the cover ------------------------------------------------------------------
+
+NEW_COVER = (b"\xff\xd8\xff\xe0" + b"new cover" * 40, "image/jpeg")
+OLD_COVER = (b"\x89PNG\r\n\x1a\n" + b"old cover" * 40, "image/png")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("ext", FORMATS)
+def test_a_cover_is_replaced_and_removed_in_every_format(tmp_path, ext):
+    f = _audio(tmp_path, "track", ext)
+    assert write_cover(f, OLD_COVER)
+    assert read_embedded_cover(f) == OLD_COVER
+    assert write_cover(f, NEW_COVER)
+    assert read_embedded_cover(f) == NEW_COVER, "the old picture must not linger beside the new one"
+    assert read_basic_tags(f)["album"] == "OK Computer"
+    assert write_cover(f, None)
+    assert read_embedded_cover(f) is None
+
+
+@needs_ffmpeg
+def test_the_cover_choice_is_planned_file_by_file(tmp_path):
+    bare = _audio(tmp_path, "01 - Airbag", title="Airbag", track=1)
+    pictured = _audio(tmp_path, "02 - Paranoid Android", title="Paranoid Android", track=2)
+    write_cover(pictured, NEW_COVER)
+    release = copy.deepcopy(RELEASE)
+
+    replace = _by_name(retag.build_plan([bare, pictured], release, cover="replace",
+                                        art=(*NEW_COVER, "Cover Art Archive")))
+    assert replace["01 - Airbag.flac"]["cover"] == {"action": "write", "had": False}
+    assert replace["02 - Paranoid Android.flac"]["cover"] == {"action": "same", "had": True}
+
+    remove = retag.build_plan([bare, pictured], release, cover="remove")
+    assert [e["cover"]["action"] for e in remove["files"]] == ["none", "clear"]
+
+    nothing_found = retag.build_plan([bare], release, cover="replace", art=None)
+    assert nothing_found["files"][0]["cover"]["action"] == "keep"
+    assert any("No cover was found" in w for w in nothing_found["warnings"])
+    assert "_art" not in retag.public_plan(nothing_found)
+
+    with pytest.raises(ValueError):
+        retag.build_plan([bare], release, cover="frame it")
+
+
+@needs_ffmpeg
+def test_a_cover_alone_is_a_change_worth_writing(tmp_path):
+    airbag = _audio(tmp_path, "01 - Airbag", title="Airbag", track=1)
+    release = copy.deepcopy(RELEASE)
+    retag.apply_plan(retag.build_plan([airbag], release))
+    assert retag.build_plan([airbag], release)["changes"] == 0
+    plan = retag.build_plan([airbag], release, cover="replace", art=(*NEW_COVER, "iTunes"))
+    assert plan["changes"] == 1 and plan["cover"]["source"] == "iTunes"
+    assert [p.name for p in retag.apply_plan(plan)["written"]] == ["01 - Airbag.flac"]
+    assert read_embedded_cover(airbag) == NEW_COVER
+
+
+@needs_ffmpeg
+def test_an_album_folder_gets_its_folder_images_replaced_too(library, client, monkeypatch):
+    from routes import retag as retag_routes
+
+    monkeypatch.setattr(retag_routes, "fetch_release_cover",
+                        lambda mbid, artist, album: (*NEW_COVER, "Cover Art Archive"))
+    folder = library / ALBUM
+    airbag = _audio(folder, "01 - Airbag", title="Airbag", track=1)
+    (folder / "cover.png").write_bytes(OLD_COVER[0])
+    body = {"folder": ALBUM, "release_mbid": RELEASE_ID, "cover": "replace"}
+
+    preview = client.post("/api/retag/preview", json=body)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["cover"]["folder_files"] == ["cover.png"]
+    assert any("cover.jpg and folder.jpg will be replaced" in w for w in preview.json()["warnings"])
+    assert "_art" not in preview.json()
+
+    applied = client.post("/api/retag/apply", json=body)
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["cover_files_replaced"] is True
+    assert read_embedded_cover(airbag) == NEW_COVER
+    assert not (folder / "cover.png").exists()
+    assert (folder / "cover.jpg").read_bytes() == (folder / "folder.jpg").read_bytes() == NEW_COVER[0]
+
+
+@needs_ffmpeg
+def test_a_single_gets_an_embedded_cover_and_its_shared_folder_none(library, client, singles, monkeypatch):
+    from routes import retag as retag_routes
+
+    monkeypatch.setattr(retag_routes, "fetch_release_cover",
+                        lambda mbid, artist, album: (*NEW_COVER, "Deezer"))
+    folder, airbag, creep = singles
+    applied = client.post("/api/retag/apply", json={"file": f"{SINGLES}/Airbag.flac",
+                                                    "release_mbid": RELEASE_ID, "cover": "replace"})
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["cover_files_replaced"] is False
+    assert read_embedded_cover(airbag) == NEW_COVER
+    assert read_embedded_cover(creep) is None
+    assert not list(folder.glob("cover.*")) and not list(folder.glob("folder.*"))
+
+
+def test_the_release_cover_is_served_with_where_it_came_from(library, client, monkeypatch):
+    from routes import retag as retag_routes
+
+    monkeypatch.setattr(retag_routes, "fetch_release_cover",
+                        lambda mbid, artist, album: (*NEW_COVER, "Cover Art Archive") if album == "OK Computer" else None)
+    r = client.get("/api/retag/cover", params={"release_mbid": RELEASE_ID})
+    assert r.status_code == 200, r.text
+    assert r.content == NEW_COVER[0] and r.headers["x-cover-source"] == "Cover Art Archive"
+    assert r.headers["content-type"] == "image/jpeg"
+    assert client.get("/api/retag/cover", params={"release_mbid": "nope"}).status_code == 400
+    monkeypatch.setattr(retag_routes, "fetch_release_cover", lambda *a: None)
+    assert client.get("/api/retag/cover", params={"release_mbid": RELEASE_ID}).status_code == 404

@@ -95,6 +95,13 @@ def retag_download_destination(path: Path):
         yield bool(_active_destinations[key])
 
 
+@contextmanager
+def retag_download_destinations(paths: list[Path]):
+    """The same guard for several files at once; yields those a download is about to write."""
+    with _destination_lock:
+        yield {path for path in paths if _active_destinations[path.resolve()]}
+
+
 class WrongRecording(Exception):
     """The bytes are audio, but MusicBrainz says they are the wrong length for it.
 

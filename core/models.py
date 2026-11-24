@@ -517,16 +517,21 @@ class AlbumResolveRequest(BaseModel):
 class RetagRequest(BaseModel):
     """Apply a MusicBrainz release to one album folder, or to one file (GitLab #114 part 3).
 
-    Exactly one of folder or file, each relative to the music folder. A file is
-    a single, usually in a folder of unrelated songs, so it must be on the
-    release; track_mbid (a release track ID), or disc and position, pick the
-    track when the same recording appears on it twice. policy maps a field to
-    keep, overwrite, or clear; fields left out take the defaults. Replacing IDs
-    a file already carries also needs confirm_replace_ids, because Navidrome
-    files play counts under them.
+    Exactly one of folder, file, or files, each relative to the music folder.
+    A file is a single, usually in a folder of unrelated songs, so it must be on
+    the release; track_mbid (a release track ID), or disc and position, pick the
+    track when the same recording appears on it twice. files is several singles
+    given one release: each must be on it, and one that is not is left alone
+    while the rest go ahead. policy maps a field to keep, overwrite, or clear;
+    fields left out take the defaults. cover keeps the pictures, replaces them
+    with the release's front cover, or removes them. Replacing IDs a file
+    already carries also needs confirm_replace_ids, because Navidrome files
+    play counts under them.
     """
     folder: str | None = Field(None, min_length=1, max_length=1024)
     file: str | None = Field(None, min_length=1, max_length=1024)
+    files: list[str] | None = Field(None, min_length=1, max_length=300)
+    cover: Literal["keep", "replace", "remove"] = "keep"
     release_mbid: str
     policy: dict[str, str] = Field(default_factory=dict)
     confirm_replace_ids: bool = False
@@ -538,9 +543,11 @@ class RetagRequest(BaseModel):
 
     @model_validator(mode="after")
     def _one_target(self):
-        if bool(self.folder) == bool(self.file):
-            raise ValueError("Give exactly one of folder or file")
-        if self.folder and (self.track_mbid or self.disc or self.position):
+        if sum(1 for target in (self.folder, self.file, self.files) if target) != 1:
+            raise ValueError("Give exactly one of folder, file, or files")
+        if any(not name or len(name) > 1024 for name in self.files or ()):
+            raise ValueError("Each of files must be a path of 1 to 1024 characters")
+        if not self.file and (self.track_mbid or self.disc or self.position):
             raise ValueError("track_mbid, disc and position only apply to a single file")
         if self.disc and not self.position:
             raise ValueError("A disc needs a position too")

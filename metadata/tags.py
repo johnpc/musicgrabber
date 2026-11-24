@@ -1076,3 +1076,99 @@ def write_basic_tags(file_path: Path, values: dict, clear=()) -> bool:
     except Exception as e:
         print(f"Album tag write failed for {file_path.name}: {e}")
         return False
+
+
+def read_embedded_cover(path: Path) -> tuple[bytes, str] | None:
+    """The first picture in a file's tags, front cover preferred, or None."""
+    from metadata.coverart import _guess_cover_mime
+    try:
+        import mutagen
+        audio = mutagen.File(str(path))
+    except Exception:
+        return None
+    if audio is None:
+        return None
+
+    pictures = list(getattr(audio, "pictures", None) or [])  # FLAC
+    tags = audio.tags
+    if not pictures and tags is not None:
+        if hasattr(tags, "getall"):  # ID3
+            pictures = tags.getall("APIC")
+        elif "covr" in tags:  # MP4
+            data = bytes(tags["covr"][0])
+            return data, _guess_cover_mime(data)
+        elif "metadata_block_picture" in tags:  # Ogg Opus and Vorbis
+            from mutagen.flac import Picture
+            for encoded in tags["metadata_block_picture"]:
+                try:
+                    pictures.append(Picture(base64.b64decode(encoded)))
+                except Exception:
+                    continue
+    if not pictures:
+        return None
+    front = next((p for p in pictures if getattr(p, "type", None) == 3), pictures[0])
+    data = bytes(front.data)
+    return data, _guess_cover_mime(data, getattr(front, "mime", None))
+
+
+def write_cover(path: Path, art: tuple[bytes, str] | None) -> bool:
+    """Make *art* the file's only picture, or remove every picture when it is None.
+
+    The same shapes the downloads write: a front cover, in each format's own
+    place for one. Returns True when the file was written; failures are logged,
+    never raised.
+    """
+    data, mime = art if art else (None, None)
+    mime = (mime or "image/jpeg").lower()
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".flac":
+            from mutagen.flac import Picture
+            audio = FLAC(str(path))
+            audio.clear_pictures()
+            if data:
+                pic = Picture()
+                pic.type, pic.mime, pic.data = 3, mime, data
+                audio.add_picture(pic)
+            audio.save()
+        elif suffix in (".ogg", ".opus"):
+            import mutagen
+            from mutagen.flac import Picture
+            audio = mutagen.File(str(path))
+            if audio is None:
+                return False
+            for name in ("METADATA_BLOCK_PICTURE", "COVERART", "COVERARTMIME"):
+                if name in audio:
+                    del audio[name]
+            if data:
+                pic = Picture()
+                pic.type, pic.mime, pic.data = 3, mime, data
+                audio["METADATA_BLOCK_PICTURE"] = [base64.b64encode(pic.write()).decode("ascii")]
+            audio.save()
+        elif suffix in (".mp3", ".aif", ".aiff"):
+            from mutagen.id3 import APIC
+            container, id3 = _open_id3(path, create=bool(data))
+            if id3 is None:
+                return True  # nothing to remove from a file with no tags at all
+            id3.delall("APIC")
+            if data:
+                id3.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
+            if container is not None:
+                container.save(v2_version=3)
+            else:
+                id3.save(str(path), v2_version=3)
+        elif suffix in (".m4a", ".mp4"):
+            from mutagen.mp4 import MP4, MP4Cover
+            audio = MP4(str(path))
+            if data:
+                fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
+                audio["covr"] = [MP4Cover(data, imageformat=fmt)]
+            elif "covr" in audio:
+                del audio["covr"]
+            audio.save()
+        else:
+            return False
+    except Exception as e:
+        print(f"Cover write failed for {path.name}: {e}")
+        return False
+    return True

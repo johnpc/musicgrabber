@@ -184,15 +184,17 @@ track counts, and when the tracks would still carry different album IDs
 afterwards, which music servers show as separate albums. Folders with an album
 download still in progress are refused until it finishes.
 
-Retag offers one file at a time in the configured Singles subfolder and in
-folders whose files carry different album names or release IDs. If you use the
+Retag offers one file at a time, or several ticked files, in the configured
+Singles subfolder and in folders whose files carry different album names or
+release IDs. If you use the
 API to retag a shared folder, it matches by recording ID or unique title and
 skips files it cannot match. A shared folder's `.albuminfo` stays as it is.
 
 #### One file at a time
 
 Singles share a folder with unrelated songs, so they are retagged one file at a
-time. Open the folder, then pick the song from its file list underneath. For a
+time, or a few ticked together. Open the folder, then pick the song from its file
+list underneath. For a
 shared folder, the list is all you get. **Find it in your library** opens the
 track you picked when it lives in a shared folder, directly in the music
 folder, or in a folder too large to retag as one album. For a single file:
@@ -211,6 +213,32 @@ folder, or in a folder too large to retag as one album. For a single file:
   one album. The warning about replacing MusicBrainz IDs, and its second yes, stay
 - Only a download writing to that very file holds it up, so another song by the
   same artist landing in `Singles` is no reason to wait
+
+**Several singles from one album.** Three songs from *Promise* in
+`Singles/Sade` need not mean three searches. Tick them in the file list and
+press **Retag selected**, then pick the release once. Each file is held to the
+single-file rule: it must be on the release, matched by its recording ID or a
+title that appears once. One that is not on it, or is on it twice, is left
+alone with the reason shown, and the others go ahead. A file still being
+downloaded waits, and the rest do not.
+
+#### The cover
+
+Under **Cover** in the preview, a retag can also **Keep** the pictures the files
+have (the default), **Replace** them with the release's front cover, or
+**Remove** them. Replace looks on the Cover Art Archive for the exact release
+first, then iTunes and Deezer by album artist and album, and the preview shows
+the current picture beside the new one with where it came from, so a wrong one
+can be turned down. No cover found means the files keep theirs, and the preview
+says so.
+
+For a whole album folder, Replace also swaps its `cover.*` and `folder.*`
+images for the new one, because music servers that prefer a folder image (as
+Navidrome does out of the box) would otherwise go on showing the old picture.
+A single, or several, only ever get the embedded picture: a shared folder's
+images belong to nobody in particular. Remove takes out embedded pictures only,
+and the preview names any folder images left behind. Changing the cover does not
+change what Navidrome thinks the album is, so it needs no second yes.
 
 ### Lyrics
 

@@ -228,6 +228,83 @@ def ensure_album_cover_files(
         pass
 
 
+# Retag's release covers, keyed by (release MBID, artist, album), misses included,
+# so the picture a preview showed is the one the apply embeds.
+_RELEASE_COVER_CACHE: dict[tuple[str, str, str], tuple[bytes, str, str] | None] = {}
+_RELEASE_COVER_LOCK = threading.Lock()
+
+_FOLDER_COVER_STEMS = ("cover", "folder")
+_FOLDER_COVER_EXTS = (".jpg", ".jpeg", ".png")
+
+
+def fetch_release_cover(release_mbid: str, artist: str, album: str) -> tuple[bytes, str, str] | None:
+    """(image bytes, mime, where it came from) for a release's front cover, or None.
+
+    Cover Art Archive by the release MBID first; failing that iTunes, then
+    Deezer, searched by album artist and album title rather than a track's,
+    since the album is what is being asked for.
+    """
+    mbid = (release_mbid or "").strip()
+    key = (mbid, (artist or "").strip().lower(), (album or "").strip().lower())
+    with _RELEASE_COVER_LOCK:
+        if key in _RELEASE_COVER_CACHE:
+            return _RELEASE_COVER_CACHE[key]
+    found = None
+    if mbid:
+        with _MBID_CACHE_LOCK:
+            known, art = mbid in _MBID_CACHE, _MBID_CACHE.get(mbid)
+        if not known:
+            art = _fetch_caa_cover(mbid)
+            with _MBID_CACHE_LOCK:
+                _MBID_CACHE[mbid] = art
+        if art:
+            found = (*art, "Cover Art Archive")
+    if not found and key[1] and key[2]:
+        for label, fetcher in (("iTunes", _fetch_itunes_cover), ("Deezer", _fetch_deezer_cover)):
+            art = fetcher(artist, album)
+            if art:
+                found = (*art, label)
+                break
+    with _RELEASE_COVER_LOCK:
+        _RELEASE_COVER_CACHE[key] = found
+    return found
+
+
+def folder_cover_files(folder: Path) -> list[Path]:
+    """The cover.* and folder.* images in an album folder, as the downloads name them."""
+    found = []
+    for stem in _FOLDER_COVER_STEMS:
+        for ext in _FOLDER_COVER_EXTS:
+            path = folder / f"{stem}{ext}"
+            if path.is_file() and not path.is_symlink():
+                found.append(path)
+    return found
+
+
+def replace_folder_cover(folder: Path, data: bytes, mime: str | None) -> bool:
+    """Swap an album folder's cover.* and folder.* images for *data*.
+
+    Music servers that prefer a folder image over the embedded one (Navidrome
+    does, out of the box) would otherwise go on showing the old picture. A
+    cover.png left beside a new cover.jpg would win half the time, so the old
+    ones go first. Symlinks are left alone. True when both were written.
+    """
+    ext = ".png" if (mime or "").lower() == "image/png" else ".jpg"
+    try:
+        for old in folder_cover_files(folder):
+            old.unlink()
+        for stem in _FOLDER_COVER_STEMS:
+            path = folder / f"{stem}{ext}"
+            if path.is_symlink():
+                continue
+            path.write_bytes(data)
+            set_file_permissions(path)
+        return True
+    except OSError as e:
+        print(f"Cover files in {folder} not replaced: {e}")
+        return False
+
+
 def cache_cover_art(release_mbid: str, art: tuple[bytes, str] | None) -> None:
     """Manually cache a cover art result (used by sidecar fallback in downloads)."""
     with _MBID_CACHE_LOCK:

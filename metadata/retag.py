@@ -6,7 +6,10 @@ album folder of older tracks deliberately keeps newcomers ID-less too, so that
 one tagged track does not become an album of its own. This is the other half:
 pick the release a folder is, see what would change, and tag the lot at once.
 Or one file of it: a single lives in a folder of unrelated songs, so it is
-tagged on its own, and only from a release it is actually on.
+tagged on its own, and only from a release it is actually on. Or several such
+files picked together, each held to the same rule, so three singles from one
+album cost one release lookup rather than three. The front cover can come
+along too, or go.
 
 A plan is worked out from the files and the release, shown, and worked out
 again from scratch when applied, so nothing the browser sends back is trusted
@@ -28,8 +31,8 @@ from pathlib import Path
 from core.utils import set_file_permissions
 from metadata.mbtags import _find_track, release_tags
 from metadata.tags import (
-    BASIC_TAGS, MB_ALL_TAGS, MB_ID_TAGS, read_artist_title, read_basic_tags, read_musicbrainz_tags,
-    write_basic_tags, write_musicbrainz_tags,
+    BASIC_TAGS, MB_ALL_TAGS, MB_ID_TAGS, read_artist_title, read_basic_tags, read_embedded_cover,
+    read_musicbrainz_tags, write_basic_tags, write_cover, write_musicbrainz_tags,
 )
 from toolkit.matching import normalise_string
 
@@ -65,6 +68,7 @@ FIELDS = (
 )
 FIELD_KEYS = tuple(key for key, _label, _group in FIELDS)
 POLICIES = ("keep", "overwrite", "clear")
+COVER_CHOICES = ("keep", "replace", "remove")
 # The fields Navidrome builds its album and track identity from.
 _ID_KEYS = set(MB_ID_TAGS)
 # Track-level: an unmatched file must not be given someone else's.
@@ -245,6 +249,35 @@ def _single_track(release: dict, recording: str | None, title: str | None, *, tr
                      "say which with track_mbid, or disc and position")
 
 
+def _selected_track(release: dict, recording: str | None, title: str | None) -> tuple[dict | None, dict | None, str]:
+    """(track, medium, "") for one of several picked files, or (None, None, why not).
+
+    The single-file rule, without the follow-up question: a file that would
+    need telling which of two tracks it is waits to be retagged on its own.
+    """
+    same, named = _by_identity(release, recording, title)
+    matches = same or named
+    if not matches:
+        return None, None, "Not on this release"
+    if len(matches) > 1:
+        return None, None, (f"On this release {len(matches)} times ({_where(matches)}); "
+                            "retag it on its own to say which")
+    track, medium = matches[0]
+    return track, medium, ""
+
+
+def _cover_action(path: Path, choice: str, art: tuple | None) -> tuple[str, bool]:
+    """(what happens to one file's picture, whether it has one now)."""
+    existing = read_embedded_cover(path)
+    if choice == "remove":
+        return ("clear" if existing else "none"), bool(existing)
+    if not art:
+        return "keep", bool(existing)
+    if existing and existing[0] == art[0]:
+        return "same", True
+    return "write", bool(existing)
+
+
 def _is_mixed(album_names, album_ids) -> bool:
     """Whether the non-blank album names or release IDs disagree."""
     return (len({name.strip().casefold() for name in album_names if name.strip()}) > 1
@@ -252,8 +285,9 @@ def _is_mixed(album_names, album_ids) -> bool:
 
 
 def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, single: bool = False,
-               track_mbid: str | None = None, disc: int | None = None, position: int | None = None,
-               shared_folder: bool = False) -> dict:
+               selected: bool = False, track_mbid: str | None = None, disc: int | None = None,
+               position: int | None = None, shared_folder: bool = False, cover: str = "keep",
+               art: tuple[bytes, str, str] | None = None) -> dict:
     """What applying *release* to these files would do, field by field.
 
     *files* are already vetted (inside the library, real files, not symlinks).
@@ -261,10 +295,16 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
     if it is not, rather than an album it does not belong to. In a folder that
     holds more than one album, a file that matches nothing is left alone for the
     same reason, and track numbers are no evidence, since each came from some
-    other release. Keys beginning with an underscore are for apply_plan;
-    public_plan drops them.
+    other release. *selected* is several files picked one by one: each must be
+    on the release as a single must, and one that is not is left alone with
+    the reason, while the rest go ahead. *cover* keeps, replaces (with *art*,
+    (bytes, mime, source), when a cover was found), or removes the pictures of
+    every file that is not left alone. Keys beginning with an underscore are
+    for apply_plan; public_plan drops them.
     """
     policy = normalise_policy(policy)
+    if cover not in COVER_CHOICES:
+        raise ValueError(f"Unknown cover choice: {cover}")
     summary = release_summary(release)
     if single and len(files) != 1:
         raise ValueError("A single-file retag takes exactly one file")
@@ -276,13 +316,15 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
             if single:
                 raise ValueError("That file is in a format that cannot be tagged here")
             entry["unsupported"] = True
+            if selected:
+                entry["reason"] = "In a format that cannot be tagged here"
             entries.append(entry)
             continue
         current, basic, title = _file_values(path)
         entry.update(_current=current, _basic=basic, _title=title)
         entries.append(entry)
     usable = [e for e in entries if not e.get("unsupported")]
-    mixed = not single and (shared_folder or _is_mixed(
+    mixed = not single and not selected and (shared_folder or _is_mixed(
         (name for e in usable for name in e["_current"]["album"]),
         (mbid for e in usable for mbid in e["_current"]["musicbrainz_albumid"]),
     ))
@@ -292,6 +334,10 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         if single:
             track, medium = _single_track(release, recording, title,
                                           track_mbid=track_mbid, disc=disc, position=position)
+        elif selected:
+            track, medium, reason = _selected_track(release, recording, title)
+            if reason:
+                entry["reason"] = reason
         elif mixed:
             track, medium = _loose_track(release, recording, title)
         else:
@@ -311,6 +357,8 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         if track and claimed.get(track.get("id"), 0) > 1:
             entry["_track"] = entry["_medium"] = None
             entry["clash"] = True
+            if selected:
+                entry["reason"] = "Another selected file matched the same track"
             clashes += 1
 
     skipped = 0
@@ -318,9 +366,9 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         if entry.get("unsupported"):
             continue
         track, medium, current = entry["_track"], entry["_medium"], entry["_current"]
-        if mixed and not track:
-            # Not on this release, in a folder of several albums: whichever
-            # album it is, it is not this one.
+        if (mixed or selected) and not track:
+            # Not on this release, in a folder of several albums or among
+            # files picked one by one: whichever album it is, it is not this one.
             entry.update(skipped=True, _mb_write={}, _mb_clear=[], _basic_write={}, _basic_clear=[])
             skipped += 1
             continue
@@ -360,15 +408,24 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
                 (basic_clear if is_basic else mb_clear).append(key)
         entry.update(_mb_write=mb_write, _mb_clear=mb_clear, _basic_write=basic_write, _basic_clear=basic_clear)
         entry["changes"] = len(mb_write) + len(mb_clear) + len(basic_write) + len(basic_clear)
+        if cover != "keep":
+            action, had = _cover_action(entry["_path"], cover, art)
+            entry["cover"] = {"action": action, "had": had}
+            entry["_cover"] = action
+            entry["changes"] += action in ("write", "clear")
 
     return {
         "release": summary,
         "policy": policy,
         "fields": [{"key": key, "label": label, "group": group} for key, label, group in FIELDS],
         "files": entries,
-        "warnings": _warnings(entries, summary, clashes, skipped, single=single, mixed=mixed),
+        "warnings": _warnings(entries, summary, clashes, skipped, single=single, mixed=mixed,
+                              selected=selected, cover=cover, cover_found=bool(art)),
         "single": single,
+        "selected": selected,
         "mixed": mixed,
+        "cover": {"choice": cover, "found": bool(art), "source": art[2] if art else ""},
+        "_art": (art[0], art[1]) if art else None,
         "replaces_ids": sum(1 for e in entries if e["replaces_ids"]),
         "changes": sum(1 for e in entries if e["changes"]),
     }
@@ -384,14 +441,22 @@ def _final_album_id(entry: dict) -> str:
 
 
 def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0, *,
-              single: bool = False, mixed: bool = False) -> list[str]:
+              single: bool = False, mixed: bool = False, selected: bool = False,
+              cover: str = "keep", cover_found: bool = False) -> list[str]:
     warnings = []
     usable = [e for e in entries if not e.get("unsupported")]
     unsupported = len(entries) - len(usable)
     if unsupported:
         warnings.append(f"{unsupported} file(s) are in a format that cannot be tagged here and will be left alone.")
-    # One file of a shared folder: the folder's shape says nothing about it.
-    if not single:
+    if selected and skipped:
+        rest = sum(1 for e in usable if not e.get("skipped"))
+        warnings.append(f"{skipped} of the selected files cannot be matched to one track on this release and will "
+                        "be left alone; each one says why." + (" The rest go ahead." if rest else ""))
+    if cover == "replace" and not cover_found:
+        warnings.append("No cover was found for this release, so the files keep the pictures they have.")
+    # One file of a shared folder, or files picked one by one: the folder's
+    # shape says nothing about them.
+    if not single and not selected:
         if not mixed and summary["track_count"] and len(usable) != summary["track_count"]:
             warnings.append(f"The folder has {len(usable)} track(s) and this release has {summary['track_count']}. "
                             "Check it is the right pressing.")
@@ -417,13 +482,21 @@ def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0
 
 def public_plan(plan: dict) -> dict:
     """The plan without the parts meant only for apply_plan."""
-    return {**plan, "files": [{k: v for k, v in e.items() if not k.startswith("_")} for e in plan["files"]]}
+    return {**{k: v for k, v in plan.items() if not k.startswith("_")},
+            "files": [{k: v for k, v in e.items() if not k.startswith("_")} for e in plan["files"]]}
 
 
 def apply_plan(plan: dict) -> dict:
-    """Write what the plan says. Returns {written: [paths], failed: [names], unchanged: n}."""
-    written, failed, unchanged = [], [], 0
+    """Write what the plan says.
+
+    Returns {written: [paths], failed: [names], unchanged: n, skipped: [{name, reason}]}.
+    Each file stands alone: one that fails is reported, and the others still go.
+    """
+    written, failed, unchanged, skipped = [], [], 0, []
     for entry in plan["files"]:
+        if entry.get("skipped") or (entry.get("unsupported") and plan.get("selected")):
+            skipped.append({"name": entry["name"], "reason": entry.get("reason") or "Not on this release"})
+            continue
         if not entry.get("changes"):
             unchanged += 1
             continue
@@ -433,8 +506,10 @@ def apply_plan(plan: dict) -> dict:
             ok = write_musicbrainz_tags(path, entry["_mb_write"], clear=entry["_mb_clear"]) and ok
         if entry["_basic_write"] or entry["_basic_clear"]:
             ok = write_basic_tags(path, entry["_basic_write"], clear=entry["_basic_clear"]) and ok
+        if entry.get("_cover") in ("write", "clear"):
+            ok = write_cover(path, plan["_art"] if entry["_cover"] == "write" else None) and ok
         (written if ok else failed).append(path if ok else entry["name"])
-    return {"written": written, "failed": failed, "unchanged": unchanged}
+    return {"written": written, "failed": failed, "unchanged": unchanged, "skipped": skipped}
 
 
 def update_albuminfo(folder: Path, release: dict) -> bool:

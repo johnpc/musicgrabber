@@ -8228,6 +8228,41 @@ h1 {
     display: none;
 }
 
+.retag-files-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+.retag-tick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.retag-pick {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.retag-pick input[type="checkbox"],
+.retag-tick input[type="checkbox"] {
+    flex-shrink: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.retag-pick .library-picker-row {
+    flex: 1;
+    min-width: 0;
+}
+
 .retag-selected {
     border-color: var(--accent);
     box-shadow: inset 3px 0 0 var(--accent);
@@ -8252,6 +8287,46 @@ h1 {
     gap: var(--space-2);
     font-size: 13px;
     margin-bottom: var(--space-1);
+}
+
+.retag-cover-choice {
+    justify-content: flex-start;
+    margin-top: var(--space-3);
+}
+
+.retag-cover-compare {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    margin-top: var(--space-3);
+}
+
+.retag-cover-compare[hidden] {
+    display: none;
+}
+
+.retag-cover {
+    margin: 0;
+    width: 160px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.retag-cover img,
+.retag-cover-none {
+    display: block;
+    width: 160px;
+    height: 160px;
+    margin-bottom: var(--space-1);
+    object-fit: contain;
+    background: var(--bg-tertiary);
+    border-radius: var(--radius-md);
+}
+
+.retag-cover-none {
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .retag-warnings:empty {
@@ -8284,6 +8359,10 @@ h1 {
 
 .retag-unmatched {
     border-left: 3px solid var(--warning);
+}
+
+.retag-skipped {
+    opacity: 0.7;
 }
 
 .retag-file-head {

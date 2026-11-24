@@ -2991,11 +2991,13 @@
         // release, and the per-field policy. The server works the plan out again
         // on Apply rather than trusting this page's copy, which may be a coffee
         // break out of date. A folder holding more than one album (Singles/Artist)
-        // is only ever offered one file at a time.
+        // is retagged one file at a time, or a ticked handful from one release;
+        // the server leaves alone any of them that are not on it.
         // -----------------------------------------------------------------------
 
         const retagState = {
             folder: '', file: '', mixed: false, files: [],
+            ticked: [], selected: [], cover: 'keep', coverKey: '', coverSeq: 0,
             releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0, lookupSeq: 0,
         };
         const RETAG_GROUP_NAMES = { album: 'Album', ids: 'MusicBrainz IDs', release: 'Release details' };
@@ -3027,6 +3029,7 @@
             retagState.seq++;
             retagState.releaseMbid = '';
             retagState.plan = null;
+            _dropRetagCoverImages();
             document.getElementById('retagPreviewStep').hidden = true;
         }
 
@@ -3040,7 +3043,10 @@
 
         function _resetRetagTarget() {
             _resetRetagRelease();
-            Object.assign(retagState, { folder: '', file: '', mixed: false, files: [], policy: {} });
+            Object.assign(retagState, {
+                folder: '', file: '', mixed: false, files: [], ticked: [], selected: [], policy: {}, cover: 'keep',
+            });
+            document.getElementById('retagCoverChoice').value = 'keep';
             document.getElementById('retagReleaseStep').hidden = true;
             document.getElementById('retagFilesBox').hidden = true;
         }
@@ -3082,7 +3088,7 @@
                 });
                 _renderRetagFiles();
                 if (data.mixed) {
-                    info.textContent = `Shared folder with ${data.track_count} track(s). Pick one file to retag.`;
+                    info.textContent = `Shared folder with ${data.track_count} track(s). Pick one file to retag, or tick several from one release.`;
                     return data;
                 }
                 const ids = Object.keys(data.album_ids || {});
@@ -3109,28 +3115,56 @@
         function _renderRetagFiles() {
             const box = document.getElementById('retagFilesBox');
             box.hidden = !retagState.files.length;
-            box.open = retagState.mixed || Boolean(retagState.file);
+            box.open = retagState.mixed || Boolean(retagState.file) || retagState.selected.length > 0;
             document.getElementById('retagFilesSummary').textContent = retagState.mixed
-                ? 'Pick the file to retag' : 'Or retag one file at a time';
+                ? 'Pick the file to retag, or tick several' : 'Or retag one file, or a few, at a time';
             const chosen = retagState.file.split('/').pop();
+            const taggable = retagState.files.filter(f => !f.unsupported);
             document.getElementById('retagFiles').innerHTML = retagState.files.map(f => {
                 const selected = retagState.file && f.name === chosen ? ' retag-selected' : '';
                 const sub = f.unsupported ? 'Cannot be tagged here'
                     : [f.artist, f.album].filter(Boolean).join(' · ') || 'No tags to speak of';
-                return `<button type="button" class="library-picker-row${selected}" ${uiAction('selectRetagFile', [f.name])}${f.unsupported ? ' disabled' : ''}>
-                    <span class="library-picker-title">${escapeHtml(f.title || f.name)}</span>
-                    <span class="library-picker-sub">${escapeHtml(sub)}</span>
-                    <span class="library-picker-path">${escapeHtml(f.name)}</span>
-                </button>`;
+                const tick = f.unsupported ? '' : `<input type="checkbox" aria-label="Select ${escapeAttr(f.name)}"
+                    ${retagState.ticked.includes(f.name) ? 'checked' : ''} ${uiAction('toggleRetagFile', [f.name], 'change')}>`;
+                return `<div class="retag-pick">
+                    ${tick}
+                    <button type="button" class="library-picker-row${selected}" ${uiAction('selectRetagFile', [f.name])}${f.unsupported ? ' disabled' : ''}>
+                        <span class="library-picker-title">${escapeHtml(f.title || f.name)}</span>
+                        <span class="library-picker-sub">${escapeHtml(sub)}</span>
+                        <span class="library-picker-path">${escapeHtml(f.name)}</span>
+                    </button>
+                </div>`;
             }).join('');
+            const count = retagState.ticked.length;
+            const all = document.getElementById('retagSelectAll');
+            all.checked = taggable.length > 0 && count === taggable.length;
+            all.disabled = !taggable.length;
+            const btn = document.getElementById('retagSelectedBtn');
+            btn.disabled = count < 2;
+            btn.textContent = count ? `Retag selected (${count})` : 'Retag selected';
+        }
+
+        function toggleRetagFile(name, on) {
+            retagState.ticked = retagState.ticked.filter(n => n !== name);
+            if (on) retagState.ticked.push(name);
+            _renderRetagFiles();
+        }
+
+        function toggleRetagAll(on) {
+            retagState.ticked = on ? retagState.files.filter(f => !f.unsupported).map(f => f.name) : [];
+            _renderRetagFiles();
         }
 
         function _showRetagTarget() {
             const name = retagState.file.split('/').pop();
-            document.getElementById('retagTargetInfo').textContent = retagState.file
+            const count = retagState.selected.length;
+            document.getElementById('retagTargetInfo').textContent = count
+                ? `${count} files from ${retagState.folder}, tagged from one release. Any that are not on it are left alone.`
+                : retagState.file
                 ? `Retagging one file: ${name}. It has to be on the release you pick; the rest of the folder is left alone.`
                 : 'Retagging the whole folder.';
-            document.getElementById('retagWholeFolder').hidden = !retagState.folder || !retagState.file || retagState.mixed;
+            document.getElementById('retagWholeFolder').hidden = !retagState.folder
+                || !(retagState.file || count) || retagState.mixed;
             document.getElementById('retagReleaseStep').hidden = false;
         }
 
@@ -3143,10 +3177,25 @@
         async function _startRetagFile(file, row) {
             _resetRetagRelease();
             retagState.file = file;
+            retagState.selected = [];
             _renderRetagFiles();
             _showRetagTarget();
             document.getElementById('retagReleaseInput').value = [row.artist, row.album].filter(Boolean).join(' ');
             await loadRetagRecordings();
+        }
+
+        // Several ticked files from one folder, all tagged from the one release.
+        // There is no recordings lookup for a handful; search by name or paste a link.
+        function retagSelectedFiles() {
+            if (retagState.ticked.length < 2 || !retagState.folder) return;
+            _resetRetagRelease();
+            const rows = retagState.files.filter(f => retagState.ticked.includes(f.name));
+            retagState.file = '';
+            retagState.selected = rows.map(f => `${retagState.folder}/${f.name}`);
+            _renderRetagFiles();
+            _showRetagTarget();
+            document.getElementById('retagReleaseInput').value = [rows[0].artist, rows[0].album].filter(Boolean).join(' ');
+            document.getElementById('retagReleaseInput').focus();
         }
 
         async function backToRetagFolder() {
@@ -3187,6 +3236,7 @@
         }
 
         function _retagTarget() {
+            if (retagState.selected.length) return { files: retagState.selected };
             return retagState.file ? { file: retagState.file } : { folder: retagState.folder };
         }
 
@@ -3279,9 +3329,14 @@
             previewRetag();
         }
 
+        function setRetagCover(value) {
+            retagState.cover = value;
+            previewRetag();
+        }
+
         async function previewRetag() {
             if ((!retagState.file && !retagState.folder) || !retagState.releaseMbid) return;
-            if (retagState.mixed && !retagState.file) return;
+            if (retagState.mixed && !retagState.file && !retagState.selected.length) return;
             const seq = ++retagState.seq;
             const step = document.getElementById('retagPreviewStep');
             const preview = document.getElementById('retagPreview');
@@ -3293,7 +3348,10 @@
                 const resp = await apiFetch('/api/retag/preview', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ..._retagTarget(), release_mbid: retagState.releaseMbid, policy: retagState.policy }),
+                    body: JSON.stringify({
+                        ..._retagTarget(), release_mbid: retagState.releaseMbid,
+                        policy: retagState.policy, cover: retagState.cover,
+                    }),
                 });
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const plan = await resp.json();
@@ -3322,6 +3380,70 @@
             return `<li class="retag-kept">${name} kept ${old}${field.new ? `, release says ${now}` : ''}</li>`;
         }
 
+        // What happens to a file's picture, shown only when the choice is not Keep.
+        function _retagCoverNote(f, choice) {
+            const action = f.cover?.action;
+            if (choice === 'keep' || !action || action === 'none') return '';
+            const name = '<span class="retag-field">Cover</span>';
+            if (action === 'write') return `<li>${name} <span class="retag-new">${f.cover.had ? 'replaced' : 'added'}</span></li>`;
+            if (action === 'clear') return `<li>${name} <span class="retag-new">removed</span></li>`;
+            return `<li class="retag-kept">${name} ${action === 'same' ? 'unchanged' : 'kept'}</li>`;
+        }
+
+        // The images sit behind the app's sign-in, which an <img src> cannot
+        // send, so they come through apiFetch. Read as data: URLs, because the
+        // page's CSP allows those for images and not blob:.
+        async function _retagImage(url) {
+            const resp = await apiFetch(url);
+            if (!resp.ok) return '';
+            const blob = await resp.blob();
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        function _dropRetagCoverImages() {
+            retagState.coverKey = '';
+        }
+
+        function _retagCoverFigure(url, label) {
+            const picture = url ? `<img src="${url}" alt="${escapeAttr(label)}">` : '<div class="retag-cover-none">No cover</div>';
+            return `<figure class="retag-cover">${picture}<figcaption>${escapeHtml(label)}</figcaption></figure>`;
+        }
+
+        async function _renderRetagCover(plan) {
+            const box = document.getElementById('retagCoverCompare');
+            const mbid = retagState.releaseMbid;
+            if (plan.cover?.choice !== 'replace' || !mbid) {
+                box.hidden = true;
+                _dropRetagCoverImages();
+                return;
+            }
+            const first = retagState.selected[0] || retagState.file
+                || `${retagState.folder}/${(plan.files.find(f => !f.unsupported) || {}).name || ''}`;
+            const key = `${mbid}|${first}`;
+            if (key === retagState.coverKey && !box.hidden) return;
+            _dropRetagCoverImages();
+            retagState.coverKey = key;
+            const seq = ++retagState.coverSeq;
+            box.hidden = false;
+            box.innerHTML = '<p class="watched-empty-text">Fetching the covers…</p>';
+            try {
+                const [current, next] = await Promise.all([
+                    _retagImage(`/api/player/art?path=${encodeURIComponent(first)}`).catch(() => ''),
+                    plan.cover.found ? _retagImage(`/api/retag/cover?release_mbid=${encodeURIComponent(mbid)}`).catch(() => '') : '',
+                ]);
+                if (seq !== retagState.coverSeq) return;
+                box.innerHTML = _retagCoverFigure(current, 'Current')
+                    + _retagCoverFigure(next, next ? `New: ${plan.cover.source || 'release cover'}` : 'New: none found');
+            } catch (e) {
+                if (seq === retagState.coverSeq) box.hidden = true;
+            }
+        }
+
         function renderRetagPlan(plan) {
             const r = plan.release;
             document.getElementById('retagReleaseInfo').textContent =
@@ -3340,24 +3462,31 @@
                         </label>`).join('')}
                 </div>`).join('');
 
+            document.getElementById('retagCoverChoice').value = plan.cover?.choice || 'keep';
+            _renderRetagCover(plan);
+
             document.getElementById('retagWarnings').innerHTML = (plan.warnings || [])
                 .map(w => `<p class="retag-warning">${escapeHtml(w)}</p>`).join('');
 
             document.getElementById('retagPreview').innerHTML = plan.files.map(f => {
                 let track = 'Not on this release';
                 if (f.unsupported) track = 'Cannot be tagged here';
-                else if (f.skipped) track = 'Not on this release, left alone';
+                else if (f.skipped) track = `Left alone: ${f.reason || 'not on this release'}`;
                 else if (f.clash) track = 'Matches the same track as another file';
                 else if (f.track) track = `Disc ${f.track.disc}, track ${f.track.position}: ${f.track.title}`;
                 const changes = plan.fields
                     .filter(field => ['write', 'clear', 'keep'].includes(f.fields?.[field.key]?.action))
                     .map(field => _retagChange(labels[field.key], f.fields[field.key]));
-                return `<div class="retag-file${f.matched ? '' : ' retag-unmatched'}">
+                const coverNote = _retagCoverNote(f, plan.cover?.choice || 'keep');
+                if (coverNote) changes.push(coverNote);
+                const state = f.skipped ? ' retag-skipped' : f.matched ? '' : ' retag-unmatched';
+                return `<div class="retag-file${state}">
                     <div class="retag-file-head">
                         <span class="retag-file-name">${escapeHtml(f.name)}</span>
                         <span class="retag-file-track">${escapeHtml(track)}</span>
                     </div>
-                    ${changes.length ? `<ul class="retag-changes">${changes.join('')}</ul>` : '<p class="retag-nothing">Nothing to change.</p>'}
+                    ${changes.length ? `<ul class="retag-changes">${changes.join('')}</ul>`
+                        : f.skipped ? '' : '<p class="retag-nothing">Nothing to change.</p>'}
                 </div>`;
             }).join('');
 
@@ -3384,18 +3513,22 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         ..._retagTarget(), release_mbid: retagState.releaseMbid,
-                        policy: retagState.policy, confirm_replace_ids: Boolean(plan.replaces_ids),
+                        policy: retagState.policy, cover: retagState.cover,
+                        confirm_replace_ids: Boolean(plan.replaces_ids),
                     }),
                 });
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const data = await resp.json();
+                const left = (data.skipped || []).length
+                    ? ` Left alone: ${data.skipped.map(s => `${s.name} (${s.reason})`).join(', ')}.` : '';
                 if (data.failed.length) {
-                    showToast(`Tagged ${data.written} file(s), but ${data.failed.length} would not take it: ${data.failed.join(', ')}`, true);
+                    showToast(`Tagged ${data.written} ${data.written === 1 ? 'file' : 'files'}, but ${data.failed.length} would not take it: ${data.failed.join(', ')}.${left}`, true);
                 } else {
-                    showToast(`Tagged ${data.written} file(s) from ${data.release.title}`);
+                    showToast(`Tagged ${data.written} ${data.written === 1 ? 'file' : 'files'} from ${data.release.title}.${left}`);
                 }
             } catch (e) {
                 showToast(`Could not retag: ${e.message}`, true);
             }
+            _dropRetagCoverImages();
             if (seq === retagState.seq) await previewRetag();
         }

@@ -2,27 +2,29 @@
 MusicGrabber - Retag routes
 
 Applying a MusicBrainz release to an album folder already in the library
-(GitLab #114 part 3), or to one file of it: what the folder or file says about
-itself, the albums a recording is on, the pressings of a release group to
-choose from, the old-against-new preview, and the apply. The work itself is
-metadata.retag; this is who may ask, and about which folder or file.
+(GitLab #114 part 3), to one file of it, or to several files picked together:
+what the folder or file says about itself, the albums a recording is on, the
+pressings of a release group to choose from, the release's front cover, the
+old-against-new preview, and the apply. The work itself is metadata.retag;
+this is who may ask, and about which folder or files.
 """
 
 import threading
 from contextlib import nullcontext
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from core.constants import AUDIO_EXTENSIONS, MUSIC_DIR
 from core.db import db_conn
 from core.models import _UUID_RE, RetagRequest
 from core.settings import get_albums_dir, get_setting, get_singles_dir
 from core.utils import authoritative_audio_file, spawn_daemon_thread
-from downloads.finish import retag_download_destination
+from downloads.finish import retag_download_destinations
 from downloads.media_servers import trigger_jellyfin_scan, trigger_navidrome_scan, trigger_plex_scan
 from library import library_index
 from metadata import retag
+from metadata.coverart import fetch_release_cover, folder_cover_files, replace_folder_cover
 from metadata.mbtags import fetch_release_for_tags
 from metadata.musicbrainz import MusicBrainzUnavailable, recording_with_releases
 from metadata.releases import browse_release_pressings, parse_musicbrainz_release_url
@@ -88,13 +90,21 @@ def _single_file(user_id: str | None, file: str) -> Path:
     return path
 
 
-def _resolve_target(user_id: str | None, folder: str | None, file: str | None) -> tuple[Path, list[Path], bool]:
-    """(the folder, the files to plan for, whether it is one file on its own)."""
-    if file:
-        path = _single_file(user_id, file)
-        return path.parent, [path], True
-    path, files = _album_folder(user_id, folder or "")
-    return path, files, False
+def _resolve_target(user_id: str | None, body: RetagRequest) -> tuple[Path | None, list[Path], str]:
+    """(the folder, the files to plan for, and the mode: folder, single, or selected).
+
+    Selected files are vetted one by one, exactly as a single is; their folder
+    is None unless they all share one.
+    """
+    if body.file:
+        path = _single_file(user_id, body.file)
+        return path.parent, [path], "single"
+    if body.files:
+        files = list(dict.fromkeys(_single_file(user_id, name) for name in body.files))
+        parents = {path.parent for path in files}
+        return (parents.pop() if len(parents) == 1 else None), files, "selected"
+    path, files = _album_folder(user_id, body.folder or "")
+    return path, files, "folder"
 
 
 def _in_singles_folder(folder: Path, user_id: str | None) -> bool:
@@ -139,18 +149,44 @@ def _release(release_mbid: str) -> dict:
     return release
 
 
-def _plan(body: RetagRequest, user_id: str | None, folder: Path, files: list[Path],
-          single: bool, release: dict) -> dict:
+def _cover_art(release: dict) -> tuple[bytes, str, str] | None:
+    summary = retag.release_summary(release)
+    return fetch_release_cover(summary["release_mbid"], summary["artist"], summary["title"])
+
+
+def _plan(body: RetagRequest, user_id: str | None, folder: Path | None, files: list[Path],
+          mode: str, release: dict) -> dict:
+    art = _cover_art(release) if body.cover == "replace" else None
     try:
-        return retag.build_plan(files, release, body.policy, single=single,
-                                track_mbid=body.track_mbid, disc=body.disc, position=body.position,
-                                shared_folder=not single and _in_singles_folder(folder, user_id))
+        plan = retag.build_plan(files, release, body.policy, single=mode == "single",
+                                selected=mode == "selected", track_mbid=body.track_mbid, disc=body.disc,
+                                position=body.position, cover=body.cover, art=art,
+                                shared_folder=mode == "folder" and _in_singles_folder(folder, user_id))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    # A whole album folder keeps cover.jpg and folder.jpg as well, which music
+    # servers may prefer to the embedded picture. A shared folder's are nobody's.
+    whole_album = mode == "folder" and not plan["mixed"]
+    existing = [path.name for path in folder_cover_files(folder)] if whole_album else []
+    plan["cover"]["folder_files"] = existing
+    plan["cover"]["replaces_folder_files"] = whole_album and body.cover == "replace" and bool(art)
+    if plan["cover"]["replaces_folder_files"]:
+        ext = "png" if art[1].lower() == "image/png" else "jpg"
+        plan["warnings"].append(f"The folder's cover.{ext} and folder.{ext} will be "
+                                f"{'replaced' if existing else 'written'} too, so music servers that "
+                                "prefer folder images show the new cover.")
+    elif body.cover == "remove" and existing:
+        plan["warnings"].append(f"{', '.join(existing)} stay in the folder, and music servers that prefer "
+                                "folder images will go on showing them.")
+    return plan
 
 
 def _target(body: RetagRequest) -> dict:
-    return {"file": _clean_rel(body.file)} if body.file else {"folder": _clean_rel(body.folder)}
+    if body.file:
+        return {"file": _clean_rel(body.file)}
+    if body.files:
+        return {"files": [_clean_rel(name) for name in body.files]}
+    return {"folder": _clean_rel(body.folder)}
 
 
 @router.get("/api/retag/folder")
@@ -244,14 +280,29 @@ def retag_pressings(request: Request, release_group: str = "", url: str = ""):
             "pressings": [retag.release_summary(r) for r in releases]}
 
 
+@router.get("/api/retag/cover")
+def retag_cover(release_mbid: str, request: Request):
+    """The front cover a retag would embed for this release, to show beside the
+    current one. Cover Art Archive first, then iTunes and Deezer; 404 for none."""
+    _forbid_peons(request, _NOT_FOR_PEONS)
+    if not _UUID_RE.match(release_mbid.strip().lower()):
+        raise HTTPException(status_code=400, detail="Invalid release")
+    art = _cover_art(_release(release_mbid.strip().lower()))
+    if not art:
+        raise HTTPException(status_code=404, detail="No cover was found for this release")
+    data, mime, source = art
+    return Response(content=data, media_type=mime,
+                    headers={"Cache-Control": "private, max-age=3600", "X-Cover-Source": source})
+
+
 @router.post("/api/retag/preview")
 def retag_preview(body: RetagRequest, request: Request):
     """What applying the release would do to every track, field by field.
     Writes nothing."""
     _forbid_peons(request, _NOT_FOR_PEONS)
     user_id = request.state.user_id
-    folder, files, single = _resolve_target(user_id, body.folder, body.file)
-    plan = _plan(body, user_id, folder, files, single, _release(body.release_mbid))
+    folder, files, mode = _resolve_target(user_id, body)
+    plan = _plan(body, user_id, folder, files, mode, _release(body.release_mbid))
     return {**_target(body), **retag.public_plan(plan)}
 
 
@@ -263,20 +314,30 @@ def retag_apply(body: RetagRequest, request: Request):
     user_id = request.state.user_id
     if not _APPLY_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Another retag is still being written; try again when it finishes")
+    busy = []
     try:
-        folder, files, single = _resolve_target(user_id, body.folder, body.file)
+        folder, files, mode = _resolve_target(user_id, body)
         release = _release(body.release_mbid)
-        guard = retag_download_destination(files[0]) if single else nullcontext(False)
+        guard = retag_download_destinations(files) if mode != "folder" else nullcontext(set())
         with guard as downloading:
-            if downloading or _download_in_progress(folder, files[0] if single else None):
-                what = "file" if single else "album"
+            if mode == "selected":
+                # One file still downloading waits; the rest need not.
+                busy = [path for path in files if path in downloading or _download_in_progress(path.parent, path)]
+                files = [path for path in files if path not in busy]
+                if not files:
+                    raise HTTPException(status_code=409, detail="Every selected file has a download in progress; "
+                                                                "wait for them to finish before retagging")
+            elif downloading or _download_in_progress(folder, files[0] if mode == "single" else None):
+                what = "file" if mode == "single" else "album"
                 raise HTTPException(status_code=409, detail=f"This {what} has a download in progress; "
                                                             "wait for it to finish before retagging it")
-            plan = _plan(body, user_id, folder, files, single, release)
+            plan = _plan(body, user_id, folder, files, mode, release)
             if plan["replaces_ids"] and not body.confirm_replace_ids:
                 raise HTTPException(status_code=409, detail=f"{plan['replaces_ids']} file(s) already carry MusicBrainz IDs "
                                                             "this would replace or remove; confirm to go ahead")
             result = retag.apply_plan(plan)
+            cover_files = (plan["cover"]["replaces_folder_files"]
+                           and replace_folder_cover(folder, *plan["_art"]))
     finally:
         _APPLY_LOCK.release()
 
@@ -285,9 +346,9 @@ def retag_apply(body: RetagRequest, request: Request):
         library_index.remove_file(path)
         library_index.index_file(path)
     albuminfo = False
-    if result["written"] and not single and not plan["mixed"]:
+    if result["written"] and mode == "folder" and not plan["mixed"]:
         albuminfo = retag.update_albuminfo(folder, release)
-    if result["written"]:
+    if result["written"] or cover_files:
         spawn_daemon_thread(trigger_navidrome_scan, user_id=user_id)
         spawn_daemon_thread(trigger_jellyfin_scan, user_id=user_id)
         spawn_daemon_thread(trigger_plex_scan, user_id=user_id)
@@ -297,6 +358,9 @@ def retag_apply(body: RetagRequest, request: Request):
         "written": len(result["written"]),
         "unchanged": result["unchanged"],
         "failed": result["failed"],
+        "skipped": result["skipped"] + [{"name": path.name, "reason": "A download is writing this file"}
+                                        for path in busy],
+        "cover_files_replaced": bool(cover_files),
         "albuminfo_updated": albuminfo,
         "release": plan["release"],
     }

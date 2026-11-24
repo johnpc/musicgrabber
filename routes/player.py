@@ -28,6 +28,7 @@ from core.settings import get_setting
 from core.utils import authoritative_audio_file
 from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest
 from library import library_index, play_history, player_transcode, playlist_files, scrobbles
+from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
 from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _request_root_path, _user_scope
@@ -599,7 +600,7 @@ def art(http_request: Request, path: str = ""):
     """Cover art for one indexed file: its embedded picture, else the folder's cover."""
     full = _indexed_file(http_request.state.user_id, path)
     headers = {"Cache-Control": "private, max-age=86400", "Vary": "Cookie, Authorization, X-API-Key"}
-    embedded = _embedded_art(full)
+    embedded = read_embedded_cover(full)
     if embedded:
         data, mime = embedded
         return Response(content=data, media_type=mime, headers=headers)
@@ -607,39 +608,6 @@ def art(http_request: Request, path: str = ""):
     if cover:
         return FileResponse(path=str(cover), headers=headers)
     raise HTTPException(status_code=404, detail="No cover art")
-
-
-def _embedded_art(path: Path) -> tuple[bytes, str] | None:
-    """The first picture in a file's tags, front cover preferred, or None."""
-    from metadata.coverart import _guess_cover_mime
-    try:
-        import mutagen
-        audio = mutagen.File(str(path))
-    except Exception:
-        return None
-    if audio is None:
-        return None
-
-    pictures = list(getattr(audio, "pictures", None) or [])  # FLAC
-    tags = audio.tags
-    if not pictures and tags is not None:
-        if hasattr(tags, "getall"):  # ID3
-            pictures = tags.getall("APIC")
-        elif "covr" in tags:  # MP4
-            data = bytes(tags["covr"][0])
-            return data, _guess_cover_mime(data)
-        elif "metadata_block_picture" in tags:  # Ogg Opus and Vorbis
-            from mutagen.flac import Picture
-            for encoded in tags["metadata_block_picture"]:
-                try:
-                    pictures.append(Picture(base64.b64decode(encoded)))
-                except Exception:
-                    continue
-    if not pictures:
-        return None
-    front = next((p for p in pictures if getattr(p, "type", None) == 3), pictures[0])
-    data = bytes(front.data)
-    return data, _guess_cover_mime(data, getattr(front, "mime", None))
 
 
 def _folder_art(folder: Path) -> Path | None:

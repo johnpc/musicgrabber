@@ -861,7 +861,7 @@
             <div id="retagPanel" class="mode-panel mode-hidden peon-hide" data-mode="retag">
                 <div class="watched-add-panel">
                     <p class="watched-panel-text">
-                        Tag an album you already have from a MusicBrainz release: pick the folder (something like Albums/Artist/Album), pick the exact pressing, check what would change, then apply. A single can be done on its own, from the album it came from. MusicBrainz IDs a file already carries are kept unless you say otherwise, because Navidrome files play counts and stars under them. Filenames are left alone.
+                        Tag an album you already have from a MusicBrainz release: pick the folder (something like Albums/Artist/Album), pick the exact pressing, check what would change, then apply. A single can be done on its own, from the album it came from, or tick a few from one album and do them together. The cover can come along too. MusicBrainz IDs a file already carries are kept unless you say otherwise, because Navidrome files play counts and stars under them. Filenames are left alone.
                     </p>
                     <div class="input-action">
                         <input type="text" id="retagFolderInput" class="panel-text-input" placeholder="Album folder" autocomplete="off" data-ui-keydown="retagFolderKeydown">
@@ -873,6 +873,13 @@
                     <p id="retagFolderInfo" class="watched-schedule-info"></p>
                     <details id="retagFilesBox" class="album-search-note" hidden>
                         <summary id="retagFilesSummary">Or retag one file at a time</summary>
+                        <div class="retag-files-bar">
+                            <label class="retag-tick">
+                                <input type="checkbox" id="retagSelectAll" data-ui-change="toggleRetagAll">
+                                <span>Select all</span>
+                            </label>
+                            <button type="button" class="btn btn-ghost" id="retagSelectedBtn" data-ui-click="retagSelectedFiles" disabled>Retag selected</button>
+                        </div>
                         <div id="retagFiles" class="retag-list"></div>
                     </details>
                 </div>
@@ -898,6 +905,15 @@
                         <p>Keep leaves a value the file already has and only fills blanks. Overwrite replaces it with the release's. Clear removes it.</p>
                         <div id="retagPolicy" class="retag-policy"></div>
                     </details>
+                    <label class="retag-policy-field retag-cover-choice">
+                        <span>Cover art</span>
+                        <select id="retagCoverChoice" class="watched-select" data-ui-change="setRetagCover">
+                            <option value="keep" selected>Keep</option>
+                            <option value="replace">Replace with the release's cover</option>
+                            <option value="remove">Remove</option>
+                        </select>
+                    </label>
+                    <div id="retagCoverCompare" class="retag-cover-compare" hidden></div>
                     <div id="retagWarnings" class="retag-warnings"></div>
                     <div id="retagPreview" class="retag-preview"></div>
                     <div class="retag-row">
