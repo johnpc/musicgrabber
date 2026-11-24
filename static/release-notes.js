@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.6.2",
         sections: [{
             heading: "Your music, no signal required",
-            items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab offers to update copies whose files changed and remove copies whose files left the library. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
+            items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab offers to update copies whose files changed and remove copies whose files left the library. To take the whole queue with you, press Save to device at the top of Up next, and the player will tell you first if it will not all fit. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
         }, {
             heading: "Search sources",
             items: ["FreeMp3Cloud now takes pasted links and has retired its music search. MusicGrabber has dropped it from search and Settings."]

@@ -201,6 +201,52 @@ def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
     assert not problems, "The page misbehaved:\n" + "\n".join(problems)
 
 
+def test_the_queue_saves_on_this_device_from_its_header_or_a_row(origin, browser):
+    """Up next's Save to device takes the whole queue; a row's own button takes one track."""
+    problems = []
+    for use_row in (False, True):
+        # A fresh context each time: its own IndexedDB, so nothing is saved yet.
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script("localStorage.setItem('mg_player_offline_quality', 'original')")
+        page = context.new_page()
+        page.on("pageerror", lambda error: problems.append(f"uncaught: {error}"))
+        header = page.locator("#nativeQueueDevice")
+        queued = page.locator("#nativeQueue .np-queue-row")
+        try:
+            page.goto(f"{origin}/player2")
+            expect(page.locator("#nativeQueueSave")).to_have_accessible_name("Save the queue as a playlist")
+            expect(header).to_be_visible()
+            expect(header).to_be_disabled()  # Nothing queued, nothing to save.
+            page.locator("#playerBrowseList .player-row", has_text="Tone").get_by_role("button", name="Add Tone to the playlist").click()
+            expect(queued).to_have_count(1)
+            expect(header).to_be_enabled()
+            for width in (768, 900, 1280):
+                page.set_viewport_size({"width": width, "height": 900})
+                queue_head = page.locator("#nativeQueuePanel .np-panel-head")
+                assert queue_head.evaluate("""head => {
+                    const heading = head.querySelector('h2').getBoundingClientRect();
+                    const actions = head.querySelector('.np-queue-actions').getBoundingClientRect();
+                    return heading.right <= actions.left && actions.right <= head.getBoundingClientRect().right;
+                }"""), f"Queue header controls overlap or clip at {width}px"
+            if use_row:
+                queued.first.hover()  # Beside the player, row buttons show on hover.
+                queued.first.locator(".np-save-btn").click()
+            else:
+                header.click()
+            expect(page.locator("#nativeQueue .np-queue-row.is-saved")).to_have_count(1)
+            expect(queued.first.locator(".np-save-btn")).to_have_count(0)
+            expect(header).to_be_disabled()
+            expect(header).to_have_attribute("title", "Everything in the queue is saved on this device")
+            expect(page.locator("#playerBrowseList .player-row.is-saved")).to_have_count(1)
+            expect(page.locator("#nativeQueueRoomDialog")).not_to_be_visible()  # Ten seconds of tone fits.
+        except Exception as error:
+            error.add_note(f"Browser errors: {problems!r}\nLast toast: {page.locator('#playerToast').text_content()!r}")
+            raise
+        finally:
+            context.close()
+    assert not problems, "The page misbehaved:\n" + "\n".join(problems)
+
+
 def test_a_saved_copy_whose_file_changed_or_left_is_offered_an_update_or_removal(library, origin, browser):
     context = browser.new_context(viewport={"width": 1280, "height": 900})
     context.add_init_script("localStorage.setItem('mg_player_offline_quality', 'original')")

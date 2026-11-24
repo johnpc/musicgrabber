@@ -963,6 +963,169 @@ process.exit(0);
     assert result.returncode == 0, result.stderr
 
 
+def test_saving_the_queue_on_this_device_warns_first_when_it_will_not_fit():
+    """One press saves Up next from the playing track on; too big, and a dialog offers what fits."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for native player checks")
+    source = (ROOT / "static" / "js" / "player2.js").read_text()
+    html = (ROOT / "static" / "player2.html").read_text()
+    assert "confirm(" not in source
+    assert re.search(r'<dialog\b[^>]*id="nativeQueueRoomDialog"', html)
+    for element in ("nativeQueueDevice", "nativeQueueRoomText", "nativeQueueRoomOk", "nativeQueueRoomCancel", "nativeQueueRoomClose"):
+        assert f'id="{element}"' in html, element
+    # Two Saves side by side would be a trap: the playlist one says what it is.
+    assert re.search(r'id="nativeQueueSave"[^>]*>.*?<span>Save as playlist</span>', html)
+    functions = "\n".join(
+        re.search(rf"^function {name}\(.*?^\}}", source, re.S | re.M).group(0)
+        for name in ("syncQueueDevice", "saveQueueToDevice", "closeQueueRoom", "confirmQueueRoom"))
+    helpers = "\n".join(re.search(rf"^const {name} = .*$", source, re.M).group(0) for name in ("queueToSave", "offlineEstimate"))
+    bindings = source[source.index("$('nativeQueueDevice').addEventListener"):source.index("$('nativeQueueSave').addEventListener")]
+    script = r"""
+import assert from 'node:assert/strict';
+import { queueSaveOrder, estimateBytes, fitInRoom } from './static/js/player-saved.mjs';
+const elements = {};
+let focused = null;
+const $ = id => elements[id] ||= {
+    hidden: false, open: false, disabled: false, textContent: '', title: '', children: [], attributes: {}, listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    replaceChildren(...children) { this.children = children; },
+    focus() { focused = id; },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+};
+const dispatch = (id, type, target = $(id)) => {
+    const event = { currentTarget: $(id), target, preventDefault() { this.defaultPrevented = true; } };
+    $(id).listeners[type](event);
+    return event;
+};
+const el = (tag, props = {}) => ({ tag, ...props });
+const icon = name => ({ icon: name });
+const MB = 1_000_000;
+const formatBytes = bytes => `${Math.round(bytes / MB)} MB`;
+let offline = false, toasts = [], sent = [], used = 0, reserved = 0, cap = 100 * MB;
+const savedPaths = new Set(), queued = new Set();
+const isOffline = () => offline;
+const toast = message => toasts.push(message);
+const isSaved = path => savedPaths.has(path);
+let saver = { isQueued: path => queued.has(path), estimatedUsage: () => used + reserved };
+const capBytes = () => cap;
+const getOfflineQuality = () => 'medium';
+const reducedFormat = (track, quality) => (track.codec === 'flac' && quality === 'medium' ? { codec: 'opus', kbps: 160 } : null);
+const saveTracks = tracks => sent.push(tracks.map(track => track.path));
+// 400 seconds at 160 kbps: 8 MB each.
+const song = path => ({ path, codec: 'flac', bitrate_kbps: 900, duration: 400 });
+const queue = { tracks: ['a', 'b', 'c', 'd'].map(song), index: 2 };
+const dialog = $('nativeQueueRoomDialog');
+let savingToDevice = null;
+""" + helpers + "\n" + functions + "\n" + bindings + r"""
+syncQueueDevice();
+assert.equal($('nativeQueueDevice').hidden, false);
+assert.equal($('nativeQueueDevice').disabled, false);
+assert.equal($('nativeQueueDevice').title, 'Save the queue on this device');
+
+// Room for all of it: no questions, from the playing track on.
+dispatch('nativeQueueDevice', 'click');
+assert.equal(dialog.open, false);
+assert.deepEqual(sent, [['c', 'd', 'a', 'b']]);
+
+// 32 MB wanted, 20 MB free: ask first, offering the first two.
+cap = 20 * MB;
+dispatch('nativeQueueDevice', 'click');
+assert.equal(dialog.open, true);
+assert.equal(sent.length, 1, 'nothing starts before the answer');
+assert.match($('nativeQueueRoomText').textContent, /^The remaining 4 tracks need about 32 MB, and there is about 20 MB of room left\. The first 2/);
+assert.match($('nativeQueueRoomText').textContent, /Room for under Saved/);
+assert.equal($('nativeQueueRoomOk').hidden, false);
+assert.equal($('nativeQueueRoomOk').textContent, 'Save the first 2');
+assert.equal($('nativeQueueRoomCancel').textContent, 'Cancel');
+queue.tracks = [song('z')]; // The queue moves on whilst the dialog is open...
+dispatch('nativeQueueRoomOk', 'click');
+assert.deepEqual(sent[1], ['c', 'd'], '...and the press is what counts');
+assert.equal(dialog.open, false);
+assert.equal(focused, 'nativeQueueDevice');
+queue.tracks = ['a', 'b', 'c', 'd'].map(song);
+
+// Every way out saves nothing.
+for (const close of [() => dispatch('nativeQueueRoomCancel', 'click'), () => dispatch('nativeQueueRoomClose', 'click'), () => dispatch('nativeQueueRoomDialog', 'click')]) {
+    dispatch('nativeQueueDevice', 'click');
+    assert.equal(dialog.open, true);
+    close();
+    assert.equal(dialog.open, false);
+}
+dispatch('nativeQueueDevice', 'click');
+dispatch('nativeQueueRoomDialog', 'click', $('nativeQueueRoomText'));
+assert.equal(dialog.open, true, 'a click inside the card is not a click on the backdrop');
+assert.equal(dispatch('nativeQueueRoomDialog', 'cancel').defaultPrevented, true);
+assert.equal(dialog.open, false);
+dispatch('nativeQueueRoomOk', 'click');
+assert.equal(sent.length, 2, 'a closed dialog has nothing left to save');
+
+// Not even one fits: say so, and offer only Close.
+used = 15 * MB;
+dispatch('nativeQueueDevice', 'click');
+assert.match($('nativeQueueRoomText').textContent, /there is only about 5 MB left\. Remove some saved music/);
+assert.equal($('nativeQueueRoomOk').hidden, true);
+assert.equal($('nativeQueueRoomCancel').textContent, 'Close');
+dispatch('nativeQueueRoomCancel', 'click');
+used = 25 * MB; // Over the cap already, after it was lowered.
+dispatch('nativeQueueDevice', 'click');
+assert.match($('nativeQueueRoomText').textContent, /there is no room left/);
+dispatch('nativeQueueRoomCancel', 'click');
+used = 0; cap = 100 * MB;
+
+// Earlier downloads use some of the room before this batch starts.
+cap = 40 * MB; reserved = 20 * MB;
+dispatch('nativeQueueDevice', 'click');
+assert.equal(dialog.open, true);
+assert.equal($('nativeQueueRoomOk').textContent, 'Save the first 2');
+dispatch('nativeQueueRoomCancel', 'click');
+reserved = 0; cap = 100 * MB;
+
+// Saved and already-saving tracks are not asked for again.
+savedPaths.add('c'); queued.add('d');
+dispatch('nativeQueueDevice', 'click');
+assert.deepEqual(sent[2], ['a', 'b']);
+syncQueueDevice();
+assert.equal($('nativeQueueDevice').children[0].icon, 'fa-download', 'not all saved while d is on its way');
+
+// Everything saved: a tick, and nothing left to press.
+queued.clear();
+for (const track of queue.tracks) savedPaths.add(track.path);
+syncQueueDevice();
+assert.equal($('nativeQueueDevice').disabled, true);
+assert.equal($('nativeQueueDevice').children[0].icon, 'fa-circle-check');
+assert.equal($('nativeQueueDevice').title, 'Everything in the queue is saved on this device');
+assert.equal($('nativeQueueDevice').attributes['aria-label'], 'Everything in the queue is saved on this device');
+dispatch('nativeQueueDevice', 'click');
+assert.equal(sent.length, 3);
+assert.match(toasts.at(-1), /Everything in the queue is saved/);
+
+// Offline, or an empty queue: greyed, and a press only explains.
+savedPaths.clear();
+offline = true;
+syncQueueDevice();
+assert.equal($('nativeQueueDevice').disabled, true);
+dispatch('nativeQueueDevice', 'click');
+assert.match(toasts.at(-1), /offline/);
+assert.equal(dialog.open, false);
+offline = false;
+queue.tracks = [];
+syncQueueDevice();
+assert.equal($('nativeQueueDevice').disabled, true);
+
+// Plain http has no saved music at all, so no button.
+saver = null;
+syncQueueDevice();
+assert.equal($('nativeQueueDevice').hidden, true);
+assert.equal(sent.length, 3);
+process.exit(0);
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
 def test_on_a_small_screen_the_speaker_opens_a_volume_slider_and_mutes_from_inside_it():
     """Eight controls in one phone-width row pushed the slider off the edge. Compact, it lives behind the speaker."""
     node = shutil.which("node")

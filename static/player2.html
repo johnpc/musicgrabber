@@ -81,7 +81,7 @@
                 <div class="np-eq-bands" id="nativeEqBands"></div><p class="np-eq-note" id="nativeEqNote">Flat response. Headroom adjusts automatically when you boost a band.</p>
             </section>
             <section class="np-queue" id="nativeQueuePanel" aria-label="Play queue">
-                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueSave" title="Save the queue as an M3U playlist">Save</button><button type="button" class="np-toolbar-btn" id="nativeQueueClear" title="Empty the queue">Clear</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
+                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueDevice" title="Save the queue on this device" aria-label="Save the queue on this device" hidden disabled><i class="fa-solid fa-download" aria-hidden="true"></i><span>Save to device</span></button><button type="button" class="np-toolbar-btn" id="nativeQueueSave" title="Save the queue as an M3U playlist" aria-label="Save the queue as a playlist"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Save as playlist</span></button><button type="button" class="np-toolbar-btn" id="nativeQueueClear" title="Empty the queue">Clear</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
                 <ol class="np-queue-list" id="nativeQueue"><li class="player-empty">An empty queue. A world of questionable musical decisions awaits.</li></ol>
             </section>
         </main>
@@ -181,6 +181,13 @@
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeQueueSaveCancel">Cancel</button><button type="submit" class="btn btn-primary" id="nativeQueueSaveOk" disabled>Save</button></div>
         </form>
+    </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeQueueRoomDialog" aria-labelledby="nativeQueueRoomTitle" aria-describedby="nativeQueueRoomText">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeQueueRoomTitle">Not enough room for the whole queue</h3></div><button type="button" class="modal-close-btn" id="nativeQueueRoomClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-queue-save-body"><p class="np-queue-room-text" id="nativeQueueRoomText"></p></div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeQueueRoomCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativeQueueRoomOk">Save what fits</button></div>
+        </div>
     </dialog>
     <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog np-signin-dialog" id="playerSignInDialog" aria-labelledby="playerSignInTitle">
         <form class="modal-card" id="playerSignInForm">

@@ -93,6 +93,7 @@
 .np-queue-save-body { display: flex; flex-direction: column; gap: var(--space-2); }
 .np-queue-save-body .form-input { width: 100%; }
 .np-queue-save-error { margin: 0; font-size: 12px; color: var(--error); }
+.np-queue-room-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 .np-queue, .np-equaliser { flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); overflow: hidden; }
 /* Underneath, the queue and the display share whatever height is spare. */
 .np-queue { display: flex; flex-direction: column; flex: 1 0 200px; }
@@ -104,6 +105,7 @@
 .np-queue-heading > span { font: 10px var(--font-mono); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-queue-actions { flex-shrink: 0; }
 .np-queue-actions .np-toolbar-btn { padding: var(--space-2); }
+.player-shell > .np-queue .np-queue-actions .np-toolbar-btn > span { display: none; }
 .np-queue-list { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: var(--space-2); }
 .np-queue-row { display: flex; align-items: center; border-radius: var(--radius-sm); gap: var(--space-2); padding: 0 var(--space-2); }
 .np-queue-row:hover { background: var(--bg-tertiary); }
@@ -143,13 +145,14 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
 .np-offline-note { display: none; }
 .native-page.is-offline .np-offline-note { display: block; }
 .native-page.is-offline .player-mode:not([data-mode="saved"]) > :not(.np-offline-note) { display: none; }
-#nativeQueueSave:disabled, #nativeSaveTrack:disabled { opacity: .4; cursor: default; }
-#nativeSaveTrack:disabled:hover { color: var(--text-secondary); background: transparent; }
-#nativeSaveTrack:has(.fa-circle-check) { opacity: 1; color: var(--accent); }
+#nativeQueueSave:disabled, #nativeQueueDevice:disabled, #nativeSaveTrack:disabled { opacity: .4; cursor: default; }
+#nativeQueueDevice:disabled:hover, #nativeSaveTrack:disabled:hover { color: var(--text-secondary); background: transparent; }
+#nativeQueueDevice:has(.fa-circle-check), #nativeSaveTrack:has(.fa-circle-check) { opacity: 1; color: var(--accent); }
 .np-queue-row.is-unavailable { opacity: .45; }
 .np-queue-row.is-unavailable .player-row-main { cursor: not-allowed; }
 .np-saved-dot, .np-saved-mark { display: inline-grid; place-items: center; flex-shrink: 0; color: var(--accent); font-size: 11px; }
 .np-saved-mark { cursor: default; }
+.np-saving-dot { color: var(--text-secondary); }
 /* The strip under the header while music is being saved. */
 .np-save-progress { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1-5) var(--space-5); border-bottom: 1px solid var(--border); background: var(--bg-secondary); font: 11px var(--font-mono); color: var(--text-secondary); }
 .np-save-progress-track { flex: 1; height: 3px; border-radius: var(--radius-pill); background: var(--bg-tertiary); overflow: hidden; }

@@ -144,7 +144,9 @@ const queue = new SaveQueue({
 const done = [];
 queue.addEventListener('done', event => done.push(event.detail));
 assert.equal(queue.add([{ path: 'a' }, { path: 'b' }, { path: 'a' }, { path: 'broken' }]), 3, 'duplicates are skipped');
+assert.equal(queue.estimatedUsage(() => 4), 12, 'counts both active fetches and pending tracks');
 await until(() => done.length === 1);
+assert.equal(queue.estimatedUsage(() => 4), 8, 'only the finished copies still take room');
 assert.deepEqual(store.list().map(r => r.path), ['a', 'b']);
 assert.equal(store.list()[0].source, '/stream?path=a&quality=medium');
 assert.deepEqual(done[0], { done: 2, updated: 0, failed: 1, total: 3, busy: false, stopped: '', waiting: 0 });
@@ -264,6 +266,8 @@ assert.equal(queue.add([{ path: 'never-saved', rev: 'new' }], { replace: true })
 
 // 8 of 9 bytes used. The new 5-byte copy fits only because the old 4 make way.
 assert.equal(queue.add([{ path: 'a', rev: 'new', title: 'New A' }], { replace: true }), 1);
+assert.equal(queue.estimatedUsage(() => 5), 9, 'only the extra byte needs reserving');
+assert.equal(queue.estimatedUsage(() => 2), 8, 'the old copy still needs its room until the update succeeds');
 await until(() => done.length === 1);
 assert.deepEqual([done[0].done, done[0].updated, done[0].failed, done[0].stopped], [1, 1, 0, '']);
 assert.equal(store.usage(), 9);
@@ -466,6 +470,46 @@ assert.equal(lib.offlineUrl(opus), '/api/player/stream?path=A%2Fc.opus&quality=l
 lib.setOfflineQuality('nonsense');
 assert.equal(lib.getOfflineQuality(), 'medium');
 assert.equal(lib.streamUrlFor(flac, 'high'), '/api/player/stream?path=A%2Fb.flac&quality=high');
+process.exit(0);
+""")
+
+
+def test_saving_the_queue_starts_at_the_playing_track_and_knows_what_fits():
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { queueSaveOrder, estimateBytes, fitInRoom } from './static/js/player-saved.mjs';
+const paths = list => list.map(track => track.path);
+const tracks = ['a', 'b', 'c', 'd', 'e'].map(path => ({ path }));
+const none = () => false;
+
+// From the playing track to the end, then round to the start.
+assert.deepEqual(paths(queueSaveOrder(tracks, 2, none)), ['c', 'd', 'e', 'a', 'b']);
+assert.deepEqual(paths(queueSaveOrder(tracks, 0, none)), ['a', 'b', 'c', 'd', 'e']);
+assert.deepEqual(paths(queueSaveOrder(tracks, -1, none)), ['a', 'b', 'c', 'd', 'e'], 'nothing playing: from the top');
+assert.deepEqual(paths(queueSaveOrder(tracks, 9, none)), ['a', 'b', 'c', 'd', 'e']);
+// Saved ones are left out, and a track queued twice is saved once.
+const twice = [...tracks, { path: 'c' }, { path: null }];
+assert.deepEqual(paths(queueSaveOrder(twice, 3, path => path === 'e')), ['d', 'c', 'a', 'b']);
+assert.deepEqual(queueSaveOrder([], 0, none), []);
+
+// Duration times bitrate: the smaller copy when there is one, else the file's own.
+assert.equal(estimateBytes({ duration: 200, bitrate_kbps: 900 }, 160), 4_000_000);
+assert.equal(estimateBytes({ duration: 200, bitrate_kbps: 128 }, null), 3_200_000, 'already small: stored as it is');
+assert.equal(estimateBytes({ duration: 0, bitrate_kbps: 0 }, null), 4_800_000, 'unknown: four minutes at 160');
+assert.equal(estimateBytes({ bitrate_kbps: 320 }, 96), 2_880_000);
+
+// The longest run from the front that fits, and what the lot would need.
+const sized = [{ path: 'x', size: 3 }, { path: 'y', size: 4 }, { path: 'z', size: 2 }];
+const bySize = track => track.size;
+assert.deepEqual(fitInRoom(sized, 9, bySize), { fits: sized, needed: 9, room: 9 }, 'an exact fit fits');
+const partly = fitInRoom(sized, 8, bySize);
+assert.deepEqual(paths(partly.fits), ['x', 'y']);
+assert.equal(partly.needed, 9);
+const front = fitInRoom(sized, 6, bySize);
+assert.deepEqual(paths(front.fits), ['x'], 'z would fit after x, but saving keeps queue order');
+const nothing = fitInRoom(sized, -50, bySize);
+assert.deepEqual(nothing.fits, []);
+assert.equal(nothing.room, 0, 'over the cap already: no room, not less than none');
 process.exit(0);
 """)
 
