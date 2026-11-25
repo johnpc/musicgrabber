@@ -76,6 +76,9 @@ const RELEASE_NOTES = {
             heading: "No more queueing behind a big playlist",
             items: ["Checking a long watched playlist against your library could leave everything else waiting its turn, logging in included. It now does its looking first and its saving afterwards, so the rest of MusicGrabber carries on while it rummages."]
         }, {
+            heading: "Beatport charts are back",
+            items: ["Beatport started asking visitors to prove they are a browser, and turned MusicGrabber away with an \"HTTP 403\" on every chart. MusicGrabber now opens the page in a browser when that happens, so the Top 100, genre charts, and watched Beatport playlists work again."]
+        }, {
             heading: "Monochrome, honestly labelled",
             items: ["We ran our lossless check over Monochrome's FLACs, and most turned out to be MP3s in a nice frock. They now show as \"FLAC, 320kbps grade\" and rank alongside other 320 kbps sources, so a genuinely lossless copy wins. When Monochrome's main route is down, its backup now grabs the same 320 kbps AAC that Indiachrome plays in your browser."]
         }, {

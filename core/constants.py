@@ -162,6 +162,7 @@ TIMEOUT_AMAZON_BROWSER = 180     # Amazon Music playlist scraping (3 minutes)
 TIMEOUT_AMAZON_ALBUM_BROWSER = 90  # Amazon Music album naming; only needs a page title
 TIMEOUT_OFFICIAL_CHARTS_BROWSER = 90  # One UK Official Charts page in SeleniumBase (about 7s when well)
 TIMEOUT_QOBUZ_BROWSER = 90  # One Qobuz share page in SeleniumBase, for a playlist's name (about 5s when well)
+TIMEOUT_BEATPORT_BROWSER = 90  # One Beatport page in SeleniumBase, past Cloudflare's challenge (about 10s when well)
 AMAZON_ALBUM_TITLE_WAIT = 45     # How long the album script waits for Amazon to name the page
 TIMEOUT_FPCALC = 30              # Audio fingerprinting via fpcalc
 TIMEOUT_ZVU4NO_SEARCH = 15       # zvu4no HTML search

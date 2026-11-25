@@ -9,6 +9,7 @@ Current state (2026-09-22):
   - Apple Music: working
   - YouTube: working (see test_playlists.py)
   - ListenBrainz: working
+  - Beatport: working (behind Cloudflare since 2026-11, so a browser loads it)
 """
 
 import pytest
@@ -211,6 +212,24 @@ def test_fetch_listenbrainz_playlist(api, base_url):
     d = r.json()
     assert d.get("platform") == "listenbrainz"
     assert len(d.get("tracks", [])) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Beatport
+# ---------------------------------------------------------------------------
+
+@pytest.mark.slow
+def test_fetch_beatport_top_100_past_cloudflare(api, base_url):
+    """GitLab #115: Cloudflare 403s a plain request, so this goes through the browser."""
+    r = api.post(
+        f"{base_url}/api/fetch-playlist",
+        json={"url": "https://www.beatport.com/top-100"},
+        timeout=120,
+    )
+    assert r.status_code == 200, f"fetch failed: {r.text}"
+    d = r.json()
+    assert d.get("platform") == "beatport"
+    assert len(d.get("tracks", [])) >= 50, f"only {len(d.get('tracks', []))} tracks"
 
 
 # ---------------------------------------------------------------------------
