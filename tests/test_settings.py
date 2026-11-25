@@ -715,6 +715,7 @@ _NON_WRITABLE_SETTINGS = {
     "webhook_url",
     "youtube_bot_backoff_min",
     "youtube_bot_backoff_max",
+    "retag_default_policy",      # Saved and reset through /api/retag/defaults, which validates it
 }
 
 

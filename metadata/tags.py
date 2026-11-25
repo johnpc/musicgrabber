@@ -897,14 +897,15 @@ def read_musicbrainz_album_id(file_path: Path) -> str | None:
     return values[0] if values else None
 
 
-# The album-level tags a release decides, read and written as a set so a field
-# can be cleared as well as filled. apply_metadata_to_file treats blank as
+# The album-level tags a release decides, and the track artist beside them, read
+# and written as a set so a field can be cleared as well as filled. apply_metadata_to_file treats blank as
 # "leave it alone", which is right for a download and useless for "remove this".
 # Numbers and totals are paired because ID3 and MP4 keep them in one frame:
 # change a track total and the track number has to be written again with it.
-BASIC_TAGS = ("album", "albumartist", "date", "tracknumber", "tracktotal", "discnumber", "disctotal")
+BASIC_TAGS = ("album", "albumartist", "artist", "date", "tracknumber", "tracktotal", "discnumber", "disctotal")
 _BASIC_VORBIS = {
     "album": ("ALBUM",),
+    "artist": ("ARTIST",),
     "albumartist": ("ALBUMARTIST", "ALBUM ARTIST"),
     "date": ("DATE",),
     "tracknumber": ("TRACKNUMBER",),
@@ -913,8 +914,11 @@ _BASIC_VORBIS = {
     "disctotal": ("DISCTOTAL", "TOTALDISCS"),
 }
 _BASIC_PAIRS = {"track": ("tracknumber", "tracktotal"), "disc": ("discnumber", "disctotal")}
-_BASIC_ID3 = {"album": "TALB", "albumartist": "TPE2", "date": "TDRC", "track": "TRCK", "disc": "TPOS"}
-_BASIC_MP4 = {"album": "\xa9alb", "albumartist": "aART", "date": "\xa9day", "track": "trkn", "disc": "disk"}
+_BASIC_ID3 = {"album": "TALB", "albumartist": "TPE2", "artist": "TPE1", "date": "TDRC", "track": "TRCK", "disc": "TPOS"}
+_BASIC_MP4 = {"album": "\xa9alb", "albumartist": "aART", "artist": "\xa9ART", "date": "\xa9day", "track": "trkn",
+              "disc": "disk"}
+# Written one value each, unlike the paired numbers below.
+_BASIC_SINGLES = ("album", "albumartist", "artist", "date")
 
 
 def _open_id3(file_path: Path, create: bool):
@@ -933,7 +937,7 @@ def _open_id3(file_path: Path, create: bool):
 
 
 def read_basic_tags(file_path: Path) -> dict:
-    """Album, album artist, date, and track and disc numbers with totals, as strings.
+    """Album, album artist, track artist, date, and track and disc numbers with totals, as strings.
 
     Missing is "", and the date comes back as the file has it, a full date
     included, so a retag can tell "2003-05-12" from a year it would replace it with.
@@ -956,7 +960,7 @@ def read_basic_tags(file_path: Path) -> dict:
             _container, id3 = _open_id3(file_path, create=False)
             if id3 is None:
                 return found
-            for key in ("album", "albumartist", "date"):
+            for key in _BASIC_SINGLES:
                 frame = id3.get(_BASIC_ID3[key])
                 found[key] = str(frame.text[0]).strip() if frame and frame.text else ""
             for pair, (number_key, total_key) in _BASIC_PAIRS.items():
@@ -967,7 +971,7 @@ def read_basic_tags(file_path: Path) -> dict:
         elif suffix in (".m4a", ".mp4"):
             from mutagen.mp4 import MP4
             audio = MP4(str(file_path))
-            for key in ("album", "albumartist", "date"):
+            for key in _BASIC_SINGLES:
                 found[key] = str((audio.get(_BASIC_MP4[key]) or [""])[0] or "").strip()
             for pair, (number_key, total_key) in _BASIC_PAIRS.items():
                 number, total = ((audio.get(_BASIC_MP4[pair]) or [(0, 0)])[0] + (0, 0))[:2]
@@ -1005,7 +1009,7 @@ def write_basic_tags(file_path: Path, values: dict, clear=()) -> bool:
     merged.update(values)
     merged.update({key: "" for key in clear})
     pairs = {pair for pair, keys in _BASIC_PAIRS.items() if touched & set(keys)}
-    singles = [key for key in ("album", "albumartist", "date") if key in touched]
+    singles = [key for key in _BASIC_SINGLES if key in touched]
 
     def as_int(text: str) -> int:
         return _positive_int_or_none(text) or 0

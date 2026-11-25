@@ -31,6 +31,9 @@ from downloads.worker_ytdlp import process_download
 from ingest.job_control import cancel_job, set_watched_track_ignored, watched_track_of_job
 from library import library_index
 from metadata.musicbrainz import guess_musicbrainz_tags
+from metadata.tagfields import (
+    TagFieldError, check_pairs, clean_changes, describe_tag_fields, read_field_values, write_tag_fields,
+)
 from metadata.tags import MB_ALL_TAGS, apply_metadata_to_file, read_editable_tags, write_musicbrainz_tags
 from routes.common import _AUDIO_MIME_TYPES, _expose_conversion_intent, _user_scope, bin_library_file
 from search.engine import search_all
@@ -971,11 +974,14 @@ def delete_job_file(job_id: str, http_request: Request):
 
 
 @router.get("/api/jobs/{job_id}/tags")
-def get_job_tags(job_id: str, http_request: Request):
+def get_job_tags(job_id: str, http_request: Request, full: bool = False):
     """The file's own album, album artist, year and track tags, for the tag editor.
 
     The same file PATCH below would write: the recorded path, then where a
-    watched playlist or artist last found it.
+    watched playlist or artist last found it. With ?full=1, every tag
+    MusicGrabber writes plus the ones it does not know about, for the full
+    editor: {fields: [{key, label, group, value, editable, multi}], other:
+    [{key, value}], cover}.
     """
     user_id = http_request.state.user_id
     is_admin = http_request.state.is_admin
@@ -999,7 +1005,7 @@ def get_job_tags(job_id: str, http_request: Request):
         for recorded in (row["final_path"], *(r["resolved_path"] for r in resolved)):
             file_path = authoritative_audio_file(recorded, user_id)
             if file_path is not None and file_path.exists():
-                return read_editable_tags(file_path)
+                return describe_tag_fields(file_path) if full else read_editable_tags(file_path)
     raise HTTPException(status_code=404, detail="The file MusicGrabber downloaded is no longer where it left it")
 
 
@@ -1037,7 +1043,15 @@ def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
     new_track_total = body.track_total if body.track_total and body.track_total > 0 else None
     if not new_artist or not new_title:
         raise HTTPException(status_code=422, detail="Artist and title are required")
-    if new_track_number and new_track_total and new_track_number > new_track_total:
+    full_changes = None  # the full editor's edits; the compact editor leaves this as None
+    if body.fields is not None:
+        if "artist" in body.fields or "title" in body.fields:
+            raise HTTPException(status_code=422, detail="Artist and title are sent as artist and title, not as fields")
+        try:
+            full_changes = clean_changes(body.fields)
+        except TagFieldError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    elif new_track_number and new_track_total and new_track_number > new_track_total:
         raise HTTPException(status_code=422, detail="Track number cannot be greater than total tracks")
 
     with db_conn() as conn:
@@ -1094,22 +1108,43 @@ def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
         if new_file_path != file_path and new_file_path.exists():
             raise HTTPException(status_code=409, detail="A file with that artist and title already exists")
 
-    stale_ids = _stale_musicbrainz_ids(read_editable_tags(file_path), new_album, new_album_artist, needs_rename)
+    current_tags = read_editable_tags(file_path)
+    if full_changes is not None:
+        # The full editor owns album, album artist, date and the numbers through
+        # "fields"; whatever it did not touch keeps what the file and the job have.
+        try:
+            check_pairs(read_field_values(file_path), full_changes)
+        except TagFieldError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        new_album = full_changes.get("album", job.get("album_name") or "")
+        stale_ids = _stale_musicbrainz_ids(
+            current_tags, full_changes.get("album", ""), full_changes.get("albumartist", ""), needs_rename)
+        # Removing the album or album artist outright strands the IDs just as changing it does.
+        removed = [key for key in ("album", "albumartist") if key in full_changes and not full_changes[key]]
+        if any(current_tags.get("album" if key == "album" else "album_artist") for key in removed):
+            stale_ids = MB_ALL_TAGS
+    else:
+        stale_ids = _stale_musicbrainz_ids(current_tags, new_album, new_album_artist, needs_rename)
 
-    # Write tags first (in-place, file stays at old path)
+    # Write tags first (in-place, file stays at old path). The stale IDs go
+    # before the full editor's own edits, so an ID typed in beside a new album wins.
     try:
         if stale_ids:
             write_musicbrainz_tags(file_path, {}, clear=stale_ids)
-        apply_metadata_to_file(
-            file_path,
-            artist=new_artist,
-            title=new_title,
-            album=new_album,
-            year=new_year or None,
-            track_number=new_track_number,
-            track_total=new_track_total,
-            album_artist=new_album_artist or None,
-        )
+        if full_changes is None:
+            apply_metadata_to_file(
+                file_path,
+                artist=new_artist,
+                title=new_title,
+                album=new_album,
+                year=new_year or None,
+                track_number=new_track_number,
+                track_total=new_track_total,
+                album_artist=new_album_artist or None,
+            )
+        else:
+            apply_metadata_to_file(file_path, artist=new_artist, title=new_title)
+            write_tag_fields(file_path, full_changes)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to write tags: {e}")
 
@@ -1163,6 +1198,9 @@ def patch_job_tags(job_id: str, body: PatchTagsRequest, http_request: Request):
     spawn_daemon_thread(trigger_jellyfin_scan, user_id=user_id)
     spawn_daemon_thread(trigger_plex_scan, user_id=user_id)
 
+    if full_changes is not None:
+        return {"success": True, "artist": new_artist, "title": new_title, "album": new_album,
+                "fields": sorted(full_changes)}
     return {
         "success": True,
         "artist": new_artist,

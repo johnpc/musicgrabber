@@ -190,6 +190,7 @@ USER_SETTINGS_KEYS = {
     "webhook_url",
     "listenbrainz_token", "listenbrainz_url", "listenbrainz_user",
     "lastfm_session_key", "lastfm_user",
+    "retag_default_policy",
 }
 
 # These user-scoped keys are personal credentials; a new user with no explicit value
@@ -220,6 +221,9 @@ SETTINGS_SCHEMA = {
     # Release details (label, catalogue number, barcode, original date, sort
     # names and friends) alongside the MusicBrainz IDs every download gets.
     "musicbrainz_full_tags": {"type": "bool", "default": False, "env": "MUSICBRAINZ_FULL_TAGS"},
+    # Retag's defaults (GitLab #114): field policies, plus "cover" and "names",
+    # as one JSON object. Saved from the Retag panel; the env var locks it.
+    "retag_default_policy": {"type": "str", "default": "", "env": "RETAG_DEFAULT_POLICY"},
     "enable_deezer_metadata": {"type": "bool", "default": True, "env": "ENABLE_DEEZER_METADATA"},
     "enable_lyrics": {"type": "bool", "default": True, "env": "ENABLE_LYRICS"},
     # Ask GitLab, at most twice a day, whether a newer release exists, and say so

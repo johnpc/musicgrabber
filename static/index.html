@@ -890,7 +890,7 @@
                             <button class="btn btn-ghost" data-ui-click="backToRetagFolder">Back to the whole folder</button>
                         </div>
                     </div>
-                    <p class="watched-panel-text">Which release is it? Search for the album, or paste a MusicBrainz release or release-group link.</p>
+                    <p class="watched-panel-text">Which release is it? Search for the album, or paste a MusicBrainz release, release-group, or recording link.</p>
                     <div class="input-action">
                         <input type="text" id="retagReleaseInput" class="panel-text-input" placeholder="Album or link" autocomplete="off" data-ui-keydown="retagReleaseKeydown">
                         <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="searchRetagRelease">Find</button>
@@ -902,8 +902,21 @@
                     <p id="retagReleaseInfo" class="watched-panel-text"></p>
                     <details class="album-search-note retag-policy-note">
                         <summary>Which fields change, and how</summary>
-                        <p>Keep leaves a value the file already has and only fills blanks. Overwrite replaces it with the release's. Clear removes it.</p>
+                        <p>Keep leaves a value the file already has and only fills blanks. Overwrite replaces it with the release's. Clear removes it. Album artist and Artist start on Keep, so the names you already have stay put.</p>
+                        <label class="retag-policy-field retag-names-choice">
+                            <span>Artist names</span>
+                            <select id="retagNamesChoice" class="watched-select" data-ui-change="setRetagNames">
+                                <option value="credited" selected>As the release credits them</option>
+                                <option value="musicbrainz">The artist's MusicBrainz name</option>
+                                <option value="alias">Their English or Latin-script name</option>
+                            </select>
+                        </label>
                         <div id="retagPolicy" class="retag-policy"></div>
+                        <div class="retag-row">
+                            <button type="button" class="btn btn-ghost" id="retagSaveDefaultsBtn" data-ui-click="saveRetagDefaults">Save as default</button>
+                            <button type="button" class="btn btn-ghost" id="retagResetDefaultsBtn" data-ui-click="resetRetagDefaults">Reset to default</button>
+                        </div>
+                        <p id="retagDefaultsNote" class="watched-schedule-info">Save as default keeps these fields, the artist names, and the cover choice for every retag after this one.</p>
                     </details>
                     <label class="retag-policy-field retag-cover-choice">
                         <span>Cover art</span>
@@ -2156,7 +2169,15 @@
             </div>
 
             <div class="tag-editor-body">
-                <div class="tag-editor-grid">
+                <div class="pill-group tag-editor-mode" id="tagEditorModePills" role="group" aria-label="Tag editor view">
+                    <button type="button" class="pill active" data-value="simple">Simple</button>
+                    <button type="button" class="pill" data-value="full">Full</button>
+                    <span class="pill-indicator"></span>
+                </div>
+
+                <div id="tagEditorFull" class="tag-editor-full" hidden></div>
+
+                <div id="tagEditorCompact" class="tag-editor-grid">
                     <label class="tag-editor-label">
                         <span>Artist</span>
                         <input type="text" id="tagEditorArtist" class="tag-editor-input" autocomplete="off">
@@ -2354,6 +2375,7 @@
          what an earlier one declares when it loads, and boot.js starts the app. -->
     <script src="__ROOT_PATH__/static/js/core.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/shared.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/tag-editor-full.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/destinations.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/album-browser.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/search.js?v=__CACHE_BUST__"></script>

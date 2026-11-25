@@ -9,6 +9,7 @@ old-against-new preview, and the apply. The work itself is metadata.retag;
 this is who may ask, and about which folder or files.
 """
 
+import re
 import threading
 from contextlib import nullcontext
 from pathlib import Path
@@ -17,8 +18,10 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from core.constants import AUDIO_EXTENSIONS, MUSIC_DIR
 from core.db import db_conn
-from core.models import _UUID_RE, RetagRequest
-from core.settings import get_albums_dir, get_setting, get_singles_dir
+from core.models import _UUID_RE, RetagDefaultsRequest, RetagRequest
+from core.settings import (
+    _is_env_override, get_albums_dir, get_setting, get_singles_dir, set_setting, set_user_setting,
+)
 from core.utils import authoritative_audio_file, spawn_daemon_thread
 from downloads.finish import retag_download_destinations
 from downloads.media_servers import trigger_jellyfin_scan, trigger_navidrome_scan, trigger_plex_scan
@@ -38,6 +41,24 @@ _MAX_FILES = 300
 # One apply at a time: two at once on one folder would each write half the other's plan.
 _APPLY_LOCK = threading.Lock()
 _NOT_FOR_PEONS = "Retagging the library is not available to this account"
+_DEFAULTS_KEY = "retag_default_policy"
+# A pasted musicbrainz.org/recording/<mbid> link, or the bare ID.
+_RECORDING_LINK_RE = re.compile(
+    r'^(?:https?://(?:[a-z]+\.)?musicbrainz\.org/recording/)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[/?#].*)?$',
+    re.IGNORECASE,
+)
+
+
+def _saved_defaults(user_id: str | None) -> tuple[dict, str]:
+    """(this account's retag defaults, why the saved ones could not be used, or "").
+
+    Broken defaults, most likely a typo in RETAG_DEFAULT_POLICY, fall back to
+    the built-in ones and say so, rather than refusing every retag."""
+    try:
+        return retag.parse_defaults(get_setting(_DEFAULTS_KEY, "", user_id=user_id)), ""
+    except ValueError as exc:
+        where = "RETAG_DEFAULT_POLICY" if _is_env_override(_DEFAULTS_KEY, user_id) else "The saved defaults"
+        return retag.builtin_defaults(), f"{where} could not be used ({exc}), so the built-in defaults apply."
 
 
 def _library_path(user_id: str | None, rel: str) -> tuple[Path, Path]:
@@ -156,26 +177,32 @@ def _cover_art(release: dict) -> tuple[bytes, str, str] | None:
 
 def _plan(body: RetagRequest, user_id: str | None, folder: Path | None, files: list[Path],
           mode: str, release: dict) -> dict:
-    art = _cover_art(release) if body.cover == "replace" else None
+    defaults, defaults_error = _saved_defaults(user_id)
+    cover = body.cover or defaults["cover"]
+    art = _cover_art(release) if cover == "replace" else None
     try:
         plan = retag.build_plan(files, release, body.policy, single=mode == "single",
                                 selected=mode == "selected", track_mbid=body.track_mbid, disc=body.disc,
-                                position=body.position, cover=body.cover, art=art,
+                                position=body.position, cover=cover, art=art,
+                                names=body.names or defaults["names"], base_policy=defaults["policy"],
+                                recording_mbid=body.recording_mbid if mode == "single" else None,
                                 shared_folder=mode == "folder" and _in_singles_folder(folder, user_id))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    if defaults_error:
+        plan["warnings"].insert(0, defaults_error)
     # A whole album folder keeps cover.jpg and folder.jpg as well, which music
     # servers may prefer to the embedded picture. A shared folder's are nobody's.
     whole_album = mode == "folder" and not plan["mixed"]
     existing = [path.name for path in folder_cover_files(folder)] if whole_album else []
     plan["cover"]["folder_files"] = existing
-    plan["cover"]["replaces_folder_files"] = whole_album and body.cover == "replace" and bool(art)
+    plan["cover"]["replaces_folder_files"] = whole_album and cover == "replace" and bool(art)
     if plan["cover"]["replaces_folder_files"]:
         ext = "png" if art[1].lower() == "image/png" else "jpg"
         plan["warnings"].append(f"The folder's cover.{ext} and folder.{ext} will be "
                                 f"{'replaced' if existing else 'written'} too, so music servers that "
                                 "prefer folder images show the new cover.")
-    elif body.cover == "remove" and existing:
+    elif cover == "remove" and existing:
         plan["warnings"].append(f"{', '.join(existing)} stay in the folder, and music servers that prefer "
                                 "folder images will go on showing them.")
     return plan
@@ -223,21 +250,28 @@ def retag_file(file: str, request: Request):
 
 
 @router.get("/api/retag/recordings")
-def retag_recordings(request: Request, file: str = "", artist: str = "", title: str = ""):
+def retag_recordings(request: Request, file: str = "", artist: str = "", title: str = "", recording: str = ""):
     """The albums a recording is on, grouped by release group, studio albums first.
 
     Takes a file, whose recording ID, ISRC, or artist and title find the
-    recording, or an artist and title. Picking a group then lists its pressings.
+    recording, or an artist and title, or a pasted MusicBrainz recording link
+    (or bare ID), which wins over whatever the file carries. Picking a group
+    then lists its pressings.
     """
     _forbid_peons(request, _NOT_FOR_PEONS)
     recording_mbid = isrc = ""
-    if file:
+    if recording:
+        found = _RECORDING_LINK_RE.match(recording.strip())
+        if not found:
+            raise HTTPException(status_code=400, detail="Paste a MusicBrainz recording link")
+        recording_mbid = found.group(1).lower()
+    elif file:
         info = retag.file_summary(_single_file(request.state.user_id, file))
         recording_mbid, isrc = info["recording_mbid"], info["isrc"]
         artist, title = artist or info["artist"], title or info["title"]
     artist, title = artist.strip()[:256], title.strip()[:256]
     if not (recording_mbid or isrc or (artist and title)):
-        raise HTTPException(status_code=400, detail="Give a file, or an artist and a title")
+        raise HTTPException(status_code=400, detail="Give a file, a recording link, or an artist and a title")
     recording = recording_with_releases(recording_mbid, isrc, artist, title)
     if not recording:
         raise HTTPException(status_code=503, detail="MusicBrainz could not describe that recording just now. "
@@ -295,6 +329,46 @@ def retag_cover(release_mbid: str, request: Request):
                     headers={"Cache-Control": "private, max-age=3600", "X-Cover-Source": source})
 
 
+@router.get("/api/retag/defaults")
+def retag_defaults(request: Request):
+    """This account's retag defaults, every field filled in, and whether
+    RETAG_DEFAULT_POLICY has locked them."""
+    _forbid_peons(request, _NOT_FOR_PEONS)
+    user_id = request.state.user_id
+    defaults, error = _saved_defaults(user_id)
+    return {**defaults, "locked": _is_env_override(_DEFAULTS_KEY, user_id),
+            "saved": bool(get_setting(_DEFAULTS_KEY, "", user_id=user_id).strip()), "error": error}
+
+
+def _save_defaults(request: Request, text: str) -> dict:
+    user_id = request.state.user_id
+    if _is_env_override(_DEFAULTS_KEY, user_id):
+        raise HTTPException(status_code=409, detail="RETAG_DEFAULT_POLICY sets these; change it there")
+    if user_id:
+        set_user_setting(user_id, _DEFAULTS_KEY, text)
+    else:
+        set_setting(_DEFAULTS_KEY, text)
+    return retag_defaults(request)
+
+
+@router.put("/api/retag/defaults")
+def save_retag_defaults(body: RetagDefaultsRequest, request: Request):
+    """Save the field policies, cover choice, and name choice as this account's defaults."""
+    _forbid_peons(request, _NOT_FOR_PEONS)
+    try:
+        text = retag.dump_defaults(body.policy, body.cover, body.names)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _save_defaults(request, text)
+
+
+@router.delete("/api/retag/defaults")
+def reset_retag_defaults(request: Request):
+    """Back to the built-in defaults, or to the shared ones for a signed-in account."""
+    _forbid_peons(request, _NOT_FOR_PEONS)
+    return _save_defaults(request, "")
+
+
 @router.post("/api/retag/preview")
 def retag_preview(body: RetagRequest, request: Request):
     """What applying the release would do to every track, field by field.
@@ -336,9 +410,12 @@ def retag_apply(body: RetagRequest, request: Request):
             if choice and choice["basis"] != "chosen":
                 # The preview may guess which of two same-named tracks this is;
                 # writing one's IDs on a guess is how the wrong song gets them.
-                raise HTTPException(status_code=400, detail=f"That release has this track "
-                                                            f"{len(choice['options'])} times; say which "
-                                                            "with track_mbid, or disc and position")
+                # And a file the release knows by no name at all waits to be told.
+                what = ("No track on that release goes by this file's name or recording"
+                        if choice.get("unmatched") else
+                        f"That release has this track {len(choice['options'])} times")
+                raise HTTPException(status_code=400, detail=f"{what}; say which with track_mbid, "
+                                                            "or disc and position")
             if plan["replaces_ids"] and not body.confirm_replace_ids:
                 raise HTTPException(status_code=409, detail=f"{plan['replaces_ids']} file(s) already carry MusicBrainz IDs "
                                                             "this would replace or remove; confirm to go ahead")

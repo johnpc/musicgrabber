@@ -47,7 +47,7 @@ def fetch_release_for_tags(release_mbid: str) -> dict | None:
     try:
         response = _mb_get_with_retry(
             f"https://musicbrainz.org/ws/2/release/{release_mbid}",
-            params={"inc": "recordings+isrcs+artist-credits+release-groups+labels", "fmt": "json"},
+            params={"inc": "recordings+isrcs+artist-credits+release-groups+labels+aliases", "fmt": "json"},
             headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
         )
         if response.status_code != 200:
@@ -76,6 +76,18 @@ def _credit_sort_name(credits: list) -> str:
     ).strip()
 
 
+def track_title_keys(track: dict) -> set[str]:
+    """The names a release track answers to, normalised: its own title as the
+    release prints it, and its recording's. They differ more than you would
+    think: "Plastic Love" on an English-language pressing is プラスティック・ラブ
+    as a recording, and "War Pigs" is the medley "War Pigs / Luke's Wall"
+    (GitLab #114). A file named either way is that track."""
+    names = {normalise_string(track.get("title") or ""),
+             normalise_string((track.get("recording") or {}).get("title") or "")}
+    names.discard("")
+    return names
+
+
 def _find_track(release: dict, recording_mbid: str | None, track_title: str | None,
                 track_number: int | None, disc_number: int | None) -> tuple[dict | None, dict | None]:
     """(track, medium) for this track on the release, or (None, None).
@@ -95,8 +107,7 @@ def _find_track(release: dict, recording_mbid: str | None, track_title: str | No
                 return track, medium
     wanted = normalise_string(track_title or "")
     if wanted:
-        named = [(t, m) for t, m in entries
-                 if normalise_string((t.get("recording") or {}).get("title") or t.get("title") or "") == wanted]
+        named = [(t, m) for t, m in entries if wanted in track_title_keys(t)]
         if len(named) == 1:
             return named[0]
     return None, None

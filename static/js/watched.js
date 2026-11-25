@@ -2995,15 +2995,43 @@
         // the server leaves alone any of them that are not on it.
         // -----------------------------------------------------------------------
 
+        // policy, cover and names hold only what was changed for this retag; the
+        // server fills the rest from the saved defaults (retagState.defaults).
         const retagState = {
             folder: '', file: '', mixed: false, files: [],
-            ticked: [], selected: [], cover: 'keep', coverKey: '', coverSeq: 0, trackMbid: '',
-            releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0, lookupSeq: 0,
+            ticked: [], selected: [], cover: '', names: '', coverKey: '', coverSeq: 0, trackMbid: '',
+            recordingMbid: '', releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0, lookupSeq: 0,
+            defaults: null,
         };
         const RETAG_GROUP_NAMES = { album: 'Album', ids: 'MusicBrainz IDs', release: 'Release details' };
 
         function loadRetagMode() {
             if (!retagState.folder && !retagState.file) document.getElementById('retagFolderInput')?.focus();
+            _loadRetagDefaults();
+        }
+
+        async function _loadRetagDefaults() {
+            try {
+                const resp = await apiFetch('/api/retag/defaults');
+                if (resp.ok) retagState.defaults = await resp.json();
+            } catch (e) {
+                retagState.defaults = null;
+            }
+            _renderRetagDefaults();
+        }
+
+        function _renderRetagDefaults() {
+            const d = retagState.defaults;
+            const locked = Boolean(d?.locked);
+            const save = document.getElementById('retagSaveDefaultsBtn');
+            const reset = document.getElementById('retagResetDefaultsBtn');
+            if (!save || !reset) return;
+            save.disabled = locked || !retagState.plan;
+            reset.disabled = locked || !d?.saved;
+            document.getElementById('retagDefaultsNote').textContent = locked
+                ? 'RETAG_DEFAULT_POLICY in your Docker settings decides the defaults, so they are changed there. You can still change anything for this retag.'
+                : d?.saved ? 'Your saved defaults are in use. Save as default replaces them with what is chosen here, cover included; Reset goes back to the built-in ones.'
+                : 'Save as default keeps these fields, the artist names, and the cover choice for every retag after this one.';
         }
 
         function pickRetagFolder() {
@@ -3045,9 +3073,11 @@
         function _resetRetagTarget() {
             _resetRetagRelease();
             Object.assign(retagState, {
-                folder: '', file: '', mixed: false, files: [], ticked: [], selected: [], policy: {}, cover: 'keep',
+                folder: '', file: '', mixed: false, files: [], ticked: [], selected: [], policy: {}, cover: '',
+                names: '', recordingMbid: '',
             });
-            document.getElementById('retagCoverChoice').value = 'keep';
+            document.getElementById('retagCoverChoice').value = retagState.defaults?.cover || 'keep';
+            document.getElementById('retagNamesChoice').value = retagState.defaults?.names || 'credited';
             document.getElementById('retagReleaseStep').hidden = true;
             document.getElementById('retagFilesBox').hidden = true;
         }
@@ -3178,6 +3208,7 @@
         async function _startRetagFile(file, row) {
             _resetRetagRelease();
             retagState.file = file;
+            retagState.recordingMbid = '';
             retagState.selected = [];
             _renderRetagFiles();
             _showRetagTarget();
@@ -3192,6 +3223,7 @@
             _resetRetagRelease();
             const rows = retagState.files.filter(f => retagState.ticked.includes(f.name));
             retagState.file = '';
+            retagState.recordingMbid = '';
             retagState.selected = rows.map(f => `${retagState.folder}/${f.name}`);
             _renderRetagFiles();
             _showRetagTarget();
@@ -3205,13 +3237,15 @@
             await loadRetagFolder(retagState.folder);
         }
 
-        async function loadRetagRecordings() {
+        // The albums a song is on: the file's own recording, or a pasted recording link.
+        async function loadRetagRecordings(recording = '') {
             const file = retagState.file;
             const lookupSeq = ++retagState.lookupSeq;
             const box = document.getElementById('retagGroups');
             box.innerHTML = '<p class="watched-empty-text">Asking MusicBrainz which albums this song is on…</p>';
+            const query = recording ? `recording=${encodeURIComponent(recording)}` : `file=${encodeURIComponent(file)}`;
             try {
-                const resp = await apiFetch(`/api/retag/recordings?file=${encodeURIComponent(file)}`);
+                const resp = await apiFetch(`/api/retag/recordings?${query}`);
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
                 const groups = ((await resp.json()).groups || []).filter(g => g.release_group_mbid);
                 if (lookupSeq !== retagState.lookupSeq) return;
@@ -3246,6 +3280,15 @@
             if (!query || (!retagState.file && !retagState.folder)) return;
             _resetRetagRelease();
             const lookupSeq = retagState.lookupSeq;
+            const recording = query.match(/musicbrainz\.org\/recording\/([0-9a-f-]{36})/i);
+            if (recording) {
+                // One file: it is this recording, whatever its tags say, so the
+                // release's track is found by ID. Several: just which albums.
+                retagState.recordingMbid = retagState.file ? recording[1].toLowerCase() : '';
+                await loadRetagRecordings(query);
+                return;
+            }
+            retagState.recordingMbid = '';
             if (/musicbrainz\.org\//i.test(query)) {
                 await loadRetagPressings({ url: query });
                 return;
@@ -3341,8 +3384,46 @@
             previewRetag();
         }
 
+        function setRetagNames(value) {
+            retagState.names = value;
+            if (retagState.plan) previewRetag();
+        }
+
+        async function saveRetagDefaults() {
+            const plan = retagState.plan;
+            if (!plan) return;
+            try {
+                const resp = await apiFetch('/api/retag/defaults', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ policy: plan.policy, cover: plan.cover?.choice || 'keep', names: plan.names || 'credited' }),
+                });
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                retagState.defaults = await resp.json();
+                showToast('Saved as your retag defaults');
+            } catch (e) {
+                showToast(`Could not save the defaults: ${e.message}`, true);
+            }
+            _renderRetagDefaults();
+        }
+
+        async function resetRetagDefaults() {
+            try {
+                const resp = await apiFetch('/api/retag/defaults', { method: 'DELETE' });
+                if (!resp.ok) throw new Error(await _responseDetail(resp));
+                retagState.defaults = await resp.json();
+                Object.assign(retagState, { policy: {}, cover: '', names: '' });
+                showToast('Back to the built-in retag defaults');
+            } catch (e) {
+                showToast(`Could not reset the defaults: ${e.message}`, true);
+            }
+            _renderRetagDefaults();
+            if (retagState.plan) await previewRetag();
+        }
+
         // Which release track one file is: the person's pick, else the preview's best guess,
         // which they have seen preselected in the picker by the time they press Apply.
+        // A file the release knows by no name has no guess, and Apply waits for a pick.
         function _retagTrackMbid() {
             if (!retagState.file) return undefined;
             return retagState.trackMbid || retagState.plan?.track_choice?.track_mbid || undefined;
@@ -3355,10 +3436,12 @@
         }
 
         // The same title twice on one release (an original and its remix, say): ask which.
+        // Or no track by the file's name at all: offer the whole tracklist.
         function _retagTrackPicker(choice) {
             if (!choice) return '';
             const discs = new Set(choice.options.map(o => o.disc)).size > 1;
-            const options = choice.options.map(o => {
+            const none = choice.track_mbid ? '' : '<option value="" selected disabled>Choose a track…</option>';
+            const options = none + choice.options.map(o => {
                 const where = discs ? `Disc ${o.disc}, track ${o.position}` : `Track ${o.position}`;
                 const length = o.length ? ` (${_retagLength(o.length)})` : '';
                 return `<option value="${escapeHtml(o.track_mbid)}"${o.track_mbid === choice.track_mbid ? ' selected' : ''}>${escapeHtml(`${where}: ${o.title}${length}`)}</option>`;
@@ -3370,7 +3453,9 @@
                 '': `${yours}They are too close to tell apart by length, so have a listen and pick the right one.`,
             }[choice.basis];
             const n = choice.options.length;
-            const question = choice.same_recording ? `This recording is on the release ${n} times.`
+            const question = choice.unmatched
+                ? `No track on this release is called “${choice.file_title || 'that'}”, which happens when it is in another script or part of a medley.`
+                : choice.same_recording ? `This recording is on the release ${n} times.`
                 : `The release has ${n} tracks called “${choice.options[0].title}”.`;
             return `<div class="retag-track-choice">
                 <label class="retag-policy-field">
@@ -3397,8 +3482,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         ..._retagTarget(), release_mbid: retagState.releaseMbid,
-                        policy: retagState.policy, cover: retagState.cover,
+                        policy: retagState.policy, cover: retagState.cover || undefined,
+                        names: retagState.names || undefined,
                         track_mbid: retagState.file ? retagState.trackMbid || undefined : undefined,
+                        recording_mbid: retagState.file ? retagState.recordingMbid || undefined : undefined,
                     }),
                 });
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
@@ -3511,6 +3598,7 @@
                 </div>`).join('');
 
             document.getElementById('retagCoverChoice').value = plan.cover?.choice || 'keep';
+            document.getElementById('retagNamesChoice').value = plan.names || 'credited';
             _renderRetagCover(plan);
 
             document.getElementById('retagWarnings').innerHTML = (plan.warnings || [])
@@ -3539,8 +3627,11 @@
             }).join('');
 
             const applyBtn = document.getElementById('retagApplyBtn');
+            const waiting = plan.track_choice?.basis === 'none';
             applyBtn.disabled = !plan.changes;
-            applyBtn.textContent = plan.changes ? `Apply to ${plan.changes} file(s)` : 'Nothing to apply';
+            applyBtn.textContent = plan.changes ? `Apply to ${plan.changes} file(s)`
+                : waiting ? 'Choose the track first' : 'Nothing to apply';
+            _renderRetagDefaults();
         }
 
         async function applyRetag() {
@@ -3561,8 +3652,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         ..._retagTarget(), release_mbid: retagState.releaseMbid,
-                        policy: retagState.policy, cover: retagState.cover,
+                        policy: retagState.policy, cover: retagState.cover || undefined,
+                        names: retagState.names || undefined,
                         track_mbid: _retagTrackMbid(),
+                        recording_mbid: retagState.file ? retagState.recordingMbid || undefined : undefined,
                         confirm_replace_ids: Boolean(plan.replaces_ids),
                     }),
                 });

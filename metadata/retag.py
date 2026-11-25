@@ -24,6 +24,7 @@ for twice.
 
 import contextlib
 import json
+import unicodedata
 import os
 import tempfile
 from pathlib import Path
@@ -31,7 +32,7 @@ from pathlib import Path
 from mutagen import File as MutagenFile
 
 from core.utils import set_file_permissions
-from metadata.mbtags import _find_track, release_tags
+from metadata.mbtags import _find_track, release_tags, track_title_keys
 from metadata.tags import (
     BASIC_TAGS, MB_ALL_TAGS, MB_ID_TAGS, read_artist_title, read_basic_tags, read_embedded_cover,
     read_musicbrainz_tags, write_basic_tags, write_cover, write_musicbrainz_tags,
@@ -45,6 +46,7 @@ WRITABLE_EXTENSIONS = (".flac", ".ogg", ".opus", ".mp3", ".aif", ".aiff", ".m4a"
 FIELDS = (
     ("album", "Album", "album"),
     ("albumartist", "Album artist", "album"),
+    ("artist", "Artist", "album"),
     ("date", "Year", "album"),
     ("tracknumber", "Track number", "album"),
     ("tracktotal", "Track total", "album"),
@@ -74,19 +76,30 @@ COVER_CHOICES = ("keep", "replace", "remove")
 # The fields Navidrome builds its album and track identity from.
 _ID_KEYS = set(MB_ID_TAGS)
 # Track-level: an unmatched file must not be given someone else's.
-_TRACK_KEYS = {"tracknumber", "tracktotal", "discnumber", "musicbrainz_trackid",
+_TRACK_KEYS = {"artist", "tracknumber", "tracktotal", "discnumber", "musicbrainz_trackid",
                "musicbrainz_releasetrackid", "musicbrainz_artistid", "isrc", "media", "artistsort"}
 _NUMBER_KEYS = {"tracknumber", "tracktotal", "discnumber", "disctotal"}
 
 
+# The artist names a retag writes, when it writes one: as the release credits
+# them, the artist's own MusicBrainz name, or their English (else Latin-script)
+# alias. 竹内まりや, 竹内まりや, and Mariya Takeuchi, on Variety (GitLab #114).
+NAME_CHOICES = ("credited", "musicbrainz", "alias")
+# The names a file already has are usually the ones the rest of the library
+# uses, so they stay unless asked; a blank one is filled.
+_NAME_KEYS = {"albumartist", "artist"}
+
+
 def default_policy() -> dict:
-    """IDs keep what a file has and fill what it lacks; everything else follows the release."""
-    return {key: ("keep" if group == "ids" else "overwrite") for key, _label, group in FIELDS}
+    """IDs and artist names keep what a file has and fill what it lacks;
+    everything else follows the release."""
+    return {key: ("keep" if group == "ids" or key in _NAME_KEYS else "overwrite") for key, _label, group in FIELDS}
 
 
-def normalise_policy(policy: dict | None) -> dict:
-    """The default policy with the caller's choices on top. ValueError for nonsense."""
-    result = default_policy()
+def normalise_policy(policy: dict | None, base: dict | None = None) -> dict:
+    """*base* (the saved defaults, else the built-in ones) with the caller's
+    choices on top. ValueError for nonsense."""
+    result = {**default_policy(), **(base or {})}
     for key, value in (policy or {}).items():
         if key not in result:
             raise ValueError(f"Unknown field: {key}")
@@ -96,11 +109,70 @@ def normalise_policy(policy: dict | None) -> dict:
     return result
 
 
-def _credit_name(credits) -> str:
-    return "".join(
-        (c.get("name") or (c.get("artist") or {}).get("name") or "") + (c.get("joinphrase") or "")
-        for c in credits or [] if isinstance(c, dict)
-    ).strip()
+def builtin_defaults() -> dict:
+    return {"policy": default_policy(), "cover": "keep", "names": "credited"}
+
+
+def parse_defaults(text: str | None) -> dict:
+    """Saved defaults, from the setting or RETAG_DEFAULT_POLICY: one JSON object
+    of field policies, with "cover" and "names" alongside if wanted, such as
+    {"label": "keep", "cover": "replace", "names": "alias"}. Anything left out
+    takes the built-in default. ValueError for anything else."""
+    defaults = builtin_defaults()
+    if not (text or "").strip():
+        return defaults
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ValueError("The saved retag defaults are not valid JSON")
+    if not isinstance(data, dict):
+        raise ValueError("The saved retag defaults should be a JSON object of field policies")
+    data = dict(data)
+    cover, names = data.pop("cover", "keep"), data.pop("names", "credited")
+    if cover not in COVER_CHOICES:
+        raise ValueError(f"Unknown cover choice: {cover}")
+    if names not in NAME_CHOICES:
+        raise ValueError(f"Unknown artist name choice: {names}")
+    return {"policy": normalise_policy(data), "cover": cover, "names": names}
+
+
+def dump_defaults(policy: dict | None, cover: str, names: str) -> str:
+    """The setting's text for these choices, checked as parse_defaults checks it."""
+    if cover not in COVER_CHOICES:
+        raise ValueError(f"Unknown cover choice: {cover}")
+    if names not in NAME_CHOICES:
+        raise ValueError(f"Unknown artist name choice: {names}")
+    return json.dumps({**normalise_policy(policy), "cover": cover, "names": names}, sort_keys=True)
+
+
+def _latin(text: str) -> bool:
+    letters = [ch for ch in text if ch.isalpha()]
+    return bool(letters) and all(unicodedata.name(ch, "").startswith("LATIN") for ch in letters)
+
+
+def _alias(artist: dict) -> str:
+    """An English name for the artist, else a Latin-script one, else ""."""
+    aliases = [a for a in artist.get("aliases") or [] if isinstance(a, dict) and (a.get("name") or "").strip()]
+    for wanted in (lambda a: (a.get("locale") or "").startswith("en") and a.get("primary"),
+                   lambda a: (a.get("locale") or "").startswith("en"),
+                   lambda a: a.get("primary") and _latin(a["name"])):
+        found = next((a for a in aliases if wanted(a)), None)
+        if found:
+            return found["name"].strip()
+    name = (artist.get("name") or "").strip()
+    return name if _latin(name) else ""
+
+
+def _credit_name(credits, names: str = "credited") -> str:
+    def one(credit: dict) -> str:
+        artist = credit.get("artist") or {}
+        credited = credit.get("name") or artist.get("name") or ""
+        if names == "musicbrainz":
+            return artist.get("name") or credited
+        if names == "alias":
+            return _alias(artist) or credited
+        return credited
+    return "".join(one(c) + (c.get("joinphrase") or "") for c in credits or [] if isinstance(c, dict)).strip()
 
 
 def _medium_track_count(medium: dict) -> int:
@@ -128,19 +200,24 @@ def release_summary(release: dict) -> dict:
     }
 
 
-def _release_album_values(release: dict, track: dict | None, medium: dict | None) -> dict:
-    """Album, album artist, year and positions, as the downloads write them: a
-    four-digit year, and disc numbers only when there is more than one disc."""
+def _release_album_values(release: dict, track: dict | None, medium: dict | None,
+                          names: str = "credited") -> dict:
+    """Album, artists, year and positions, as the downloads write them: a
+    four-digit year, and disc numbers only when there is more than one disc.
+    The artists are named as *names* says."""
     media = release.get("media") or []
     date = (release.get("date") or "")[:4]
     values = {
         "album": release.get("title") or "",
-        "albumartist": _credit_name(release.get("artist-credit")),
+        "albumartist": _credit_name(release.get("artist-credit"), names),
         "date": date if date.isdigit() else "",
     }
     if len(media) > 1:
         values["disctotal"] = str(len(media))
     if track and medium:
+        credits = (track.get("artist-credit") or (track.get("recording") or {}).get("artist-credit")
+                   or release.get("artist-credit"))
+        values["artist"] = _credit_name(credits, names)
         values["tracknumber"] = str(track.get("position") or "")
         values["tracktotal"] = str(_medium_track_count(medium) or "")
         if len(media) > 1:
@@ -205,8 +282,7 @@ def _by_identity(release: dict, recording: str | None, title: str | None) -> tup
     entries = [(track, medium) for medium in release.get("media") or [] for track in medium.get("tracks") or []]
     same = [(t, m) for t, m in entries if recording and (t.get("recording") or {}).get("id") == recording]
     wanted = normalise_string(title or "")
-    named = [(t, m) for t, m in entries
-             if wanted and normalise_string((t.get("recording") or {}).get("title") or t.get("title") or "") == wanted]
+    named = [(t, m) for t, m in entries if wanted and wanted in track_title_keys(t)]
     return same, named
 
 
@@ -234,7 +310,8 @@ def _track_choice(track: dict, medium: dict) -> dict:
         "track_mbid": track.get("id"),
         "disc": medium.get("position") or 1,
         "position": track.get("position"),
-        "title": (track.get("recording") or {}).get("title") or track.get("title") or "",
+        # As the release prints it, which is what the person is looking at.
+        "title": track.get("title") or (track.get("recording") or {}).get("title") or "",
         "length": round(length / 1000, 1) if length else None,
     }
 
@@ -277,7 +354,8 @@ def _single_track(release: dict, recording: str | None, title: str | None, *, tr
     same, named = _by_identity(release, recording, title)
     matches = same or named
     if not matches:
-        raise ValueError("This recording isn't on that release")
+        return _unmatched_track(release, title, track_mbid=track_mbid, disc=disc, position=position,
+                                length=length)
     picked = None
     if track_mbid:
         picked = next((i for i, (t, _m) in enumerate(matches) if t.get("id") == track_mbid), None)
@@ -300,6 +378,37 @@ def _single_track(release: dict, recording: str | None, title: str | None, *, tr
         "basis": basis,
         "length": round(length, 1) if length else None,
         "same_recording": bool(same),
+    }
+    return track, medium, choice
+
+
+def _unmatched_track(release: dict, title: str | None, *, track_mbid: str | None, disc: int | None,
+                     position: int | None, length: float | None) -> tuple[dict | None, dict | None, dict]:
+    """No track of the release goes by the file's title or recording: the whole
+    tracklist is offered instead, and nothing is written until one is picked.
+    A file called "Plastic Lov" is still Plastic Love; it just has to be told."""
+    entries = [(t, m) for m in release.get("media") or [] for t in m.get("tracks") or []]
+    if not entries:
+        raise ValueError("That release lists no tracks")
+    found = None
+    if track_mbid:
+        found = next(((t, m) for t, m in entries if t.get("id") == track_mbid), None)
+        if not found:
+            raise ValueError("That track isn't on this release")
+    elif position:
+        found = next(((t, m) for t, m in entries
+                      if (m.get("position") or 1) == (disc or 1) and t.get("position") == position), None)
+        if not found:
+            raise ValueError(f"This release has no disc {disc or 1}, track {position}")
+    track, medium = found or (None, None)
+    choice = {
+        "options": [_track_choice(t, m) for t, m in entries],
+        "track_mbid": (track or {}).get("id"),
+        "basis": "chosen" if track else "none",
+        "length": round(length, 1) if length else None,
+        "same_recording": False,
+        "unmatched": True,
+        "file_title": title or "",
     }
     return track, medium, choice
 
@@ -342,7 +451,8 @@ def _is_mixed(album_names, album_ids) -> bool:
 def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, single: bool = False,
                selected: bool = False, track_mbid: str | None = None, disc: int | None = None,
                position: int | None = None, shared_folder: bool = False, cover: str = "keep",
-               art: tuple[bytes, str, str] | None = None) -> dict:
+               art: tuple[bytes, str, str] | None = None, names: str = "credited",
+               base_policy: dict | None = None, recording_mbid: str | None = None) -> dict:
     """What applying *release* to these files would do, field by field.
 
     *files* are already vetted (inside the library, real files, not symlinks).
@@ -354,12 +464,18 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
     on the release as a single must, and one that is not is left alone with
     the reason, while the rest go ahead. *cover* keeps, replaces (with *art*,
     (bytes, mime, source), when a cover was found), or removes the pictures of
-    every file that is not left alone. Keys beginning with an underscore are
-    for apply_plan; public_plan drops them.
+    every file that is not left alone. *names* says how artist names are
+    written (NAME_CHOICES), and *base_policy* is the saved defaults the
+    caller's *policy* goes on top of. *recording_mbid*, single files only, is
+    the recording the person says this is (a pasted recording link), in place
+    of whatever the file carries. Keys beginning with an underscore are for
+    apply_plan; public_plan drops them.
     """
-    policy = normalise_policy(policy)
+    policy = normalise_policy(policy, base_policy)
     if cover not in COVER_CHOICES:
         raise ValueError(f"Unknown cover choice: {cover}")
+    if names not in NAME_CHOICES:
+        raise ValueError(f"Unknown artist name choice: {names}")
     summary = release_summary(release)
     if single and len(files) != 1:
         raise ValueError("A single-file retag takes exactly one file")
@@ -387,6 +503,8 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
     for entry in usable:
         current, basic, title = entry["_current"], entry.pop("_basic"), entry["_title"]
         recording = (current.get("musicbrainz_trackid") or [None])[0]
+        if single and recording_mbid:
+            recording = recording_mbid
         if single:
             track, medium, track_choice = _single_track(
                 release, recording, title, track_mbid=track_mbid, disc=disc, position=position,
@@ -430,13 +548,20 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
             entry.update(skipped=True, _mb_write={}, _mb_clear=[], _basic_write={}, _basic_clear=[])
             skipped += 1
             continue
+        if single and not track:
+            # Nothing on the release goes by its name: it waits for the person
+            # to say which track it is, rather than taking album details alone.
+            entry.update(skipped=True, reason="Pick which track this is", _mb_write={}, _mb_clear=[],
+                         _basic_write={}, _basic_clear=[])
+            continue
         recording = (track or {}).get("recording") or {}
         if track:
             entry["matched"] = True
             entry["track"] = {
                 "disc": (medium or {}).get("position") or 1,
                 "position": track.get("position"),
-                "title": recording.get("title") or track.get("title") or "",
+                # As the release prints it, like the track picker.
+                "title": track.get("title") or recording.get("title") or "",
             }
         isrc = (current.get("isrc") or [None])[0] if track else None
         new = {key: _as_list(value) for key, value in release_tags(
@@ -445,7 +570,7 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
             disc_number=(medium or {}).get("position") if track else None,
             full=True, found=(track, medium) if track else None,
         ).items()}
-        new.update({key: _as_list(value) for key, value in _release_album_values(release, track, medium).items()})
+        new.update({key: _as_list(value) for key, value in _release_album_values(release, track, medium, names).items()})
         if not track:
             # Album-level fields only: enough to keep the album in one piece,
             # nothing that claims to know which recording this is.
@@ -484,6 +609,7 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         "selected": selected,
         "mixed": mixed,
         "cover": {"choice": cover, "found": bool(art), "source": art[2] if art else ""},
+        "names": names,
         "_art": (art[0], art[1]) if art else None,
         "replaces_ids": sum(1 for e in entries if e["replaces_ids"]),
         "changes": sum(1 for e in entries if e["changes"]),

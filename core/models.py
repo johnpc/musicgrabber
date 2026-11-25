@@ -523,23 +523,30 @@ class RetagRequest(BaseModel):
     track when the same recording appears on it twice. files is several singles
     given one release: each must be on it, and one that is not is left alone
     while the rest go ahead. policy maps a field to keep, overwrite, or clear;
-    fields left out take the defaults. cover keeps the pictures, replaces them
-    with the release's front cover, or removes them. Replacing IDs a file
-    already carries also needs confirm_replace_ids, because Navidrome files
-    play counts under them.
+    fields left out take the saved defaults. cover keeps the pictures, replaces
+    them with the release's front cover, or removes them; names writes artist
+    names as the release credits them, as MusicBrainz names the artist, or as
+    the artist's English or Latin alias. Left out, both take the saved defaults
+    too. recording_mbid, for one file, is the recording it is (a pasted
+    recording link), in place of whatever the file carries. Replacing IDs a
+    file already carries also needs confirm_replace_ids, because Navidrome
+    files play counts under them.
     """
     folder: str | None = Field(None, min_length=1, max_length=1024)
     file: str | None = Field(None, min_length=1, max_length=1024)
     files: list[str] | None = Field(None, min_length=1, max_length=300)
-    cover: Literal["keep", "replace", "remove"] = "keep"
+    cover: Literal["keep", "replace", "remove"] | None = None
+    names: Literal["credited", "musicbrainz", "alias"] | None = None
     release_mbid: str
     policy: dict[str, str] = Field(default_factory=dict)
     confirm_replace_ids: bool = False
     track_mbid: str | None = None
+    recording_mbid: str | None = None
     disc: int | None = Field(None, ge=1, le=999)
     position: int | None = Field(None, ge=1, le=9999)
     _validate_release_mbid = field_validator("release_mbid")(_validate_mbid)
     _validate_track_mbid = field_validator("track_mbid")(_validate_mbid)
+    _validate_recording_mbid = field_validator("recording_mbid")(_validate_mbid)
 
     @model_validator(mode="after")
     def _one_target(self):
@@ -547,11 +554,19 @@ class RetagRequest(BaseModel):
             raise ValueError("Give exactly one of folder, file, or files")
         if any(not name or len(name) > 1024 for name in self.files or ()):
             raise ValueError("Each of files must be a path of 1 to 1024 characters")
-        if not self.file and (self.track_mbid or self.disc or self.position):
-            raise ValueError("track_mbid, disc and position only apply to a single file")
+        if not self.file and (self.track_mbid or self.disc or self.position or self.recording_mbid):
+            raise ValueError("track_mbid, recording_mbid, disc and position only apply to a single file")
         if self.disc and not self.position:
             raise ValueError("A disc needs a position too")
         return self
+
+
+class RetagDefaultsRequest(BaseModel):
+    """Retag's saved defaults: field policies, the cover choice, and how artist
+    names are written. Saved for this account; RETAG_DEFAULT_POLICY overrides."""
+    policy: dict[str, str] = Field(default_factory=dict)
+    cover: Literal["keep", "replace", "remove"] = "keep"
+    names: Literal["credited", "musicbrainz", "alias"] = "credited"
 
 
 class RetryMissingTrackRequest(BaseModel):
@@ -607,6 +622,10 @@ class PatchTagsRequest(BaseModel):
     year: str = Field("", max_length=4)
     track_number: Optional[int] = Field(None, ge=1, le=999)
     track_total: Optional[int] = Field(None, ge=1, le=999)
+    # The full editor's edits, {field key: text}, only for fields that changed;
+    # "" removes the tag. When present it replaces album, album_artist, year and
+    # the track numbers above, which the full editor does not use.
+    fields: Optional[dict[str, str]] = None
 
 class ExploreRequest(BaseModel):
     artist: str

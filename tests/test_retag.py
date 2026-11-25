@@ -89,13 +89,15 @@ def test_the_policy_table_covers_every_tag_both_writers_know():
 @pytest.mark.parametrize("ext", FORMATS)
 def test_album_tags_are_written_and_cleared_in_every_format(tmp_path, ext):
     f = _audio(tmp_path, "track", ext, track=2)
-    assert write_basic_tags(f, {"album": "New", "albumartist": "Radiohead", "date": "1997",
+    assert read_basic_tags(f)["artist"] == "Radiohead"
+    assert write_basic_tags(f, {"album": "New", "albumartist": "Radiohead", "artist": "Thom Yorke", "date": "1997",
                                 "tracktotal": 12, "discnumber": 1, "disctotal": 2})
-    assert read_basic_tags(f) == {"album": "New", "albumartist": "Radiohead", "date": "1997",
-                                  "tracknumber": "2", "tracktotal": "12", "discnumber": "1", "disctotal": "2"}
-    assert write_basic_tags(f, {}, clear=["album", "tracktotal", "disctotal"])
+    assert read_basic_tags(f) == {"album": "New", "albumartist": "Radiohead", "artist": "Thom Yorke",
+                                  "date": "1997", "tracknumber": "2", "tracktotal": "12", "discnumber": "1",
+                                  "disctotal": "2"}
+    assert write_basic_tags(f, {}, clear=["album", "artist", "tracktotal", "disctotal"])
     after = read_basic_tags(f)
-    assert (after["album"], after["tracktotal"], after["disctotal"]) == ("", "", "")
+    assert (after["album"], after["artist"], after["tracktotal"], after["disctotal"]) == ("", "", "", "")
     # Clearing a total leaves its number standing, in the formats that pair them too.
     assert (after["tracknumber"], after["discnumber"], after["albumartist"]) == ("2", "1", "Radiohead")
 
@@ -460,10 +462,31 @@ def test_a_single_is_matched_by_recording_then_a_title_found_once(tmp_path):
 
 @needs_ffmpeg
 def test_a_singles_own_track_number_is_no_place_on_the_release(tmp_path):
-    # Track 1 of its own single; folder mode would call it Airbag. One file must not.
+    # Track 1 of its own single; folder mode would call it Airbag. One file must
+    # not: it is offered the whole tracklist, with nothing picked or written.
     stranger = _audio(tmp_path, "creep", title="Creep", track=1, album="Creep")
-    with pytest.raises(ValueError, match="isn't on that release"):
-        retag.build_plan([stranger], RELEASE, single=True)
+    plan = retag.build_plan([stranger], RELEASE, single=True)
+    choice = plan["track_choice"]
+    assert choice["unmatched"] and choice["basis"] == "none" and choice["track_mbid"] is None
+    assert choice["file_title"] == "Creep"
+    assert len(choice["options"]) == 3  # every track on the release
+    entry = plan["files"][0]
+    assert entry["skipped"] and entry["reason"] == "Pick which track this is"
+    assert plan["changes"] == 0 and not entry["matched"]
+
+
+@needs_ffmpeg
+def test_a_file_the_release_does_not_name_can_be_told_which_track_it_is(tmp_path):
+    stranger = _audio(tmp_path, "creep", title="Creep", track=1, album="Creep")
+    first = RELEASE["media"][0]["tracks"][0]
+    for selector in ({"position": 1}, {"track_mbid": first["id"]}):
+        plan = retag.build_plan([stranger], RELEASE, single=True, **selector)
+        assert plan["track_choice"]["basis"] == "chosen" and plan["track_choice"]["unmatched"]
+        assert plan["files"][0]["track"]["position"] == 1 and plan["changes"] == 1
+    for selector, message in (({"disc": 2, "position": 1}, "no disc 2, track 1"),
+                              ({"track_mbid": "99999999-0000-0000-0000-000000000000"}, "isn't on this release")):
+        with pytest.raises(ValueError, match=message):
+            retag.build_plan([stranger], RELEASE, single=True, **selector)
 
 
 @needs_ffmpeg
@@ -656,15 +679,20 @@ def test_one_file_previewed_then_applied_through_the_api(library, client, single
 
 
 @needs_ffmpeg
-def test_a_file_not_on_the_release_is_a_400_and_untouched(library, client, singles):
+def test_a_file_not_on_the_release_is_a_400_and_untouched_until_told_which_track(library, client, singles):
     _folder, _airbag, creep = singles
     before = creep.read_bytes()
     body = {"file": f"{SINGLES}/Creep.flac", "release_mbid": RELEASE_ID}
-    for selector in ({}, {"disc": 1, "position": 1}, {"track_mbid": RELEASE["media"][0]["tracks"][0]["id"]}):
+    preview = client.post("/api/retag/preview", json=body)
+    assert preview.status_code == 200
+    assert preview.json()["track_choice"]["basis"] == "none" and preview.json()["changes"] == 0
+    for selector, detail in (({}, "goes by this file's name"), ({"disc": 4, "position": 1}, "no disc 4")):
         r = client.post("/api/retag/apply", json={**body, **selector})
-        assert r.status_code == 400
-        assert "isn't on that release" in r.json()["detail"]
+        assert r.status_code == 400 and detail in r.json()["detail"]
     assert creep.read_bytes() == before
+    r = client.post("/api/retag/apply", json={**body, "track_mbid": RELEASE["media"][0]["tracks"][0]["id"]})
+    assert r.status_code == 200 and r.json()["written"] == 1
+    assert read_basic_tags(creep)["tracknumber"] == "1"
 
 
 @needs_ffmpeg
@@ -1012,3 +1040,190 @@ def test_the_release_cover_is_served_with_where_it_came_from(library, client, mo
     assert client.get("/api/retag/cover", params={"release_mbid": "nope"}).status_code == 400
     monkeypatch.setattr(retag_routes, "fetch_release_cover", lambda *a: None)
     assert client.get("/api/retag/cover", params={"release_mbid": RELEASE_ID}).status_code == 404
+
+
+# --- two names for one track, and whose name to write (GitLab #114) -----------
+
+_TAKEUCHI = {"id": "a1000000-0000-0000-0000-000000000001", "name": "竹内まりや", "sort-name": "Takeuchi, Mariya",
+             "aliases": [{"name": "Maria Takeuchi"}, {"name": "竹内まりや", "locale": "ja", "primary": True},
+                         {"name": "Mariya Takeuchi", "locale": "en", "primary": True}]}
+_CREDIT = [{"name": "竹内まりや", "joinphrase": "", "artist": _TAKEUCHI}]
+
+
+def _named(n, release_title, recording_title):
+    return {"id": f"55555555-0000-0000-0000-00000000000{n}", "position": n, "title": release_title,
+            "artist-credit": _CREDIT, "length": 200000 + n,
+            "recording": {"id": f"66666666-0000-0000-0000-00000000000{n}", "title": recording_title}}
+
+
+VARIETY = {
+    "id": "310e0f91-d5a5-4bcc-981e-601299844655", "title": "Variety", "date": "1984-04-25",
+    "artist-credit": _CREDIT, "release-group": {"id": GROUP_ID},
+    "media": [{"position": 1, "format": "Digital Media", "track-count": 3, "tracks": [
+        _named(1, "War Pigs", "War Pigs / Luke’s Wall"),
+        _named(2, "Plastic Love", "プラスティック・ラブ"),
+        _named(3, "Mouichido", "もう一度"),
+    ]}],
+}
+
+
+@pytest.mark.parametrize("title, position", [
+    ("Plastic Love", 2), ("プラスティック・ラブ", 2), ("War Pigs", 1), ("War Pigs / Luke's Wall", 1),
+])
+def test_a_track_answers_to_its_release_title_and_its_recording_title(title, position):
+    from metadata.mbtags import _find_track
+    same, named = retag._by_identity(VARIETY, None, title)
+    assert not same and [t["position"] for t, _m in named] == [position]
+    assert retag._selected_track(VARIETY, None, title)[0]["position"] == position
+    assert _find_track(VARIETY, None, title, None, None)[0]["position"] == position
+
+
+def test_two_titles_that_name_two_tracks_are_ambiguous_not_a_coin_toss():
+    # Track 1 is printed "Mouichido"; track 3's recording is called that.
+    release = {**VARIETY, "media": [{**VARIETY["media"][0], "tracks": [
+        _named(1, "Mouichido", "War Pigs"), _named(2, "Plastic Love", "x"), _named(3, "Other", "Mouichido")]}]}
+    from metadata.mbtags import _find_track
+    assert _find_track(release, None, "Mouichido", None, None) == (None, None)
+    assert "2 times" in retag._selected_track(release, None, "Mouichido")[2]
+
+
+@needs_ffmpeg
+def test_artist_names_are_kept_by_default_and_a_blank_one_is_filled(tmp_path):
+    f = _audio(tmp_path, "plastic", title="Plastic Love")
+    apply_metadata_to_file(f, "Mariya Takeuchi", "Plastic Love")
+    write_basic_tags(f, {"albumartist": "Mariya Takeuchi"})
+    entry = retag.build_plan([f], VARIETY, single=True)["files"][0]
+    assert entry["track"]["position"] == 2
+    assert entry["fields"]["albumartist"] == {"old": "Mariya Takeuchi", "new": "竹内まりや", "action": "keep"}
+    assert entry["fields"]["artist"]["action"] == "keep"
+    write_basic_tags(f, {}, clear=["albumartist"])
+    assert retag.build_plan([f], VARIETY, single=True)["files"][0]["fields"]["albumartist"]["action"] == "write"
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("names, written", [
+    ("credited", "竹内まりや"), ("musicbrainz", "竹内まりや"), ("alias", "Mariya Takeuchi"),
+])
+def test_overwritten_artist_names_follow_the_name_choice(tmp_path, names, written):
+    f = _audio(tmp_path, "plastic", title="Plastic Love")
+    plan = retag.build_plan([f], VARIETY, {"albumartist": "overwrite", "artist": "overwrite"},
+                            single=True, names=names)
+    fields = plan["files"][0]["fields"]
+    assert fields["albumartist"]["new"] == fields["artist"]["new"] == written
+    assert plan["names"] == names
+    retag.apply_plan(plan)
+    assert (read_basic_tags(f)["albumartist"], read_basic_tags(f)["artist"]) == (written, written)
+
+
+def test_the_alias_choice_falls_back_sensibly():
+    assert retag._alias({"name": "Black Sabbath"}) == "Black Sabbath"
+    assert retag._alias({"name": "竹内まりや", "aliases": [{"name": "Takeuchi Mariya", "primary": True}]}) \
+        == "Takeuchi Mariya"
+    assert retag._alias({"name": "竹内まりや"}) == ""
+    credit = [{"name": "竹内まりや", "artist": {"name": "竹内まりや"}, "joinphrase": " & "},
+              {"name": "Tatsuro", "artist": {"name": "山下達郎", "aliases": [
+                  {"name": "Tatsuro Yamashita", "locale": "en_GB"}]}}]
+    assert retag._credit_name(credit, "alias") == "竹内まりや & Tatsuro Yamashita"
+    assert retag._credit_name(credit, "musicbrainz") == "竹内まりや & 山下達郎"
+    assert retag._credit_name(credit) == "竹内まりや & Tatsuro"
+
+
+def test_an_unmatched_track_is_never_given_an_artist():
+    assert "artist" in retag._TRACK_KEYS
+
+
+def test_saved_defaults_round_trip_and_refuse_nonsense():
+    assert retag.parse_defaults("") == retag.builtin_defaults()
+    saved = retag.parse_defaults('{"label": "keep", "cover": "replace", "names": "alias"}')
+    assert saved["policy"]["label"] == "keep" and saved["policy"]["album"] == "overwrite"
+    assert (saved["cover"], saved["names"]) == ("replace", "alias")
+    assert retag.parse_defaults(retag.dump_defaults(saved["policy"], "replace", "alias")) == saved
+    for text, message in (("{", "not valid JSON"), ("[]", "JSON object"), ('{"nope": "keep"}', "Unknown field"),
+                          ('{"label": "maybe"}', "Unknown policy"), ('{"cover": "frame"}', "Unknown cover"),
+                          ('{"names": "nickname"}', "Unknown artist name")):
+        with pytest.raises(ValueError, match=message):
+            retag.parse_defaults(text)
+    # The saved defaults sit under what the person picks for this one retag.
+    assert retag.normalise_policy({"label": "clear"}, saved["policy"])["label"] == "clear"
+    assert retag.normalise_policy({}, saved["policy"])["label"] == "keep"
+
+
+@needs_ffmpeg
+def test_a_pasted_recording_says_which_track_a_file_is(tmp_path):
+    f = _audio(tmp_path, "weird name", title="Totally Different")
+    plan = retag.build_plan([f], VARIETY, single=True, recording_mbid="66666666-0000-0000-0000-000000000003")
+    assert plan["files"][0]["track"]["position"] == 3 and plan["track_choice"] is None
+    assert plan["files"][0]["fields"]["musicbrainz_trackid"]["new"] == "66666666-0000-0000-0000-000000000003"
+
+
+@pytest.fixture
+def saved(monkeypatch, library):
+    """Retag's defaults setting, kept in a dict; env holds RETAG_DEFAULT_POLICY."""
+    from routes import retag as retag_routes
+    store, env = {}, {}
+    real = retag_routes.get_setting
+
+    def get_setting(key, default="", user_id=None):
+        if key == "retag_default_policy":
+            return env.get("value", store.get(key, default))
+        return real(key, default, user_id=user_id)
+
+    monkeypatch.setattr(retag_routes, "get_setting", get_setting)
+    monkeypatch.setattr(retag_routes, "set_setting", lambda key, value: store.__setitem__(key, value))
+    monkeypatch.setattr(retag_routes, "set_user_setting", lambda user, key, value: store.__setitem__(key, value))
+    monkeypatch.setattr(retag_routes, "_is_env_override", lambda key, user_id=None: "value" in env)
+    return store, env
+
+
+@needs_ffmpeg
+def test_saved_defaults_are_used_until_the_person_says_otherwise(library, client, singles, saved):
+    store, _env = saved
+    got = client.get("/api/retag/defaults").json()
+    assert (got["cover"], got["names"], got["locked"], got["saved"]) == ("keep", "credited", False, False)
+    assert got["policy"]["albumartist"] == "keep" and got["policy"]["album"] == "overwrite"
+
+    r = client.put("/api/retag/defaults", json={"policy": {"album": "keep"}, "names": "alias"})
+    assert r.status_code == 200 and r.json()["saved"] and r.json()["names"] == "alias"
+    assert '"album": "keep"' in store["retag_default_policy"]
+
+    body = {"file": f"{SINGLES}/Airbag.flac", "release_mbid": RELEASE_ID}
+    plan = client.post("/api/retag/preview", json=body).json()
+    assert plan["names"] == "alias" and plan["policy"]["album"] == "keep"
+    plan = client.post("/api/retag/preview", json={**body, "names": "credited", "policy": {"album": "clear"}}).json()
+    assert plan["names"] == "credited" and plan["policy"]["album"] == "clear"
+
+    assert client.put("/api/retag/defaults", json={"policy": {"album": "maybe"}}).status_code == 400
+    assert client.put("/api/retag/defaults", json={"names": "nickname"}).status_code == 422
+    assert client.delete("/api/retag/defaults").json()["saved"] is False
+    assert client.post("/api/retag/preview", json=body).json()["names"] == "credited"
+
+
+@needs_ffmpeg
+def test_the_env_var_locks_the_defaults_and_a_broken_one_says_so(library, client, singles, saved):
+    _store, env = saved
+    env["value"] = '{"cover": "remove", "label": "clear"}'
+    got = client.get("/api/retag/defaults").json()
+    assert got["locked"] and got["cover"] == "remove" and got["policy"]["label"] == "clear"
+    assert client.put("/api/retag/defaults", json={}).status_code == 409
+    assert client.delete("/api/retag/defaults").status_code == 409
+
+    env["value"] = '{"label": "sometimes"}'
+    got = client.get("/api/retag/defaults").json()
+    assert "RETAG_DEFAULT_POLICY could not be used" in got["error"] and got["policy"]["label"] == "overwrite"
+    plan = client.post("/api/retag/preview", json={"file": f"{SINGLES}/Airbag.flac", "release_mbid": RELEASE_ID})
+    assert plan.status_code == 200 and "RETAG_DEFAULT_POLICY could not be used" in plan.json()["warnings"][0]
+
+
+def test_a_pasted_recording_link_lists_its_albums(library, client, monkeypatch):
+    from routes import retag as retag_routes
+    asked = []
+    monkeypatch.setattr(retag_routes, "recording_with_releases",
+                        lambda mbid, isrc, artist, title: asked.append(mbid) or {"id": mbid, "title": "x"})
+    monkeypatch.setattr(retag_routes.retag, "group_recording_releases", lambda recording: [])
+    link = "https://musicbrainz.org/recording/A5EFCC7D-B28A-4917-BC4C-A23B6C59DEE2?tab=releases"
+    r = client.get("/api/retag/recordings", params={"recording": link})
+    assert r.status_code == 200 and asked == ["a5efcc7d-b28a-4917-bc4c-a23b6c59dee2"]
+    assert client.get("/api/retag/recordings", params={"recording": "https://musicbrainz.org/release/x"}).status_code == 400
+    assert client.post("/api/retag/preview", json={
+        "folder": ALBUM, "release_mbid": RELEASE_ID, "recording_mbid": "a5efcc7d-b28a-4917-bc4c-a23b6c59dee2",
+    }).status_code == 422

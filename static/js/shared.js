@@ -602,6 +602,7 @@
 
         function renderTagEditorPreview() {
             if (!activeTagEditor) return;
+            if (activeTagEditor.mode === 'full') return renderFullTagEditorPreview();
             const artist = (tagEditorArtist.value || '').trim();
             const title = (tagEditorTitle.value || '').trim();
             const album = (tagEditorAlbum.value || '').trim();
@@ -621,6 +622,7 @@
 
         function resetTagEditorDraft() {
             if (!activeTagEditor) return;
+            if (activeTagEditor.mode === 'full') return resetFullTagEditor();
             tagEditorArtist.value = activeTagEditor.original.artist || '';
             tagEditorTitle.value = activeTagEditor.original.title || '';
             tagEditorAlbum.value = activeTagEditor.original.album || '';
@@ -642,6 +644,8 @@
                 guessArtistSeed: (artist || '').trim(),
                 guessTitleSeed: (title || '').trim(),
                 guessOffset: 0,
+                mode: 'simple',  // or 'full', see tag-editor-full.js
+                full: null,
                 original: {
                     artist: artist || '',
                     title: title || '',
@@ -655,6 +659,7 @@
             tagEditorMeta.textContent = [activeTagEditor.sourceLabel, activeTagEditor.jobId].filter(Boolean).join(' • ');
             resetTagEditorDraft();
             tagEditorOverlay.style.display = 'flex';
+            prepareTagEditorModes();
             setTimeout(() => tagEditorArtist.focus(), 0);
             fillTagEditorFromFile(activeTagEditor.jobId);
         }
@@ -694,12 +699,38 @@
             tagEditorError.textContent = '';
             tagEditorGuessBtn.disabled = false;
             tagEditorGuessBtn.textContent = 'Guess from MusicBrainz';
+            tagEditorGuessBtn.style.display = '';
             tagEditorSaveBtn.disabled = false;
             tagEditorSaveBtn.textContent = 'Save Tags';
         }
 
+        // A save went through: bring the Queue card and its job in line, and close.
+        function finishTagEditorSave(artist, title, album) {
+            const card = queueTab.querySelector(`.job-item[data-job-id="${activeTagEditor.jobId}"]`);
+            if (card) {
+                const titleEl = card.querySelector('.job-title');
+                if (titleEl) titleEl.firstChild.textContent = artist ? `${artist} - ${title}` : title;
+                const editBtn = card.querySelector('.edit-tags-btn');
+                if (editBtn) {
+                    editBtn.dataset.artist = artist;
+                    editBtn.dataset.title = title;
+                    editBtn.dataset.album = album;
+                }
+            }
+            const queueJob = allQueueJobs.find(j => String(j.id) === String(activeTagEditor.jobId));
+            if (queueJob) {
+                queueJob.artist = artist;
+                queueJob.title = title;
+                queueJob.album_name = album;
+            }
+
+            showToast('Tags updated');
+            closeTagEditor();
+        }
+
         async function saveTagEditor() {
             if (!activeTagEditor) return;
+            if (activeTagEditor.mode === 'full') return saveTagEditorFull();
 
             const artist = (tagEditorArtist.value || '').trim();
             const title = (tagEditorTitle.value || '').trim();
@@ -751,26 +782,7 @@
                     throw new Error(err.detail || 'Failed to save tags');
                 }
 
-                const card = queueTab.querySelector(`.job-item[data-job-id="${activeTagEditor.jobId}"]`);
-                if (card) {
-                    const titleEl = card.querySelector('.job-title');
-                    if (titleEl) titleEl.firstChild.textContent = artist ? `${artist} - ${title}` : title;
-                    const editBtn = card.querySelector('.edit-tags-btn');
-                    if (editBtn) {
-                        editBtn.dataset.artist = artist;
-                        editBtn.dataset.title = title;
-                        editBtn.dataset.album = album;
-                    }
-                }
-                const queueJob = allQueueJobs.find(j => String(j.id) === String(activeTagEditor.jobId));
-                if (queueJob) {
-                    queueJob.artist = artist;
-                    queueJob.title = title;
-                    queueJob.album_name = album;
-                }
-
-                showToast('Tags updated');
-                closeTagEditor();
+                finishTagEditorSave(artist, title, album);
             } catch (e) {
                 tagEditorError.textContent = e.message || 'Failed to save tags.';
                 tagEditorError.style.display = 'block';

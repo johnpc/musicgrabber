@@ -125,7 +125,7 @@ track shows the album twice:
 - **An album folder that already holds tracks decides for itself.** A new track takes the album ID the tracks already there carry, whoever wrote it (MusicGrabber, Picard, Lidarr, or beets). If they carry none, the new track gets none either, so it groups with them by name as before rather than becoming an album of its own
 - **IDs a downloaded file arrived with are replaced**, because a Soulseek rip tagged against some other pressing would otherwise carry that pressing's album ID into your library. A blank beats a wrong ID
 - **Track Upgrades keep the original file's IDs**, so the upgrade stays in its album and Navidrome keeps its play count
-- **The tag editor** removes the IDs a change makes stale: a new album or album artist clears them all, and a new artist or title clears the track's own
+- **The tag editor** removes the IDs a change makes stale: a new album or album artist clears them all, and a new artist or title clears the track's own. Its Full view can also set or remove any ID by hand, and an ID typed in the same save as a new album is kept
 
 Files already in your library are not touched by a download. To tag them, use
 [Apply a release to an album folder](#apply-a-release-to-an-album-folder). With
@@ -151,7 +151,11 @@ can be tagged in one go from **Watched, Retag** (not available to peon accounts)
    a release, that one is picked for you
 3. **Check the preview.** Every track shows the release track it was matched to
    (by its recording ID, then its disc and track number, then a title that is
-   unique on the release) and each field that would change, old against new
+   unique on the release) and each field that would change, old against new. A
+   title counts if it matches either the name the release prints or the
+   recording's own: *Plastic Love* on an English-language pressing is
+   プラスティック・ラブ as a recording, and *War Pigs* is the medley
+   *War Pigs / Luke's Wall*, and both are found
 4. **Apply.** The tags are written, the library index re-reads the files, an
    existing `.albuminfo` is pointed at the new release, and your media servers are
    asked to rescan
@@ -165,10 +169,35 @@ and how**:
 | **Overwrite** | Replaces it with the release's value. If the release has nothing for that field, the file's value stays |
 | **Clear** | Removes it |
 
-The fields are the album, album artist, year, track and disc numbers and totals,
-every MusicBrainz ID and the ISRC, and the full-tag set above (label, catalogue
-number, and so on), whether or not Full MusicBrainz Tags is on. The IDs default
-to **Keep** and everything else to **Overwrite**. Filenames are not changed.
+The fields are the album, album artist, artist, year, track and disc numbers and
+totals, every MusicBrainz ID and the ISRC, and the full-tag set above (label,
+catalogue number, and so on), whether or not Full MusicBrainz Tags is on. The
+IDs, album artist, and artist default to **Keep**, and everything else to
+**Overwrite**. Filenames are not changed.
+
+**Artist names.** A release can credit an artist differently from how your
+library names them: *Variety* credits 竹内まりや, where your files may say
+Mariya Takeuchi. Album artist and artist stay as the files have them unless you
+set them to Overwrite (a blank one is filled either way), and **Artist names**
+says what goes in when one is written:
+
+| Choice | Writes |
+|---|---|
+| **As the release credits them** (the default) | The name on the release, 竹内まりや |
+| **The artist's MusicBrainz name** | The artist's own name in MusicBrainz, whatever this release calls them |
+| **Their English or Latin-script name** | Their English alias in MusicBrainz, else a Latin-script one, else the credited name: Mariya Takeuchi |
+
+The artist IDs and sort names come from the same credit whichever you choose.
+
+**Saving your choices.** **Save as default** keeps the field settings, the
+artist names, and the cover choice for every retag after this one, for your
+account; **Reset to default** goes back to the built-in ones. Anything can
+still be changed for a single retag. To set them in your compose file instead,
+put the same choices in `RETAG_DEFAULT_POLICY` as one JSON object, for example
+`{"artist": "overwrite", "albumartist": "overwrite", "names": "alias", "cover": "replace"}`;
+fields left out keep the built-in default. The variable wins and locks the
+buttons, like other settings set from the environment. If it cannot be read,
+the built-in defaults apply and the preview says why.
 
 > **Navidrome and play counts.** Navidrome identifies albums and tracks by their
 > MusicBrainz IDs, so replacing IDs a file already carries can leave its play
@@ -202,12 +231,16 @@ folder, or in a folder too large to retag as one album. For a single file:
 - MusicGrabber asks MusicBrainz which albums the song is on, using the recording
   ID or ISRC the file already carries, otherwise its artist and title. Studio
   albums come first, then EPs and singles, with compilations last. Pick the album,
-  then the exact pressing as usual. Searching by album name or pasting a link
-  still works
-- The file must be on the release you pick. It is matched by its recording ID,
-  then by a title that appears once on the release; its own track number is
-  ignored, since that came from wherever it was last tagged. If it is not on the
-  release, nothing is written
+  then the exact pressing as usual. Searching by album name or pasting a release
+  link still works, and so does pasting a MusicBrainz **recording** link
+  (`musicbrainz.org/recording/...`): that lists the albums that recording is on,
+  and the file is treated as that recording, so the track is found by its ID
+  whatever the file's tags say
+- The file is matched by its recording ID, then by a title that appears once on
+  the release; its own track number is ignored, since that came from wherever it
+  was last tagged. If no track on the release goes by that name, the preview
+  offers the whole tracklist instead and waits: pick the track it is, and the
+  preview fills in. Nothing is written until you have picked one
 - When the release has the song more than once, an original and a remix both
   called *Levitating* say, the preview asks which one the file is, with each
   track's number and length. It preselects the likeliest: the track matching the
@@ -225,8 +258,8 @@ folder, or in a folder too large to retag as one album. For a single file:
 press **Retag selected**, then pick the release once. Each file is held to the
 single-file rule: it must be on the release, matched by its recording ID or a
 title that appears once. One that is not on it, or is on it twice, is left
-alone with the reason shown, and the others go ahead; retag a twice-over one on
-its own to choose which track it is. A file still being
+alone with the reason shown, and the others go ahead; retag such a file on its
+own to choose which track it is. A file still being
 downloaded waits, and the rest do not.
 
 #### The cover

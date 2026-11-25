@@ -6663,6 +6663,81 @@ h1 {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+.tag-editor-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* The Simple / Full switch, and the Full view's grouped fields. */
+.tag-editor-mode {
+    align-self: flex-start;
+}
+
+.tag-editor-grid[hidden],
+.tag-editor-full[hidden] {
+    display: none;
+}
+
+.tag-editor-full {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.tag-editor-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.tag-editor-group-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.tag-editor-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.tag-editor-other {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    font-size: 12px;
+}
+
+.tag-editor-other-row {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-tertiary);
+}
+
+.tag-editor-other-row dt {
+    flex: 0 0 35%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.tag-editor-other-row dd {
+    flex: 1;
+    margin: 0;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
 .tag-editor-preview {
     padding: var(--space-3) var(--space-3);
     border: 1px solid var(--border);
@@ -6714,6 +6789,11 @@ h1 {
 
     .tag-editor-grid {
         grid-template-columns: 1fr;
+    }
+
+    .tag-editor-other-row {
+        flex-direction: column;
+        gap: var(--space-0-5);
     }
 
     .tag-editor-actions {
@@ -8292,6 +8372,12 @@ h1 {
 .retag-cover-choice {
     justify-content: flex-start;
     margin-top: var(--space-3);
+}
+
+.retag-names-choice {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-bottom: var(--space-3);
 }
 
 .retag-cover-compare {
