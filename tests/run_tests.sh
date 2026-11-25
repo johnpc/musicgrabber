@@ -8,6 +8,8 @@
 #   ./run_tests.sh --ui BASE - the same, judging only the commits since BASE (e.g. origin/dev)
 #   ./run_tests.sh --app     - fast suite minus unreachable download tests, if no download code changed
 #   ./run_tests.sh --app BASE
+#   ./run_tests.sh --release - the release gate: version agreement, a fresh image build
+#                              scanned with Trivy, then everything --slow runs
 
 set -e
 
@@ -73,7 +75,7 @@ if ! "$VENV/bin/python" -c "import jwt, cryptography" >/dev/null 2>&1; then
 fi
 
 # test_album_browser.py uses Playwright's bundled Chromium in headless mode. A cached
-# copy is enough, and CI can skip the browser tests when Playwright is absent.
+# copy is enough, and the browser tests skip themselves when Playwright is absent.
 if ! "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'playwright~=1.62.0' || echo "Could not install Playwright; the album browser test will skip."
 fi
@@ -165,17 +167,39 @@ if [[ "$1" == "--ui" || "$1" == "--app" ]]; then
     exit $?
 fi
 
+# --release: what GitLab CI used to check, before its free minutes ran out, plus
+# the full suite. Version agreement and the image scan first, because a release
+# should not wait twenty minutes to learn that the README names the wrong version.
+RELEASE=0
+if [[ "$1" == "--release" ]]; then
+    shift
+    RELEASE=1
+    REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
+    echo "Checking VERSION, the top CHANGELOG entry and the README agree..."
+    v=$(sed -n 's/^VERSION *= *"\([^"]*\)".*/\1/p' "$REPO/core/constants.py" | head -1)
+    c=$(sed -n 's/^## v\([0-9][0-9.]*\).*/\1/p' "$REPO/CHANGELOG.md" | head -1)
+    echo "  constants.py: $v, CHANGELOG: $c"
+    if [[ -z "$v" || "$v" != "$c" ]]; then
+        echo "VERSION and the top CHANGELOG entry disagree"; exit 1
+    fi
+    grep -q "v$v" "$REPO/README.md" || { echo "README does not mention v$v"; exit 1; }
+    "$REPO/tests/scan_image.sh" --build
+fi
+
 echo "Running undefined-name/static analysis..."
 # The root modules plus every package (any directory with an __init__.py).
 "$PYFLAKES" "$SCRIPT_DIR"/../*.py $(dirname "$SCRIPT_DIR"/../*/__init__.py)
 
-echo "Running security analysis (CI's sast job, same scope and flags)..."
-# A finding fails here before it fails the pipeline. stderr is bandit grumbling
-# that the words after each "# nosec Bxxx -" are not test names; a real failure
-# still stops the run, and running the line by hand shows why.
+echo "Running security analysis (bandit, medium severity and up)..."
+# stderr is bandit grumbling that the words after each "# nosec Bxxx -" are not
+# test names; a real failure still stops the run, and running the line by hand
+# shows why.
 (cd "$SCRIPT_DIR/.." && "$VENV/bin/bandit" -q -r *.py $(dirname */__init__.py | grep -v '^tests$') -ll -s B608 2>/dev/null)
 
-if [[ "$1" == "--slow" || "$1" == "--all" ]]; then
+if [[ "$RELEASE" == 1 ]]; then
+    echo "Running ALL tests (including slow external-service tests and the source canary)..."
+    "$PYTEST" "$SCRIPT_DIR" "$@"
+elif [[ "$1" == "--slow" || "$1" == "--all" ]]; then
     shift  # consume our flag so it doesn't reach pytest, which has no idea what --slow means
     echo "Running ALL tests (including slow external-service tests)..."
     "$PYTEST" "$SCRIPT_DIR" "$@"

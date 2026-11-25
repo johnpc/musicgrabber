@@ -161,7 +161,7 @@ def base_url():
 def api(base_url):
     """Requests session. Logs in if multi-user mode requires it.
 
-    MG_OFFLINE=1 (set by the GitLab pipeline, which has no container to talk to)
+    MG_OFFLINE=1 (for a run with no container to talk to; GitLab CI set it, once)
     skips every test that needs one, rather than erroring on a refused connection.
     """
     if os.environ.get("MG_OFFLINE") == "1":
