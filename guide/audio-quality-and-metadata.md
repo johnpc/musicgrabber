@@ -208,6 +208,12 @@ folder, or in a folder too large to retag as one album. For a single file:
   then by a title that appears once on the release; its own track number is
   ignored, since that came from wherever it was last tagged. If it is not on the
   release, nothing is written
+- When the release has the song more than once, an original and a remix both
+  called *Levitating* say, the preview asks which one the file is, with each
+  track's number and length. It preselects the likeliest: the track matching the
+  file's own disc and track number, or the one clearly nearest in length, and it
+  says when the two are too close to call. Nothing is written until you have seen
+  that choice, and switching it shows the preview again for the other track
 - The other files in the folder and the folder's `.albuminfo` are not touched, and
   the track-count and album-ID warnings are skipped, since the folder was never
   one album. The warning about replacing MusicBrainz IDs, and its second yes, stay
@@ -219,7 +225,8 @@ folder, or in a folder too large to retag as one album. For a single file:
 press **Retag selected**, then pick the release once. Each file is held to the
 single-file rule: it must be on the release, matched by its recording ID or a
 title that appears once. One that is not on it, or is on it twice, is left
-alone with the reason shown, and the others go ahead. A file still being
+alone with the reason shown, and the others go ahead; retag a twice-over one on
+its own to choose which track it is. A file still being
 downloaded waits, and the rest do not.
 
 #### The cover

@@ -470,22 +470,71 @@ def test_a_singles_own_track_number_is_no_place_on_the_release(tmp_path):
 def test_a_recording_on_the_release_twice_has_to_be_chosen(tmp_path):
     f = _audio(tmp_path, "airbag", title="Airbag")
     write_musicbrainz_tags(f, {"musicbrainz_trackid": "44444444-0000-0000-0000-000000000001"})
-    with pytest.raises(ValueError, match="disc 1 track 1, disc 2 track 1"):
-        retag.build_plan([f], TWICE, single=True)
+    guessed = retag.build_plan([f], TWICE, single=True)["track_choice"]
+    assert [(o["disc"], o["position"]) for o in guessed["options"]] == [(1, 1), (2, 1)]
+    assert guessed["same_recording"] and guessed["basis"] != "chosen"
     by_place = retag.build_plan([f], TWICE, single=True, disc=2, position=1)["files"][0]
     assert by_place["track"]["disc"] == 2
     assert by_place["fields"]["musicbrainz_releasetrackid"]["new"] == "33333333-0000-0000-0000-000000000009"
     by_id = retag.build_plan([f], TWICE, single=True, track_mbid="33333333-0000-0000-0000-000000000001")
     assert by_id["files"][0]["track"]["disc"] == 1
+    assert by_id["track_choice"]["basis"] == "chosen"
+    assert by_id["track_choice"]["track_mbid"] == "33333333-0000-0000-0000-000000000001"
     for selector in ({"disc": 3, "position": 1}, {"disc": 1, "position": 2},
                      {"track_mbid": RELEASE["media"][0]["tracks"][1]["id"]}):
         with pytest.raises(ValueError, match="does not match this file"):
             retag.build_plan([f], TWICE, single=True, **selector)
     title_only = _audio(tmp_path, "untagged-airbag", title="Airbag")
-    with pytest.raises(ValueError, match="2 tracks of this name"):
-        retag.build_plan([title_only], TWICE, single=True)
+    assert not retag.build_plan([title_only], TWICE, single=True)["track_choice"]["same_recording"]
     plan = retag.build_plan([title_only], TWICE, single=True, disc=2, position=1)
     assert plan["files"][0]["track"]["disc"] == 2
+    assert retag.build_plan([title_only], RELEASE, single=True)["track_choice"] is None
+
+
+# "Levitating" twice on Future Nostalgia (GitLab #114): an original and a remix
+# under one title, no recording ID in the file, and nothing in the UI could say which.
+def _twins(first_ms: int | None, second_ms: int | None) -> dict:
+    release = copy.deepcopy(RELEASE)
+    tracks = release["media"][0]["tracks"]
+    tracks[2] = {**_track(3, "Airbag"), "length": second_ms}
+    tracks[0]["length"] = first_ms
+    return release
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("own_track, lengths, picked, basis", [
+    (3, (500, 520), 3, "position"),        # its own track number says track 3
+    (7, (240_000, 500), 3, "length"),      # 0.5 s of file: track 3 is clearly nearer
+    (None, (500, 520), 1, ""),             # a whisker apart, so it has to ask
+    (None, (None, 500), 1, ""),            # no length to compare
+])
+def test_two_tracks_of_one_title_are_guessed_but_never_presumed(tmp_path, own_track, lengths, picked, basis):
+    f = _audio(tmp_path, "levitating", title="Airbag", track=own_track)
+    plan = retag.build_plan([f], _twins(*lengths), single=True)
+    choice = plan["track_choice"]
+    assert [o["position"] for o in choice["options"]] == [1, 3]
+    assert plan["files"][0]["track"]["position"] == picked and choice["basis"] == basis
+    assert choice["track_mbid"] == f"33333333-0000-0000-0000-00000000000{picked}"
+    assert choice["length"] == pytest.approx(0.5, abs=0.1)
+
+
+@needs_ffmpeg
+def test_apply_will_not_write_a_guess_between_two_tracks(library, client, monkeypatch):
+    from routes import retag as retag_routes
+
+    monkeypatch.setattr(retag_routes, "fetch_release_for_tags", lambda mbid: _twins(500, 520))
+    f = _audio(library / SINGLES, "Levitating", title="Airbag", track=3)
+    before = f.read_bytes()
+    body = {"file": f"{SINGLES}/Levitating.flac", "release_mbid": RELEASE_ID}
+    preview = client.post("/api/retag/preview", json=body)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["track_choice"]["basis"] == "position"
+    refused = client.post("/api/retag/apply", json=body)
+    assert refused.status_code == 400 and "2 times; say which" in refused.json()["detail"]
+    assert f.read_bytes() == before
+    chosen = client.post("/api/retag/apply", json={**body, "track_mbid": "33333333-0000-0000-0000-000000000001"})
+    assert chosen.status_code == 200, chosen.text
+    assert read_musicbrainz_tags(f)["musicbrainz_releasetrackid"] == ["33333333-0000-0000-0000-000000000001"]
 
 
 @needs_ffmpeg

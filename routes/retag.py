@@ -332,6 +332,13 @@ def retag_apply(body: RetagRequest, request: Request):
                 raise HTTPException(status_code=409, detail=f"This {what} has a download in progress; "
                                                             "wait for it to finish before retagging it")
             plan = _plan(body, user_id, folder, files, mode, release)
+            choice = plan.get("track_choice")
+            if choice and choice["basis"] != "chosen":
+                # The preview may guess which of two same-named tracks this is;
+                # writing one's IDs on a guess is how the wrong song gets them.
+                raise HTTPException(status_code=400, detail=f"That release has this track "
+                                                            f"{len(choice['options'])} times; say which "
+                                                            "with track_mbid, or disc and position")
             if plan["replaces_ids"] and not body.confirm_replace_ids:
                 raise HTTPException(status_code=409, detail=f"{plan['replaces_ids']} file(s) already carry MusicBrainz IDs "
                                                             "this would replace or remove; confirm to go ahead")

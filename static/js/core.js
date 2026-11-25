@@ -93,6 +93,7 @@
             toggleRetagAll: function(event, args) { toggleRetagAll(this.checked); },
             retagSelectedFiles: function(event, args) { retagSelectedFiles(); },
             setRetagCover: function(event, args) { setRetagCover(this.value); },
+            setRetagTrack: function(event, args) { setRetagTrack(this.value); },
             backToRetagFolder: function(event, args) { backToRetagFolder(); },
             deleteM3uFile: function(event, args) { deleteM3uFile(); },
             saveM3uAsCopy: function(event, args) { saveM3uAsCopy(); },

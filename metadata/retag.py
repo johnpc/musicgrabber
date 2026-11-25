@@ -28,6 +28,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from mutagen import File as MutagenFile
+
 from core.utils import set_file_permissions
 from metadata.mbtags import _find_track, release_tags
 from metadata.tags import (
@@ -217,36 +219,89 @@ def _loose_track(release: dict, recording: str | None, title: str | None) -> tup
     return named[0] if len(named) == 1 else (None, None)
 
 
+def _file_length(path: Path) -> float | None:
+    """The file's playing time in seconds, or None if mutagen cannot tell."""
+    with contextlib.suppress(Exception):
+        audio = MutagenFile(path)
+        if audio is not None and audio.info and audio.info.length:
+            return float(audio.info.length)
+    return None
+
+
+def _track_choice(track: dict, medium: dict) -> dict:
+    length = track.get("length") or (track.get("recording") or {}).get("length")
+    return {
+        "track_mbid": track.get("id"),
+        "disc": medium.get("position") or 1,
+        "position": track.get("position"),
+        "title": (track.get("recording") or {}).get("title") or track.get("title") or "",
+        "length": round(length / 1000, 1) if length else None,
+    }
+
+
+# How much nearer in length one candidate must be than the next before the
+# length alone picks it. Remixes and album edits are often a second apart.
+LENGTH_DECIDES = 2.0
+
+
+def _guess_track(matches: list, own_disc: int | None, own_position: int | None,
+                 length: float | None) -> tuple[int, str]:
+    """(index of the likeliest match, why). The file's own disc and track
+    number first, then the nearest length when it is clearly nearest; failing
+    both, the nearest anyway (or the first), with no reason, so it gets asked."""
+    if own_position:
+        same_place = [i for i, (t, m) in enumerate(matches)
+                      if (m.get("position") or 1) == (own_disc or 1) and t.get("position") == own_position]
+        if len(same_place) == 1:
+            return same_place[0], "position"
+    lengths = [(t.get("length") or (t.get("recording") or {}).get("length")) for t, _m in matches]
+    if length and all(lengths):
+        gaps = sorted((abs(ms / 1000 - length), i) for i, ms in enumerate(lengths))
+        return gaps[0][1], "length" if gaps[1][0] - gaps[0][0] >= LENGTH_DECIDES else ""
+    return 0, ""
+
+
 def _single_track(release: dict, recording: str | None, title: str | None, *, track_mbid: str | None = None,
-                  disc: int | None = None, position: int | None = None) -> tuple[dict, dict]:
-    """(track, medium) for one file on *release*, or ValueError saying why not.
+                  disc: int | None = None, position: int | None = None, own_disc: int | None = None,
+                  own_position: int | None = None, length: float | None = None) -> tuple[dict, dict, dict | None]:
+    """(track, medium, choice) for one file on *release*, or ValueError saying why not.
 
     A single's own track number came from whatever release it was tagged from
     before, so it is no evidence of a place on this one: the recording ID is
-    proof, then a title that only appears once. The caller can distinguish
-    matching tracks by ID or by disc and position.
+    proof, then a title that only appears once. When the release has the file
+    more than once (an original and a remix both called "Levitating"), the
+    caller can say which by ID or by disc and position; until it does, the
+    likeliest is picked and *choice* carries the candidates and why that one,
+    so the person can be asked. *choice* is None when there was nothing to ask.
     """
     same, named = _by_identity(release, recording, title)
     matches = same or named
     if not matches:
         raise ValueError("This recording isn't on that release")
+    picked = None
     if track_mbid:
-        for track, medium in matches:
-            if track.get("id") == track_mbid:
-                return track, medium
-        raise ValueError("That release track does not match this file")
-    if position:
-        for track, medium in matches:
-            if (medium.get("position") or 1) == (disc or 1) and track.get("position") == position:
-                return track, medium
-        raise ValueError(f"Disc {disc or 1}, track {position} does not match this file")
+        picked = next((i for i, (t, _m) in enumerate(matches) if t.get("id") == track_mbid), None)
+        if picked is None:
+            raise ValueError("That release track does not match this file")
+    elif position:
+        picked = next((i for i, (t, m) in enumerate(matches)
+                       if (m.get("position") or 1) == (disc or 1) and t.get("position") == position), None)
+        if picked is None:
+            raise ValueError(f"Disc {disc or 1}, track {position} does not match this file")
     if len(matches) == 1:
-        return matches[0]
-    if same:
-        raise ValueError(f"This recording is on that release {len(same)} times ({_where(same)}); "
-                         "say which with track_mbid, or disc and position")
-    raise ValueError(f"That release has {len(named)} tracks of this name ({_where(named)}); "
-                     "say which with track_mbid, or disc and position")
+        return (*matches[0], None)
+    basis = "chosen"
+    if picked is None:
+        picked, basis = _guess_track(matches, own_disc, own_position, length)
+    track, medium = matches[picked]
+    choice = {
+        "options": [_track_choice(t, m) for t, m in matches],
+        "track_mbid": track.get("id"),
+        "basis": basis,
+        "length": round(length, 1) if length else None,
+        "same_recording": bool(same),
+    }
+    return track, medium, choice
 
 
 def _selected_track(release: dict, recording: str | None, title: str | None) -> tuple[dict | None, dict | None, str]:
@@ -309,6 +364,7 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
     if single and len(files) != 1:
         raise ValueError("A single-file retag takes exactly one file")
     entries = []
+    track_choice = None
     for path in files:
         entry = {"name": path.name, "_path": path, "matched": False, "track": None,
                  "fields": {}, "replaces_ids": False, "changes": 0}
@@ -332,8 +388,10 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         current, basic, title = entry["_current"], entry.pop("_basic"), entry["_title"]
         recording = (current.get("musicbrainz_trackid") or [None])[0]
         if single:
-            track, medium = _single_track(release, recording, title,
-                                          track_mbid=track_mbid, disc=disc, position=position)
+            track, medium, track_choice = _single_track(
+                release, recording, title, track_mbid=track_mbid, disc=disc, position=position,
+                own_disc=_int_or_none(basic.get("discnumber")), own_position=_int_or_none(basic.get("tracknumber")),
+                length=_file_length(entry["_path"]))
         elif selected:
             track, medium, reason = _selected_track(release, recording, title)
             if reason:
@@ -422,6 +480,7 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
         "warnings": _warnings(entries, summary, clashes, skipped, single=single, mixed=mixed,
                               selected=selected, cover=cover, cover_found=bool(art)),
         "single": single,
+        "track_choice": track_choice,
         "selected": selected,
         "mixed": mixed,
         "cover": {"choice": cover, "found": bool(art), "source": art[2] if art else ""},

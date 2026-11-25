@@ -2997,7 +2997,7 @@
 
         const retagState = {
             folder: '', file: '', mixed: false, files: [],
-            ticked: [], selected: [], cover: 'keep', coverKey: '', coverSeq: 0,
+            ticked: [], selected: [], cover: 'keep', coverKey: '', coverSeq: 0, trackMbid: '',
             releaseMbid: '', policy: {}, plan: null, pressings: [], seq: 0, lookupSeq: 0,
         };
         const RETAG_GROUP_NAMES = { album: 'Album', ids: 'MusicBrainz IDs', release: 'Release details' };
@@ -3028,6 +3028,7 @@
         function _clearRetagPreview() {
             retagState.seq++;
             retagState.releaseMbid = '';
+            retagState.trackMbid = '';
             retagState.plan = null;
             _dropRetagCoverImages();
             document.getElementById('retagPreviewStep').hidden = true;
@@ -3320,6 +3321,7 @@
 
         async function selectRetagPressing(mbid) {
             retagState.releaseMbid = mbid;
+            retagState.trackMbid = '';
             _renderRetagPressings();
             await previewRetag();
         }
@@ -3332,6 +3334,51 @@
         function setRetagCover(value) {
             retagState.cover = value;
             previewRetag();
+        }
+
+        function setRetagTrack(value) {
+            retagState.trackMbid = value;
+            previewRetag();
+        }
+
+        // Which release track one file is: the person's pick, else the preview's best guess,
+        // which they have seen preselected in the picker by the time they press Apply.
+        function _retagTrackMbid() {
+            if (!retagState.file) return undefined;
+            return retagState.trackMbid || retagState.plan?.track_choice?.track_mbid || undefined;
+        }
+
+        function _retagLength(seconds) {
+            if (!seconds) return '';
+            const s = Math.round(seconds);
+            return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        }
+
+        // The same title twice on one release (an original and its remix, say): ask which.
+        function _retagTrackPicker(choice) {
+            if (!choice) return '';
+            const discs = new Set(choice.options.map(o => o.disc)).size > 1;
+            const options = choice.options.map(o => {
+                const where = discs ? `Disc ${o.disc}, track ${o.position}` : `Track ${o.position}`;
+                const length = o.length ? ` (${_retagLength(o.length)})` : '';
+                return `<option value="${escapeHtml(o.track_mbid)}"${o.track_mbid === choice.track_mbid ? ' selected' : ''}>${escapeHtml(`${where}: ${o.title}${length}`)}</option>`;
+            }).join('');
+            const yours = choice.length ? `Your file runs ${_retagLength(choice.length)}. ` : '';
+            const note = {
+                position: `Picked by your file's own track number. ${yours}Change it if that is wrong.`,
+                length: `${yours}Picked as the nearest in length; change it if that is wrong.`,
+                '': `${yours}They are too close to tell apart by length, so have a listen and pick the right one.`,
+            }[choice.basis];
+            const n = choice.options.length;
+            const question = choice.same_recording ? `This recording is on the release ${n} times.`
+                : `The release has ${n} tracks called “${choice.options[0].title}”.`;
+            return `<div class="retag-track-choice">
+                <label class="retag-policy-field">
+                    <span>${escapeHtml(question)} Which is this file?</span>
+                    <select class="watched-select" ${uiAction('setRetagTrack', [], 'change')}>${options}</select>
+                </label>
+                ${note ? `<p class="${choice.basis ? 'retag-kept' : 'retag-warning'}">${escapeHtml(note)}</p>` : ''}
+            </div>`;
         }
 
         async function previewRetag() {
@@ -3351,6 +3398,7 @@
                     body: JSON.stringify({
                         ..._retagTarget(), release_mbid: retagState.releaseMbid,
                         policy: retagState.policy, cover: retagState.cover,
+                        track_mbid: retagState.file ? retagState.trackMbid || undefined : undefined,
                     }),
                 });
                 if (!resp.ok) throw new Error(await _responseDetail(resp));
@@ -3468,7 +3516,7 @@
             document.getElementById('retagWarnings').innerHTML = (plan.warnings || [])
                 .map(w => `<p class="retag-warning">${escapeHtml(w)}</p>`).join('');
 
-            document.getElementById('retagPreview').innerHTML = plan.files.map(f => {
+            document.getElementById('retagPreview').innerHTML = _retagTrackPicker(plan.track_choice) + plan.files.map(f => {
                 let track = 'Not on this release';
                 if (f.unsupported) track = 'Cannot be tagged here';
                 else if (f.skipped) track = `Left alone: ${f.reason || 'not on this release'}`;
@@ -3514,6 +3562,7 @@
                     body: JSON.stringify({
                         ..._retagTarget(), release_mbid: retagState.releaseMbid,
                         policy: retagState.policy, cover: retagState.cover,
+                        track_mbid: _retagTrackMbid(),
                         confirm_replace_ids: Boolean(plan.replaces_ids),
                     }),
                 });
