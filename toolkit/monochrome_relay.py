@@ -9,11 +9,9 @@ result. Anonymous playback prefers the 320 kbps AAC its own player streams
 320 kbps MP3 rendition (`/match` then `/resolve`).
 """
 
-from collections import OrderedDict
 from io import BytesIO
 from pathlib import Path
 import re
-import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -23,13 +21,12 @@ from mutagen.mp4 import MP4
 
 from core.constants import (
     MONOCHROME_RELAY_API_URL,
-    MONOCHROME_STREAM_CACHE_SIZE,
-    MONOCHROME_STREAM_CACHE_TTL,
     MONOCHROME_STREAM_PROBE_BYTES,
     TIMEOUT_MONOCHROME_SEARCH,
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
 from toolkit import deezer
+from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_duration as _check_duration
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -40,12 +37,7 @@ _ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}\d{7}\Z")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,4096}\Z")
 _RETRY_STATUSES = {429, 502, 503, 504}
 _AAC_PROBE_BYTES = 524288
-_cache_lock = threading.Lock()
-_streams: OrderedDict[str, tuple[dict, float]] = OrderedDict()
-
-
-class RecordingMismatch(ValueError):
-    """The relay answered, but its audio is not a usable match."""
+_streams = StreamCache()
 
 
 def api_base() -> str:
@@ -79,13 +71,6 @@ def _stream_url(value) -> str:
             or not re.fullmatch(r"/s/[A-Za-z0-9_-]{1,4096}", parsed.path)):
         return ""
     return url
-
-
-def _check_duration(actual: float, expected: float) -> None:
-    # Deezer rounds to whole seconds. More slack than this invites radio edits
-    # and thirty-second tasters to impersonate the album recording.
-    if expected <= 0 or actual <= 0 or abs(actual - expected) > max(2, expected * 0.01):
-        raise RecordingMismatch(f"Audio duration {actual:.1f}s does not match {expected:.1f}s")
 
 
 def _check_mp3(audio: MP3, size: int, duration: float) -> None:
@@ -228,12 +213,8 @@ def find_track(isrc: str, artist: str, title: str) -> dict | None:
     isrc = (isrc or "").strip().upper()
     if not (_ISRC_RE.fullmatch(isrc) and title):
         return None
-    with _cache_lock:
-        cached = _streams.get(isrc)
-        if cached and time.monotonic() - cached[1] < MONOCHROME_STREAM_CACHE_TTL:
-            _streams.move_to_end(isrc)
-            return dict(cached[0])
-        _streams.pop(isrc, None)
+    if cached := _streams.get(isrc):
+        return cached
     try:
         track = deezer.get(f"/track/isrc:{isrc}")
     except deezer.DeezerError as exc:
@@ -246,10 +227,7 @@ def find_track(isrc: str, artist: str, title: str) -> dict | None:
         return None
     result = _resolve_track(track)
     if result:
-        with _cache_lock:
-            _streams[isrc] = (result, time.monotonic())
-            while len(_streams) > MONOCHROME_STREAM_CACHE_SIZE:
-                _streams.popitem(last=False)
+        _streams.put(isrc, result)
     return dict(result) if result else None
 
 
@@ -279,11 +257,7 @@ def resolve_stream_url(isrc: str, artist: str, title: str) -> str | None:
 
 def stream_recording(stream_url: str) -> dict:
     """Snapshot identity before downloading; other searches may evict the cache."""
-    with _cache_lock:
-        expected = next((row[0] for row in _streams.values()
-                         if row[0]["_stream_url"] == stream_url), None)
-    if not expected:
-        raise RecordingMismatch("Stream metadata expired; resolve the recording again")
+    expected = _streams.recording(stream_url)
     return {"isrc": expected["isrc"], "duration": expected["duration"],
             "format": expected.get("_format", "mp3")}
 

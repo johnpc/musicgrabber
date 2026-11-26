@@ -183,8 +183,7 @@ def test_lookup_turns_an_outage_into_transport_failure(monkeypatch):
     monochrome = _import_monochrome_or_skip()
     # A preceding live download may have cached this probe recording. This test
     # needs an actual catalogue request, rather than a valid cached answer.
-    with monochrome_tracks._cache_lock:
-        monochrome_tracks._streams.clear()
+    monochrome_tracks._streams.clear()
     monkeypatch.setattr(
         "toolkit.monochrome_tracks.search_tracks",
         lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")),

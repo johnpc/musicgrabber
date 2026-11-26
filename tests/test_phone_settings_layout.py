@@ -2,7 +2,7 @@
 
 Three things went wrong at 360px and none of them threw an error, which is
 how they lasted: the five Settings pills wrapped into a ragged 3 + 2, the
-placeholders in the Watched tab's inside-button inputs were cut off mid-word,
+placeholders in the inside-button inputs were cut off mid-word,
 and a long label beside a toggle squeezed the toggle's track to nothing.
 
 The album browser tests cover a workflow. These layout tests read the stylesheet
@@ -108,21 +108,19 @@ def test_inside_button_inputs_reserve_only_what_their_button_can_take_on_a_phone
     assert reserve < _px(base_input, "padding-right"), "A phone should reserve less than a desktop"
 
 
-class _WatchedInputs(HTMLParser):
-    """Placeholders of the inputs sitting inside an .input-action in the Watched tab."""
+class _InsideButtonInputs(HTMLParser):
+    """Placeholders of the inputs sitting inside an .input-action, anywhere on the page."""
 
     def __init__(self):
         super().__init__()
-        self.stack: list[tuple[bool, bool]] = []  # (is the Watched tab, is an .input-action) per open <div>
+        self.stack: list[bool] = []  # is an .input-action, per open <div>
         self.found: list[str] = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "div":
-            in_watched = any(entry[0] for entry in self.stack) or attrs.get("id") == "watchedTabContainer"
-            is_action = "input-action" in (attrs.get("class") or "").split()
-            self.stack.append((in_watched, is_action))
-        elif tag == "input" and self.stack and self.stack[-1][0] and self.stack[-1][1]:
+            self.stack.append("input-action" in (attrs.get("class") or "").split())
+        elif tag == "input" and self.stack and self.stack[-1]:
             self.found.append(attrs.get("placeholder") or "")
 
     def handle_endtag(self, tag):
@@ -130,33 +128,34 @@ class _WatchedInputs(HTMLParser):
             self.stack.pop()
 
 
-def _watched_placeholders(html: str) -> list[str]:
-    parser = _WatchedInputs()
+def _inside_button_placeholders(html: str) -> list[str]:
+    parser = _InsideButtonInputs()
     parser.feed(html)
     return parser.found
 
 
-def test_watched_placeholders_fit_beside_their_button_on_a_phone():
+def test_inside_button_placeholders_fit_beside_their_button_on_a_phone():
+    """Watched was fixed first; Bulk Import's 65-character placeholder and
+    Artists' "Recommend based on..." were still losing their ends at 360px."""
     html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    placeholders = _watched_placeholders(html)
-    # Playlist URL, ListenBrainz user, M3U name, Retag folder, Retag release.
-    assert len(placeholders) >= 5, f"Expected the Watched tab's inputs, found {placeholders}"
+    placeholders = _inside_button_placeholders(html)
+    # Watched's five (Playlist URL, ListenBrainz user, M3U name, Retag folder and
+    # release), plus Bulk Import's URL and Artists' Find Similar at the least.
+    assert len(placeholders) >= 7, f"Expected every inside-button input, found {placeholders}"
     too_long = [text for text in placeholders if len(text) > PLACEHOLDER_LIMIT]
     assert not too_long, (
-        f"Watched placeholders over {PLACEHOLDER_LIMIT} characters get cut off on a phone: {too_long}. "
-        "Shorten them; anything longer belongs in the paragraph above the field."
+        f"Inside-button placeholders over {PLACEHOLDER_LIMIT} characters get cut off on a phone: "
+        f"{too_long}. Shorten them; anything longer belongs in the paragraph above the field."
     )
 
 
 def test_the_placeholder_guard_actually_catches_something():
     # A guard that never fires looks identical to one that works.
     sample = (
-        '<div id="watchedTabContainer">'
         '<div class="input-action"><input placeholder="Short"></div>'
         '<div class="input-action"><input placeholder="Playlist URL (Spotify, YouTube, Apple Music and more)"></div>'
-        '</div>'
-        '<div class="input-action"><input placeholder="Not in the Watched tab, so not our problem"></div>'
+        '<div class="settings-row"><input placeholder="No button beside it, so room to ramble"></div>'
     )
-    found = _watched_placeholders(sample)
+    found = _inside_button_placeholders(sample)
     assert found == ["Short", "Playlist URL (Spotify, YouTube, Apple Music and more)"]
     assert [text for text in found if len(text) > PLACEHOLDER_LIMIT] == [found[1]]

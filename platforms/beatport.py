@@ -8,7 +8,7 @@ objects that look like tracks (name + artists array), and call it a day.
 Since November 2026 Cloudflare asks every plain request whether it is a
 browser, and a 403 is its way of saying it thinks not (GitLab #115). A plain
 request is still tried first, being instant, and a refusal sends the page to
-beatportpage.py, which loads it in SeleniumBase, as its own process, in about
+browserpage.py, which loads it in SeleniumBase, as its own process, in about
 ten seconds.
 
 Supports:
@@ -19,18 +19,14 @@ Supports:
 
 import html as htmllib
 import json
-import os
 import re
-import subprocess
-import tempfile
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 from fastapi import HTTPException
 
 from core.constants import TIMEOUT_BEATPORT_BROWSER, TIMEOUT_HTTP_SPOTIFY
-from platforms.base import Platform, PlaylistRead, read_scraped
+from platforms.base import Platform, PlaylistRead, load_page_in_browser, read_scraped
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
 _HEADERS = {
@@ -40,7 +36,8 @@ _HEADERS = {
     ),
     "Accept-Language": "en-GB,en;q=0.9",
 }
-_PAGE_SCRIPT = (Path(__file__).parent / "beatportpage.py").resolve()
+# Seconds to wait for the page's data to appear before taking what is there.
+_RENDER_WAIT = 30
 # What Cloudflare answers a request it wants a browser for.
 _CHALLENGE_CODES = (403, 503)
 
@@ -87,34 +84,10 @@ def _fetch_html(url: str) -> str:
 
 def _load_in_browser(url: str) -> str:
     """The page's HTML as SeleniumBase rendered it, or an HTTPException."""
-    # SeleniumBase writes locks and diagnostics relative to its cwd, so it gets
-    # private scratch space, and the page lands there too rather than on stdout.
-    with tempfile.TemporaryDirectory(prefix="mg-beatport-") as work_dir:
-        out = Path(work_dir) / "page.html"
-        env = {**os.environ, "BEATPORT_URL": url, "BEATPORT_OUT": str(out)}
-        try:
-            result = subprocess.run(
-                ["python3", str(_PAGE_SCRIPT)],
-                capture_output=True, text=True, env=env, cwd=work_dir,
-                timeout=TIMEOUT_BEATPORT_BROWSER,
-            )
-        except subprocess.TimeoutExpired:
-            raise HTTPException(status_code=504, detail="Timed out loading the Beatport page in a browser.")
-        if result.stderr:
-            print(f"[Beatport] browser stderr: {result.stderr[:500]}")
-        # SeleniumBase chatters on stdout, so the verdict is the last JSON line.
-        verdict = None
-        for line in reversed((result.stdout or "").strip().splitlines()):
-            if line.strip().startswith("{"):
-                try:
-                    verdict = json.loads(line)
-                    break
-                except json.JSONDecodeError:
-                    continue
-        if not (verdict and verdict.get("success")) or not out.exists():
-            error = (verdict or {}).get("error") or (result.stdout or "no answer")[-200:]
-            raise HTTPException(status_code=502, detail=f"Could not load the Beatport page: {error}")
-        return out.read_text(encoding="utf-8", errors="ignore")
+    return load_page_in_browser(
+        "Beatport", url, 'id="__NEXT_DATA__"', wait=_RENDER_WAIT, timeout=TIMEOUT_BEATPORT_BROWSER,
+        scratch="beatport", timeout_detail="Timed out loading the Beatport page in a browser.",
+    )
 
 
 def fetch_beatport_release_info(url: str) -> dict:

@@ -13,6 +13,7 @@ import urllib.error
 import pytest
 
 beatport = pytest.importorskip("platforms.beatport")
+base = pytest.importorskip("platforms.base")
 HTTPException = pytest.importorskip("fastapi").HTTPException
 
 _PAGE = (
@@ -60,19 +61,19 @@ class _Ran:
 
 def test_the_browser_page_is_read_from_the_file_it_wrote(monkeypatch):
     def run(cmd, env, cwd, **kw):
-        assert cmd[-1].endswith("beatportpage.py")
-        assert env["BEATPORT_URL"] == "https://www.beatport.com/top-100"
-        with open(env["BEATPORT_OUT"], "w") as fh:
+        assert cmd[-1].endswith("browserpage.py")
+        assert env["BROWSERPAGE_URL"] == "https://www.beatport.com/top-100"
+        with open(env["BROWSERPAGE_OUT"], "w") as fh:
             fh.write(_PAGE)
         # SeleniumBase talks first; the verdict is the last JSON line.
         return _Ran("==== 1 passed in 9.1s ====\n{\"success\": true}\n")
 
-    monkeypatch.setattr(beatport.subprocess, "run", run)
+    monkeypatch.setattr(base.subprocess, "run", run)
     assert beatport._load_in_browser("https://www.beatport.com/top-100") == _PAGE
 
 
 def test_a_browser_that_fails_says_why(monkeypatch):
-    monkeypatch.setattr(beatport.subprocess, "run",
+    monkeypatch.setattr(base.subprocess, "run",
                         lambda cmd, **kw: _Ran('{"success": false, "error": "SeleniumBase unavailable: nope"}'))
     with pytest.raises(HTTPException) as exc:
         beatport._load_in_browser("https://www.beatport.com/top-100")
@@ -82,8 +83,8 @@ def test_a_browser_that_fails_says_why(monkeypatch):
 
 def test_a_browser_that_hangs_times_out(monkeypatch):
     def run(cmd, **kw):
-        raise beatport.subprocess.TimeoutExpired(cmd, kw.get("timeout"))
-    monkeypatch.setattr(beatport.subprocess, "run", run)
+        raise base.subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+    monkeypatch.setattr(base.subprocess, "run", run)
     with pytest.raises(HTTPException) as exc:
         beatport._load_in_browser("https://www.beatport.com/top-100")
     assert exc.value.status_code == 504

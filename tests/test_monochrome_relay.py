@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from toolkit import monochrome_relay as tracks
+from toolkit import monochrome_streams
 
 ISRC = "GBAYE9200070"
 PROBE = "USGF19942505"  # what health() asks the relay for
@@ -31,8 +32,7 @@ def mp3(duration=238.64, size=65536, bitrate=320):
 
 @pytest.fixture(autouse=True)
 def isolate(monkeypatch, request):
-    with tracks._cache_lock:
-        tracks._streams.clear()
+    tracks._streams.clear()
     if request.node.get_closest_marker("slow"):
         return
     monkeypatch.setattr(tracks, "MONOCHROME_RELAY_API_URL", "https://relay.test")
@@ -212,19 +212,19 @@ def test_health_rejects_an_unauthorised_guest_request(monkeypatch):
 
 def test_short_lived_cache_avoids_repeated_resolution(monkeypatch):
     clock = [10]
-    monkeypatch.setattr(tracks, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _: None))
+    monkeypatch.setattr(monochrome_streams, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     calls = relay(monkeypatch)
     first = tracks.find_track(ISRC, "Radiohead", "Creep")
     first["title"] = "changed by caller"
     assert tracks.find_track(ISRC, "Radiohead", "Creep")["title"] == "Creep"
     assert len(calls) == 3
-    clock[0] += tracks.MONOCHROME_STREAM_CACHE_TTL + 1
+    clock[0] += monochrome_streams.MONOCHROME_STREAM_CACHE_TTL + 1
     assert tracks.find_track(ISRC, "Radiohead", "Creep")
     assert len(calls) == 6
 
 
 def test_cache_is_bounded(monkeypatch):
-    monkeypatch.setattr(tracks, "MONOCHROME_STREAM_CACHE_SIZE", 1)
+    monkeypatch.setattr(monochrome_streams, "MONOCHROME_STREAM_CACHE_SIZE", 1)
     relay(monkeypatch)
     tracks.find_track(ISRC, "Radiohead", "Creep")
     second = "GBZZZ9900001"
@@ -349,8 +349,7 @@ def test_download_validation_survives_cache_eviction(monkeypatch, tmp_path):
     relay(monkeypatch)
     url = tracks.resolve_stream_url(ISRC, "Radiohead", "Creep")
     expected = tracks.stream_recording(url)
-    with tracks._cache_lock:
-        tracks._streams.clear()
+    tracks._streams.clear()
     monkeypatch.setattr(tracks, "MP3", lambda _: SimpleNamespace(
         info=SimpleNamespace(length=238.64), tags={"TSRC": [ISRC]}))
     monkeypatch.setattr(tracks, "_check_mp3", lambda *a: None)

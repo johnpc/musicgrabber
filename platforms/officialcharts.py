@@ -6,7 +6,7 @@ data: one chart-name link and one chart-artist link per entry. The same markup
 serves all seventy-odd charts, so any of them can be watched, not just the
 handful the Watched tab offers to add for you.
 
-The page is loaded in SeleniumBase by officialchartspage.py, run as its own
+The page is loaded in SeleniumBase by browserpage.py, run as its own
 process, because the site's firewall turns away anything that is not a
 browser. It takes about seven seconds; this module only reads what came back.
 
@@ -25,19 +25,16 @@ these, so they are tidied into title case on the way in.
 """
 
 import html
-import json
-import os
 import re
-import subprocess
-import tempfile
-from pathlib import Path
 
 from fastapi import HTTPException
 
 from core.constants import TIMEOUT_OFFICIAL_CHARTS_BROWSER
-from platforms.base import Platform, PlaylistRead
+from platforms.base import Platform, PlaylistRead, load_page_in_browser
 
-_PAGE_SCRIPT = (Path(__file__).parent / "officialchartspage.py").resolve()
+# Seconds to wait for the chart entries to appear before taking what is there;
+# the importer says plainly if that is no chart.
+_RENDER_WAIT = 20
 
 _PLAYLIST_RE = re.compile(
     r'^https?://(?:www\.)?officialcharts\.com/charts/([a-z0-9-]+)/(?:\d{8}/\d+/?)?(?:[?#].*)?$',
@@ -120,34 +117,10 @@ def parse_chart(page: str) -> tuple[list[tuple[str, str]], int]:
 
 def _load_page(url: str) -> str:
     """The chart page's HTML as the browser rendered it, or an HTTPException."""
-    # SeleniumBase writes locks and diagnostics relative to its cwd, so it gets
-    # private scratch space, and the page lands there too rather than on stdout.
-    with tempfile.TemporaryDirectory(prefix="mg-officialcharts-") as work_dir:
-        out = Path(work_dir) / "chart.html"
-        env = {**os.environ, "OFFICIAL_CHARTS_URL": url, "OFFICIAL_CHARTS_OUT": str(out)}
-        try:
-            result = subprocess.run(
-                ["python3", str(_PAGE_SCRIPT)],
-                capture_output=True, text=True, env=env, cwd=work_dir,
-                timeout=TIMEOUT_OFFICIAL_CHARTS_BROWSER,
-            )
-        except subprocess.TimeoutExpired:
-            raise HTTPException(status_code=504, detail="Timed out loading the Official Charts page.")
-        if result.stderr:
-            print(f"[Official Charts] browser stderr: {result.stderr[:500]}")
-        # SeleniumBase chatters on stdout, so the verdict is the last JSON line.
-        verdict = None
-        for line in reversed((result.stdout or "").strip().splitlines()):
-            if line.strip().startswith("{"):
-                try:
-                    verdict = json.loads(line)
-                    break
-                except json.JSONDecodeError:
-                    continue
-        if not (verdict and verdict.get("success")) or not out.exists():
-            error = (verdict or {}).get("error") or (result.stdout or "no answer")[-200:]
-            raise HTTPException(status_code=502, detail=f"Could not load the Official Charts page: {error}")
-        return out.read_text(encoding="utf-8", errors="ignore")
+    return load_page_in_browser(
+        "Official Charts", url, "chart-name", wait=_RENDER_WAIT, timeout=TIMEOUT_OFFICIAL_CHARTS_BROWSER,
+        scratch="officialcharts",
+    )
 
 
 def fetch_chart(url: str) -> tuple[list[tuple[str, str]], str]:

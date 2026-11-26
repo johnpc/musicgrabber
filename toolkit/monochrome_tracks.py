@@ -6,10 +6,8 @@ for its former guest MP3 route. These are different playback protocols, so the
 retired frontend URL overrides remain ignored.
 """
 
-from collections import OrderedDict
 from pathlib import Path
 import re
-import threading
 import time
 
 import httpx
@@ -17,12 +15,11 @@ from mutagen.flac import FLAC, StreamInfo
 
 from core.constants import (
     MONOCHROME_TRACKS_API_URL,
-    MONOCHROME_STREAM_CACHE_SIZE,
-    MONOCHROME_STREAM_CACHE_TTL,
     MONOCHROME_STREAM_PROBE_BYTES,
     TIMEOUT_MONOCHROME_SEARCH,
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
+from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_duration as _check_duration
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -30,12 +27,7 @@ _HEADERS = {
 }
 _ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}\d{7}\Z")
 _RETRY_STATUSES = {429, 502, 503, 504}
-_cache_lock = threading.Lock()
-_streams: OrderedDict[str, tuple[dict, float]] = OrderedDict()
-
-
-class RecordingMismatch(ValueError):
-    """The catalogue answered, but its audio is not a usable match."""
+_streams = StreamCache()
 
 
 def api_base() -> str:
@@ -86,12 +78,8 @@ def find_track(isrc: str, artist: str, title: str) -> dict | None:
     isrc = (isrc or "").strip().upper()
     if not (_ISRC_RE.fullmatch(isrc) and title):
         return None
-    with _cache_lock:
-        cached = _streams.get(isrc)
-        if cached and time.monotonic() - cached[1] < MONOCHROME_STREAM_CACHE_TTL:
-            _streams.move_to_end(isrc)
-            return dict(cached[0])
-        _streams.pop(isrc, None)
+    if cached := _streams.get(isrc):
+        return cached
     for query in _query_variants(artist, title):
         for track in search_tracks(query):
             if ((track.get("isrc") or "").strip().upper() != isrc
@@ -102,10 +90,7 @@ def find_track(isrc: str, artist: str, title: str) -> dict | None:
             result = {**track, "isrc": isrc,
                       "_stream_url": f"{api_base()}/track/{track_id(track)}",
                       "_quality": "LOSSLESS", "_provider": "tracks"}
-            with _cache_lock:
-                _streams[isrc] = (result, time.monotonic())
-                while len(_streams) > MONOCHROME_STREAM_CACHE_SIZE:
-                    _streams.popitem(last=False)
+            _streams.put(isrc, result)
             return dict(result)
     return None
 
@@ -117,17 +102,8 @@ def resolve_stream_url(isrc: str, artist: str, title: str) -> str | None:
 
 def stream_recording(stream_url: str) -> dict:
     """Snapshot identity before downloading; another search may evict the cache."""
-    with _cache_lock:
-        expected = next((row[0] for row in _streams.values()
-                         if row[0]["_stream_url"] == stream_url), None)
-    if not expected:
-        raise RecordingMismatch("Stream metadata expired; resolve the recording again")
+    expected = _streams.recording(stream_url)
     return {"isrc": expected["isrc"], "duration": expected["duration"]}
-
-
-def _check_duration(actual: float, expected: float) -> None:
-    if expected <= 0 or actual <= 0 or abs(actual - expected) > max(2, expected * 0.01):
-        raise RecordingMismatch(f"Audio duration {actual:.1f}s does not match {expected:.1f}s")
 
 
 def _check_flac(info, duration: float) -> None:

@@ -56,7 +56,7 @@ const RELEASE_NOTES = {
             items: ["On a phone, Winamp fits a compact playlist above the library. Swipe below Browse, Search, and Playlists to scroll through your music."],
         }, {
             heading: "Settings that fit your phone",
-            items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the Watched boxes show their hints in full instead of stopping mid-wo."]
+            items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the boxes in Watched, Bulk Import, and Artists show their hints in full instead of stopping mid-wo."]
         }, {
             heading: "A phone that hiccups",
             items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]

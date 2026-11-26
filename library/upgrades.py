@@ -32,6 +32,7 @@ from pathlib import Path
 from library import library_index, lossless_check
 import sources
 from library.audio_probe import _digits_to_int, probe_file
+from library.audio_provenance import _norm_user
 from core.constants import (
     MUSIC_DIR,
     UPGRADE_SCAN_WRITE_BATCH,
@@ -253,10 +254,6 @@ def _looks_unchanged(cached, st) -> bool:
     if not cached["codec"]:
         return False
     return cached["file_size"] == st.st_size and cached["mtime"] == st.st_mtime
-
-
-def _norm_user(user_id: str | None) -> str:
-    return user_id or ""
 
 
 def _iter_audio_files(directory: Path):

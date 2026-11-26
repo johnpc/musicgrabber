@@ -11,8 +11,15 @@ A Platform's id is what watched_playlists.platform stores, so an id is never
 renamed: rows from years ago still carry it.
 """
 
+import json
+import os
+import subprocess
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, NamedTuple
+
+from fastapi import HTTPException
 
 from toolkit.matching import parse_query
 from toolkit.scoring import positive_seconds
@@ -137,3 +144,52 @@ def first_track_artist(tracks: list[str]) -> str | None:
         return None
     artist, _ = parse_query(tracks[0])
     return artist or None
+
+
+_BROWSER_SCRIPT = (Path(__file__).parent / "browserpage.py").resolve()
+
+
+def load_page_in_browser(
+    label: str, url: str, marker: str, *, wait: int, timeout: int,
+    scratch: str, timeout_detail: str | None = None,
+) -> str:
+    """One page's HTML as SeleniumBase rendered it, or an HTTPException.
+
+    Runs browserpage.py as its own process. `marker` is the text that says the
+    page has drawn what the caller wants, waited for up to `wait` seconds (the
+    page is handed back regardless, and the caller says what is wrong with it);
+    `timeout` is how long the whole process may take. `label` names the site in
+    messages, `scratch` prefixes the throwaway directory, and `timeout_detail`
+    overrides the 504's wording.
+    """
+    # SeleniumBase writes locks and diagnostics relative to its cwd, so it gets
+    # private scratch space, and the page lands there too rather than on stdout.
+    with tempfile.TemporaryDirectory(prefix=f"mg-{scratch}-") as work_dir:
+        out = Path(work_dir) / "page.html"
+        env = {
+            **os.environ,
+            "BROWSERPAGE_URL": url, "BROWSERPAGE_OUT": str(out), "BROWSERPAGE_MARKER": marker,
+            "BROWSERPAGE_WAIT": str(wait), "BROWSERPAGE_LABEL": label,
+        }
+        try:
+            result = subprocess.run(
+                ["python3", str(_BROWSER_SCRIPT)],
+                capture_output=True, text=True, env=env, cwd=work_dir, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=504, detail=timeout_detail or f"Timed out loading the {label} page.")
+        if result.stderr:
+            print(f"[{label}] browser stderr: {result.stderr[:500]}")
+        # SeleniumBase chatters on stdout, so the verdict is the last JSON line.
+        verdict = None
+        for line in reversed((result.stdout or "").strip().splitlines()):
+            if line.strip().startswith("{"):
+                try:
+                    verdict = json.loads(line)
+                    break
+                except json.JSONDecodeError:
+                    continue
+        if not (verdict and verdict.get("success")) or not out.exists():
+            error = (verdict or {}).get("error") or (result.stdout or "no answer")[-200:]
+            raise HTTPException(status_code=502, detail=f"Could not load the {label} page: {error}")
+        return out.read_text(encoding="utf-8", errors="ignore")

@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 
 qobuz = pytest.importorskip("platforms.qobuz")
+base = pytest.importorskip("platforms.base")
 
 
 def _row(artist, title, index=0):
@@ -217,11 +218,11 @@ def test_a_dead_link_fails_before_the_browser_is_started(qobuz_site):
 def test_the_share_page_heading_is_the_name(monkeypatch, tmp_path):
     """The real script is not run here; its output file is written as it would be."""
     def run(cmd, env, cwd, **kwargs):
-        with open(env["QOBUZ_OUT"], "w", encoding="utf-8") as fh:
+        with open(env["BROWSERPAGE_OUT"], "w", encoding="utf-8") as fh:
             fh.write('<h1 class="heading__title heading__title--playlist">Rock &amp; Roll  Classics</h1>')
-        assert env["QOBUZ_URL"] == "https://open.qobuz.com/playlist/42"
-        return type("Result", (), {"stdout": "", "stderr": ""})()
-    monkeypatch.setattr(qobuz.subprocess, "run", run)
+        assert env["BROWSERPAGE_URL"] == "https://open.qobuz.com/playlist/42"
+        return type("Result", (), {"stdout": '{"success": true}', "stderr": ""})()
+    monkeypatch.setattr(base.subprocess, "run", run)
     assert qobuz._share_page_name("42") == "Rock & Roll Classics"
 
 

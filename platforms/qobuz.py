@@ -13,7 +13,7 @@ Read from the pages anyone can open without a Qobuz account. Measured on
   "00" as the zero it is; past the end, or for a playlist that is not there, it
   answers 200 with nothing at all.
 - A listener's playlist is named only on its share page (open.qobuz.com), which
-  is drawn by script, so that name is read in SeleniumBase by qobuzpage.py:
+  is drawn by script, so that name is read in SeleniumBase by browserpage.py:
   about five seconds. If the browser cannot oblige, the playlist is filed
   under its id and the tracks come in regardless.
 - An album page names its album in JSON-LD: Product.name is the plain title
@@ -32,19 +32,17 @@ Share links carry no store, so they are read from the UK one.
 
 import html
 import json
-import os
 import re
-import subprocess
-import tempfile
-from pathlib import Path
 
 import httpx
 from fastapi import HTTPException
 
 from core.constants import TIMEOUT_HTTP_REQUEST, TIMEOUT_QOBUZ_BROWSER
-from platforms.base import Platform, PlaylistRead
+from platforms.base import Platform, PlaylistRead, load_page_in_browser
 
-_PAGE_SCRIPT = (Path(__file__).parent / "qobuzpage.py").resolve()
+# Seconds to wait for the playlist's heading before taking what is there; the
+# playlist is filed under its id without one.
+_RENDER_WAIT = 20
 _SITE = "https://www.qobuz.com"
 _HEADERS = {
     "User-Agent": (
@@ -148,19 +146,14 @@ def fetch_playlist_tracks(playlist_id: str, store: str) -> tuple[list[tuple[str,
 
 def _share_page_name(playlist_id: str) -> str | None:
     """A listener's playlist's name, from its share page in a browser."""
-    # SeleniumBase writes locks and diagnostics relative to its cwd, so it gets
-    # private scratch space, and the page lands there too rather than on stdout.
-    with tempfile.TemporaryDirectory(prefix="mg-qobuz-") as work_dir:
-        out = Path(work_dir) / "playlist.html"
-        env = {**os.environ, "QOBUZ_URL": f"https://open.qobuz.com/playlist/{playlist_id}", "QOBUZ_OUT": str(out)}
-        result = subprocess.run(
-            ["python3", str(_PAGE_SCRIPT)],
-            capture_output=True, text=True, env=env, cwd=work_dir, timeout=TIMEOUT_QOBUZ_BROWSER,
+    try:
+        page = load_page_in_browser(
+            "Qobuz", f"https://open.qobuz.com/playlist/{playlist_id}", "heading__title",
+            wait=_RENDER_WAIT, timeout=TIMEOUT_QOBUZ_BROWSER, scratch="qobuz",
         )
-        if not out.exists():
-            print(f"[Qobuz] share page did not load: {(result.stdout or result.stderr or 'no answer')[-200:]}")
-            return None
-        page = out.read_text(encoding="utf-8", errors="ignore")
+    except HTTPException as exc:
+        print(f"[Qobuz] share page did not load: {str(exc.detail)[-200:]}")
+        return None
     found = re.search(r'<h1[^>]*\bheading__title\b[^>]*>(.*?)</h1>', page, re.DOTALL)
     return (_text(found.group(1)) or None) if found else None
 
