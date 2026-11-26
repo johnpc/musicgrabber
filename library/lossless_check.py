@@ -85,6 +85,8 @@ _CODEC_NAMES = {"vorbis/aac": "Vorbis/AAC"}
 # files, sfb21 islands and the unopposed 20 kHz shelf identified some MP3 and
 # Opus samples, respectively. The SBR hits were of unknown origin, and none of
 # the three known HE-AAC samples raised the code.
+# sbr_replica is AAC on Karl's say-so (2026-11-23); if a known non-AAC file ever
+# raises it, take it out of this map.
 _CODE_CODECS = {"mp3_sfb21_islands": "mp3", "sbr_replica": "aac", "opus_20k_cutoff": "opus"}
 _SHARED_SHELF_CODE = "opus_20k_cutoff"
 # A hi-res file whose content stops at CD bandwidth was upsampled from a CD-quality
