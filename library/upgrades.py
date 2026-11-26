@@ -617,7 +617,9 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
         if tier <= file_tier:
             continue  # not actually better than what's on disk
         cand_title = r.get("title") or ""
-        cand_artist = r.get("channel") or r.get("artist") or ""
+        # The artist a source parsed beats its "channel": for Soulseek that is the
+        # peer sharing the file, and "flacgoblin" scored every FLAC out (GitLab #116).
+        cand_artist = r.get("artist") or r.get("channel") or ""
         try:
             cand_dur = float(r.get("duration") or 0) or None
         except (TypeError, ValueError):

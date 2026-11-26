@@ -552,6 +552,15 @@ _CANDIDATES_DDL = """
         found_at TIMESTAMP,
         found_searched INTEGER DEFAULT 0,
         found_source TEXT,
+        found_quality TEXT,
+        found_tier INTEGER,
+        found_confidence REAL,
+        found_verified INTEGER DEFAULT 0,
+        found_video_id TEXT,
+        found_source_url TEXT,
+        found_slskd_username TEXT,
+        found_slskd_filename TEXT,
+        found_slskd_size INTEGER,
         UNIQUE(user_id, path)
     );
 """
@@ -937,3 +946,48 @@ def test_the_scan_ignores_verdicts_once_the_check_is_off(monkeypatch, tmp_path):
     monkeypatch.setattr(upgrades.lossless_check, "enabled", lambda: False)
     monkeypatch.setattr(upgrades.lossless_check, "transcodes", lambda root: pytest.fail("asked for verdicts"))
     assert upgrades._detected_transcodes("alice") == {}
+
+
+def test_upgrade_search_reads_soulseek_artist_not_username(monkeypatch):
+    """Every Soulseek FLAC scored 13% and lost to jiosaavn AAC, because the
+    candidate's artist was read from 'channel', the peer's username (GitLab #116)."""
+    import search.engine
+    import sources
+    import sources.base
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(_CANDIDATES_DDL)
+    conn.execute(
+        "INSERT INTO upgrade_candidates (id, user_id, path, file_tier, target_tier, below_target,"
+        " artist, title, duration) VALUES (1, 'alice', '/m/Black Dog.opus', ?, ?, 1,"
+        " 'Led Zeppelin', 'Black Dog', 295)",
+        (TIER_LOSSY_128, TIER_LOSSLESS),
+    )
+
+    @contextmanager
+    def fake_db_conn():
+        yield conn
+
+    results = [
+        {"source": "jiosaavn", "title": "Black Dog", "artist": "Led Zeppelin",
+         "channel": "Led Zeppelin", "quality": "AAC 320kbps", "relevance_score": 300,
+         "duration": 295},
+        {"source": "soulseek", "title": "Black Dog", "artist": "Led Zeppelin",
+         "channel": "flacgoblin", "quality": "FLAC 24bit/96kHz", "relevance_score": 480,
+         "duration": 295, "slskd_username": "flacgoblin",
+         "slskd_filename": "Led Zeppelin/IV/01 - Black Dog.flac", "slskd_size": 90_000_000},
+    ]
+    monkeypatch.setattr(upgrades, "db_conn", fake_db_conn)
+    monkeypatch.setattr(upgrades, "get_setting_bool", lambda *a, **kw: True)
+    # The real sources, so each estimates its own tier, all switched on.
+    monkeypatch.setattr(sources, "SOURCES", {sid: sources.get(sid) for sid in ("jiosaavn", "soulseek")})
+    monkeypatch.setattr(sources.base, "get_setting_bool", lambda *a, **kw: True)
+    monkeypatch.setattr(search.engine, "search_all", lambda *a, **kw: (results, {}))
+
+    found = upgrades.search_candidate("alice", 1, force=True)
+
+    assert found["found_source"] == "soulseek"
+    assert found["found_tier"] == TIER_LOSSLESS
+    assert found["found_slskd_filename"] == "Led Zeppelin/IV/01 - Black Dog.flac"
+    assert found["found_confidence"] >= upgrades.UPGRADE_MATCH_FLOOR

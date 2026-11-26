@@ -59,6 +59,24 @@ def test_album_strict_match_reads_a_cyrillic_credit_as_the_romanised_name():
     assert mentions({"title": "Молчат Дома - Фильмы", "channel": ""}, "Molchat Doma")
 
 
+def test_watched_gate_reads_soulseek_artist_not_username():
+    """Watched imports took YouTube Opus over three Soulseek FLACs, because the
+    gate only read the title and the 'channel', and a Soulseek channel is the
+    peer sharing the file (GitLab #116)."""
+    from ingest.bulk_import import _candidate_mentions_expected_artist as mentions
+
+    flac = {"source": "soulseek", "title": "Boom Boom", "artist": "John Lee Hooker",
+            "channel": "flacgoblin"}
+    assert mentions(flac, "John Lee Hooker")
+    # A peer naming themselves after the act is still not the act.
+    impostor = {"source": "soulseek", "title": "Boom Boom", "artist": "Unknown",
+                "channel": "John Lee Hooker"}
+    assert not mentions(impostor, "John Lee Hooker")
+    # Elsewhere the channel still counts, Topic suffix and all.
+    assert mentions({"source": "youtube", "title": "Boom Boom",
+                     "channel": "John Lee Hooker - Topic"}, "John Lee Hooker")
+
+
 def test_bulk_imports_list(api, base_url):
     r = api.get(f"{base_url}/api/bulk-imports", timeout=10)
     assert r.status_code == 200

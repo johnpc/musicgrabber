@@ -197,7 +197,7 @@ def _normalise_candidate_match_text(text: str) -> str:
 
 
 def _candidate_mentions_expected_artist(candidate: dict, expected_artist: str) -> bool:
-    """Return True when candidate title/channel appears to include expected artist.
+    """Return True when candidate title/artist/channel appears to include expected artist.
 
     For multi-artist credits like 'OGUZ, Nyctonian', passes if ANY of the
     comma-separated artists is mentioned. Requiring the full combined string
@@ -206,9 +206,14 @@ def _candidate_mentions_expected_artist(candidate: dict, expected_artist: str) -
     if not expected_artist:
         return False
 
-    title_norm = _normalise_candidate_match_text(candidate.get("title", ""))
-    channel_norm = _normalise_candidate_match_text(candidate.get("channel", ""))
-    combined = f"{title_norm} {channel_norm}".strip()
+    # A Soulseek file called "01 - Boom Boom.flac" carries its artist in the
+    # parsed "artist" field, not the title, and its "channel" is only the peer
+    # sharing it, so read the one and skip the other (GitLab #116).
+    channel = "" if sources.pipeline_of(candidate.get("source")) == "slskd" else candidate.get("channel", "")
+    combined = " ".join(
+        _normalise_candidate_match_text(text)
+        for text in (candidate.get("title", ""), candidate.get("artist", ""), channel)
+    ).strip()
     # Same text, Cyrillic folded to Latin, so an upload titled "Молчат Дома -
     # Фильмы" still mentions the act an import asked for as "Molchat Doma".
     combined_folded = fold_script(combined)
