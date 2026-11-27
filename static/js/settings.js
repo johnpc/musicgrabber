@@ -133,6 +133,7 @@
             'enable_track_upgrades': 'settingEnableTrackUpgrades',
             'upgrade_scan_interval_hours': 'settingUpgradeScanInterval',
             'lossless_check_enabled': 'settingLosslessCheck',
+            'sound_analysis_enabled': 'settingSoundAnalysis',
             'singles_subdir': 'settingSinglesSubdir',
             'playlists_subdir': 'settingPlaylistsSubdir',
             'albums_subdir': 'settingAlbumsSubdir',
@@ -338,6 +339,7 @@
 
                 settingsLoaded = true;
                 loadZarzVerification();
+                loadSoundAnalysisStatus();
 
                 // Sync notify_on checkboxes from the hidden field value
                 _syncNotifyOnCheckboxes();
@@ -1246,6 +1248,7 @@
                 if (data.updated.some(key => key.startsWith('listenbrainz_') || key.startsWith('lastfm_'))) {
                     loadScrobblingStatus();
                 }
+                if ('sound_analysis_enabled' in updates) loadSoundAnalysisStatus();
             } catch (error) {
                 console.error('Failed to save settings:', error);
                 resultDiv.textContent = 'Failed to save settings';
@@ -1549,6 +1552,49 @@
             } else {
                 statusDiv.textContent = 'Not verified yet. The next Zarz download will try on its own first.';
                 statusDiv.className = 'test-result warning';
+            }
+        }
+
+        // One line on the sound analysis: on or off, how far through, in what mode.
+        // Re-read every ten seconds while it works and the Settings tab is open.
+        let soundAnalysisTimer = null;
+
+        function formatSoundAnalysisStatus(status) {
+            if (!status.available) return 'Not available in this install: the sound engine is missing.';
+            const mode = status.mode === 'basic'
+                ? 'Mode: basics only (tempo and loudness; the sound models are ' + (status.models?.state === 'downloading' ? 'downloading' : 'not downloaded yet') + ').'
+                : 'Mode: full (sound, mood, and style).';
+            const counts = `${Number(status.analysed).toLocaleString()} of ${Number(status.total).toLocaleString()} tracks analysed`;
+            if (!status.enabled) return `Off. ${counts} so far. ${mode}`;
+            let line = counts;
+            if (status.failed) line += `, ${Number(status.failed).toLocaleString()} could not be read`;
+            if (status.running && status.paused) {
+                line += `. Paused: ${status.paused}`;
+            } else if (status.running && status.seconds_remaining) {
+                const hours = status.seconds_remaining / 3600;
+                line += hours >= 1.5 ? `, about ${Math.round(hours)} h to go`
+                    : `, about ${Math.max(1, Math.round(status.seconds_remaining / 60))} min to go`;
+            } else if (!status.running && status.analysed + status.failed >= status.total) {
+                line += '. All done';
+            }
+            return `${line}. ${mode}`;
+        }
+
+        async function loadSoundAnalysisStatus() {
+            clearTimeout(soundAnalysisTimer);
+            soundAnalysisTimer = null;
+            const line = document.getElementById('soundAnalysisStatus');
+            if (!line || !isAdmin()) return;
+            try {
+                const response = await apiFetch('/api/settings/sound-analysis');
+                if (!response.ok) throw new Error('Status failed');
+                const status = await response.json();
+                line.textContent = formatSoundAnalysisStatus(status);
+                if (status.running && currentTab === 'settings') {
+                    soundAnalysisTimer = setTimeout(loadSoundAnalysisStatus, 10000);
+                }
+            } catch (error) {
+                line.textContent = 'Progress is not available just now.';
             }
         }
 

@@ -279,6 +279,10 @@ SETTINGS_SCHEMA = {
     # Ask the FLAC Verifier whether each FLAC is really lossless (library/lossless_check.py).
     # Off by default: about three seconds of CPU a file, and a big library has thousands.
     "lossless_check_enabled": {"type": "bool", "default": False, "env": "LOSSLESS_CHECK_ENABLED"},
+    # Listen to the library in the background so "Songs like this one" can tell what sounds
+    # like what (library/sound_analysis.py). On by default: it runs at the lowest priority
+    # and stands aside for downloads.
+    "sound_analysis_enabled": {"type": "bool", "default": True, "env": "SOUND_ANALYSIS_ENABLED"},
     "singles_subdir": {"type": "str", "default": "Singles", "env": "SINGLES_SUBDIR"},
     "playlists_subdir": {"type": "str", "default": "", "env": "PLAYLISTS_SUBDIR"},
     "albums_subdir": {"type": "str", "default": "Albums", "env": "ALBUMS_SUBDIR"},

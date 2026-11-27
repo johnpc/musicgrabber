@@ -166,3 +166,36 @@ reads replaced by index lookups.
 
 The settings for all of this are under
 [Scheduler and library index](configuration.md#scheduler-and-library-index).
+
+## Sound analysis
+
+Songs like this one needs to know what each track sounds like, so MusicGrabber listens
+to your library itself, slowly, in the background, at the lowest CPU and disk priority
+(`nice` and `ionice`, so a Pi is not rinsed). For each track it measures tempo,
+loudness, and brightness, and, once its sound models are downloaded, a fingerprint of
+the sound itself plus mood and style scores. It is on by default; an admin can switch it
+off under **Settings**, Track Upgrades (**Sound Analysis**), or with
+`SOUND_ANALYSIS_ENABLED=false`, and it stops within one track.
+
+- **Order:** tracks you have played most in Native first, then the most recently
+  indexed, then the rest, so the button gets good on the songs you actually press.
+- **Manners:** it waits while downloads, a Bulk Import, a lossless check, or a player
+  conversion are running, and carries on by itself afterwards. New downloads are simply
+  tracks nobody has listened to yet, so they join the queue with no extra step.
+- **Retags and moves:** a retag changes a file's size and modification time without
+  changing a note, so before throwing an analysis away MusicGrabber listens to one
+  short stretch of the track again. If it hears what it heard before, the analysis is
+  kept; if the file was replaced by something different, the track is analysed afresh.
+  A moved file is found again by its artist, title, and length.
+- **Models:** downloaded once, the first time analysis runs, into `/data/models`
+  (a few tens of megabytes, checked against pinned checksums). If they cannot be
+  fetched it measures basics only and tries again later; Settings says which mode it is
+  in, and the button still works from tags.
+- **Where it lives:** in two side tables in the library index database, so a rebuild of
+  the index does not throw away hours of listening. That makes the index database worth
+  keeping once analysis has run: delete it and the analysis starts again from nothing.
+  Your files are never touched.
+
+Credit where due: the sound models are Essentia's, by the
+[Music Technology Group](https://www.upf.edu/web/mtg), Universitat Pompeu Fabra, licensed
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).

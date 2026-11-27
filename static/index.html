@@ -1368,6 +1368,16 @@
                         </div>
                         <span class="settings-hint settings-hint-full">Reads the audio of every FLAC in your library, and of each lossless download as it lands, for the marks a lossy encoder leaves behind, using the <a href="https://github.com/FraysKosher/flac-verifier" target="_blank" rel="noopener">FLAC Verifier</a> by FraysKosher. Watched, Audit shows what it finds. With Track Upgrades on, a FLAC in Singles or a playlist that turns out to be an MP3 in disguise is offered an upgrade, and a download caught at it is recorded as lossy. Nothing is ever rejected or changed because of it. About three seconds of CPU per file, so a big library takes an evening the first time and is checked in the background. Off by default.</span>
                     </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Sound Analysis (learn what the library sounds like)</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingSoundAnalysis" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Listens to your library in the background, at the lowest CPU and disk priority, so that Songs like this one can pick music that actually sounds alike rather than just sharing a genre tag. It works through the tracks you play most first, waits while downloads, a Bulk Import, or a lossless check are running, and carries on by itself afterwards. Nothing is ever written to your files; what it learns lives in MusicGrabber's own index. Turning this off stops it within one track. On by default.</span>
+                        <span class="settings-hint settings-hint-full" id="soundAnalysisStatus">Checking progress...</span>
+                        <span class="settings-hint settings-hint-full">Sound models: Essentia, by the <a href="https://www.upf.edu/web/mtg" target="_blank" rel="noopener">Music Technology Group</a>, Universitat Pompeu Fabra, licensed <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>.</span>
+                    </label>
                     <div class="settings-row admin-only">
                         <label for="settingUpgradeScanInterval">Library Scan Interval (hours)</label>
                         <input type="number" id="settingUpgradeScanInterval" placeholder="24" value="24" min="1" max="720" class="settings-input-sm">

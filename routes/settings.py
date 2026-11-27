@@ -21,8 +21,8 @@ from core.settings import (
 from core.utils import iter_library_audio_files, sanitize_filename
 from downloads import name_templates
 from downloads.jobs import new_job_id
-from library import library_index, scrobbles
-from library.health import start_lossless_checks
+from library import library_index, scrobbles, sound_analysis
+from library.health import library_roots, start_lossless_checks, start_sound_analysis
 from toolkit.listenbrainz import check_url as check_listenbrainz_url
 from toolkit.ytdlp import (
     _has_valid_cookie_entries, _cookie_lines_for_domain_check, _sync_cookies_file,
@@ -249,11 +249,20 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
     # Switched on: start checking now, not at the next hourly look.
     if "lossless_check_enabled" in updated_keys:
         start_lossless_checks()
+    if "sound_analysis_enabled" in updated_keys:
+        start_sound_analysis()
 
     return {
         "updated": updated_keys,
         "settings": get_settings(request, scope)["settings"]
     }
+
+
+@router.get("/api/settings/sound-analysis")
+def sound_analysis_status(request: Request):
+    """How far "Songs like this one" has got listening to the library (Settings)."""
+    _require_admin(request)
+    return sound_analysis.status(library_roots())
 
 
 def _maintenance_orphan_import_ids(conn: sqlite3.Connection) -> list[str]:
