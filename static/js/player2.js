@@ -99,6 +99,13 @@ const lockScreenKey = 'mg_player_lock_screen';
 const queueKey = `${preferenceKey}_queue`;
 const placeKey = `${preferenceKey}_queue_place`;
 let queueSaveTimer = 0;
+const similarMixUrl = '/api/player/similar-mixes';
+const mixPollInterval = 4000;
+let similarMix = null;
+let mixCreation = null;
+let mixPollTimer;
+let mixPollRequest;
+let mixPageActive = true;
 
 function remember() {
     storageSet(preferenceKey, JSON.stringify({ volume, visualEnabled, visualMode, eqEnabled, eq: eqValues, preamp: preampDb, queueDock }));
@@ -117,7 +124,8 @@ function rememberPlace() {
 function rememberQueue() {
     clearTimeout(queueSaveTimer); queueSaveTimer = 0;
     if (!queue.tracks.length) { storageSet(queueKey, ''); storageSet(placeKey, ''); return; }
-    storageSet(queueKey, JSON.stringify({ tracks: queue.tracks, shuffle: queue.shuffle, repeat: queue.repeat }));
+    const mix = similarMix && { ...similarMix, seen: [...similarMix.seen] };
+    storageSet(queueKey, JSON.stringify({ tracks: queue.tracks, shuffle: queue.shuffle, repeat: queue.repeat, mix }));
     rememberPlace();
 }
 
@@ -131,6 +139,10 @@ function restoreQueue() {
     const tracks = Array.isArray(stored?.tracks) ? stored.tracks.filter(track => track && typeof track.path === 'string') : [];
     if (!tracks.length) return;
     const dropped = queue.replace(tracks, clamp(place.index, 0, tracks.length - 1, 0));
+    if (stored.mix?.id && Array.isArray(stored.mix.seen)) {
+        similarMix = { ...stored.mix, seen: new Set(stored.mix.seen) };
+        scheduleMixPoll();
+    }
     if (stored.shuffle === true) queue.setShuffle(true);
     if (['all', 'one'].includes(stored.repeat)) queue.repeat = stored.repeat;
     const position = Number(place.position);
@@ -686,11 +698,146 @@ async function loadCurrent(autoplay = true) {
     syncTransport();
 }
 
+function stopMixPolling() {
+    clearTimeout(mixPollTimer);
+    mixPollTimer = undefined;
+    mixPollRequest?.abort();
+    mixPollRequest = null;
+}
+
+function cancelMixCreation() {
+    mixCreation?.abort();
+    mixCreation = null;
+}
+
+function clearSimilarMix() {
+    cancelMixCreation();
+    stopMixPolling();
+    similarMix = null;
+}
+
+function renderMixStatus() {
+    const node = $('nativeSimilarMixStatus');
+    const message = mixCreation ? 'Finding similar songs…'
+        : similarMix?.status !== 'pending' ? ''
+        : isOffline() ? 'Waiting for a connection to check for more songs'
+        : 'Finding more songs to add…';
+    if (node.textContent !== message) node.textContent = message;
+    node.hidden = !message;
+}
+
+function scheduleMixPoll() {
+    if (mixPollTimer !== undefined || mixPollRequest || mixCreation || !mixPageActive || similarMix?.status !== 'pending' || isOffline()) return;
+    mixPollTimer = setTimeout(pollSimilarMix, mixPollInterval);
+}
+
+function showMixPlaylistResult(result, previousError) {
+    if (result.playlist_error && result.playlist_error !== previousError) {
+        toast(typeof result.playlist_error === 'string' ? result.playlist_error : 'Could not save the mix as a playlist.');
+    }
+}
+
+async function pollSimilarMix() {
+    mixPollTimer = undefined;
+    const mix = similarMix;
+    if (mix?.status !== 'pending' || isOffline()) return;
+    const request = new AbortController();
+    mixPollRequest = request;
+    const timeout = setTimeout(() => request.abort(), 10000);
+    try {
+        const result = await api(`${similarMixUrl}/${encodeURIComponent(mix.id)}`, { signal: request.signal, cache: 'no-store' });
+        if (similarMix !== mix || request.signal.aborted || isOffline() || String(result.id) !== mix.id) return;
+        audio.sync();
+        const queued = new Set(queue.tracks.map(track => track.path));
+        const arrivals = [];
+        for (const track of result.tracks) {
+            if (mix.seen.has(track.path)) continue;
+            mix.seen.add(track.path);
+            if (!queued.has(track.path)) arrivals.push(track);
+        }
+        const dropped = queue.append(arrivals);
+        showMixPlaylistResult(result, mix.playlistError);
+        mix.playlistError = result.playlist_error;
+        mix.status = result.status;
+        if (arrivals.length > dropped) {
+            audio.refreshNext();
+            renderQueue();
+        }
+        renderMixStatus();
+        rememberQueue();
+    } catch (error) {
+        if (similarMix === mix && !request.signal.aborted && [401, 403, 404, 410].includes(error.status)) {
+            mix.status = 'settled';
+            renderMixStatus();
+            rememberQueue();
+        }
+    } finally {
+        clearTimeout(timeout);
+        if (mixPollRequest === request) {
+            mixPollRequest = null;
+            scheduleMixPoll();
+        }
+    }
+}
+
+async function startSimilarMix(track) {
+    if (isOffline()) return;
+    // Unlock audio during the press, before waiting for the owned matches.
+    try { ensureAudio().catch(() => {}); } catch (error) { toast(error.message); return; }
+    cancelMixCreation();
+    stopMixPolling();
+    const request = new AbortController();
+    mixCreation = request;
+    const timeout = setTimeout(() => request.abort(), 10000);
+    renderMixStatus();
+    try {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        // randomUUID is unavailable over plain HTTP, where Native still plays.
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        const requestId = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+        const result = await api(similarMixUrl, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
+            body: JSON.stringify({ seed_path: track.path, request_id: requestId }),
+        });
+        if (mixCreation !== request || isOffline()) return;
+        if (result.tracks?.[0]?.path !== track.path) throw new Error('The mix could not start with this track.');
+        audio.sync();
+        const keepCurrent = queue.current?.path === track.path;
+        queue.replace(result.tracks, 0, keepCurrent);
+        if (queue.shuffle) queue.setShuffle(false);
+        showQueueModes();
+        similarMix = {
+            id: String(result.id), status: result.status,
+            seen: new Set(result.tracks.map(entry => entry.path)), playlistError: result.playlist_error,
+        };
+        mixCreation = null;
+        rememberQueue();
+        showMixPlaylistResult(result);
+        if (result.playlist_path) library.refreshPlaylists();
+        if (keepCurrent) {
+            audio.refreshNext();
+            renderQueue();
+            if (!loadingTrack && (audio.paused || audio.ended || lastLoadFailed)) await togglePlay();
+        } else await loadCurrent();
+    } catch (error) {
+        if (mixCreation === request) toast(error.message || 'Could not start the mix');
+    } finally {
+        clearTimeout(timeout);
+        if (mixCreation === request) mixCreation = null;
+        renderMixStatus();
+        scheduleMixPoll();
+    }
+}
+
 async function playTracks(tracks, startAt = 0) {
     if (!tracks.length) return;
     // Unlock the context before loadCurrent reaches its first network wait.
     try { ensureAudio().catch(() => {}); } catch (error) { toast(error.message); return; }
+    clearSimilarMix();
     const dropped = queue.replace(tracks, startAt);
+    rememberQueue();
     if (dropped) toast(`Queued ${queue.tracks.length} of ${tracks.length} tracks. The queue holds up to ${MAX_QUEUE}.`);
     await loadCurrent();
 }
@@ -768,6 +915,7 @@ function renderCurrent() {
     const track = queue.current;
     $('nativeIdle').hidden = !!track;
     $('nativeNow').hidden = !track;
+    $('nativeTrackActions').hidden = !track;
     if ($('nativeAddToPlaylist')) $('nativeAddToPlaylist').disabled = !track || isOffline();
     if (track) {
         $('nativeTitle').textContent = trackName(track);
@@ -784,6 +932,7 @@ function renderCurrent() {
 
 function renderQueue() {
     const list = $('nativeQueue');
+    renderMixStatus();
     $('nativeQueueCount').textContent = `${queue.tracks.length} ${queue.tracks.length === 1 ? 'track' : 'tracks'}`;
     $('nativeQueueClear').disabled = !queue.tracks.length;
     if ($('nativeQueueSave')) $('nativeQueueSave').disabled = !queue.tracks.length || isOffline();
@@ -802,8 +951,12 @@ function renderQueue() {
         const button = (label, symbol, action, disabled = false) => el('button', { type: 'button', class: 'player-row-btn', title: label, 'aria-label': label, disabled, onclick: action }, icon(symbol));
         return el('li', { class: `np-queue-row${current ? ' is-current' : ''}${onDevice ? ' is-saved' : ''}${unavailable ? ' is-unavailable' : ''}`, 'aria-current': current ? 'true' : undefined },
             el('span', { class: 'np-queue-number', text: current ? '›' : String(index + 1) }),
-            el('button', { type: 'button', class: 'player-row-main', disabled: unavailable, title: unavailable ? 'Not saved on this device, so it waits for a signal' : `Play ${trackName(track)}`, onclick: () => { audio.sync(); queue.select(queue.tracks.indexOf(track)); loadCurrent(); } },
-                el('span', { class: 'player-row-text' }, el('span', { class: 'player-row-title', text: trackName(track) }), el('span', { class: 'player-row-sub', text: track.artist || 'Unknown artist' }))),
+            el('button', { type: 'button', class: 'player-row-main', disabled: unavailable, title: unavailable ? 'Not saved on this device, so it waits for a signal' : `Play ${trackName(track)}`, onclick: () => { cancelMixCreation(); scheduleMixPoll(); audio.sync(); queue.select(queue.tracks.indexOf(track)); loadCurrent(); } },
+                el('span', { class: 'player-row-text' },
+                    el('span', { class: 'player-row-title', text: trackName(track) }),
+                    el('span', { class: 'player-row-sub', text: track.artist || 'Unknown artist' }),
+                    mixReason(track))),
+            trackActions(track),
             onDevice ? el('span', { class: 'np-saved-dot', title: 'Saved on this device', role: 'img', 'aria-label': 'Saved on this device' }, icon('fa-circle-check'))
                 : !saver ? null
                 : saver.isQueued(track.path) ? el('span', { class: 'np-saved-dot np-saving-dot', title: 'Saving on this device', role: 'img', 'aria-label': 'Saving on this device' }, icon('fa-spinner fa-spin'))
@@ -817,6 +970,7 @@ function renderQueue() {
                 const wasPlaying = !audio.paused;
                 const isCurrent = track === queue.current;
                 queue.remove(queue.tracks.indexOf(track));
+                if (!queue.tracks.length) { clearSimilarMix(); rememberQueue(); }
                 if (isCurrent) loadCurrent(wasPlaying);
                 else { audio.refreshNext(); renderQueue(); rememberQueueSoon(); }
             }));
@@ -1131,12 +1285,66 @@ function placeQueue() {
 
 for (const query of Object.values(queueSideRoom)) query.addEventListener('change', placeQueue);
 
+const trackMenu = $('nativeTrackMenu');
+const similarMixAction = $('nativeStartSimilarMix');
+let menuSeed = null;
+let menuTrigger = null;
+
+function openTrackActions(trigger, track) {
+    if (isOffline() || !track) return;
+    if (typeof trackMenu.showPopover !== 'function') { startSimilarMix(track); return; }
+    closeTrackActions();
+    menuSeed = track;
+    menuTrigger = trigger;
+    similarMixAction.lastElementChild.textContent = similarMix ? 'More like this' : 'Songs like this one';
+    trackMenu.style.visibility = 'hidden';
+    trackMenu.showPopover({ source: trigger });
+    const anchor = trigger.getBoundingClientRect();
+    const menu = trackMenu.getBoundingClientRect();
+    trackMenu.style.left = `${Math.max(0, Math.min(anchor.right - menu.width, innerWidth - menu.width))}px`;
+    trackMenu.style.top = `${anchor.bottom + menu.height <= innerHeight ? anchor.bottom : Math.max(0, anchor.top - menu.height)}px`;
+    trackMenu.style.visibility = '';
+    trigger.setAttribute('aria-expanded', 'true');
+    similarMixAction.focus();
+}
+
+function closeTrackActions() {
+    if (menuTrigger && trackMenu.matches(':popover-open')) trackMenu.hidePopover();
+    menuTrigger?.setAttribute('aria-expanded', 'false');
+    menuTrigger = null;
+    menuSeed = null;
+}
+
+function trackActions(track) {
+    const label = `${typeof trackMenu.showPopover === 'function' ? 'Track actions for' : 'Songs like'} ${trackName(track)}`;
+    return el('button', {
+        type: 'button', class: 'player-row-btn np-track-actions', title: label, 'aria-label': label,
+        'aria-controls': 'nativeTrackMenu', 'aria-expanded': 'false',
+        onclick: event => openTrackActions(event.currentTarget, track),
+    }, icon('fa-ellipsis'));
+}
+
+function mixReason(track) {
+    const reasons = Array.isArray(track.reasons) ? track.reasons.join(' · ') : track.reason;
+    return reasons ? el('span', { class: 'player-row-sub np-mix-reason', text: reasons, title: reasons }) : null;
+}
+
+trackMenu.addEventListener('toggle', event => { if (event.newState === 'closed') closeTrackActions(); });
+similarMixAction.addEventListener('click', () => {
+    const track = menuSeed;
+    const trigger = menuTrigger;
+    closeTrackActions();
+    trigger?.focus();
+    if (track) startSimilarMix(track);
+});
+$('nativeTrackActions').addEventListener('click', event => openTrackActions(event.currentTarget, queue.current));
+
 const library = initLibrary({
     playTracks, addTracks, onVisibilityChange: placeQueue,
-    saveTracks: saver ? saveTracks : null, isSaved, offline: isOffline,
+    saveTracks: saver ? saveTracks : null, isSaved, offline: isOffline, trackActions,
     onShowMode: mode => { if (mode === 'saved') { savedView.check(); savedView.render(); } },
 });
-const savedView = initSavedView({ store: saved, saver, playTracks, addTracks, onChanged: savedChanged });
+const savedView = initSavedView({ store: saved, saver, playTracks, addTracks, onChanged: savedChanged, trackActions });
 $('nativeSaveTrack').addEventListener('click', () => { if (queue.current) saveTracks([queue.current]); });
 $('nativePlay').addEventListener('click', togglePlay);
 $('nativeDisplayPlay').addEventListener('click', togglePlay);
@@ -1182,7 +1390,7 @@ $('nativePlaylistPickerCancel').addEventListener('click', closePlaylistPicker);
 $('nativePlaylistPickerClose').addEventListener('click', closePlaylistPicker);
 $('nativePlaylistPicker').addEventListener('click', event => { if (event.target === event.currentTarget) closePlaylistPicker(); });
 $('nativePlaylistPicker').addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); closePlaylistPicker(); } });
-$('nativeQueueClear').addEventListener('click', () => { queue.replace([]); loadCurrent(false); });
+$('nativeQueueClear').addEventListener('click', () => { clearSimilarMix(); queue.replace([]); rememberQueue(); loadCurrent(false); });
 $('nativeQueueToggle').addEventListener('click', () => {
     const visible = $('nativeQueuePanel').hidden;
     $('nativeQueuePanel').hidden = !visible;
@@ -1301,7 +1509,13 @@ document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); }
     else if (interrupted) ensureAudio().then(resumeInterrupted).catch(() => {});
 });
-addEventListener('pagehide', () => { if (queueSaveTimer) rememberQueue(); else rememberPlace(); });
+addEventListener('pagehide', () => {
+    mixPageActive = false;
+    cancelMixCreation();
+    stopMixPolling();
+    if (queueSaveTimer) rememberQueue(); else rememberPlace();
+});
+addEventListener('pageshow', () => { mixPageActive = true; renderMixStatus(); scheduleMixPoll(); });
 // Often enough that a tab killed without warning loses a few seconds, no more.
 setInterval(() => { if (!audio.paused) rememberPlace(); }, 5000);
 document.addEventListener('keydown', event => {
@@ -1326,6 +1540,11 @@ ensurePlaybackCookie().catch(() => {});
 // What needs a signal is switched off without one, and back on with it.
 let wasOffline = false;
 function connectivityChanged(offline) {
+    if (offline) {
+        closeTrackActions();
+        cancelMixCreation();
+        stopMixPolling();
+    } else scheduleMixPoll();
     renderCurrent();
     renderQueue();
     audio.refreshNext();

@@ -437,3 +437,57 @@ def test_compact_playback_controls_fit_and_follow_the_two_rows(origin, browser):
         expect(readout).to_have_text("0")
     finally:
         context.close()
+
+
+def test_a_similar_mix_keeps_the_seed_playing_and_resumes_pending_arrivals(origin, browser):
+    context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+    page = context.new_page()
+    problems = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    seed = {"path": TONE, "title": "Tone", "artist": "Test Pilots", "duration": 10, "codec": "wav"}
+    first = {"path": "Harmony.wav", "title": "Harmony", "reasons": ["Shares dream pop"]}
+    next_track = {"path": "Refrain.wav", "title": "Refrain"}
+    requests = []
+
+    def mix_route(route):
+        if route.request.method == "POST":
+            requests.append(route.request.post_data_json)
+            route.fulfill(json={"id": "mix-1", "tracks": [seed, first], "status": "pending"})
+        else:
+            route.fulfill(json={"id": "mix-1", "tracks": [seed, first, next_track, next_track], "status": "settled"})
+
+    page.route("**/api/player/similar-mixes*", mix_route)
+    page.route("**/api/player/similar-mixes/*", mix_route)
+    try:
+        page.goto(f"{origin}/player2")
+        row = page.locator("#playerBrowseList .player-row", has_text="Tone")
+        row.locator(".player-row-main").click()
+        expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
+        # A reset of the playing track would drop back to the beginning.
+        seek = page.locator("#nativeSeek")
+        seek.evaluate("(slider) => { slider.value = 200; slider.dispatchEvent(new Event('change')); }")
+        expect(page.locator("#nativeElapsed")).to_have_text("0:02")
+        row.get_by_role("button", name="Track actions for Tone").click()
+        page.get_by_role("button", name="Songs like this one").click()
+        expect(page.locator("#nativeQueue")).to_contain_text("Shares dream pop")
+        expect(page.locator("#nativeSimilarMixStatus")).to_be_visible()
+        assert int(seek.input_value()) >= 200
+        expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
+        assert len(requests) == 1
+        assert requests[0]["seed_path"] == TONE
+        assert re.fullmatch(r"[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}", requests[0]["request_id"])
+
+        page.reload()
+        expect(page.locator("#nativeQueue .player-row-title")).to_have_text(["Tone", "Harmony", "Refrain"], timeout=8000)
+        expect(page.locator("#nativeSimilarMixStatus")).to_be_hidden()
+        expect(page.locator("#nativeStatus")).to_have_text("PRESS PLAY TO CARRY ON")
+        expect(page.locator("#nativeQueue .np-mix-reason")).to_have_text("Shares dream pop")
+
+        page.locator("#nativeTrackActions").click()
+        expect(page.get_by_role("button", name="More like this")).to_be_visible()
+        context.set_offline(True)
+        expect(page.locator("#nativeTrackActions")).to_be_hidden()
+        expect(page.locator("#nativeTrackMenu")).to_be_hidden()
+    finally:
+        context.close()
+    assert not problems

@@ -121,11 +121,11 @@ async function api(path, options = {}) {
     }
     if (response.status === 401) {
         showSignedOut();
-        throw new Error('Sign in to MusicGrabber first');
+        throw Object.assign(new Error('Sign in to MusicGrabber first'), { status: 401 });
     }
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || `Request failed (${response.status})`);
+        throw Object.assign(new Error(data.detail || `Request failed (${response.status})`), { status: response.status });
     }
     return response.json();
 }
@@ -263,7 +263,7 @@ function showSignedOut() {
 // track rows get a save button and a saved marker, and the folder, search,
 // and playlist views a way to save the lot. Winamp passes neither.
 // onShowMode(mode) hears about every change of view, Saved included.
-export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => {}, saveTracks = null, isSaved = () => false, onShowMode = () => {}, offline = null }) {
+export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => {}, saveTracks = null, trackActions = () => null, isSaved = () => false, onShowMode = () => {}, offline = null }) {
     const shell = $('playerShell');
     function saveButton(title, selection) {
         return saveTracks ? el('button', { type: 'button', class: 'player-row-btn np-save-btn', title: `Save ${title} on this device`, 'aria-label': `Save ${title} on this device`,
@@ -288,6 +288,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                     sub ? el('span', { class: 'player-row-sub', text: sub }) : null)),
             el('span', { class: 'player-row-meta', text: formatTime(track.duration) }),
             saveTracks ? saveCell(track) : null,
+            trackActions(track),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the playlist', 'aria-label': `Add ${title} to the playlist`, onclick: () => addTracks([track]) },
                 icon('fa-plus')));
         rowTracks.set(row, track);
@@ -771,6 +772,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             el('button', { type: 'button', class: 'player-row-main', title: 'Play from here', onclick: () => playTracks(playable, playable.indexOf(entry.track)) },
                 el('span', { class: 'player-row-icon' }, icon('fa-music')), text),
             el('span', { class: 'player-row-meta', text: formatTime(entry.duration) }),
+            trackActions(entry.track),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the queue', 'aria-label': `Add ${title} to the queue`, onclick: () => addTracks([entry.track]) },
                 icon('fa-plus')));
     }

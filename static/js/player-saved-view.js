@@ -47,7 +47,7 @@ function twoPress(button, idle, armed, action) {
     return reset;
 }
 
-export function initSavedView({ store, saver, playTracks, addTracks, onChanged }) {
+export function initSavedView({ store, saver, playTracks, addTracks, onChanged, trackActions = () => null }) {
     const list = $('playerSavedList');
     if (!list) return { render() {}, check() {}, disconnected() {} };
 
@@ -173,6 +173,7 @@ export function initSavedView({ store, saver, playTracks, addTracks, onChanged }
                     el('span', { class: 'player-row-title', text: title }),
                     el('span', { class: 'player-row-sub', text: sub }))),
             el('span', { class: 'player-row-meta', text: formatTime(track.duration) }),
+            trackActions(track),
             el('button', { type: 'button', class: 'player-row-btn', disabled: isUpdating(track.path), title: 'Remove from this device', 'aria-label': `Remove ${title} from this device`,
                 onclick: () => removeTracks([track.path], `Removed ${title} from this device`) }, icon('fa-trash-can')),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the queue', 'aria-label': `Add ${title} to the queue`, onclick: () => addTracks([track]) },

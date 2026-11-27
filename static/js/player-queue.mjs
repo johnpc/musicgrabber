@@ -21,11 +21,13 @@ export class PlayerQueue {
     // Returns how many of the given tracks did not fit. Past the limit the first
     // MAX_QUEUE are kept, unless the chosen start lies beyond them: then the
     // window opens at that track, so "play from here" still plays from there.
-    replace(tracks, start = 0) {
+    replace(tracks, start = 0, keepCurrent = false) {
         const from = start >= MAX_QUEUE && start < tracks.length ? start : 0;
         const kept = tracks.slice(from, from + MAX_QUEUE);
         // Copies make duplicate occurrences of the same track distinct queue entries.
-        this.tracks = kept.map(track => ({ ...track }));
+        const current = this.current;
+        this.tracks = kept.map((track, index) =>
+            keepCurrent && index === start - from && track.path === current?.path ? current : { ...track });
         this.current = this.tracks[start - from] || this.tracks[0] || null;
         this.history = [];
         this.resetPending();

@@ -159,6 +159,8 @@ const status = () => {};
 const showQueueModes = () => {};
 const clamp = (value, min, max, fallback = min) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
 const queueKey = 'queue', placeKey = 'place';
+let similarMix = null;
+const clearSimilarMix = () => { similarMix = null; };
 let stored = {};
 const storageGet = key => stored[key] || '';
 const storageSet = (key, value) => { stored[key] = value; };
