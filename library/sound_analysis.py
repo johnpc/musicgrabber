@@ -57,6 +57,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -564,7 +565,7 @@ class _Engine:
     without blocking on a read that will never finish.
     """
 
-    def __init__(self, basic: bool):
+    def __init__(self, basic: bool, ready_timeout: float = READY_TIMEOUT_SECONDS):
         self.mode = None
         self.reason = None
         self._lines: queue.Queue = queue.Queue()
@@ -579,7 +580,7 @@ class _Engine:
         for target, stream in ((self._read_stdout, self._proc.stdout), (self._drain_stderr, self._proc.stderr)):
             threading.Thread(target=target, args=(stream,), daemon=True).start()
         try:
-            ready = self._next_json(READY_TIMEOUT_SECONDS)
+            ready = self._next_json(ready_timeout)
         except EngineError as exc:
             self.kill()
             raise EngineUnavailable(str(exc)) from exc
@@ -938,6 +939,128 @@ def _run_pass(roots: list[str]) -> None:
             f"{state['failed']} failed in {time.time() - started:.0f}s"
             f"{f', {pruned} orphans pruned' if pruned else ''}"
         )
+
+
+# =============================================================================
+# Deezer previews (for Songs like this one's new tracks)
+# =============================================================================
+
+PREVIEW_DOWNLOAD_WORKERS = 4
+PREVIEW_DOWNLOAD_TIMEOUT_SECONDS = 8.0
+PREVIEW_MAX_BYTES = 3_000_000
+# Previews come from Deezer's CDN and nowhere else.
+_PREVIEW_HOSTS = (".dzcdn.net", ".deezer.com")
+
+
+def preview_rows(deezer_ids) -> dict[str, dict]:
+    """Stored preview analyses by Deezer track ID, as dicts of the measurement columns.
+
+    Only analyses by the engine now installed, and not a basic one when the
+    full models are in place (it is worth hearing again). Empty if the table
+    cannot be read.
+    """
+    ids = list(dict.fromkeys(str(i) for i in deezer_ids if i))
+    if not ids or not _ensure_tables():
+        return {}
+    full = models_ready()
+    marks = ",".join("?" for _ in ids)
+    try:
+        with library_index.index_conn() as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                f"""SELECT deezer_track_id, status, tempo, tempo_conf, loudness, onset_rate,
+                           intensity, mood, heads_json, embedding
+                    FROM preview_sound WHERE analyser_version = ? AND status IN ('ok', 'basic')
+                    AND deezer_track_id IN ({marks})""",
+                (SOUND_ENGINE_VERSION, *ids),
+            ).fetchall()
+    except sqlite3.Error:
+        return {}
+    return {row["deezer_track_id"]: dict(row) for row in rows if not (full and row["status"] == "basic")}
+
+
+def _preview_url_ok(url) -> bool:
+    try:
+        parsed = httpx.URL(url)
+    except Exception:
+        return False
+    return parsed.scheme == "https" and any(parsed.host.endswith(host) for host in _PREVIEW_HOSTS)
+
+
+def _download_preview(url: str, dest: Path, deadline: float) -> Path | None:
+    """One preview MP3 to `dest`, or None. Never past the deadline, never huge."""
+    timeout = min(PREVIEW_DOWNLOAD_TIMEOUT_SECONDS, deadline - time.monotonic())
+    if timeout <= 0 or not _preview_url_ok(url):
+        return None
+    try:
+        written = 0
+        with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as response:
+            if response.status_code != 200:
+                return None
+            with open(dest, "wb") as handle:
+                for block in response.iter_bytes(1 << 16):
+                    written += len(block)
+                    if written > PREVIEW_MAX_BYTES or time.monotonic() > deadline:
+                        return None
+                    handle.write(block)
+        return dest if written else None
+    except (httpx.HTTPError, OSError):
+        return None
+
+
+def analyse_previews(previews: list[tuple[str, str]], budget_s: float) -> int:
+    """Hear as many Deezer previews as `budget_s` seconds allow, in the order given.
+
+    `previews` is [(deezer_track_id, preview_url)]. Downloads them to a
+    temporary folder (a few at once) while one engine process starts, then
+    analyses them one by one and stores each with record_preview, so the next
+    mix finds it cached. Stops the moment the budget runs out, kills the engine
+    if it is mid-track, and never raises. Returns how many were stored.
+    """
+    deadline = time.monotonic() + max(0.0, budget_s)
+    if not previews or budget_s <= 0:
+        return 0
+    try:
+        if not (enabled() and available()) or not _ensure_tables():
+            return 0
+        full = models_ready()
+    except Exception:
+        return 0
+    stored = 0
+    engine = None
+    pool = ThreadPoolExecutor(max_workers=PREVIEW_DOWNLOAD_WORKERS)
+    with tempfile.TemporaryDirectory(prefix="mg-previews-", ignore_cleanup_errors=True) as tmp:
+        try:
+            futures = [
+                (track_id, pool.submit(_download_preview, url, Path(tmp) / f"{i}.mp3", deadline))
+                for i, (track_id, url) in enumerate(previews)
+            ]
+            engine = _Engine(basic=not full, ready_timeout=max(0.1, deadline - time.monotonic()))
+            for track_id, future in futures:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                try:
+                    path = future.result(timeout=left)
+                except Exception:
+                    continue
+                left = deadline - time.monotonic()
+                if path is None or left <= 0:
+                    continue
+                response = engine.request(
+                    {"id": f"preview:{track_id}", "op": "analyse", "path": str(path), "windows": WINDOWS}, left,
+                )
+                if record_preview(track_id, response) != "failed":
+                    stored += 1
+        except (EngineUnavailable, EngineError) as exc:
+            print(f"Sound analysis: previews stopped ({exc})")
+        except Exception as exc:
+            print(f"Sound analysis: previews failed ({type(exc).__name__}: {exc})")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+            if engine is not None:
+                engine.kill()
+    return stored
 
 
 # =============================================================================

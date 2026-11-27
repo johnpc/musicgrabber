@@ -152,3 +152,12 @@ def related_artists(artist_id) -> list[dict]:
 
 def artist_top_tracks(artist_id, limit: int) -> list[dict]:
     return data(f"/artist/{artist_id}/top", {"limit": limit})
+
+
+def artist_radio(artist_id, limit: int) -> list[dict]:
+    """Deezer's artist radio: a mixed list of the artist and artists like them.
+
+    Track objects as in a top-tracks list (id, title, duration, preview,
+    artist, album), but no ISRC; ask track() for that.
+    """
+    return data(f"/artist/{artist_id}/radio", {"limit": limit})
