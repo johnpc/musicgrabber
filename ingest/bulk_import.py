@@ -9,6 +9,7 @@ import re
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -356,6 +357,7 @@ def start_bulk_import_for_tracks(
     album_artist: Optional[str] = None,
     album_release_title: Optional[str] = None,
     atmos: bool = False,
+    link_import: Callable[[sqlite3.Connection, str], None] | None = None,
 ) -> str:
     """Create a bulk import job from a list of (artist, title) tuples.
 
@@ -377,6 +379,9 @@ def start_bulk_import_for_tracks(
     track_seconds, aligned the same way, is the exact length a playlist states
     for each track. Search scores candidates against it and the finished file
     is held to it; None (or a missing entry) falls back to MusicBrainz.
+
+    link_import can attach the import to its caller's record in the same
+    transaction, before the worker can start and expose any results.
     """
     import_id = str(uuid.uuid4())[:8]
 
@@ -470,6 +475,8 @@ def start_bulk_import_for_tracks(
                  _position.get("seconds"), _playlist_seconds)
             )
 
+        if link_import is not None:
+            link_import(conn, import_id)
         conn.commit()
 
     spawn_daemon_thread(process_bulk_import_worker, import_id)
@@ -808,8 +815,10 @@ def _ask_the_library_first(
             if owned:
                 # Still pending, or a cancellation got there first and wins.
                 if not conn.execute(
-                    "UPDATE bulk_import_tracks SET status = 'skipped', error = ? WHERE id = ? AND status = 'pending'",
-                    (f"Already in your library: found at {owned}", track_id),
+                    """UPDATE bulk_import_tracks
+                       SET status = 'skipped', error = ?, resolved_path = ?, resolved_at = CURRENT_TIMESTAMP
+                       WHERE id = ? AND status = 'pending'""",
+                    (f"Already in your library: found at {owned}", str(owned), track_id),
                 ).rowcount:
                     continue
                 conn.execute(
@@ -1114,8 +1123,10 @@ def process_bulk_import_worker(import_id: str):
                 if owned:
                     with db_conn() as conn:
                         conn.execute(
-                            "UPDATE bulk_import_tracks SET status = 'skipped', error = ? WHERE id = ?",
-                            (f"Already in your library: found at {owned}", track_id),
+                            """UPDATE bulk_import_tracks
+                               SET status = 'skipped', error = ?, resolved_path = ?, resolved_at = CURRENT_TIMESTAMP
+                               WHERE id = ?""",
+                            (f"Already in your library: found at {owned}", str(owned), track_id),
                         )
                         conn.execute(
                             "UPDATE bulk_imports SET searched = searched + 1, skipped = skipped + 1, progress_at = datetime('now') WHERE id = ?",
