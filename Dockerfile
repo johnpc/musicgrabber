@@ -179,9 +179,10 @@ RUN python3 -m venv /opt/flac-verifier && \
 # loudness and friends, but no fingerprint or moods. entrypoint.sh rides along
 # in the COPY only so it has something to copy when vendor/ does not exist;
 # BuildKit forgives a glob that finds nothing as long as another source does.
-# Moving a pin means new hashes here; numpy matches the FLAC Verifier's.
+# The vendored wheel is checked against vendor/wheels/SHA256SUMS. Moving a pin
+# means new hashes here and there; numpy matches the FLAC Verifier's.
 ARG TARGETARCH
-COPY entrypoint.sh vendor*/wheels/*.whl /tmp/sound-wheels/
+COPY entrypoint.sh vendor*/wheels/*.whl vendor*/wheels/SHA256SUMS /tmp/sound-wheels/
 RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     python3 -m venv /opt/sound-analyser && \
     echo 'numpy==2.5.5 --hash=sha256:9c3e1ac3cd5d3329f4d38709ff4c21f0621bbe8779c094d6de8ec8347246fcdc --hash=sha256:a207eb88a18e30add597c366c1db7e79f48fc94084b8e7dbd0eefb95a645db12' \
@@ -192,9 +193,10 @@ RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     fi && \
     /opt/sound-analyser/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes \
       -r /tmp/sound-analyser.txt && \
-    if [ "$ARCH" != "amd64" ]; then \
+    if [ "$ARCH" != "amd64" ] && [ -f /tmp/sound-wheels/SHA256SUMS ]; then \
+      (cd /tmp/sound-wheels && sha256sum -c SHA256SUMS) && \
       for whl in /tmp/sound-wheels/*.whl; do \
-        if [ -f "$whl" ]; then /opt/sound-analyser/bin/pip install --no-cache-dir --no-deps "$whl"; fi; \
+        /opt/sound-analyser/bin/pip install --no-cache-dir --no-deps "$whl"; \
       done; \
     fi && \
     /opt/sound-analyser/bin/pip uninstall -y pip && \
