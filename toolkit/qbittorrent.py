@@ -89,14 +89,14 @@ def _get(path: str, url: str | None = None, username: str | None = None,
     username = username if username is not None else (get_setting("qbittorrent_username") or "")
     password = password if password is not None else (get_setting("qbittorrent_password") or "")
     with httpx.Client(timeout=TIMEOUT_QBITTORRENT_API, headers={"Referer": base}) as client:
+        # Cookies live on the client: httpx 0.29 deprecates passing them per request,
+        # and a login's Set-Cookie lands in this jar by itself.
         with _cookies_lock:
-            session = _cookies.get(base)
-        resp = client.get(f"{base}/api/v2{path}", params=params, cookies=session or None)
+            client.cookies.update(_cookies.get(base) or {})
+        resp = client.get(f"{base}/api/v2{path}", params=params)
         if resp.status_code == 403 and username:
             _login(client, base, username, password)
-            with _cookies_lock:
-                session = _cookies.get(base)
-            resp = client.get(f"{base}/api/v2{path}", params=params, cookies=session or None)
+            resp = client.get(f"{base}/api/v2{path}", params=params)
         if resp.status_code == 403:
             raise RuntimeError("qBittorrent wants a login (set its username and password in Settings)")
         resp.raise_for_status()

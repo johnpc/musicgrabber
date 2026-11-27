@@ -55,7 +55,7 @@ if [ ! -d "$VENV" ]; then
     # Project deps needed for unit tests that import the downloads / db / settings
     # modules directly (otherwise those tests silently skip).
     # Pinned to the Dockerfile's versions so the tests see what ships.
-    "$VENV/bin/pip" install -q 'httpx~=0.28.1' 'mutagen~=1.48.1' 'bcrypt~=4.3.0' 'fastapi~=0.162.0' 'pydantic~=2.14.1' 'apprise>=1.13.1,<2' pyflakes
+    "$VENV/bin/pip" install -q 'httpx~=0.29.0' 'mutagen~=1.48.1' 'bcrypt~=4.3.0' 'fastapi~=0.165.0' 'pydantic~=2.14.4' 'apprise>=2.3,<3' pyflakes
 fi
 
 if [ ! -x "$VENV/bin/pyflakes" ]; then
@@ -67,7 +67,7 @@ if [ ! -x "$VENV/bin/bandit" ]; then
 fi
 
 if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'pycryptodome~=4.2.0'
+    "$VENV/bin/pip" install -q 'pycryptodome~=4.6.0'
 fi
 # Single sign-on verifies id_tokens with PyJWT, and its tests sign them with cryptography.
 if ! "$VENV/bin/python" -c "import jwt, cryptography" >/dev/null 2>&1; then
@@ -77,7 +77,7 @@ fi
 # test_album_browser.py uses Playwright's bundled Chromium in headless mode. A cached
 # copy is enough, and the browser tests skip themselves when Playwright is absent.
 if ! "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'playwright~=1.62.0' || echo "Could not install Playwright; the album browser test will skip."
+    "$VENV/bin/pip" install -q 'playwright~=1.65.2' || echo "Could not install Playwright; the album browser test will skip."
 fi
 if "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1 \
    && ! "$VENV/bin/python" -c "

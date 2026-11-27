@@ -30,7 +30,7 @@ please be patient, and assume good faith on both sides.
 Supported for fixes are the **latest release** and the **`dev`** branch. Older
 versions are not patched; the fix will be to upgrade.
 
-MusicGrabber ships as a Docker image built on `python:3.12-slim`, and it carries a
+MusicGrabber ships as a Docker image built on `python:3.15-slim`, and it carries a
 full Debian userland plus ffmpeg, yt-dlp, and a bundled Chromium for the sources that
 need a browser. A container scanner will therefore report a long list of CVEs in the
 base image and its system libraries. Most of those are inherited from Debian and

@@ -1,20 +1,22 @@
 # Compile Bento4 for the target architecture; device files never enter this build.
-FROM python:3.12-slim AS bento4-build
+# Pinned past the last tagged release (1.6.0-641, 2023) for the parser fixes since,
+# several of them heap overflows found by fuzzing, in a tool that reads downloads.
+FROM python:3.15-slim AS bento4-build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl cmake g++ make && rm -rf /var/lib/apt/lists/*
-RUN curl -fSL https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/dc264854d1f76c370b65b18d9f303a95f7f21ab1 -o /tmp/bento4.tar.gz && \
-    echo "756ebf50c60d674027ef815d3b961dc01688ac270a04636144568192f04528c9  /tmp/bento4.tar.gz" | sha256sum -c - && \
+RUN curl -fSL https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/2e9fd276c20b37a403ce0752d9f4205dc5bc588f -o /tmp/bento4.tar.gz && \
+    echo "2b5066e8ebd108744ebf9ce8fb8416f24e4be1d27d702257822ed78261d0e6f9  /tmp/bento4.tar.gz" | sha256sum -c - && \
     mkdir /tmp/bento4 && tar -xzf /tmp/bento4.tar.gz -C /tmp/bento4 --strip-components=1 && \
     cmake -S /tmp/bento4 -B /tmp/bento4-build -DCMAKE_BUILD_TYPE=Release && \
     cmake --build /tmp/bento4-build --target mp4decrypt --parallel 2 && \
     strip /tmp/bento4-build/mp4decrypt
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Install system dependencies
 # gosu drops privileges after the entrypoint prepares /data ownership
 # The upgrade brings the base image up to Debian's current security fixes; the
-# python:3.12-slim tag is only rebuilt now and then, and a security scan of the
+# python:3.15-slim tag is only rebuilt now and then, and a security scan of the
 # stock image finds whatever Debian has fixed since.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ffmpeg \
@@ -42,7 +44,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # is the entire configuration. The official bin image is a single static binary
 # built for both our architectures, which beats unzipping release archives per
 # arch. 92MB on a 2.2GB image, and yt-dlp has deprecated going without.
-COPY --from=denoland/deno:bin-2.9.7 /deno /usr/local/bin/deno
+COPY --from=denoland/deno:bin-2.9.8 /deno /usr/local/bin/deno
 
 # Install Python dependencies
 # pip first: the image's own pip, setuptools and wheel carry vendored copies of
@@ -53,17 +55,17 @@ COPY --from=denoland/deno:bin-2.9.7 /deno /usr/local/bin/deno
 # would lock out anyone who set a long one.
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir \
-    fastapi~=0.162.0 \
+    fastapi~=0.165.0 \
     uvicorn[standard]~=0.54.0 \
-    httpx~=0.28.1 \
-    pydantic~=2.14.1 \
+    httpx~=0.29.0 \
+    pydantic~=2.14.4 \
     mutagen~=1.48.1 \
-    playwright~=1.64.1 \
-    "apprise>=1.13.1,<2" \
+    playwright~=1.65.2 \
+    "apprise>=2.3,<3" \
     bcrypt~=4.3.0 \
-    pycryptodome~=4.2.0 \
+    pycryptodome~=4.6.0 \
     "PyJWT[crypto]~=2.15.1" \
-    "certifi>=2026.10.18"
+    "certifi>=2026.11.20"
 
 # SeleniumBase is kept beside Playwright rather than replacing the working
 # Spotify/Amazon playlist scrapers. Its undetected mode is what gets an Amazon
@@ -72,7 +74,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
 # time, and SeleniumBase is where the fixes for Chrome's changes arrive. A pin
 # only froze the half that does not break. test_amazon_album_names_itself (slow)
 # is the safety net; <5 keeps out a major rewrite.
-RUN pip install --no-cache-dir "seleniumbase>=4.54,<5"
+RUN pip install --no-cache-dir "seleniumbase>=4.59,<5"
 
 # Install Playwright browsers into a fixed path so unprivileged users can find them.
 # Without this, Playwright falls back to ~/.cache/ms-playwright which resolves differently per user.
@@ -106,9 +108,9 @@ RUN ARCH=$(dpkg --print-architecture) && \
     if [ "$ARCH" = "amd64" ]; then \
         sbase get uc_driver stable; \
     else \
-        cp /usr/bin/chromedriver \
-            /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/uc_driver && \
-        chmod 755 /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/uc_driver; \
+        SITE="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" && \
+        cp /usr/bin/chromedriver "$SITE/seleniumbase/drivers/uc_driver" && \
+        chmod 755 "$SITE/seleniumbase/drivers/uc_driver"; \
     fi
 
 # Undetected mode patches its bundled driver on first use. Do that while building
@@ -117,18 +119,20 @@ RUN python -c "from pathlib import Path; import seleniumbase; from seleniumbase.
 
 # Tidal's signed-out web player uses regular SeleniumBase. Ship its matching
 # driver as well, so opening a search never needs to install one at runtime.
-RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+RUN SITE="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" && \
+    if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
         CHROME_VERSION="$(google-chrome --product-version)" && \
         sbase get chromedriver "${CHROME_VERSION%%.*}"; \
     else \
-        cp /usr/bin/chromedriver /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/chromedriver; \
-    fi && test -x /usr/local/lib/python3.12/site-packages/seleniumbase/drivers/chromedriver
+        cp /usr/bin/chromedriver "$SITE/seleniumbase/drivers/chromedriver"; \
+    fi && test -x "$SITE/seleniumbase/drivers/chromedriver"
 
 # Selenium ships Selenium Manager, a Rust binary that downloads drivers. Nothing
 # here asks it to: the driver is seeded above, and a build that needed it would
 # fail loudly rather than fetch one. Its bundled zip crate carries fixable HIGH and
 # CRITICAL CVEs that no Selenium release has picked up yet, so it does not ship.
-RUN find /usr/local/lib/python3.12/site-packages/selenium/webdriver/common -name 'selenium-manager*' -delete
+RUN find "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/selenium/webdriver/common" \
+        -name 'selenium-manager*' -delete
 
 # Keep the optional SoundCloud plugin in its own Python runtime. It never
 # loads into the ordinary yt-dlp process used by YouTube and other providers.
@@ -138,7 +142,7 @@ RUN python3 -m venv /opt/soundcloud-drm && \
     curl -fSL https://codeload.github.com/arabikCC/yt-dlp-soundcloud-drm/tar.gz/7441f905b3b39d3314b3fc7d49cb29fd34e74095 -o /tmp/soundcloud-plugin.tar.gz && \
     echo "9ac2bdf4a586f2729eaee159f3273c21ab444c92a5632a1e4097e7f87155a2cf  /tmp/soundcloud-plugin.tar.gz" | sha256sum -c - && \
     /opt/soundcloud-drm/bin/pip install --no-cache-dir \
-      'yt-dlp==2026.10.26' 'pywidevine==1.9.0' 'curl-cffi==0.17.0' /tmp/soundcloud-plugin.tar.gz && \
+      'yt-dlp==2026.11.23' 'pywidevine==1.9.0' 'curl-cffi==0.17.0' /tmp/soundcloud-plugin.tar.gz && \
     /opt/soundcloud-drm/bin/pip uninstall -y pip && \
     rm /tmp/soundcloud-plugin.tar.gz
 
@@ -154,7 +158,7 @@ RUN python3 -m venv /opt/soundcloud-drm && \
 # checked again in the background, once.
 RUN python3 -m venv /opt/flac-verifier && \
     /opt/flac-verifier/bin/pip install --no-cache-dir \
-      'numpy==2.2.6' 'scipy==1.15.3' 'soundfile==0.13.1' 'mutagen==1.47.0' && \
+      'numpy==2.5.5' 'scipy==1.18.1' 'soundfile==0.14.0' 'mutagen==1.48.1' && \
     curl -fSL https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/4f6cf54a5ecb0e71cc23d6f10d933fb3c061b437 -o /tmp/flac-verifier.tar.gz && \
     echo "902b5ab2b74c6f1b72d9dbdb23bdc3f76b2458c182235a6ed9bbceb4c3b7209b  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
     mkdir -p /opt/flac-verifier/engine && \

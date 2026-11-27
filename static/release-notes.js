@@ -105,6 +105,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "A little more room in Winamp",
             items: ["The Winamp desktop now starts right under the top bar, so your player windows get 24 more pixels to roam about in. Treat them gently."]
+        }, {
+            heading: "New engine, same car",
+            items: ["Everything under the bonnet is up to date: the newest Python, fresh libraries, and a newer browser for the sites that insist on one. You should notice nothing at all. One small thing: a notification URL that was never valid is now turned down when you add it, rather than quietly failing later."]
         }]
     },
     "4.6.1": {

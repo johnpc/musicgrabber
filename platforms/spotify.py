@@ -303,8 +303,8 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
     last_error = None
     for attempt in range(SPOTIFY_EMBED_MAX_ATTEMPTS):
         try:
-            with httpx.Client(timeout=TIMEOUT_HTTP_SPOTIFY, follow_redirects=True) as client:
-                response = client.get(embed_url, headers=headers, cookies=cookies)
+            with httpx.Client(timeout=TIMEOUT_HTTP_SPOTIFY, follow_redirects=True, cookies=cookies) as client:
+                response = client.get(embed_url, headers=headers)
         except httpx.RequestError as e:
             response = None
             last_error = e

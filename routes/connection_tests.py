@@ -531,10 +531,9 @@ def test_spotify_cookies(http_request: Request, body: TestSpotifyCookiesRequest 
     # "Top 50 - Global" is stable, public, and always has tracks in the JSON blob.
     TEST_PLAYLIST_ID = "37i9dQZEVXbMDoHDwVN2tF"
     try:
-        with httpx.Client(timeout=15, follow_redirects=True) as client:
+        with httpx.Client(timeout=15, follow_redirects=True, cookies={"sp_dc": sp_dc}) as client:
             resp = client.get(
                 f"https://open.spotify.com/embed/playlist/{TEST_PLAYLIST_ID}",
-                cookies={"sp_dc": sp_dc},
                 headers={
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                 }
