@@ -11,7 +11,7 @@ from core.constants import LIBRARY_AUDIO_EXTENSIONS
 from core.db import db_conn
 from core.paths import clean_relative
 from core.utils import authoritative_audio_file
-from library import library_index, playlist_files, songs_like
+from library import library_index, playlist_files, similar_mix_acquisition, songs_like
 
 
 # Serialise retries of a press while its initial M3U is being saved. The
@@ -58,7 +58,7 @@ def _playable(user_id, root, picks):
 def _response(row, tracks):
     result = {
         "id": row["id"], "tracks": tracks, "playlist_path": row["playlist_path"],
-        "status": row["status"],
+        "status": "pending" if row["status"] == "preparing" else row["status"],
     }
     if row["playlist_error"]:
         result["playlist_error"] = row["playlist_error"]
@@ -74,7 +74,8 @@ def get(user_id, root: Path, mix_id: str):
         ).fetchone()
     if not row:
         raise MixError(404, "Mix not found")
-    return _response(row, _playable(user_id, root, json.loads(row["owned_json"])))
+    picks = json.loads(row["owned_json"]) + json.loads(row["deliveries_json"])
+    return _response(row, _playable(user_id, root, picks))
 
 
 def _existing(user_id, root, seed, request_id):
@@ -94,23 +95,27 @@ def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: b
         previous = _existing(user_id, root, seed, request_id)
         if previous:
             return previous
-        ranked = songs_like.owned_mix(user_id, seed, size=25, new_slots=0)
+        pending = write_playlist and similar_mix_acquisition.has_download_sources()
+        size = similar_mix_acquisition.MIX_SIZE
+        new_slots = similar_mix_acquisition.NEW_SLOTS if pending else 0
+        ranked = songs_like.owned_mix(user_id, seed, size=size, new_slots=new_slots)
         if not ranked:
             if not library_index.tracks_by_path(root, [seed]):
                 raise MixError(404, "Seed not in the library index")
             # The ranking snapshot uses a non-blocking index read. A brief
             # lock while another reader opens the WAL should not spoil a press.
-            ranked = songs_like.owned_mix(user_id, seed, size=25, new_slots=0)
+            ranked = songs_like.owned_mix(user_id, seed, size=size, new_slots=new_slots)
             if not ranked:
                 raise MixError(503, "Library index is busy. Try the mix again.")
         owned = _playable(user_id, root, ranked["owned"])
         if not owned or owned[0]["path"] != seed:
             raise MixError(404, "Seed not found on disk")
-        if len(owned) < 25:
+        owned_limit = size - new_slots
+        if len(owned) < owned_limit:
             seen = {track["path"] for track in owned}
             reserve = [pick for pick in ranked["reserve"] if pick["path"] not in seen]
-            owned.extend(_playable(user_id, root, reserve)[:25 - len(owned)])
-        owned = owned[:25]
+            owned.extend(_playable(user_id, root, reserve)[:owned_limit - len(owned)])
+        owned = owned[:owned_limit]
         used = {track["path"] for track in owned}
         reserve = [pick for pick in ranked["reserve"] if pick["path"] not in used]
         mix_id = uuid.uuid4().hex
@@ -121,16 +126,17 @@ def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: b
             cursor = conn.execute(
                 """INSERT INTO similar_mixes
                    (id, user_id, request_id, root_path, seed_path, owned_json, reserve_json,
-                    signals, status, playlist_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'settled', ?)
+                    signals, status, playlist_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT DO NOTHING""",
                 (mix_id, user_id, request_id, str(root), seed, json.dumps(owned),
-                 json.dumps(reserve), ranked["signals"], error),
+                 json.dumps(reserve), ranked["signals"], "preparing" if pending else "settled", error),
             )
             inserted = cursor.rowcount
             conn.commit()
         if not inserted:
             return _existing(user_id, root, seed, request_id)
         playlist_path = None
+        status = "pending" if pending else "settled"
         if write_playlist:
             # Include the mix ID so a new press cannot claim the path of an
             # earlier mix whose playlist the listener has since deleted.
@@ -143,9 +149,11 @@ def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: b
                 error = str(exc)
             with db_conn() as conn:
                 conn.execute(
-                    "UPDATE similar_mixes SET playlist_path = ?, playlist_error = ? WHERE id = ?",
-                    (playlist_path, error, mix_id),
+                    "UPDATE similar_mixes SET playlist_path = ?, playlist_error = ?, status = ? WHERE id = ?",
+                    (playlist_path, error, status, mix_id),
                 )
                 conn.commit()
+        if pending:
+            similar_mix_acquisition.wake()
         return _response({"id": mix_id, "playlist_path": playlist_path, "playlist_error": error,
-                          "status": "settled"}, owned)
+                          "status": status}, owned)

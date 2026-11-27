@@ -23,6 +23,7 @@ from library.health import start_health_scheduler
 from library.library_index import start_library_index_scheduler
 from library.library_mount import library_problem
 from library.scrobbles import start_worker as start_scrobble_worker
+from library.similar_mix_acquisition import start_worker as start_similar_mix_worker
 from search import servicecheck
 import sources
 from toolkit.ytdlp import _sync_cookies_file
@@ -66,6 +67,7 @@ async def _lifespan(_app: FastAPI):
     start_library_index_scheduler()
     servicecheck.start_health_checks()  # initial background health sweep at boot
     start_scrobble_worker()  # listens queued before a restart go out now
+    start_similar_mix_worker()
     spawn_daemon_thread(sources.keep_sessions_alive)  # Zarz, so a quiet night costs no verification
 
     # Sync cookies file from settings at startup

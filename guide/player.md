@@ -223,6 +223,21 @@ metadata, and a browser decoder that honours it. FLAC and other lossless formats
 avoid that padding issue. Silence already recorded in a file stays in the file;
 gapless does not guess which quiet bits an artist meant to keep.
 
+## Songs like this one
+
+Open a track’s menu in Native and choose **Songs like this one**. The selected
+track starts a new mix of up to 25 tracks. If it is already playing, it carries on
+from its current position. The mix starts with music in your library and turns
+shuffle off so the tracks play in the recommended order. Pick the same action on
+another track to start from there. A reason appears beside a pick when available.
+
+MusicGrabber saves a dated M3U in your configured playlist folder. When it can
+find new music, it sends up to eight picks to Bulk Import and adds playable
+arrivals to the end. If fewer arrive, it fills the remaining space with owned
+matches when available. The saved M3U can continue to fill after you close the
+player or start another mix. Peon accounts get an owned-only mix in the queue.
+The action is available while Native can reach MusicGrabber.
+
 ## What it will play
 
 Only files in the [library index](library-index.md). Downloads join it the moment

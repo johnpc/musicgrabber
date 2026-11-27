@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Your music, no signal required",
             items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab offers to update copies whose files changed and remove copies whose files left the library. To take the whole queue with you, press Save to device at the top of Up next, and the player will tell you first if it will not all fit. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
         }, {
+            heading: "Songs like this one",
+            items: ["Pick Songs like this one from a track’s menu in Native. It starts with music you already own, saves a playlist, and adds any new finds as the downloads finish."]
+        }, {
             heading: "Search sources",
             items: ["FreeMp3Cloud has retired its music search, so MusicGrabber has dropped it from search and Settings. Anything you already downloaded from it stays exactly where it is.", "Soulseek lossless copies were being turned down for track upgrades and watched playlists because MusicGrabber mistook the person sharing the file for the band. It now reads the artist properly, so the FLAC wins when it is there."]
         }, {

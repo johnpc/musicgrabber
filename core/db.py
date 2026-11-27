@@ -1179,6 +1179,16 @@ def init_db():
         # same retry guarantee as presses belonging to a signed-in account.
         conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_similar_mix_request
                         ON similar_mixes (COALESCE(user_id, ''), request_id)""")
+        _add_columns(
+            conn, "similar_mixes",
+            "candidates_json TEXT NOT NULL DEFAULT '[]'",
+            "deliveries_json TEXT NOT NULL DEFAULT '[]'",
+            "playlist_synced INTEGER NOT NULL DEFAULT 0",
+            "playlist_attempts INTEGER NOT NULL DEFAULT 0",
+            "playlist_pending INTEGER NOT NULL DEFAULT 0",
+        )
+        conn.execute("""CREATE INDEX IF NOT EXISTS idx_similar_mixes_work
+                        ON similar_mixes (created_at) WHERE status = 'pending' OR playlist_pending = 1""")
 
         # What the native player has played, per account (library/play_history.py).
         # Tags are copied in, so the history survives a rename or an upgrade.

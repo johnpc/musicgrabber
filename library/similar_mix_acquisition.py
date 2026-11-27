@@ -6,10 +6,10 @@ import threading
 from pathlib import Path
 
 from core.auth import get_user_by_id
-from core.constants import MUSIC_DIR
+from core.constants import LIBRARY_AUDIO_EXTENSIONS, MUSIC_DIR
 from core.db import db_conn
 from core.settings import get_setting, get_setting_bool
-from core.utils import spawn_daemon_thread
+from core.utils import authoritative_audio_file, spawn_daemon_thread
 from ingest.bulk_import import start_bulk_import_for_tracks
 from library import library_index, made_for_you, playlist_files, songs_like
 from search.engine import get_available_sources
@@ -18,6 +18,7 @@ MIX_SIZE = 25
 NEW_SLOTS = 8
 _TICK_SECONDS = 3
 _INDEX_GRACE = "-5 minutes"
+_PLAYLIST_ATTEMPTS = 3
 _wake = threading.Event()
 _start_lock = threading.Lock()
 _started = False
@@ -38,7 +39,7 @@ def _account_allows_acquisition(mix: sqlite3.Row) -> bool:
         if not account or account["role"] == "peon":
             return False
     root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
-    return root.resolve() == Path(mix["root_path"]).resolve()
+    return str(root) == mix["root_path"]
 
 
 def _discover(mix: sqlite3.Row) -> bool:
@@ -51,7 +52,7 @@ def _discover(mix: sqlite3.Row) -> bool:
     candidates = songs_like.new_candidates(mix["user_id"], mix["seed_path"], selection, limit=NEW_SLOTS)
     candidates = [candidate for candidate in candidates if candidate.get("artist") and candidate.get("title")]
     candidates = candidates[:NEW_SLOTS]
-    if not candidates:
+    if not candidates or not _account_allows_acquisition(mix):
         return False
 
     def link(conn: sqlite3.Connection, import_id: str) -> None:
@@ -98,15 +99,13 @@ def _import_results(import_id: str) -> tuple[bool, list[sqlite3.Row]]:
     return settled, rows
 
 
-def _relative_audio(root: Path, audio_path: str) -> str | None:
-    path = Path(audio_path)
+def _relative_audio(root: Path, audio_path: str, user_id: str | None) -> str | None:
+    path = authoritative_audio_file(audio_path, user_id, extensions=LIBRARY_AUDIO_EXTENSIONS)
+    if path is None:
+        return None
     try:
-        if not path.is_file():
-            return None
-        rel = path.relative_to(root).as_posix()
-        path.resolve().relative_to(root.resolve())
-        return rel
-    except (OSError, ValueError):
+        return path.relative_to(root).as_posix()
+    except ValueError:
         return None
 
 
@@ -123,24 +122,12 @@ def _select_deliveries(mix: sqlite3.Row, root: Path, rows: list[sqlite3.Row], se
             artists[artist] = artists.get(artist, 0) + 1
         if artist and title:
             seen_songs.add((artist, title))
-    blocked_artists, blocked_tracks = made_for_you.dismissed(mix["user_id"])
+    user_id = mix["user_id"]
+    blocked_artists, blocked_tracks = made_for_you.dismissed(user_id)
 
-    def accept(track: dict) -> None:
-        artist, title = made_for_you.dismissal_keys(track["artist"], track["title"])
-        song = (artist, title)
-        if (track["path"] in seen_paths or song in seen_songs or artist in blocked_artists
-                or song in blocked_tracks or (artist and artists.get(artist, 0) >= songs_like.MAX_PER_ARTIST)
-                or len(owned) + len(deliveries) >= MIX_SIZE):
-            return
-        deliveries.append(track)
-        seen_paths.add(track["path"])
-        if artist:
-            artists[artist] = artists.get(artist, 0) + 1
-        if artist and title:
-            seen_songs.add(song)
-
-    landed = [(row, _relative_audio(root, row["audio_path"])) for row in rows if row["audio_path"]]
+    landed = [(row, _relative_audio(root, row["audio_path"], user_id)) for row in rows if row["audio_path"]]
     indexed = library_index.tracks_by_path(root, [rel for _, rel in landed if rel]) if landed else {}
+    ready = []
     for row, rel in landed:
         if not rel:
             continue
@@ -149,64 +136,102 @@ def _select_deliveries(mix: sqlite3.Row, root: Path, rows: list[sqlite3.Row], se
                 settled = False
                 break  # Preserve completion order while the first file is being indexed.
             continue
-        candidate = candidates[row["line_num"] - 1]
-        accept({**indexed[rel], "reasons": candidate.get("reasons", []), "confidence": candidate.get("confidence")})
+        line_num = row["line_num"]
+        if 1 <= line_num <= len(candidates):
+            candidate = candidates[line_num - 1]
+            ready.append({**indexed[rel], "reasons": candidate.get("reasons", []), "confidence": candidate.get("confidence")})
 
     if settled:
         reserve = json.loads(mix["reserve_json"])
         available = library_index.tracks_by_path(root, [track["path"] for track in reserve]) if reserve else {}
         for track in reserve:
-            if track["path"] in available and _relative_audio(root, str(root / track["path"])):
-                accept({**track, **available[track["path"]]})
+            if track["path"] in available and _relative_audio(root, str(root / track["path"]), user_id):
+                ready.append({**track, **available[track["path"]]})
+
+    # Preserve arrival order unless the next eligible track shares the tail's
+    # artist. Revisit it after adding a track by someone else.
+    choices = [(track, made_for_you.dismissal_keys(track["artist"], track["title"])) for track in ready]
+    tail = deliveries[-1] if deliveries else owned[-1]
+    tail_artist, _ = made_for_you.dismissal_keys(tail["artist"], tail["title"])
+    while choices and len(owned) + len(deliveries) < MIX_SIZE:
+        position = next((i for i, (_, (artist, _)) in enumerate(choices) if not artist or artist != tail_artist), None)
+        if position is None:
+            break
+        track, song = choices.pop(position)
+        artist, title = song
+        if (track["path"] in seen_paths or song in seen_songs or artist in blocked_artists
+                or song in blocked_tracks or (artist and artists.get(artist, 0) >= songs_like.MAX_PER_ARTIST)):
+            continue
+        deliveries.append(track)
+        tail_artist = artist
+        seen_paths.add(track["path"])
+        if artist:
+            artists[artist] = artists.get(artist, 0) + 1
+        if artist and title:
+            seen_songs.add(song)
     return deliveries, settled
 
 
 def _deliver(mix: sqlite3.Row, settled: bool, rows: list[sqlite3.Row]) -> None:
-    # Persist the order before touching the playlist. If the process dies after
-    # that write, the next pass reapplies the same append without duplicates.
     root = Path(mix["root_path"])
     deliveries, settled = _select_deliveries(mix, root, rows, settled)
-    if len(deliveries) != len(json.loads(mix["deliveries_json"])):
-        with db_conn() as conn:
-            conn.execute("UPDATE similar_mixes SET deliveries_json = ? WHERE id = ?", (json.dumps(deliveries), mix["id"]))
-            conn.commit()
-
-    synced = mix["playlist_synced"]
-    playlist_error = mix["playlist_error"]
-    if mix["playlist_path"] and len(deliveries) > synced:
-        try:
-            for track in deliveries[synced:]:
-                audio_path = str(root / track["path"])
-                if _relative_audio(root, audio_path):
-                    playlist_files.append_to_playlist(mix["user_id"], mix["playlist_path"], audio_path)
-            playlist_error = None
-        except (OSError, playlist_files.PlaylistFileError):
-            playlist_error = "The mix could not update its saved playlist."
-        # If the user removed the playlist, leave it removed. Playback is
-        # independent of the saved file and can continue with the accepted picks.
-        synced = len(deliveries)
-
-    if settled or synced != mix["playlist_synced"]:
+    if settled or len(deliveries) != len(json.loads(mix["deliveries_json"])):
+        playlist_pending = bool(mix["playlist_path"] and mix["playlist_synced"] < len(deliveries)
+                                and mix["playlist_attempts"] < _PLAYLIST_ATTEMPTS)
         with db_conn() as conn:
             conn.execute(
-                "UPDATE similar_mixes SET status = ?, playlist_synced = ?, playlist_error = ? WHERE id = ?",
-                ("settled" if settled else "pending", synced, playlist_error, mix["id"]),
+                "UPDATE similar_mixes SET deliveries_json = ?, status = ?, playlist_pending = ? WHERE id = ?",
+                (json.dumps(deliveries), "settled" if settled else "pending", int(playlist_pending), mix["id"]),
             )
             conn.commit()
+    _sync_playlist(mix, deliveries)
+
+
+def _sync_playlist(mix: sqlite3.Row, deliveries: list[dict]) -> None:
+    # The persisted delivery order is the outbox. If the process stops after
+    # writing the file, replaying an append leaves the existing entry in place.
+    synced = mix["playlist_synced"]
+    attempts = mix["playlist_attempts"]
+    if not mix["playlist_path"] or synced >= len(deliveries) or attempts >= _PLAYLIST_ATTEMPTS:
+        return
+
+    root = Path(mix["root_path"])
+    error = None
+    for track in deliveries[synced:]:
+        try:
+            audio_path = str(root / track["path"])
+            if _relative_audio(root, audio_path, mix["user_id"]):
+                playlist_files.append_to_playlist(mix["user_id"], mix["playlist_path"], audio_path)
+        except (OSError, playlist_files.PlaylistFileError) as exc:
+            # A deleted playlist stays deleted. Retry other filesystem errors.
+            attempts = _PLAYLIST_ATTEMPTS if getattr(exc, "status", None) == 404 else attempts + 1
+            error = "The mix could not update its saved playlist."
+            break
+        synced += 1
+        attempts = 0
+
+    with db_conn() as conn:
+        conn.execute(
+            """UPDATE similar_mixes SET playlist_synced = ?, playlist_attempts = ?, playlist_error = ?, playlist_pending = ?
+               WHERE id = ?""",
+            (synced, attempts, error, int(synced < len(deliveries) and attempts < _PLAYLIST_ATTEMPTS), mix["id"]),
+        )
+        conn.commit()
 
 
 def reconcile_pending() -> None:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         mixes = conn.execute(
-            "SELECT * FROM similar_mixes WHERE status = 'pending' ORDER BY bulk_import_id IS NULL, created_at"
+            """SELECT * FROM similar_mixes WHERE status = 'pending' OR playlist_pending = 1
+               ORDER BY bulk_import_id IS NULL, created_at""",
         ).fetchall()
     for mix in mixes:
         try:
             if not _account_allows_acquisition(mix):
-                with db_conn() as conn:
-                    conn.execute("UPDATE similar_mixes SET status = 'settled' WHERE id = ?", (mix["id"],))
-                    conn.commit()
+                _stop_mix(mix["id"])
+            elif mix["status"] == "settled":
+                _sync_playlist(mix, json.loads(mix["deliveries_json"]))
             elif mix["bulk_import_id"]:
                 settled, rows = _import_results(mix["bulk_import_id"])
                 _deliver(mix, settled, rows)
@@ -223,10 +248,18 @@ def reconcile_pending() -> None:
                         linked = bool(conn.execute(
                             "SELECT bulk_import_id FROM similar_mixes WHERE id = ?", (mix["id"],)
                         ).fetchone()[0])
-                    if not linked:
+                    if not _account_allows_acquisition(mix):
+                        _stop_mix(mix["id"])
+                    elif not linked:
                         _deliver(mix, True, [])
         except Exception as exc:
             print(f"Mix {mix['id']} reconciliation failed: {type(exc).__name__}")
+
+
+def _stop_mix(mix_id: str) -> None:
+    with db_conn() as conn:
+        conn.execute("UPDATE similar_mixes SET status = 'settled', playlist_pending = 0 WHERE id = ?", (mix_id,))
+        conn.commit()
 
 
 def _run() -> None:
@@ -243,5 +276,10 @@ def start_worker() -> None:
     global _started
     with _start_lock:
         if not _started:
+            # A crash during the first playlist save must not lose discovery.
+            # The interrupted save remains visible. Its path is not recreated.
+            with db_conn() as conn:
+                conn.execute("UPDATE similar_mixes SET status = 'pending' WHERE status = 'preparing'")
+                conn.commit()
             _started = True
             spawn_daemon_thread(_run)
