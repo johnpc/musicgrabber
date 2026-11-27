@@ -42,7 +42,7 @@ from core.constants import (
 from core.db import db_conn
 from core.settings import get_setting, get_setting_int, get_trash_dir
 from core.utils import move_to_trash, spawn_daemon_thread
-from library import audio_provenance, library_index, lossless_check, upgrades
+from library import audio_provenance, library_index, lossless_check, sound_analysis, upgrades
 from library.library_mount import library_problem
 
 SCHEDULER_START_DELAY_SECONDS = 45
@@ -293,6 +293,20 @@ def start_lossless_checks() -> None:
     """
     for root in {str(music_root(user_id)) for user_id in _eligible_user_ids()}:
         lossless_check.start_pass(root)
+
+
+def library_roots() -> list[str]:
+    """Every distinct library root, as the index keys them."""
+    return sorted({str(music_root(user_id)) for user_id in _eligible_user_ids()})
+
+
+def start_sound_analysis() -> None:
+    """Start the sound analysis pass over every library with unanalysed tracks.
+
+    Called from the settings save when it is switched on; the scheduler in
+    library/sound_analysis.py makes the same call on its own timer.
+    """
+    sound_analysis.start_pass(library_roots())
 
 
 def health_scan_scheduler():

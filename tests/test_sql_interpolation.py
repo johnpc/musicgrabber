@@ -57,6 +57,12 @@ REVIEWED = {
     ('library/library_index.py', 'column'),  # a name from the literal _ADDED_COLUMNS tuple (2026-11-15)
     ('library/library_index.py', 'kind'),  # its column type, from the same literal tuple (2026-11-27)
     ('library/lossless_check.py', '_MATCHES'),  # fixed join condition, no input reaches it (2026-11-16)
+    ('library/sound_analysis.py', '_ELIGIBLE'),  # fixed "size > 0 AND mtime >= 0" fragment (2026-11-27)
+    ('library/sound_analysis.py', '_VALID'),  # fixed join condition; version and mode are bound (2026-11-27)
+    ('library/sound_analysis.py', 'columns'),  # a literal column list in reuse_candidate (2026-11-27)
+    ('library/sound_analysis.py', 'marks'),  # "?" placeholders, one per bound value (2026-11-27)
+    ('library/sound_analysis.py', 'names'),  # column names from the module's own dict keys (2026-11-27)
+    ('library/sound_analysis.py', 'table'),  # "track_sound" or "preview_sound", literals in its callers (2026-11-27)
     ('library/play_history.py', 'clause'),  # fixed "AND played_at >= ..." fragment; the days are bound (2026-11-15)
     ('library/upgrades.py', 'where'),
     ('library/upgrades.py', 'table'),
