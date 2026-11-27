@@ -109,7 +109,7 @@ UNDERPLAYED_WEIGHT = 0.10
 # "Why this?" chips: only for a signal that is both strong and sure of itself.
 REASON_MIN_STRENGTH = 0.75
 REASON_MIN_CONF = 0.6   # above TAG_TEMPO_CONF: a typed-in BPM tag never earns a chip
-RARE_TERM_IDF = math.log(4)     # a genre on at most about a quarter of the library
+RARE_TERM_IDF = math.log(4) + 1.0   # a genre on at most about a quarter of the library (IDF is smoothed +1)
 MAX_REASONS = 3
 
 MIN_SECONDS = 90.0
@@ -570,7 +570,9 @@ def _context(root: str, rows: list[dict]) -> dict:
             for term in terms:
                 df[term] = df.get(term, 0) + 1
         feats[rel] = feat
-    idf = {term: math.log((with_terms + 1) / (count + 1)) for term, count in df.items()}
+    # Smoothed (+1), so a genre on every tagged track still counts for a little:
+    # a library that is all trip hop has trip hop in common, not nothing.
+    idf = {term: math.log((with_terms + 1) / (count + 1)) + 1.0 for term, count in df.items()}
     return {"feats": feats, "idf": idf, "mm": sound.get("mm", 0.0)}
 
 

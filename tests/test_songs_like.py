@@ -587,3 +587,15 @@ def test_eval_pool_and_score_round_trip(lib, tmp_path, capsys):
     assert "good@5 5/5" in out and "wrong@25  0" in out and "recall 100%" in out
     assert songs_like_eval.main(["--dir", str(folder), "score", "--holdout", "teardrop"]) == 0
     assert "holdout (1 seeds)" in capsys.readouterr().out
+
+
+def test_a_library_that_is_all_one_genre_still_has_that_genre_in_common(monkeypatch, tmp_path):
+    """Two tracks sharing the only genre there is: smoothed rarity, not zero."""
+    _quiet_history(monkeypatch)
+    lib = Lib(monkeypatch, tmp_path)
+    lib.add("seed.flac", "Massive Attack", "Teardrop", status=None, genre="Trip Hop")
+    lib.add("other.flac", "Portishead", "Roads", status=None, genre="Trip Hop")
+    mix = songs_like.owned_mix(None, "seed.flac")
+    assert paths(mix) == ["seed.flac", "other.flac"]
+    assert mix["signals"] == "tags"
+    songs_like._sound_cache.clear()
