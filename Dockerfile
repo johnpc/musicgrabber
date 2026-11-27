@@ -167,6 +167,39 @@ RUN python3 -m venv /opt/flac-verifier && \
     /opt/flac-verifier/bin/pip uninstall -y pip && \
     rm /tmp/flac-verifier.tar.gz
 
+# The sound analyser behind Songs like this one (library/sound_engine/), in its
+# own runtime with numpy and tract and nothing else, so librosa, numba, and
+# their 500 MB never go near a Pi. tract (Sonos, Apache-2.0 or MIT) runs
+# Discogs-EffNet and its heads from Essentia, by the Music Technology Group at
+# Universitat Pompeu Fabra. Those weights are CC BY-NC-SA 4.0, so they are not
+# in the image: the worker fetches them into /data/models/sound on first use,
+# checked against library/sound_engine/models.json. PyPI has tract for amd64
+# only. arm64 installs the wheel vendored in vendor/wheels/ if there is one and
+# otherwise goes without, which leaves the engine in basic mode: tempo,
+# loudness and friends, but no fingerprint or moods. entrypoint.sh rides along
+# in the COPY only so it has something to copy when vendor/ does not exist;
+# BuildKit forgives a glob that finds nothing as long as another source does.
+# Moving a pin means new hashes here; numpy matches the FLAC Verifier's.
+ARG TARGETARCH
+COPY entrypoint.sh vendor*/wheels/*.whl /tmp/sound-wheels/
+RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    python3 -m venv /opt/sound-analyser && \
+    echo 'numpy==2.5.5 --hash=sha256:9c3e1ac3cd5d3329f4d38709ff4c21f0621bbe8779c094d6de8ec8347246fcdc --hash=sha256:a207eb88a18e30add597c366c1db7e79f48fc94084b8e7dbd0eefb95a645db12' \
+      > /tmp/sound-analyser.txt && \
+    if [ "$ARCH" = "amd64" ]; then \
+      echo 'tract==0.23.10 --hash=sha256:772c74537d143e70c225734f9d856990e35a48ca940ece981e0d6f1db8fcbae5' \
+        >> /tmp/sound-analyser.txt; \
+    fi && \
+    /opt/sound-analyser/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes \
+      -r /tmp/sound-analyser.txt && \
+    if [ "$ARCH" != "amd64" ]; then \
+      for whl in /tmp/sound-wheels/*.whl; do \
+        if [ -f "$whl" ]; then /opt/sound-analyser/bin/pip install --no-cache-dir --no-deps "$whl"; fi; \
+      done; \
+    fi && \
+    /opt/sound-analyser/bin/pip uninstall -y pip && \
+    rm -rf /tmp/sound-wheels /tmp/sound-analyser.txt
+
 # Nothing past this point installs anything, and the server runs unprivileged
 # with no write access to site-packages, so pip could not install at runtime
 # either. What it can do is carry its own vendored urllib3, msgpack and
