@@ -253,6 +253,12 @@ def _looks_unchanged(cached, st) -> bool:
         return False
     if not cached["codec"]:
         return False
+    # A lossy file stored at 0 kbps came from an older probe that could not read
+    # its bitrate (139 of Karl's 189 Opus candidates). Ranked from that, it sat
+    # below target forever while the upgrade itself, probing fresh, refused it as
+    # already good enough. Look again.
+    if not cached["bitrate_kbps"] and cached["codec"].lower() not in _LOSSLESS_CODECS:
+        return False
     return cached["file_size"] == st.st_size and cached["mtime"] == st.st_mtime
 
 
@@ -634,6 +640,14 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
     with db_conn() as conn:
         if best:
             r = best["result"]
+            if _proposal_key(r) != _proposal_key_of_row(row):
+                # A different copy from the one last tried: whatever went wrong
+                # with that one says nothing about this one.
+                conn.execute(
+                    "UPDATE upgrade_candidates SET upgrade_state='none', upgrade_reason=NULL "
+                    "WHERE user_id=? AND id=? AND upgrade_state IN ('rejected', 'error')",
+                    (uid, candidate_id),
+                )
             conn.execute(
                 """UPDATE upgrade_candidates SET found_searched=1, found_at=?,
                    found_source=?, found_quality=?, found_tier=?, found_confidence=?, found_verified=?,
@@ -662,6 +676,30 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
     return _candidate_public(row, user_id)
 
 
+# What Upgrade All takes on: rows below target with a copy proposed, minus the
+# ones whose proposed copy was already tried and turned down.
+_UPGRADE_ALL_WHERE = (
+    "user_id=? AND below_target=1 AND dismissed=0 AND found_source IS NOT NULL "
+    "AND upgrade_state != 'rejected'"
+)
+
+
+def _proposal_key(result: dict) -> tuple:
+    """What makes a proposed copy the same copy. Not the Soulseek peer: the same
+    file shared by someone else is still the same file, with the same length."""
+    filename = (result.get("slskd_filename") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return (result.get("source"), result.get("video_id") or None, result.get("source_url") or None,
+            filename or None, result.get("slskd_size") or None)
+
+
+def _proposal_key_of_row(row) -> tuple:
+    return _proposal_key({
+        "source": row["found_source"], "video_id": row["found_video_id"],
+        "source_url": row["found_source_url"], "slskd_filename": row["found_slskd_filename"],
+        "slskd_size": row["found_slskd_size"],
+    })
+
+
 def get_candidates_page(user_id: str | None, page: int = 1, per_page: int = 10,
                         include_dismissed: bool = False) -> dict:
     """A stable, paginated slice of below-target candidates for the Watched Upgrades view."""
@@ -687,9 +725,12 @@ def get_candidates_page(user_id: str | None, page: int = 1, per_page: int = 10,
             f"ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE, path LIMIT ? OFFSET ?",
             params + [per_page, (page - 1) * per_page],
         ).fetchall()
+        ready = conn.execute(
+            f"SELECT COUNT(*) AS c FROM upgrade_candidates WHERE {_UPGRADE_ALL_WHERE}", (uid,)
+        ).fetchone()["c"]
     pages = (total + per_page - 1) // per_page if total else 0
     return {"items": [_candidate_public(r, user_id) for r in rows], "total": total,
-            "page": page, "per_page": per_page, "pages": pages}
+            "page": page, "per_page": per_page, "pages": pages, "ready": ready}
 
 
 def dismiss_candidate(user_id: str | None, candidate_id: int) -> bool:
@@ -950,7 +991,33 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
         pass
 
 
-def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False) -> dict:
+def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False,
+                    rescan: bool = True) -> dict:
+    """Download the proposed copy, verify it, and (only if safe) swap it in.
+
+    The outcome and its reason are written to the row, so the list can say what
+    happened. A rejected row is left out of Upgrade All until a search proposes a
+    different copy. rescan=False leaves any library rescan the attempt calls for
+    to the caller, flagged as "needs_rescan": Upgrade All does one at the end,
+    because a rescan part-way through rewrote the rows it had yet to reach.
+    """
+    result = _perform_upgrade(user_id, candidate_id, force)
+    if result.pop("_rescan", False):
+        if rescan:
+            scan_user_library(user_id)
+        else:
+            result["needs_rescan"] = True
+    status = result.get("status")
+    if status in ("rejected", "error") and result.get("reason") != "Candidate not found":
+        # "Already at target" put the row right and took it off the list; it is
+        # not a rejection to remember.
+        state = None if result.get("at_target") else status
+        _set_upgrade_state(_norm_user(user_id), candidate_id, state or "none",
+                           None if state is None else result.get("reason"))
+    return result
+
+
+def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False) -> dict:
     """Download the proposed copy, verify it, and (only if safe) swap it in.
 
     Returns {"status": "upgraded"|"rejected"|"error", "reason": ...}. On anything short of
@@ -979,16 +1046,14 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
     if current_info is None:
         return {"status": "error", "reason": "Original file is no longer readable audio"}
     if row["file_id"] and current_info.get("file_id") != row["file_id"]:
-        scan_user_library(user_id)
-        return {"status": "error",
+        return {"status": "error", "_rescan": True,
                 "reason": "Original file was externally replaced; library state refreshed"}
     try:
         original_hash = content_sha256(current)
     except OSError:
         return {"status": "error", "reason": "Original file could not be revalidated"}
     if row["content_sha256"] and original_hash != row["content_sha256"]:
-        scan_user_library(user_id)
-        return {"status": "error",
+        return {"status": "error", "_rescan": True,
                 "reason": "Original file changed since the upgrade search; search again"}
 
     # Never trust cached quality data at the point of action.
@@ -1000,8 +1065,12 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
         detected_codec=_detected_transcodes(user_id).get(str(current)),
     )
     if not force and current_tier >= (row["target_tier"] or TIER_LOSSLESS):
-        scan_user_library(user_id)
-        return {"status": "rejected", "reason": "Original file is already at target quality"}
+        # The row was ranked from stale facts. Put this file's right, rather than
+        # rescanning everything: the scan trusted those same facts and left the
+        # row exactly where it was, to be refused again on every Upgrade All.
+        _refresh_row_quality(uid, candidate_id, current_info, current_tier)
+        return {"status": "rejected", "at_target": True,
+                "reason": "Original file is already at target quality"}
 
     import tempfile
     staging = Path(tempfile.mkdtemp(prefix=f"upg_{candidate_id}_", dir=str(_quarantine_dir().parent)))
@@ -1010,7 +1079,6 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
     try:
         staged, job_id = _download_candidate_to_staging(user_id, row, staging)
         if staged is None:
-            _set_upgrade_state(uid, candidate_id, "rejected")
             return {"status": "rejected", "reason": "Download failed or produced no file"}
 
         info = probe_file(staged)
@@ -1064,8 +1132,7 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
         # before touching it to close the time-of-check/time-of-use window.
         try:
             if not current.exists() or content_sha256(current) != original_hash:
-                scan_user_library(user_id)
-                return {"status": "error",
+                return {"status": "error", "_rescan": True,
                         "reason": "Original file changed while the upgrade downloaded; swap aborted"}
         except OSError:
             return {"status": "error",
@@ -1169,7 +1236,8 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
                        bitrate_kbps=?, duration=?, file_tier=?, below_target=?, source=?,
                        source_quality=?, source_codec=?, source_bitrate_kbps=?,
                        file_id=?, content_sha256=?,
-                       upgrade_state='upgraded', found_searched=0, found_source=NULL,
+                       upgrade_state='upgraded', upgrade_reason=NULL,
+                       found_searched=0, found_source=NULL,
                        found_quality=NULL, found_tier=NULL, found_confidence=NULL,
                        found_verified=0, found_video_id=NULL, found_source_url=NULL,
                        found_slskd_username=NULL, found_slskd_filename=NULL, found_slskd_size=NULL
@@ -1215,11 +1283,25 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False)
             pass
 
 
-def _set_upgrade_state(uid: str, candidate_id: int, state: str) -> None:
+def _set_upgrade_state(uid: str, candidate_id: int, state: str, reason: str | None = None) -> None:
     with db_conn() as conn:
         conn.execute(
-            "UPDATE upgrade_candidates SET upgrade_state=? WHERE user_id=? AND id=?",
-            (state, uid, candidate_id),
+            "UPDATE upgrade_candidates SET upgrade_state=?, upgrade_reason=? WHERE user_id=? AND id=?",
+            (state, reason, uid, candidate_id),
+        )
+        conn.commit()
+
+
+def _refresh_row_quality(uid: str, candidate_id: int, info: dict, tier: int) -> None:
+    """Store what a fresh probe says about a candidate's file, and re-rank it."""
+    with db_conn() as conn:
+        conn.execute(
+            """UPDATE upgrade_candidates SET codec=?, bitrate_kbps=?, file_tier=?,
+               below_target=CASE WHEN ? < target_tier THEN 1 ELSE 0 END,
+               source_quality=?, source_codec=?, source_bitrate_kbps=?
+               WHERE user_id=? AND id=?""",
+            (info["codec"], info["bitrate_kbps"], tier, tier, info.get("source_quality"),
+             info.get("source_codec"), info.get("source_bitrate_kbps"), uid, candidate_id),
         )
         conn.commit()
 
@@ -1232,14 +1314,23 @@ _upgrade_all_progress: dict[str, dict] = {}
 _upgrade_all_lock = threading.Lock()
 
 
+def _idle_progress() -> dict:
+    return {"running": False, "total": 0, "done": 0, "upgraded": 0, "rejected": 0,
+            "errored": 0, "current": None, "refreshing": False, "results": []}
+
+
 def get_upgrade_all_progress(user_id: str | None) -> dict:
-    """Progress of this user's Upgrade All run, or an idle state if none has run."""
+    """Progress of this user's Upgrade All run, or an idle state if none has run.
+
+    current names the track being fetched and where from, and results grows one
+    entry per finished track, so the page can say what is happening while the
+    run is in a two-minute Soulseek download rather than sitting on "2/4".
+    """
     with _upgrade_all_lock:
         state = _upgrade_all_progress.get(_norm_user(user_id))
-        return dict(state) if state else {
-            "running": False, "total": 0, "done": 0,
-            "upgraded": 0, "rejected": 0, "errored": 0,
-        }
+        if not state:
+            return _idle_progress()
+        return {**state, "results": list(state["results"])}
 
 
 def mark_upgrade_all_starting(user_id: str | None) -> None:
@@ -1250,49 +1341,76 @@ def mark_upgrade_all_starting(user_id: str | None) -> None:
     an idle state it would read as "already finished, nothing happened".
     """
     with _upgrade_all_lock:
-        _upgrade_all_progress[_norm_user(user_id)] = {
-            "running": True, "total": 0, "done": 0,
-            "upgraded": 0, "rejected": 0, "errored": 0,
-        }
+        _upgrade_all_progress[_norm_user(user_id)] = {**_idle_progress(), "running": True}
+
+
+def upgrade_all_running(user_id: str | None) -> bool:
+    with _upgrade_all_lock:
+        state = _upgrade_all_progress.get(_norm_user(user_id))
+        return bool(state and state["running"])
+
+
+def _source_label(source_id: str | None) -> str:
+    source = sources.SOURCES.get(source_id or "")
+    return source.label if source else (source_id or "")
 
 
 def perform_upgrade_all(user_id: str | None) -> dict:
-    """Best-effort upgrade of every below-target candidate that has a proposal."""
+    """Best-effort upgrade of every below-target candidate that has a proposal,
+    in the order the list shows them, skipping copies already turned down."""
     uid = _norm_user(user_id)
     mark_upgrade_all_starting(uid)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
-        ids = [r["id"] for r in conn.execute(
-            "SELECT id FROM upgrade_candidates WHERE user_id=? AND below_target=1 "
-            "AND dismissed=0 AND found_source IS NOT NULL", (uid,)
-        ).fetchall()]
+        rows = conn.execute(
+            f"SELECT id, artist, title, path, found_source FROM upgrade_candidates "
+            f"WHERE {_UPGRADE_ALL_WHERE} "
+            f"ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE, path", (uid,)
+        ).fetchall()
 
     with _upgrade_all_lock:
-        _upgrade_all_progress[uid]["total"] = len(ids)
+        _upgrade_all_progress[uid]["total"] = len(rows)
 
     upgraded = rejected = errored = 0
+    needs_rescan = False
     try:
-        for cid in ids:
+        for row in rows:
+            track = {"id": row["id"], "artist": row["artist"] or "",
+                     "title": row["title"] or Path(row["path"]).stem}
+            with _upgrade_all_lock:
+                _upgrade_all_progress[uid]["current"] = {
+                    **track, "source": _source_label(row["found_source"])}
             try:
-                res = perform_upgrade(user_id, cid)
-                st = res.get("status")
-            except Exception:
-                st = "error"
+                res = perform_upgrade(user_id, row["id"], rescan=False)
+            except Exception as e:
+                res = {"status": "error", "reason": f"Unexpected failure: {e}"}
+            st = res.get("status")
+            needs_rescan = needs_rescan or bool(res.get("needs_rescan"))
             upgraded += st == "upgraded"
             rejected += st == "rejected"
             errored += st == "error"
+            outcome = {**track, "status": st, "reason": res.get("reason") or "",
+                       "still_below_target": bool(res.get("still_below_target")),
+                       "at_target": bool(res.get("at_target")),
+                       "new_quality": res.get("new_quality") or ""}
             with _upgrade_all_lock:
-                _upgrade_all_progress[uid].update(
-                    done=upgraded + rejected + errored,
-                    upgraded=upgraded, rejected=rejected, errored=errored,
-                )
+                progress = _upgrade_all_progress[uid]
+                progress.update(done=upgraded + rejected + errored, upgraded=upgraded,
+                                rejected=rejected, errored=errored, current=None)
+                progress["results"].append(outcome)
+        if needs_rescan:
+            # Once, at the end. Mid-run, a rescan rewrote rows still waiting their
+            # turn, and one vanished out from under the loop ("Candidate not found").
+            with _upgrade_all_lock:
+                _upgrade_all_progress[uid]["refreshing"] = True
+            scan_user_library(user_id)
     finally:
         # Always stops "running", even if something above threw: a progress bar
         # that spins forever is worse than no progress bar at all.
         with _upgrade_all_lock:
-            _upgrade_all_progress[uid]["running"] = False
+            _upgrade_all_progress[uid].update(running=False, current=None, refreshing=False)
 
-    return {"total": len(ids), "upgraded": upgraded, "rejected": rejected, "errored": errored}
+    return {"total": len(rows), "upgraded": upgraded, "rejected": rejected, "errored": errored}
 
 
 # =============================================================================

@@ -11,7 +11,8 @@ from core.settings import get_setting_bool
 from core.utils import spawn_daemon_thread
 from library.upgrades import (
     get_candidates_page, search_candidate, dismiss_candidate, perform_upgrade,
-    perform_upgrade_all, get_upgrade_all_progress, mark_upgrade_all_starting, list_quarantine,
+    perform_upgrade_all, get_upgrade_all_progress, mark_upgrade_all_starting, upgrade_all_running,
+    list_quarantine,
     restore_from_quarantine, delete_quarantine_entry, delete_orphaned_quarantine_file,
 )
 from routes.common import _forbid_peons, _require_admin
@@ -77,12 +78,15 @@ def upgrade_candidate(candidate_id: int, http_request: Request, force: bool = Fa
 def upgrade_all(http_request: Request):
     """Best-effort upgrade of every below-target candidate that has a proposal.
 
-    Runs in the background (downloads take time); the UI refreshes afterwards.
+    Runs in the background (downloads take time); the UI polls the status route.
+    A second press while a run is going joins it rather than starting another.
     """
     _forbid_peons(http_request)
     if not get_setting_bool("enable_track_upgrades", False):
         raise HTTPException(status_code=400, detail="Track upgrades are disabled")
     user_id = http_request.state.user_id
+    if upgrade_all_running(user_id):
+        return {"status": "running"}
     # Mark it live here, not in the thread, so the UI's first poll can't slip
     # into the gap and conclude the run already finished.
     mark_upgrade_all_starting(user_id)

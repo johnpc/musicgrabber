@@ -664,6 +664,8 @@ def init_db():
             ("found_slskd_username", "TEXT"),
             ("found_slskd_filename", "TEXT"),
             ("found_slskd_size", "INTEGER"),
+            # Why the last upgrade attempt fell short, shown on the row.
+            ("upgrade_reason", "TEXT"),
         ]:
             _add_columns(conn, "upgrade_candidates", f"{_col} {_decl}")
         conn.execute(

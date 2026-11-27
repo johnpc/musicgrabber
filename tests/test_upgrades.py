@@ -561,6 +561,7 @@ _CANDIDATES_DDL = """
         found_slskd_username TEXT,
         found_slskd_filename TEXT,
         found_slskd_size INTEGER,
+        upgrade_reason TEXT,
         UNIQUE(user_id, path)
     );
 """
@@ -991,3 +992,215 @@ def test_upgrade_search_reads_soulseek_artist_not_username(monkeypatch):
     assert found["found_tier"] == TIER_LOSSLESS
     assert found["found_slskd_filename"] == "Led Zeppelin/IV/01 - Black Dog.flac"
     assert found["found_confidence"] >= upgrades.UPGRADE_MATCH_FLOOR
+
+
+# ---------------------------------------------------------------------------
+# Upgrade All says what happened (2026-11-27). A run on Karl's library upgraded
+# one of four and left the list looking untouched: one row was a phantom ranked
+# from a stale 0 kbps, one a correct rejection retried forever, and one deleted
+# mid-run by the rescan the phantom's rejection set off.
+# ---------------------------------------------------------------------------
+
+def _candidates_db(monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(_CANDIDATES_DDL)
+
+    @contextmanager
+    def fake_db_conn():
+        yield conn
+
+    monkeypatch.setattr(upgrades, "db_conn", fake_db_conn)
+    monkeypatch.setattr(upgrades, "upgrade_output_profile", lambda user_id=None: {})
+    return conn
+
+
+def _add_proposal(conn, cid, artist, title, **extra):
+    row = {"id": cid, "user_id": "alice", "path": f"/m/{artist} - {title}.mp3",
+           "codec": "mp3", "bitrate_kbps": 128, "file_tier": TIER_LOSSY_128,
+           "target_tier": TIER_LOSSLESS, "below_target": 1, "artist": artist, "title": title,
+           "found_searched": 1, "found_source": "soulseek", "found_quality": "FLAC",
+           "found_slskd_username": "peer", "found_slskd_filename": f"{artist}/{title}.flac",
+           "found_slskd_size": 30_000_000}
+    row.update(extra)
+    conn.execute(f"INSERT INTO upgrade_candidates ({', '.join(row)}) "
+                 f"VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+    conn.commit()
+
+
+def test_scan_reprobes_a_lossy_row_stored_at_zero_kbps(monkeypatch, tmp_path):
+    conn, track, calls = _setup_scan(monkeypatch, tmp_path)
+    _seed_cached_row(conn, track, codec="opus", bitrate_kbps=0)
+
+    upgrades.scan_user_library("alice")
+
+    assert calls["probe"] == 1
+    row = conn.execute("SELECT bitrate_kbps FROM upgrade_candidates").fetchone()
+    assert row["bitrate_kbps"] == 128
+
+
+def test_scan_still_trusts_a_lossless_row_without_a_bitrate(monkeypatch, tmp_path):
+    conn, track, calls = _setup_scan(monkeypatch, tmp_path)
+    _seed_cached_row(conn, track, codec="flac", bitrate_kbps=0)
+
+    upgrades.scan_user_library("alice")
+
+    assert calls == {"probe": 0, "hash": 0}
+
+
+def test_already_at_target_puts_the_row_right_instead_of_rescanning(monkeypatch, tmp_path):
+    conn = _candidates_db(monkeypatch)
+    track = tmp_path / "Tacabro.opus"
+    track.write_bytes(b"opus, honestly")
+    fresh = {"codec": "opus", "bitrate_kbps": 314, "duration": 200.0, "source": "youtube",
+             "source_quality": "OPUS", "source_codec": None, "source_bitrate_kbps": 0}
+    tier = upgrades.effective_tier("opus", 314, "OPUS", None, 0)
+    _add_proposal(conn, 1, "Anthony Alves", "Tacabro", path=str(track), codec="opus",
+                  bitrate_kbps=0, file_tier=TIER_LOSSY_128, target_tier=tier,
+                  found_source="youtube", content_sha256="abc")
+    monkeypatch.setattr(upgrades, "probe_file", lambda path: dict(fresh))
+    monkeypatch.setattr(upgrades, "content_sha256", lambda path: "abc")
+    monkeypatch.setattr(upgrades, "_detected_transcodes", lambda user_id: {})
+
+    def no_rescan(user_id=None):
+        raise AssertionError("a whole-library rescan is what deleted Kryptonite mid-run")
+    monkeypatch.setattr(upgrades, "scan_user_library", no_rescan)
+
+    result = upgrades.perform_upgrade("alice", 1)
+
+    assert result["status"] == "rejected" and result["at_target"]
+    row = conn.execute("SELECT * FROM upgrade_candidates WHERE id=1").fetchone()
+    assert (row["bitrate_kbps"], row["file_tier"], row["below_target"]) == (314, tier, 0)
+    assert row["upgrade_state"] == "none" and row["upgrade_reason"] is None
+    assert upgrades.get_candidates_page("alice")["total"] == 0
+
+
+def test_upgrade_all_remembers_a_rejection_and_skips_it_next_time(monkeypatch):
+    conn = _candidates_db(monkeypatch)
+    _add_proposal(conn, 1, "Andrea Bocelli", "La voce del silenzio")
+    _add_proposal(conn, 2, "Andre Rieu", "With a Little Bit of Luck")
+    attempts = []
+
+    def fake_attempt(user_id, cid, force=False):
+        attempts.append(cid)
+        if cid == 1:
+            return {"status": "rejected", "reason": "Duration mismatch (296s vs 241s)"}
+        return {"status": "upgraded", "new_quality": "OPUS", "still_below_target": False}
+    monkeypatch.setattr(upgrades, "_perform_upgrade", fake_attempt)
+
+    assert upgrades.get_candidates_page("alice")["ready"] == 2
+    summary = upgrades.perform_upgrade_all("alice")
+
+    # In the order the list shows them, so the status line walks down the page.
+    assert attempts == [2, 1]
+    assert summary == {"total": 2, "upgraded": 1, "rejected": 1, "errored": 0}
+    progress = upgrades.get_upgrade_all_progress("alice")
+    assert not progress["running"] and progress["current"] is None
+    assert [(r["id"], r["status"], r["reason"]) for r in progress["results"]] == [
+        (2, "upgraded", ""), (1, "rejected", "Duration mismatch (296s vs 241s)")]
+    row = conn.execute("SELECT upgrade_state, upgrade_reason FROM upgrade_candidates WHERE id=1").fetchone()
+    assert tuple(row) == ("rejected", "Duration mismatch (296s vs 241s)")
+
+    # The rejected row stays listed with its reason, but Upgrade All leaves it be.
+    assert upgrades.get_candidates_page("alice")["ready"] == 1
+    attempts.clear()
+    upgrades.perform_upgrade_all("alice")
+    assert attempts == [2]
+
+
+def test_upgrade_all_shows_the_track_in_hand(monkeypatch):
+    conn = _candidates_db(monkeypatch)
+    _add_proposal(conn, 1, "3 Doors Down", "Kryptonite")
+    seen = []
+
+    def fake_attempt(user_id, cid, force=False):
+        seen.append(upgrades.get_upgrade_all_progress("alice")["current"])
+        return {"status": "error", "reason": "Swap failed"}
+    monkeypatch.setattr(upgrades, "_perform_upgrade", fake_attempt)
+
+    upgrades.perform_upgrade_all("alice")
+
+    assert seen == [{"id": 1, "artist": "3 Doors Down", "title": "Kryptonite", "source": "Soulseek"}]
+    # An error is recorded, but not held against the copy: the next run tries again.
+    row = conn.execute("SELECT upgrade_state, upgrade_reason FROM upgrade_candidates").fetchone()
+    assert tuple(row) == ("error", "Swap failed")
+    assert upgrades.get_candidates_page("alice")["ready"] == 1
+
+
+def test_upgrade_all_rescans_once_at_the_end(monkeypatch):
+    conn = _candidates_db(monkeypatch)
+    _add_proposal(conn, 1, "A", "One")
+    _add_proposal(conn, 2, "B", "Two")
+    events = []
+
+    def fake_attempt(user_id, cid, force=False):
+        events.append(cid)
+        return {"status": "error", "_rescan": True, "reason": "Original file changed"}
+    monkeypatch.setattr(upgrades, "_perform_upgrade", fake_attempt)
+    monkeypatch.setattr(upgrades, "scan_user_library", lambda user_id=None: events.append("scan"))
+
+    upgrades.perform_upgrade_all("alice")
+
+    assert events == [1, 2, "scan"]
+
+
+def test_a_single_upgrade_still_rescans_straight_away(monkeypatch):
+    _candidates_db(monkeypatch)
+    events = []
+    monkeypatch.setattr(upgrades, "_perform_upgrade",
+                        lambda user_id, cid, force=False: {"status": "error", "_rescan": True,
+                                                           "reason": "Original file changed"})
+    monkeypatch.setattr(upgrades, "scan_user_library", lambda user_id=None: events.append("scan"))
+
+    result = upgrades.perform_upgrade("alice", 1)
+
+    assert events == ["scan"] and "_rescan" not in result and "needs_rescan" not in result
+
+
+def test_a_different_copy_clears_a_rejection_and_the_same_one_keeps_it(monkeypatch):
+    import search.engine
+    import sources
+    import sources.base
+
+    conn = _candidates_db(monkeypatch)
+    _add_proposal(conn, 1, "Andrea Bocelli", "La voce del silenzio", duration=296,
+                  upgrade_state="rejected", upgrade_reason="Duration mismatch (296s vs 241s)",
+                  found_slskd_filename="Duets/23. La Voce Del Silenzio.flac", found_slskd_size=50_339_647)
+    same_file_other_peer = {
+        "source": "soulseek", "title": "La voce del silenzio", "artist": "Andrea Bocelli",
+        "quality": "FLAC", "relevance_score": 400, "duration": 296,
+        "slskd_username": "someone_else", "slskd_filename": "Music\\Duets\\23. La Voce Del Silenzio.flac",
+        "slskd_size": 50_339_647}
+    results = [same_file_other_peer]
+    monkeypatch.setattr(upgrades, "get_setting_bool", lambda *a, **kw: True)
+    monkeypatch.setattr(sources, "SOURCES", {"soulseek": sources.get("soulseek")})
+    monkeypatch.setattr(sources.base, "get_setting_bool", lambda *a, **kw: True)
+    monkeypatch.setattr(search.engine, "search_all", lambda *a, **kw: (results, {}))
+
+    assert upgrades.search_candidate("alice", 1, force=True)["upgrade_state"] == "rejected"
+
+    results[:] = [{**same_file_other_peer, "slskd_filename": "Duets (30th)/05 La voce del silenzio.flac",
+                   "slskd_size": 61_000_000}]
+    found = upgrades.search_candidate("alice", 1, force=True)
+    assert (found["upgrade_state"], found["upgrade_reason"]) == ("none", None)
+
+
+def test_a_second_upgrade_all_press_joins_the_run_instead_of_starting_another(monkeypatch):
+    from types import SimpleNamespace
+    import routes.upgrades as route
+
+    spawned = []
+    monkeypatch.setattr(upgrades, "_upgrade_all_progress", {})
+    monkeypatch.setattr(route, "_forbid_peons", lambda request: None)
+    monkeypatch.setattr(route, "get_setting_bool", lambda *a, **kw: True)
+    monkeypatch.setattr(route, "spawn_daemon_thread", lambda fn, *args: spawned.append(args))
+    request = SimpleNamespace(state=SimpleNamespace(user_id="alice"))
+
+    monkeypatch.setattr(route, "upgrade_all_running", lambda user_id: True)
+    assert route.upgrade_all(request) == {"status": "running"}
+    assert spawned == []
+
+    monkeypatch.setattr(route, "upgrade_all_running", lambda user_id: False)
+    assert route.upgrade_all(request) == {"status": "started"}
+    assert spawned == [("alice",)]
+    assert upgrades.get_upgrade_all_progress("alice")["running"] is True

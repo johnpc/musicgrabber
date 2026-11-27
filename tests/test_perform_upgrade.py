@@ -95,7 +95,8 @@ CREATE TABLE upgrade_candidates (
     source_bitrate_kbps INTEGER, found_at TIMESTAMP, found_searched INTEGER DEFAULT 0,
     found_source TEXT, found_quality TEXT, found_tier INTEGER, found_confidence REAL,
     found_verified INTEGER DEFAULT 0, found_video_id TEXT, found_source_url TEXT,
-    found_slskd_username TEXT, found_slskd_filename TEXT, found_slskd_size INTEGER
+    found_slskd_username TEXT, found_slskd_filename TEXT, found_slskd_size INTEGER,
+    upgrade_reason TEXT
 );
 CREATE TABLE upgrade_quarantine (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

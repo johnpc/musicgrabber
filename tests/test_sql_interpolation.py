@@ -59,6 +59,7 @@ REVIEWED = {
     ('library/play_history.py', 'clause'),  # fixed "AND played_at >= ..." fragment; the days are bound (2026-11-15)
     ('library/upgrades.py', 'where'),
     ('library/upgrades.py', 'table'),
+    ('library/upgrades.py', '_UPGRADE_ALL_WHERE'),  # a module constant; the user id is bound
     ('routes/auth.py', '_scope_frag'),
     ('routes/bulk.py', '_scope_frag'),
     ('routes/bulk.py', 'scope_frag'),

@@ -363,13 +363,29 @@ new download in full once to fingerprint it.
 
 Files whose size and modification time are unchanged since the last pass are
 re-ranked from cached data rather than re-opened and re-hashed, so a settled library
-costs one `stat` per file instead of a full read of every track. Proposals
+costs one `stat` per file instead of a full read of every track. The exception is a
+lossy file cached without a bitrate, which is looked at again rather than ranked as
+the lowest tier forever. Proposals
 distinguish the quality of the downloaded source from the configured stored output,
 so a lossless source headed for Opus, MP3, or AAC is clearly labelled as a lossy
 converted result.
 
-The proposals are listed under **Watched → Upgrades**. Searching for and applying a
-replacement is up to you, one at a time or with **Upgrade All**. A replaced original goes into quarantine, where it can be restored
+The proposals are listed under **Watched → Upgrades**, which looks for a better copy
+of each row on the page as you view it. Applying one is up to you, one at a time or
+with **Upgrade All**, which takes on every row with a better copy found so far (the
+confirmation says how many) and runs in the background. While it runs the button
+counts through them, a line under the introduction names the track in hand and the
+source it is coming from, and each row shows its result as it lands; leave the tab
+and come back, and it picks the progress up again. When it finishes it lists what
+happened to each track.
+
+Every attempt that falls short leaves its reason on the row. A rejected copy (the
+wrong length, a different recording, a download that never arrived) offers **Force
+anyway** and is skipped by Upgrade All until a search turns up a different copy; one
+that failed for another reason is simply tried again next time. A row whose file
+turns out to be at your target already, once looked at afresh, leaves the list.
+
+A replaced original goes into quarantine, where it can be restored
 (which quarantines the replacement instead) or deleted for good. Peons cannot use
 upgrades. How the scan keeps its cost down is covered in
 [Library Index and Scans](library-index.md).

@@ -251,12 +251,12 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/upgrades/candidates` | List library files below the configured quality tier |
+| `GET` | `/api/upgrades/candidates` | List library files below the configured quality tier; `ready` counts the rows Upgrade All would take on, and each row's `upgrade_state` and `upgrade_reason` say how its last attempt went |
 | `POST` | `/api/upgrades/candidates/{id}/search` | Find replacement candidates for one file |
 | `POST` | `/api/upgrades/candidates/{id}/dismiss` | Dismiss one upgrade candidate |
 | `POST` | `/api/upgrades/candidates/{id}/upgrade` | Download, verify and swap one proposed replacement synchronously; original goes to quarantine |
-| `POST` | `/api/upgrades/upgrade-all` | Start a background run of eligible upgrade proposals |
-| `GET` | `/api/upgrades/upgrade-all/status` | Progress of the current user's background Upgrade All run |
+| `POST` | `/api/upgrades/upgrade-all` | Start a background run of every proposal not already rejected; `{"status": "running"}` if one is going |
+| `GET` | `/api/upgrades/upgrade-all/status` | Progress of the current user's Upgrade All run: counts, `current` (the track in hand and its source), and `results` (one per finished track, with its reason) |
 | `GET` | `/api/upgrades/quarantine` | List replaced originals; admins also see untracked quarantine files |
 | `POST` | `/api/upgrades/quarantine/{entry_id}/restore` | Restore an original and quarantine its replacement |
 | `DELETE` | `/api/upgrades/quarantine/{entry_id}` | Permanently delete one quarantined original; no undo |

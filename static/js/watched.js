@@ -1600,6 +1600,8 @@
         const UPGRADES_PER_PAGE = 10;
         let upgradesPage = 1;
         let upgradesSearchToken = 0;  // bumped to abort an in-flight lazy-search sweep
+        let upgradesReady = 0;        // rows Upgrade All would take on, from the last page load
+        let upgradeAllPolling = false;
 
         function upgradeTierLabel(tier) {
             return { 5: 'Lossless', 4: '320', 3: '256', 2: '192', 1: '128' }[tier] || '?';
@@ -1649,6 +1651,11 @@
                     return;
                 }
                 if (disabledNote) disabledNote.style.display = 'none';
+                upgradesReady = data.ready || 0;
+                // A run started before you left the tab (or reloaded) is still going
+                // on the server; pick its progress back up rather than offering the
+                // button as if nothing were happening.
+                if (!upgradeAllPolling) resumeUpgradeAllIfRunning();
 
                 if (!data.items.length) {
                     list.innerHTML = '<p class="watched-empty-text">No upgrade candidates. Either everything is already at target quality, or the library has not been scanned yet (try Scan Library).</p>';
@@ -1746,7 +1753,27 @@
                 ${conf ? `<span class="upgrade-conf" title="Match confidence">${conf}</span>` : ''}
                 ${verifiedBadge}
                 ${previewBtn}
-                <button class="btn btn-primary btn-sm upgrade-go" ${uiAction('upgradeOne', [item.id])} title="Download, verify, and swap in this copy">Upgrade</button>`;
+                ${item.upgrade_state === 'rejected'
+                    ? upgradeForceButton(item.id)
+                    : `<button class="btn btn-primary btn-sm upgrade-go" ${uiAction('upgradeOne', [item.id])} title="Download, verify, and swap in this copy">Upgrade</button>`}
+                ${upgradeLastTryNote(item.upgrade_state, item.upgrade_reason)}`;
+        }
+
+        function upgradeForceButton(id) {
+            return `<button class="btn btn-ghost btn-sm upgrade-force" ${uiAction('forceUpgrade', [id])} title="Swap it in anyway. The old file still goes to quarantine, so you can undo it.">Force anyway</button>`;
+        }
+
+        // A rejected copy keeps its reason on the row, and Upgrade All leaves it
+        // alone until a search turns up a different one. An error is only a note:
+        // it may well work next time.
+        function upgradeLastTryNote(state, reason) {
+            if (state === 'rejected') {
+                return `<div class="upgrade-last-try">Last try rejected: ${escapeHtml(reason || 'failed checks')}. Upgrade All skips this copy until a different one turns up.</div>`;
+            }
+            if (state === 'error') {
+                return `<div class="upgrade-last-try">Last try failed: ${escapeHtml(reason || 'unknown error')}. Upgrade All will try again.</div>`;
+            }
+            return '';
         }
 
         // Walk the visible rows one at a time (~1/s) searching for a better copy.
@@ -1777,55 +1804,76 @@
             startPreview(videoId, element, { source, source_url: sourceUrl });
         }
 
-        async function upgradeOne(id, btn, force = false) {
+        // Paint how an attempt went onto its row, if that row is on screen. Shared
+        // by the single Upgrade button and by each result an Upgrade All run reports.
+        function showUpgradeOutcome(id, data, force = false) {
             const row = document.getElementById(`upgrade-row-${id}`);
             const cell = document.getElementById(`upgrade-proposed-${id}`);
+            if (row) row.classList.remove('is-upgrading');
+            const fadeOut = () => setTimeout(() => {
+                if (row) row.remove();
+                if (!document.querySelectorAll('#watchedUpgradesList .upgrade-row').length) loadWatchedUpgrades();
+            }, 1200);
+            if (data.status === 'upgraded') {
+                // A successful upgrade can still sit below your target tier (the
+                // fetched copy was better, then convert-audio re-encoded it back
+                // down). The backend keeps such a row on the list, so removing it
+                // here would just make it "reappear" on the next load, looking
+                // like the upgrade silently failed when it did no such thing.
+                const stillBelow = data.still_below_target;
+                const meta = row && row.querySelector('.upgrade-current .upgrade-meta');
+                if (meta) {
+                    meta.innerHTML = stillBelow
+                        ? `<span class="upgrade-verified">Upgraded</span> to ${escapeHtml(data.new_quality || '')}, still below your target &middot; old file in quarantine`
+                        : '<span class="upgrade-verified">Upgraded</span> old file moved to quarantine';
+                }
+                if (cell) {
+                    cell.innerHTML = stillBelow
+                        ? '<span class="upgrade-none">Still below target; search again for a better copy</span>'
+                        : '<span class="upgrade-verified">Done</span>';
+                }
+                if (!stillBelow) {
+                    if (row) row.classList.add('is-done');
+                    fadeOut();
+                }
+            } else if (data.at_target) {
+                // Ranked from stale facts; the fresh look found it good enough.
+                if (cell) cell.innerHTML = '<span class="upgrade-none">Already at your target quality; off the list</span>';
+                if (row) row.classList.add('is-done');
+                fadeOut();
+            } else if (data.status === 'rejected') {
+                // Offer a force override; the old file still goes to quarantine, so it's recoverable.
+                if (cell) cell.innerHTML = `<span class="upgrade-none">Rejected: ${escapeHtml(data.reason || 'failed checks')}</span> ${upgradeForceButton(id)}`;
+            } else if (cell) {
+                cell.innerHTML = `<span class="upgrade-none">Failed: ${escapeHtml(data.reason || 'unknown error')}</span>
+                    ${force ? upgradeForceButton(id) : `<button class="btn btn-primary btn-sm upgrade-go" ${uiAction('upgradeOne', [id])} title="Try this copy again">Try again</button>`}`;
+            }
+        }
+
+        async function upgradeOne(id, btn, force = false) {
             if (btn) { btn.disabled = true; btn.textContent = force ? 'Forcing...' : 'Upgrading...'; }
+            const row = document.getElementById(`upgrade-row-${id}`);
+            if (row) row.classList.add('is-upgrading');
             stopPreview();
             try {
                 const url = `/api/upgrades/candidates/${id}/upgrade${force ? '?force=true' : ''}`;
                 const resp = await apiFetch(url, { method: 'POST' });
                 const data = await resp.json().catch(() => ({}));
-                if (resp.ok && data.status === 'upgraded') {
-                    // A successful upgrade can still sit below your target tier (the
-                    // fetched copy was better, then convert-audio re-encoded it back
-                    // down). The backend keeps such a row on the list, so removing it
-                    // here would just make it "reappear" on the next load, looking
-                    // like the upgrade silently failed when it did no such thing.
-                    const stillBelow = data.still_below_target;
-                    if (row) {
-                        const c = row.querySelector('.upgrade-current .upgrade-meta');
-                        if (c) {
-                            c.innerHTML = stillBelow
-                                ? `<span class="upgrade-verified">Upgraded</span> to ${escapeHtml(data.new_quality || '')}, still below your target &middot; old file in quarantine`
-                                : '<span class="upgrade-verified">Upgraded</span> old file moved to quarantine';
-                        }
-                        if (!stillBelow) {
-                            row.style.transition = 'opacity 0.4s';
-                            row.style.opacity = '0.5';
-                        }
-                    }
-                    if (cell) {
-                        cell.innerHTML = stillBelow
-                            ? '<span class="upgrade-none">Still below target; search again for a better copy</span>'
-                            : '<span class="upgrade-verified">Done</span>';
-                    }
-                    if (stillBelow) {
-                        showToast('Upgraded, but the result is still below your target quality');
-                    } else {
-                        showToast(force ? 'Force-upgraded; old file is in quarantine' : 'Upgraded; old file is in quarantine');
-                        setTimeout(() => { if (row) row.remove(); if (!document.querySelectorAll('#watchedUpgradesList .upgrade-row').length) loadWatchedUpgrades(); }, 1200);
-                    }
+                if (!resp.ok && !data.status) data.reason = data.reason || data.detail || `HTTP ${resp.status}`;
+                showUpgradeOutcome(id, data, force);
+                if (data.status === 'upgraded') {
+                    showToast(data.still_below_target
+                        ? 'Upgraded, but the result is still below your target quality'
+                        : (force ? 'Force-upgraded; old file is in quarantine' : 'Upgraded; old file is in quarantine'));
+                } else if (data.at_target) {
+                    showToast('Already at your target quality, so nothing to do');
                 } else if (data.status === 'rejected') {
-                    // Offer a force override; the old file still goes to quarantine, so it's recoverable.
-                    if (cell) cell.innerHTML = `<span class="upgrade-none">Rejected: ${escapeHtml(data.reason || 'failed checks')}</span>
-                        <button class="btn btn-ghost btn-sm upgrade-force" ${uiAction('forceUpgrade', [id])} title="Swap it in anyway. The old file still goes to quarantine, so you can undo it.">Force anyway</button>`;
                     showToast('Upgrade rejected: ' + (data.reason || 'failed checks'), true);
                 } else {
                     showToast('Upgrade failed: ' + (data.reason || resp.status), true);
-                    if (btn) { btn.disabled = false; btn.textContent = force ? 'Force anyway' : 'Upgrade'; }
                 }
             } catch (e) {
+                if (row) row.classList.remove('is-upgrading');
                 showToast('Upgrade failed', true);
                 if (btn) { btn.disabled = false; btn.textContent = force ? 'Force anyway' : 'Upgrade'; }
             }
@@ -1837,12 +1885,17 @@
         }
 
         async function upgradeAll() {
-            if (!confirm('Download and swap in every proposed upgrade on this page set? Old files are moved to quarantine (recoverable), not deleted.')) return;
+            const n = upgradesReady;
+            if (!n) {
+                showToast('Nothing ready to upgrade yet. Better copies are found as you page through the list.');
+                return;
+            }
+            const tracks = n === 1 ? '1 track' : `${n} tracks`;
+            if (!confirm(`Upgrade the ${tracks} with a better copy found so far? The rest are checked as you page through the list. Old files are moved to quarantine (recoverable), not deleted.`)) return;
             const btn = document.getElementById('upgradeAllBtn');
             try {
                 const resp = await apiFetch('/api/upgrades/upgrade-all', { method: 'POST' });
                 if (resp.ok) {
-                    showToast('Upgrading all in the background; this can take a while.');
                     pollUpgradeAll(btn);
                 } else if (resp.status === 400) {
                     showToast('Enable Track Upgrades in Settings first', true);
@@ -1850,36 +1903,111 @@
             } catch (e) { showToast('Could not start upgrade-all', true); }
         }
 
-        // Watch the background run to completion and reload the list ourselves.
-        // The old behaviour was a toast saying "Refresh to see progress", which is
-        // easy to miss and left a finished run looking like a stuck one.
-        async function pollUpgradeAll(btn) {
-            if (btn) btn.disabled = true;
-            const originalLabel = btn ? btn.textContent : '';
-            const restore = () => { if (btn) { btn.disabled = false; btn.textContent = originalLabel; } };
+        async function resumeUpgradeAllIfRunning() {
+            try {
+                const resp = await apiFetch('/api/upgrades/upgrade-all/status');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                if (data.running && !upgradeAllPolling) pollUpgradeAll(document.getElementById('upgradeAllBtn'), data);
+            } catch (e) { /* the button simply stays as it was */ }
+        }
+
+        function upgradeAllTrackName(t) {
+            return escapeHtml([t.artist, t.title].filter(Boolean).join(', '));
+        }
+
+        function upgradeAllResultLine(r) {
+            const name = upgradeAllTrackName(r);
+            if (r.status === 'upgraded') {
+                return r.still_below_target
+                    ? `${name}: upgraded to ${escapeHtml(r.new_quality || 'a better copy')}, still below your target`
+                    : `${name}: upgraded`;
+            }
+            if (r.at_target) return `${name}: already at your target quality`;
+            if (r.status === 'rejected') return `${name}: rejected, ${escapeHtml(r.reason || 'failed checks')}`;
+            return `${name}: could not be done, ${escapeHtml(r.reason || 'unknown error')}`;
+        }
+
+        // Watch the background run: the button stays greyed with a count, the box
+        // under the intro says which track is in hand and where it is coming from,
+        // and each result is painted onto its row as it lands. A Soulseek download
+        // can take minutes, and "2/4" on its own for that long looked like a hang.
+        async function pollUpgradeAll(btn, first = null) {
+            if (upgradeAllPolling) return;
+            upgradeAllPolling = true;
+            const box = document.getElementById('upgradeAllStatus');
+            const originalLabel = 'Upgrade All';
+            if (btn) { btn.disabled = true; btn.textContent = 'Starting'; }
+            if (box) { box.hidden = false; box.innerHTML = 'Starting Upgrade All&hellip;'; }
+            const restore = () => {
+                upgradeAllPolling = false;
+                if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
+            };
+            let painted = 0;
+            let highlighted = null;
             let misses = 0;
+            let data = first;
             while (true) {
-                await new Promise(r => setTimeout(r, 3000));
-                let data;
-                try {
-                    const resp = await apiFetch('/api/upgrades/upgrade-all/status');
-                    if (!resp.ok) { restore(); return; }
-                    data = await resp.json();
-                } catch (e) {
-                    // A blip shouldn't abandon a run that's still going; several in a
-                    // row probably means we're not getting it back.
-                    if (++misses >= 3) { restore(); return; }
-                    continue;
+                if (!data) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    try {
+                        const resp = await apiFetch('/api/upgrades/upgrade-all/status');
+                        if (!resp.ok) { restore(); return; }
+                        data = await resp.json();
+                    } catch (e) {
+                        // A blip shouldn't abandon a run that's still going; several in a
+                        // row probably means we're not getting it back.
+                        if (++misses >= 3) {
+                            restore();
+                            if (box) box.innerHTML = 'Lost touch with the Upgrade All run. It carries on in the background; come back to this tab to see how it went.';
+                            return;
+                        }
+                        continue;
+                    }
                 }
                 misses = 0;
-                if (btn && data.total) btn.textContent = `Upgrading ${data.done}/${data.total}...`;
+                const results = data.results || [];
+                for (; painted < results.length; painted++) showUpgradeOutcome(results[painted].id, results[painted]);
+                const cur = data.current;
+                if (highlighted && (!cur || cur.id !== highlighted)) {
+                    const old = document.getElementById(`upgrade-row-${highlighted}`);
+                    if (old) old.classList.remove('is-upgrading');
+                    highlighted = null;
+                }
+                if (cur && cur.id !== highlighted) {
+                    const row = document.getElementById(`upgrade-row-${cur.id}`);
+                    const cell = document.getElementById(`upgrade-proposed-${cur.id}`);
+                    if (row) row.classList.add('is-upgrading');
+                    if (cell) cell.innerHTML = `<span class="upgrade-searching">Upgrading now, fetching from ${escapeHtml(cur.source || 'its source')}&hellip;</span>`;
+                    highlighted = cur.id;
+                }
+                const last = results.length ? `<div class="upgrade-all-last">Last: ${upgradeAllResultLine(results[results.length - 1])}</div>` : '';
                 if (!data.running) {
                     restore();
-                    showToast(`Upgrade All finished: ${data.upgraded || 0} upgraded, ${data.rejected || 0} rejected, ${data.errored || 0} errored`);
+                    const parts = [`${data.upgraded || 0} upgraded`];
+                    if (data.rejected) parts.push(`${data.rejected} rejected`);
+                    if (data.errored) parts.push(`${data.errored} could not be done`);
+                    const lines = results.map(r => `<li>${upgradeAllResultLine(r)}</li>`).join('');
+                    if (box) {
+                        box.innerHTML = data.total
+                            ? `<strong>Upgrade All finished:</strong> ${parts.join(', ')}.${lines ? `<ul class="upgrade-all-results">${lines}</ul>` : ''}`
+                            : 'Nothing was ready to upgrade.';
+                    }
+                    showToast(`Upgrade All finished: ${parts.join(', ')}`);
                     upgradesPage = 1;
-                    loadWatchedUpgrades();
+                    setTimeout(loadWatchedUpgrades, 1400);  // after the finished rows fade
                     return;
                 }
+                if (btn) btn.textContent = data.total ? `Upgrading ${Math.min(data.done + 1, data.total)} of ${data.total}` : 'Starting';
+                if (box) {
+                    const now = data.refreshing
+                        ? 'Refreshing the library, nearly done&hellip;'
+                        : cur
+                            ? `Now: ${upgradeAllTrackName(cur)}, fetching from ${escapeHtml(cur.source || 'its source')}&hellip; downloads can take a few minutes`
+                            : 'Working&hellip;';
+                    box.innerHTML = `<div>${now}</div>${last}`;
+                }
+                data = null;
             }
         }
 
