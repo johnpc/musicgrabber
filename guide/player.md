@@ -238,6 +238,39 @@ matches when available. The saved M3U can continue to fill after you close the
 player or start another mix. Peon accounts get an owned-only mix in the queue.
 The action is available while Native can reach MusicGrabber.
 
+### How it picks the tracks
+
+MusicGrabber compares every track in your library with the one you chose. Once
+[sound analysis](library-index.md#sound-analysis) has listened to them, it goes
+by how they actually sound: the overall sound, the mood (dark, dreamy,
+melancholic, and so on), how calm or intense, how sad or happy, the energy, and
+the tempo. Shared genres count too, and a rare one you have little of counts
+for more than a common one. A track sound analysis has not reached yet is
+matched on its genre tag instead, so the action works from day one and gets
+better as the analysis gets further.
+
+- The first few tracks are the closest matches, to set the sound. After that,
+  each track is chosen to follow on smoothly from the one before, so the mix
+  drifts rather than lurches.
+- Nothing that sounds clearly different gets in just to make up the numbers. A
+  short mix is a sign your library has few close matches for that track.
+- At most two tracks by any one artist (yours included), never two in a row,
+  and never the same song twice. One cover of your chosen song is allowed, and
+  says so.
+- No live versions, remixes, or instrumentals unless you started from one, and
+  nothing under a minute and a half.
+- Anything you told Made for you was **Not for me** stays out.
+- Your own plays in Native only settle a close call: of two equally good
+  matches, the one you have not heard lately goes first. They never push a
+  better match out.
+- New tracks come from Deezer's suggestions for your chosen artist and for the
+  artists of your closest matches. MusicGrabber listens to their 30 second
+  previews where there is time, and the same rules apply.
+
+The short reasons beside a pick ("sounds close", "melancholic, acoustic",
+"about 78 BPM", "shares trip hop") appear only when MusicGrabber is sure of
+them.
+
 ## What it will play
 
 Only files in the [library index](library-index.md). Downloads join it the moment
