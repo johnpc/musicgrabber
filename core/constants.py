@@ -410,6 +410,17 @@ LOSSLESS_CHECK_TIMEOUT_SECONDS = 300
 # Files checked at once by the background library pass. Each is one CPU core
 # for its three seconds, so a small NAS may want 1.
 LOSSLESS_CHECK_WORKERS = int(os.getenv("LOSSLESS_CHECK_WORKERS", "2"))
+
+# The sound analyser behind Songs like this one (library/sound_engine/): its own
+# Python with numpy and tract only, built by the Dockerfile. The version moves
+# with the engine's ENGINE_VERSION whenever what it measures or how the dials
+# are worked out changes, and every analysis made under another version is then
+# redone in the background. The weights (Essentia's, from UPF's Music
+# Technology Group, CC BY-NC-SA 4.0) are fetched into SOUND_MODELS_DIR (beside
+# DB_PATH, further down) by the worker on first use, never baked into the image.
+SOUND_ANALYSER_PYTHON = "/opt/sound-analyser/bin/python"
+SOUND_ENGINE = "/opt/musicgrabber/library/sound_engine/engine.py"
+SOUND_ENGINE_VERSION = "1"
 STREAM_TOKEN_TTL_SECONDS = max(5, min(300, int(os.getenv("STREAM_TOKEN_TTL_SECONDS", "300"))))
 # How long an HLS preview's server-side address stays playable. The browser keeps
 # a resolved preview for two minutes; SoundCloud's signed links last about two hours.
@@ -428,6 +439,8 @@ ALLOW_API_KEY_QUERY_PARAM = os.getenv("ALLOW_API_KEY_QUERY_PARAM", "false").lowe
 MUSIC_DIR = Path(os.getenv("MUSIC_DIR", "/music"))
 DB_PATH = Path(os.getenv("DB_PATH", "/data/music_grabber.db"))
 SOUNDCLOUD_DEVICE_DEFAULT = DB_PATH.parent / "soundcloud" / "device.wvd"
+# The sound analyser's weights (see SOUND_ANALYSER_PYTHON), fetched on first use.
+SOUND_MODELS_DIR = DB_PATH.parent / "models" / "sound"
 SOUNDCLOUD_DRM_PYTHON = Path("/opt/soundcloud-drm/bin/python")
 SOUNDCLOUD_DEVICE_CHECK_TIMEOUT = 10
 # A copy of the database is put aside beside it before a new version changes it,

@@ -69,6 +69,11 @@ fi
 if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'pycryptodome~=4.6.0'
 fi
+# test_sound_engine.py runs the sound analyser under this venv's Python when the
+# image's own is not about. numpy is all it needs; without it those tests skip.
+if ! "$VENV/bin/python" -c "import numpy" >/dev/null 2>&1; then
+    "$VENV/bin/pip" install -q 'numpy==2.5.5'
+fi
 # Single sign-on verifies id_tokens with PyJWT, and its tests sign them with cryptography.
 if ! "$VENV/bin/python" -c "import jwt, cryptography" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'PyJWT[crypto]~=2.15.1'
