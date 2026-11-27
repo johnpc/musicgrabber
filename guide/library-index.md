@@ -84,7 +84,8 @@ download, and if it is ever corrupted the recovery procedure is to delete the fi
 and let it rebuild. Upgrades that change the index's shape usually discard its
 contents and rebuild them from disk rather than migrating; a cache has nothing worth
 migrating, and the disk always knows. The exception is a change that only adds to
-what is read from each file, such as the track and disc numbers the player uses:
+what is read from each file, such as the track and disc numbers the player uses, and
+the genre, tempo tag, and MusicBrainz recording ID that "Songs like this one" ranks on:
 there the rows stay in place and the next scan reads every file's tags again, so
 that one scan takes as long as a first build but nothing goes blind while it runs.
 

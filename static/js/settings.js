@@ -112,6 +112,7 @@
             'skip_dupes': 'settingSkipDupes',
             'enable_musicbrainz': 'settingEnableMusicbrainz',
             'musicbrainz_full_tags': 'settingMusicbrainzFullTags',
+            'write_genre_tag': 'settingWriteGenreTag',
             'enable_deezer_metadata': 'settingEnableDeezerMetadata',
             'enable_lyrics': 'settingEnableLyrics',
             'update_check_enabled': 'settingUpdateCheckEnabled',

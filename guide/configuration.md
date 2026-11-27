@@ -189,6 +189,7 @@ enjoy finding out why they were set that way.
 |----------|---------|-------------|
 | `ENABLE_MUSICBRAINZ` | `true` | Enable MusicBrainz metadata lookups |
 | `MUSICBRAINZ_FULL_TAGS` | `false` | Also write the release's label, catalogue number, barcode, country, type, status, media, original date, and sort names alongside the [MusicBrainz IDs](audio-quality-and-metadata.md#musicbrainz-ids) every identified download gets |
+| `WRITE_GENRE_TAG` | `true` | Tag each download with a genre when the MusicBrainz or Deezer lookup already found one (no extra lookups are made for it). Only fills a blank: a genre the file arrived with is never replaced. "Songs like this one" ranks on genre |
 | `RETAG_DEFAULT_POLICY` | *(unset)* | Retag's defaults as one JSON object: field settings (`keep`, `overwrite` or `clear`), plus `"cover"` (`keep`, `replace` or `remove`) and `"names"` (`credited`, `musicbrainz` or `alias`). For example `{"artist": "overwrite", "names": "alias"}`. Fields left out keep the built-in default. Set, it locks **Save as default** in the Retag panel. See [Artist names](audio-quality-and-metadata.md#apply-a-release-to-an-album-folder) |
 | `ENABLE_DEEZER_METADATA` | `true` | Fill album details from Deezer when MusicBrainz has no suitable release metadata |
 | `ENABLE_LYRICS` | `true` | Enable automatic lyrics fetching from LRClib |

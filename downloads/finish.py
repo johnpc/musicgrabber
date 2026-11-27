@@ -65,7 +65,7 @@ from metadata.lookup import lookup_metadata
 from metadata.lyrics import fetch_lyrics, save_lyrics_file
 from metadata.musicbrainz import lookup_musicbrainz_by_isrc
 from metadata import mbtags
-from metadata.tags import MB_ALL_TAGS, MB_ID_TAGS, apply_metadata_to_file, write_musicbrainz_tags
+from metadata.tags import MB_ALL_TAGS, MB_ID_TAGS, apply_metadata_to_file, write_genre_tag, write_musicbrainz_tags
 
 _destination_lock = threading.Lock()
 _active_destinations: Counter[Path] = Counter()
@@ -451,6 +451,20 @@ def _write_musicbrainz_ids(
     )
 
 
+def _write_genre(audio_file: Path, mb_metadata: dict | None, *, user_id: str | None) -> None:
+    """Give the track a genre if the lookup already found one and the file has none.
+
+    The genres come from the lookup's own answer (MusicBrainz's votes, or the
+    album Deezer named when MusicBrainz had no album), so this asks nobody
+    anything new; a track whose lookup found no genre simply gets none. A genre
+    the file arrived with is never replaced. The "Songs like this one" feature
+    ranks on genre, which is why this is on by default.
+    """
+    genres = (mb_metadata or {}).get("genres")
+    if genres and get_setting_bool("write_genre_tag", True, user_id=user_id):
+        write_genre_tag(audio_file, genres)
+
+
 def _finish_track(
     job: TrackJob,
     audio_file: Path,
@@ -663,6 +677,7 @@ def _finish_track(
             job, audio_file, final_path, album_dir, mb_metadata,
             tag_album=tag_album, tag_title=tag_title, track_number=tag_track_num, isrc=isrc,
         )
+        _write_genre(audio_file, mb_metadata, user_id=user_id)
 
         job.stage("Fetching lyrics")
         lyrics = fetch_lyrics(tag_artist, tag_title) if look_up else None

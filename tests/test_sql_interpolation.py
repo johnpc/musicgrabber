@@ -54,7 +54,8 @@ REVIEWED = {
     ('library/library_index.py', "' AND '.join(clauses)"),
     ('library/library_index.py', '_PLAYER_COLUMNS'),  # fixed index column names (2026-11-24)
     ('library/library_index.py', "', '.join(_PARSED_COLUMNS)"),  # fixed column tuple (2026-11-15)
-    ('library/library_index.py', 'column'),  # "track_no" or "disc_no", a literal tuple (2026-11-15)
+    ('library/library_index.py', 'column'),  # a name from the literal _ADDED_COLUMNS tuple (2026-11-15)
+    ('library/library_index.py', 'kind'),  # its column type, from the same literal tuple (2026-11-27)
     ('library/lossless_check.py', '_MATCHES'),  # fixed join condition, no input reaches it (2026-11-16)
     ('library/play_history.py', 'clause'),  # fixed "AND played_at >= ..." fragment; the days are bound (2026-11-15)
     ('library/upgrades.py', 'where'),

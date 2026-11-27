@@ -224,6 +224,7 @@ class SettingsUpdate(BaseModel):
     enable_musicbrainz: Optional[bool] = None
     enable_deezer_metadata: Optional[bool] = None
     musicbrainz_full_tags: Optional[bool] = None
+    write_genre_tag: Optional[bool] = None
     enable_lyrics: Optional[bool] = None
     update_check_enabled: Optional[bool] = None
     default_convert_audio: Optional[bool] = _convert_audio_field(None, prefix="default_")
