@@ -112,6 +112,20 @@ def test_stream_guards_apply_to_mixes(music):
     assert [t["path"] for t in press()["tracks"]] == ["Seed.flac"]
 
 
+def test_initial_reserve_respects_artist_spacing(music, monkeypatch):
+    for name in ("Match", "Another"):
+        (music / f"{name}.flac").write_bytes(b"different audio")
+    library_index.reconcile(music, probe=lambda path: {
+        "artist": "Other" if path.stem == "Another" else "Seed",
+        "title": path.stem, "codec": "flac", "duration": 180,
+    })
+    monkeypatch.setattr(songs_like, "owned_mix", lambda *args, **kwargs: {
+        "owned": [{"path": "Seed.flac"}], "reserve": [{"path": "Match.flac"}, {"path": "Another.flac"}],
+        "signals": "tags",
+    })
+    assert [t["path"] for t in press()["tracks"]] == ["Seed.flac", "Another.flac", "Match.flac"]
+
+
 def test_pick_up_bulk_import_after_player_has_moved_on(music, monkeypatch):
     monkeypatch.setattr(similar_mix_acquisition, "has_download_sources", lambda: True)
     monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args: None)

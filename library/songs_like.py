@@ -5,9 +5,9 @@ library/similar_mix_acquisition.py), with return shapes that are fixed:
 
 - owned_mix(): local only, no network, fast. Scores every owned track against
   the seed, applies the mix rules, and orders the picks as a journey.
-- new_candidates(): the background job's half. Deezer artist radio for the
-  seed artist and its sound-neighbours, previews measured within a budget,
-  scored by the same scorer and filtered by the same rules.
+- new_candidates(): the background job's half. Deezer artist radio and optional
+  ListenBrainz related artists, with previews measured within a budget and
+  scored by the same scorer.
 
 How a track is scored against the seed. Each signal gives a strength from 0
 (nothing alike) to 1 (as alike as it gets) and a confidence:
@@ -51,8 +51,8 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from core.constants import MUSIC_DIR
-from core.settings import get_setting
+from core.constants import LISTENBRAINZ_API_URL, MUSIC_DIR
+from core.settings import get_private_account_settings, get_setting
 from library import library_index
 
 # At most this many tracks by one artist in a mix, the seed included.
@@ -903,10 +903,11 @@ def _radio(name: str) -> list[dict]:
     return deezer.artist_radio(artist["id"], RADIO_LIMIT)
 
 
-def _related_tops(name: str, user_id: str | None, deadline: float) -> list[list[dict]]:
+def _related_tops(name: str, deadline: float, *, listenbrainz: bool = False) -> list[list[dict]]:
     from library import discovery
     from toolkit import deezer
-    related = discovery.similar_artists(name, limit=RELATED_ARTISTS, user_id=user_id, exclude_owned=False)
+    lookup = discovery._listenbrainz_related if listenbrainz else discovery._deezer_related
+    related = lookup(name)[:RELATED_ARTISTS]
 
     def tops(entry):
         artist_id = entry.get("deezer_id")
@@ -916,6 +917,15 @@ def _related_tops(name: str, user_id: str | None, deadline: float) -> list[list[
         return deezer.artist_top_tracks(artist_id, RELATED_TOP_TRACKS) if artist_id else []
 
     return [found or [] for found in _gather([lambda e=e: tops(e) for e in related], deadline)]
+
+
+def _listenbrainz_configured(user_id: str | None) -> bool:
+    # A compatible private scrobble server does not opt into the public artist
+    # service. The public lookup needs only the seed artist and no credentials.
+    token, username, url = get_private_account_settings(
+        user_id, "listenbrainz_token", "listenbrainz_user", "listenbrainz_url",
+    )
+    return bool((token or username) and (not url or url.rstrip("/") == LISTENBRAINZ_API_URL.rstrip("/")))
 
 
 def _round_robin(lists: list[list[dict]]) -> list[dict]:
@@ -972,8 +982,8 @@ def new_candidates(
     limit: int = 8,
     budget_s: float = 10.0,
 ) -> list[dict]:
-    """New tracks worth fetching for this mix, best first. May call Deezer, so
-    call it from the background job, never the request.
+    """New tracks worth fetching for this mix, best first. The background job
+    calls the discovery providers within a time budget.
 
     Each item: {"artist", "title", "album", "duration", "isrc", "deezer_id",
     "reasons", "confidence"}, already filtered against the library, Made for
@@ -1023,11 +1033,18 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
         if len(neighbours) >= NEIGHBOUR_ARTISTS:
             break
     names = [seed["artist"], *neighbours]
-    lists = [r or [] for r in _gather([lambda n=n: _radio(n) for n in names], fetch_deadline)]
+    calls = [lambda n=n: _radio(n) for n in names]
+    use_listenbrainz = _listenbrainz_configured(user_id)
+    if use_listenbrainz:
+        calls.append(lambda: _related_tops(seed["artist"], fetch_deadline, listenbrainz=True))
+    results = _gather(calls, fetch_deadline, workers=len(calls))
+    public_tops = results.pop() if use_listenbrainz else None
+    lists = [tracks or [] for tracks in results]
     if len(lists[0]) < SMALL_ARTIST_RADIO:
         # In its own thread too, so a slow related-artists lookup cannot outlast the deadline.
-        related = _gather([lambda: _related_tops(seed["artist"], user_id, fetch_deadline)], fetch_deadline)
+        related = _gather([lambda: _related_tops(seed["artist"], fetch_deadline)], fetch_deadline)
         lists += related[0] or []
+    lists += public_tops or []
     merged = _round_robin(lists)
 
     # The rules, against the owned picks.

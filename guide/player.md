@@ -238,6 +238,10 @@ matches when available. The saved M3U can continue to fill after you close the
 player or start another mix. Peon accounts get an owned-only mix in the queue.
 The action is available while Native can reach MusicGrabber.
 
+Native uses your local play history to favour less recently played songs when
+matches are close. Accounts connected to public ListenBrainz can also get picks
+from its catalogue of related artists. Those picks use the same local ranking.
+
 ### How it picks the tracks
 
 MusicGrabber compares every track in your library with the one you chose. Once

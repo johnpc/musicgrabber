@@ -421,7 +421,7 @@ def _deezer(track_id, artist, title, duration=210, preview=True):
 
 @pytest.fixture
 def deezer(lib, monkeypatch):
-    calls = {"radio": [], "related": [], "previews": []}
+    calls = {"radio": [], "related": [], "listenbrainz": [], "previews": []}
     radios = {
         "Massive Attack": [_deezer(i, f"Radio Artist {i}", f"Radio Song {i}") for i in range(1, 15)],
         "Dark Artist 0": [_deezer(100, "Neighbour One", "Near")],
@@ -431,12 +431,16 @@ def deezer(lib, monkeypatch):
         calls["radio"].append(name)
         return radios.get(name, [])
 
-    def related(name, user_id, deadline):
+    def related(name, deadline, *, listenbrainz=False):
+        if listenbrainz:
+            calls["listenbrainz"].append(name)
+            return [[_deezer(501, "ListenBrainz Act", "ListenBrainz Pick")]]
         calls["related"].append(name)
         return [[_deezer(500, "Related Act", "Related Hit")]]
 
     monkeypatch.setattr(songs_like, "_radio", radio)
     monkeypatch.setattr(songs_like, "_related_tops", related)
+    monkeypatch.setattr(songs_like, "get_private_account_settings", lambda user_id, *keys: ("", "", ""))
     monkeypatch.setattr(songs_like, "_owned_check", lambda root, artist, title: title == "Radio Song 2")
     monkeypatch.setattr(songs_like, "_recently_suggested", lambda user_id, seed: set())
     monkeypatch.setattr(songs_like, "_preview_rows", lambda ids: {})
@@ -448,6 +452,25 @@ def deezer(lib, monkeypatch):
 
 def _owned_result(*artists):
     return {"owned": [{"path": f"{a}.flac", "artist": a, "title": f"{a} song"} for a in artists]}
+
+
+def test_connected_public_listenbrainz_can_widen_a_full_radio(deezer, monkeypatch):
+    connection = ("token", "", "https://api.listenbrainz.org/")
+    monkeypatch.setattr(songs_like, "get_private_account_settings", lambda user_id, *keys: connection)
+    items = songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), budget_s=0)
+    assert "ListenBrainz Pick" in [item["title"] for item in items]
+    assert deezer["calls"]["listenbrainz"] == ["Massive Attack"]
+    assert not deezer["calls"]["related"]
+
+
+@pytest.mark.parametrize("connection", [("", "", ""), ("token", "", "https://maloja.example.org")])
+def test_small_artist_only_uses_deezer_without_public_listenbrainz(deezer, monkeypatch, connection):
+    monkeypatch.setattr(songs_like, "get_private_account_settings", lambda user_id, *keys: connection)
+    deezer["radios"]["Massive Attack"] = []
+    items = songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), budget_s=0)
+    assert [item["title"] for item in items] == ["Related Hit"]
+    assert deezer["calls"]["related"] == ["Massive Attack"]
+    assert not deezer["calls"]["listenbrainz"]
 
 
 def test_new_candidates_from_radio_filtered(deezer, monkeypatch):

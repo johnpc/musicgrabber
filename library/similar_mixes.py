@@ -11,7 +11,7 @@ from core.constants import LIBRARY_AUDIO_EXTENSIONS
 from core.db import db_conn
 from core.paths import clean_relative
 from core.utils import authoritative_audio_file, truncate_to_bytes
-from library import library_index, playlist_files, similar_mix_acquisition, songs_like
+from library import library_index, made_for_you, playlist_files, similar_mix_acquisition, songs_like
 
 
 # Serialise retries of a press while its initial M3U is being saved. The
@@ -114,7 +114,16 @@ def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: b
         if len(owned) < owned_limit:
             seen = {track["path"] for track in owned}
             reserve = [pick for pick in ranked["reserve"] if pick["path"] not in seen]
-            owned.extend(_playable(user_id, root, reserve)[:owned_limit - len(owned)])
+            choices = [(track, made_for_you.dismissal_keys(track["artist"], track["title"])[0])
+                       for track in _playable(user_id, root, reserve)]
+            current = owned[-1]
+            last_artist = made_for_you.dismissal_keys(current["artist"], current["title"])[0]
+            while choices and len(owned) < owned_limit:
+                index = next((i for i, (_, artist) in enumerate(choices) if not artist or artist != last_artist), None)
+                if index is None:
+                    break
+                track, last_artist = choices.pop(index)
+                owned.append(track)
         owned = owned[:owned_limit]
         used = {track["path"] for track in owned}
         reserve = [pick for pick in ranked["reserve"] if pick["path"] not in used]
