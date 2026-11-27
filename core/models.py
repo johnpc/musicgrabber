@@ -689,6 +689,11 @@ class PlayedRequest(BaseModel):
     played_at: float | None = Field(default=None, ge=0)
 
 
+class SimilarMixRequest(BaseModel):
+    seed_path: str = Field(min_length=1, max_length=4096)
+    request_id: str = Field(min_length=1, max_length=128)
+
+
 class QueuePlaylistRequest(BaseModel):
     """The player's queue, to be saved as an M3U of this name."""
     name: str

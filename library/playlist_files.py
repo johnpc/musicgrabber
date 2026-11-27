@@ -387,11 +387,13 @@ def save_playlist(user_id: str | None, rel: str, mtime_ns: str, entries: list[di
     path = resolve_m3u(user_id, rel)
     if _norm(path) in watched_m3u_paths(user_id):
         raise PlaylistFileError(403, "A watched playlist rebuilds this file on every refresh. Save it as a copy instead.")
-    raw, current_mtime = _load(path)
-    _check_mtime(mtime_ns, current_mtime)
-    header, old_entries, trailer = parse_m3u(raw)
-    new_entries = _build_entries(user_id, path.parent, old_entries, entries)
-    new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
+    from downloads.m3u import m3u_lock
+    with m3u_lock(path):
+        raw, current_mtime = _load(path)
+        _check_mtime(mtime_ns, current_mtime)
+        header, old_entries, trailer = parse_m3u(raw)
+        new_entries = _build_entries(user_id, path.parent, old_entries, entries)
+        new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
     _invalidate_routing_list(user_id)
     return {"path": _rel(user_id, path), "mtime_ns": str(new_mtime), "entries": len(new_entries)}
 
@@ -408,20 +410,22 @@ def append_to_playlist(user_id: str | None, rel: str, file: str, mtime_ns: str |
     audio = authoritative_audio_file(file, user_id)
     if audio is None:
         raise PlaylistFileError(400, f"Not a track in your library: {file}")
-    raw, current_mtime = _load(path)
-    _check_mtime(mtime_ns, current_mtime)
-    header, old_entries, trailer = parse_m3u(raw)
-    result = {"path": _rel(user_id, path), "name": path.stem}
+    from downloads.m3u import m3u_lock
+    with m3u_lock(path):
+        raw, current_mtime = _load(path)
+        _check_mtime(mtime_ns, current_mtime)
+        header, old_entries, trailer = parse_m3u(raw)
+        result = {"path": _rel(user_id, path), "name": path.stem}
 
-    music_dir = _music_dir(user_id)
-    already = {_norm(target) for target, _state in
-               (resolve_entry(e["line"], path.parent, music_dir) for e in old_entries) if target is not None}
-    if _norm(audio) in already:
-        return {**result, "mtime_ns": str(current_mtime), "entries": len(old_entries), "added": False}
+        music_dir = _music_dir(user_id)
+        already = {_norm(target) for target, _state in
+                   (resolve_entry(e["line"], path.parent, music_dir) for e in old_entries) if target is not None}
+        if _norm(audio) in already:
+            return {**result, "mtime_ns": str(current_mtime), "entries": len(old_entries), "added": False}
 
-    picks = [{"index": i} for i in range(len(old_entries))] + [{"file": str(audio)}]
-    new_entries = _build_entries(user_id, path.parent, old_entries, picks)
-    new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
+        picks = [{"index": i} for i in range(len(old_entries))] + [{"file": str(audio)}]
+        new_entries = _build_entries(user_id, path.parent, old_entries, picks)
+        new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
     _invalidate_routing_list(user_id)
     return {**result, "mtime_ns": str(new_mtime), "entries": len(new_entries), "added": True}
 
@@ -450,14 +454,16 @@ def create_playlist(
         target_dir = default_dir(user_id)
     path = target_dir / f"{safe}.m3u"
     resolve_m3u(user_id, _rel(user_id, path), must_exist=False)
-    if path.exists():
-        raise PlaylistFileError(409, f'There is already a playlist called "{safe}"')
-    try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as e:
-        raise PlaylistFileError(500, f"Could not create the playlist folder: {e}")
-    new_entries = _build_entries(user_id, target_dir, old_entries, entries or [])
-    new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
+    from downloads.m3u import m3u_lock
+    with m3u_lock(path):
+        if path.exists():
+            raise PlaylistFileError(409, f'There is already a playlist called "{safe}"')
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise PlaylistFileError(500, f"Could not create the playlist folder: {e}")
+        new_entries = _build_entries(user_id, target_dir, old_entries, entries or [])
+        new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
     _invalidate_routing_list(user_id)
     return {"path": _rel(user_id, path), "name": path.stem, "mtime_ns": str(new_mtime), "entries": len(new_entries)}
 
@@ -467,8 +473,10 @@ def delete_playlist(user_id: str | None, rel: str) -> dict:
     path = resolve_m3u(user_id, rel)
     if _norm(path) in watched_m3u_paths(user_id):
         raise PlaylistFileError(403, "A watched playlist would only write this file again. Turn off its Generate M3U instead.")
-    if move_to_trash(path, user_id=user_id) is None:
-        raise PlaylistFileError(500, "Could not move the playlist to the trash")
+    from downloads.m3u import m3u_lock
+    with m3u_lock(path):
+        if move_to_trash(path, user_id=user_id) is None:
+            raise PlaylistFileError(500, "Could not move the playlist to the trash")
     _invalidate_routing_list(user_id)
     return {"deleted": _rel(user_id, path)}
 

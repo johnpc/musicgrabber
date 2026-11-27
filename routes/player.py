@@ -26,8 +26,8 @@ from core.middleware import CONTENT_SECURITY_POLICY
 from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
-from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest
-from library import library_index, play_history, player_transcode, playlist_files, scrobbles
+from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest, SimilarMixRequest
+from library import library_index, play_history, player_transcode, playlist_files, scrobbles, similar_mixes
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -364,6 +364,28 @@ def playlist(http_request: Request, path: str = ""):
         "name": data["name"], "path": data["path"],
         "tracks": tracks, "skipped": len(wanted) - len(tracks),
     }
+
+
+@router.post("/api/player/similar-mixes")
+def create_similar_mix(body: SimilarMixRequest, http_request: Request):
+    user_id = http_request.state.user_id
+    seed = _clean_rel(body.seed_path)
+    try:
+        return similar_mixes.create(
+            user_id, _music_root(user_id), seed, body.request_id,
+            write_playlist=http_request.state.user.get("role") != "peon",
+        )
+    except similar_mixes.MixError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+
+
+@router.get("/api/player/similar-mixes/{mix_id}")
+def similar_mix(mix_id: str, http_request: Request):
+    user_id = http_request.state.user_id
+    try:
+        return similar_mixes.get(user_id, _music_root(user_id), mix_id)
+    except similar_mixes.MixError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
 
 
 @router.post("/api/player/queue-playlist")

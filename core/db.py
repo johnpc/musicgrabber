@@ -1158,6 +1158,28 @@ def init_db():
             "ON album_track_locks (release_mbid, track_title)"
         )
 
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS similar_mixes (
+            id             TEXT PRIMARY KEY,
+            user_id        TEXT,
+            request_id     TEXT NOT NULL,
+            root_path      TEXT NOT NULL,
+            seed_path      TEXT NOT NULL,
+            owned_json     TEXT NOT NULL,
+            reserve_json   TEXT NOT NULL,
+            signals        TEXT NOT NULL,
+            status         TEXT NOT NULL,
+            bulk_import_id TEXT,
+            playlist_path  TEXT,
+            playlist_error TEXT,
+            created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        # SQLite treats two NULLs as distinct. Standalone presses need the
+        # same retry guarantee as presses belonging to a signed-in account.
+        conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_similar_mix_request
+                        ON similar_mixes (COALESCE(user_id, ''), request_id)""")
+
         # What the native player has played, per account (library/play_history.py).
         # Tags are copied in, so the history survives a rename or an upgrade.
         conn.execute("""
