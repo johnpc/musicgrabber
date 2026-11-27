@@ -70,6 +70,74 @@ def _read_number(tags, vorbis_key: str, mp4_key: str, id3: str) -> int | None:
     return number if 0 < number < 10000 else None
 
 
+_MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_MB_UFID_OWNER = "http://musicbrainz.org"
+
+
+def _read_genre(tags) -> str | None:
+    """Every genre a file names, as one string with "; " between them.
+
+    Raw text, not normalised: splitting and tidying it is the ranking's job
+    (`library_index.genre_terms`), so that a rule change never needs a re-read.
+    Vorbis and MP4 can hold several values; ID3's TCON can hold several too, and
+    its "(17)" ID3v1 references are expanded to names by Mutagen's `genres`.
+    """
+    values: list[str] = []
+    try:
+        if hasattr(tags, "getall"):
+            for frame in tags.getall("TCON"):
+                values.extend(getattr(frame, "genres", None) or frame.text)
+        else:
+            for key in ("GENRE", "genre", "\xa9gen"):
+                found = tags.get(key)
+                if found:
+                    values.extend(found if isinstance(found, list) else [found])
+                    break
+    except Exception:
+        return None
+    cleaned = []
+    for value in values:
+        text = (value.decode("utf-8", "ignore") if isinstance(value, (bytes, bytearray)) else str(value)).strip()
+        if text and text not in cleaned:
+            cleaned.append(text)
+    return "; ".join(cleaned) or None
+
+
+def _read_bpm(tags) -> float | None:
+    """The tempo tag (TBPM, BPM, or MP4's tmpo) as beats per minute, or None.
+
+    Taggers write "128", "128.5", and "128 BPM" with equal confidence, and 0
+    for "I do not know". Anything outside 20 to 400 is not a tempo.
+    """
+    text = _read_tag(tags, "BPM", "tmpo", id3="TBPM")
+    match = re.search(r"\d+(?:\.\d+)?", text or "")
+    if not match:
+        return None
+    bpm = float(match.group(0))
+    return bpm if 20 <= bpm <= 400 else None
+
+
+def _read_recording_mbid(tags) -> str | None:
+    """The MusicBrainz recording ID, from wherever Picard, Lidarr, or we put it.
+
+    Vorbis calls it MUSICBRAINZ_TRACKID (the release's track is the RELEASETRACKID),
+    ID3 keeps it in a UFID frame owned by musicbrainz.org, and MP4 in an iTunes
+    freeform atom. Only a well-formed ID counts; the rest is somebody's typo.
+    """
+    try:
+        if hasattr(tags, "getall"):
+            frame = tags.get(f"UFID:{_MB_UFID_OWNER}")
+            text = frame.data.decode("ascii", "ignore") if frame is not None else None
+        else:
+            text = _read_tag(
+                tags, "MUSICBRAINZ_TRACKID", "----:com.apple.iTunes:MusicBrainz Track Id"
+            )
+    except Exception:
+        return None
+    text = (text or "").strip().lower()
+    return text if _MBID_RE.match(text) else None
+
+
 def _container_for_path(path: Path) -> str:
     suffix = path.suffix.lower().lstrip(".")
     return {
@@ -124,7 +192,7 @@ def probe_file(path: Path) -> dict | None:
         codec = cls or None
 
     source = source_quality = title = artist = album = album_artist = file_id = source_codec = source_bitrate = None
-    track_no = disc_no = None
+    track_no = disc_no = genre = bpm_tag = recording_mbid = None
     if tags is not None:
         track_no = _read_number(tags, "TRACKNUMBER", "trkn", "TRCK")
         disc_no = _read_number(tags, "DISCNUMBER", "disk", "TPOS")
@@ -136,6 +204,9 @@ def probe_file(path: Path) -> dict | None:
         artist = _read_tag(tags, "ARTIST", "\xa9ART", id3="TPE1")
         album = _read_tag(tags, "ALBUM", "\xa9alb", id3="TALB")
         album_artist = _read_tag(tags, "ALBUMARTIST", "aART", id3="TPE2")
+        genre = _read_genre(tags)
+        bpm_tag = _read_bpm(tags)
+        recording_mbid = _read_recording_mbid(tags)
         file_id = _read_tag(
             tags, "MUSICGRABBER_FILE_ID", "----:com.musicgrabber:FILE_ID"
         )
@@ -168,6 +239,9 @@ def probe_file(path: Path) -> dict | None:
         "album_artist": album_artist,
         "track_no": track_no,
         "disc_no": disc_no,
+        "genre": genre,
+        "bpm_tag": bpm_tag,
+        "recording_mbid": recording_mbid,
         "file_id": file_id,
         "source_codec": source_codec,
         "source_bitrate_kbps": _digits_to_int(source_bitrate or ""),

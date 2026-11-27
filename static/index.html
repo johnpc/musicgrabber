@@ -1202,6 +1202,14 @@
                         <span class="settings-hint settings-hint-full">Adds the release's details to each download alongside its IDs: label, catalogue number, barcode, country, release type and status, media, original release date, and artist sort names. The year tag stays a plain year either way.</span>
                     </label>
                     <label class="settings-label settings-label-wrap admin-only">
+                        <span>Write Genre Tag</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingWriteGenreTag" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Tags each download with a genre when the MusicBrainz or Deezer lookup already found one. Only fills a blank: a genre the file arrived with is never replaced. "Songs like this one" uses genre to find music that sounds alike.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
                         <span>Deezer Album Fallback</span>
                         <div class="toggle-switch">
                             <input type="checkbox" id="settingEnableDeezerMetadata" checked>

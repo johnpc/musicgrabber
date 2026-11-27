@@ -62,21 +62,33 @@ from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
 # 4: track and disc numbers, so the player can put an album in album order.
 # Two new columns, added in place; the rows are then marked stale so the next
 # reconciliation reads every file's tags again while the index stays in use
-# (see _add_track_numbers).
-SCHEMA_VERSION = 5
+# (see _add_sound_tags, which took over from _add_track_numbers).
+# 5: the stale marker moved from an mtime of 0 to -1 (see _STALE_MTIME).
+# 6: genre, tempo tag, and MusicBrainz recording ID, for "Songs like this one".
+# Three more columns, added in place and every row marked stale again, the same
+# trick as 4 (see _add_sound_tags).
+SCHEMA_VERSION = 6
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
 _REKEYABLE_VERSIONS = {2}
-# Versions that predate the track and disc number columns but are otherwise
-# the right shape.
-_UNNUMBERED_VERSIONS = {2, 3}
+# Versions that predate the genre, tempo, and recording ID columns but are
+# otherwise the right shape. Versions 2 and 3 also predate the track and disc
+# number columns, and _add_sound_tags adds whichever of them are missing.
 # Version 4 marked a row "read me again" with an mtime of 0, which a file whose
 # real mtime is 0 (the epoch: some rippers and archives leave them that way)
 # matches exactly, so those were never read again and never got their track
-# numbers. Version 5 uses a value no file has.
-_ZERO_MARKED_VERSIONS = {4}
+# numbers. Version 5 uses a value no file has. Both are in this set, so moving
+# either up marks every row with the value no file has, epoch files included,
+# which is why the old zero-mark branch is gone: it has nothing left to do.
+_UNTAGGED_VERSIONS = {2, 3, 4, 5}
 _STALE_MTIME = -1
+# The columns added after the table's first shape, for _add_sound_tags to give
+# whichever version it is handed.
+_ADDED_COLUMNS = (
+    ("track_no", "INTEGER"), ("disc_no", "INTEGER"),
+    ("genre", "TEXT"), ("bpm_tag", "REAL"), ("recording_mbid", "TEXT"),
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS library_roots (
@@ -109,6 +121,9 @@ CREATE TABLE IF NOT EXISTS library_files (
     file_id             TEXT,
     track_no            INTEGER,
     disc_no             INTEGER,
+    genre               TEXT,
+    bpm_tag             REAL,
+    recording_mbid      TEXT,
     indexed_at          TEXT NOT NULL,
     PRIMARY KEY (root_path, relative_path)
 );
@@ -125,6 +140,7 @@ _PARSED_COLUMNS = (
     "artist", "title", "artist_key", "title_key", "album", "codec",
     "bitrate_kbps", "duration", "source", "source_quality", "source_codec",
     "source_bitrate_kbps", "file_id", "track_no", "disc_no",
+    "genre", "bpm_tag", "recording_mbid",
 )
 
 _init_lock = threading.Lock()
@@ -201,17 +217,12 @@ def init_index() -> bool:
                 if found in _REKEYABLE_VERSIONS:
                     changed = _rekey_tag_identities(conn)
                     print(f"Library index schema {found} re-keyed ({changed} rows changed)")
-                if found in _UNNUMBERED_VERSIONS:
-                    stale = _add_track_numbers(conn)
+                if found in _UNTAGGED_VERSIONS:
+                    stale = _add_sound_tags(conn)
                     print(
-                        f"Library index schema {found} gained track numbers; "
+                        f"Library index schema {found} gained genre, tempo, and recording ID tags; "
                         f"{stale} files will have their tags read again on the next scan"
                     )
-                elif found in _ZERO_MARKED_VERSIONS:
-                    stale = conn.execute(
-                        "UPDATE library_files SET mtime_ns = ? WHERE mtime_ns = 0", (_STALE_MTIME,)
-                    ).rowcount
-                    print(f"Library index schema {found}: {stale} files still to have their tags read again")
                 elif found and found != SCHEMA_VERSION:
                     # A disposable cache does not get migration scripts. If the
                     # shape has moved on, throw the contents away and let the
@@ -274,19 +285,23 @@ def _rekey_tag_identities(conn) -> int:
     return len(updates)
 
 
-def _add_track_numbers(conn) -> int:
-    """Add the track and disc number columns to an index that predates them.
+def _add_sound_tags(conn) -> int:
+    """Add the columns an older index lacks: track and disc numbers (before
+    schema 4), then genre, tempo, and MusicBrainz recording ID (schema 6).
 
-    The numbers are in the files, not in the rows, so every file has to be
-    read again. An impossible stored mtime makes the next reconciliation see
+    These live in the files, not in the rows, so every file has to be read
+    again. An impossible stored mtime makes the next reconciliation see
     each one as changed and do exactly that, in the background, while the
     rows stay put: duplicate checks and the player keep working throughout,
-    which a discard-and-rebuild would not allow. Returns how many rows.
+    which a discard-and-rebuild would not allow. Only columns the table does
+    not have yet are added, so a half-finished earlier attempt is picked up
+    where it stopped rather than tripping over its own ALTER. Returns how
+    many rows were marked.
     """
     columns = {row[1] for row in conn.execute("PRAGMA table_info(library_files)")}
-    for column in ("track_no", "disc_no"):
+    for column, kind in _ADDED_COLUMNS:
         if column not in columns:
-            conn.execute(f"ALTER TABLE library_files ADD COLUMN {column} INTEGER")
+            conn.execute(f"ALTER TABLE library_files ADD COLUMN {column} {kind}")
     return conn.execute("UPDATE library_files SET mtime_ns = ?", (_STALE_MTIME,)).rowcount
 
 
@@ -1096,6 +1111,81 @@ def indexed_files(root: Path | str) -> list[dict] | None:
         return None
 
 
+# What taggers put in the genre box when they have nothing to say. "music" and
+# "other" are the two Karl's library is full of; the rest are their cousins.
+_JUNK_GENRES = frozenset({
+    "music", "other", "unknown", "misc", "miscellaneous", "none", "n/a", "na",
+    "genre", "various", "unclassifiable", "undefined", "blank",
+})
+
+
+_BARE_NUMBER_RE = re.compile(r"^\(?\d+\)?$")
+
+
+def genre_terms(text: str | None) -> list[str]:
+    """A raw genre tag as a clean list of lower-case terms, for ranking to weigh.
+
+    Splits on ";", ",", and "/", lower-cases, collapses stray whitespace, and
+    drops junk ("Music", "Other") and bare numbers (an ID3v1 index nobody
+    expanded). Order is kept and repeats are not. "Trip Hop; Electronic, Rock"
+    gives ["trip hop", "electronic", "rock"].
+
+    Splitting on "/" turns "Rap/Hip Hop" into two terms, which is what a shared
+    "hip hop" should be worth, and costs "R&B/Soul" its pairing, which nobody
+    was ranking on anyway. Pure and cheap: it is applied at ranking time, so a
+    change to these rules never needs a re-read of the library.
+    """
+    terms: list[str] = []
+    for part in re.split(r"[;,/]", text or ""):
+        term = " ".join(part.lower().split())
+        if term and term not in _JUNK_GENRES and not _BARE_NUMBER_RE.match(term) and term not in terms:
+            terms.append(term)
+    return terms
+
+
+def sound_tags(root: Path | str) -> dict[str, dict] | None:
+    """What "Songs like this one" can rank on, for every file under `root`, or None.
+
+    Keyed by path relative to the root. Each value holds `genre_terms` (a list,
+    see genre_terms), `bpm` (the tempo tag, or None), `mbid` (the MusicBrainz
+    recording ID, or None), `artist_key` and `title_key` (the duplicate checks'
+    identities, or None), and `duration` in seconds. One query for the whole
+    root, because ranking asks about every track at once and a query per file
+    would be a poor way to spend twenty thousand round trips.
+
+    None means the index cannot answer (no finished scan of this root, or no
+    index at all), so the caller can fall back rather than rank an empty library.
+    Rows not yet re-read since schema 6 simply have no genre, tempo, or ID.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        if target not in _indexed_roots_ready():
+            return None
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT relative_path, genre, bpm_tag, recording_mbid, artist_key, title_key, duration "
+                "FROM library_files WHERE root_path = ?",
+                (target,),
+            ).fetchall()
+        return {
+            row["relative_path"]: {
+                "genre_terms": genre_terms(row["genre"]),
+                "bpm": row["bpm_tag"],
+                "mbid": row["recording_mbid"],
+                "artist_key": row["artist_key"],
+                "title_key": row["title_key"],
+                "duration": float(row["duration"] or 0.0),
+            }
+            for row in rows
+        }
+    except Exception as exc:
+        print(f"Library index sound tags failed: {exc}")
+        return None
+
+
 def reconcile_in_progress(root: Path | str) -> bool:
     """Whether a reconciliation of this root is running right now."""
     with _scan_state_lock:
@@ -1229,6 +1319,7 @@ def _row_values(info: dict | None) -> tuple:
         info.get("source_quality"), info.get("source_codec"),
         info.get("source_bitrate_kbps"), info.get("file_id"),
         info.get("track_no"), info.get("disc_no"),
+        info.get("genre"), info.get("bpm_tag"), info.get("recording_mbid"),
     )
 
 

@@ -134,6 +134,16 @@ also gets the release's label, catalogue number, barcode, country, type, status,
 media, original release date, and artist sort names. The year tag stays a plain
 year either way.
 
+### Genre
+
+A download gets a genre tag when the lookup it already made found one: MusicBrainz's
+genres for the recording, or, where MusicBrainz had no album and Deezer was asked
+instead, the genre Deezer gives that album. Nothing extra is looked up for it, so a
+track whose lookup found no genre simply has none. A genre the file arrived with is
+never replaced. Switch it off with **Write Genre Tag** (`WRITE_GENRE_TAG`, on by
+default). Several genres go in as several values (MP3 and AIFF files, saved as
+ID3v2.3, join them with `/`).
+
 ### Apply a release to an album folder
 
 Albums from before MusicBrainz IDs arrived, or ones Lidarr or you filed by hand,

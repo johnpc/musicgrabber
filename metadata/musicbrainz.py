@@ -103,6 +103,54 @@ def _extract_track_position(release: dict) -> tuple[int | None, int | None]:
     return None, None
 
 
+# Tags MusicBrainz's users vote for that are not genres: how somebody feels about a
+# recording, where it was heard, or who made it. Recording search hands back
+# every tag with a vote, and without a filter "seen live" becomes a genre.
+_MB_NOT_GENRES = frozenset({
+    "seen live", "favorite", "favorites", "favourite", "favourites", "love", "loved", "good",
+    "awesome", "best", "great", "catchy", "cover", "covers", "live", "remix", "remixes", "single",
+    "singles", "album", "albums", "english", "american", "british", "female vocalists",
+    "male vocalists", "female vocalist", "male vocalist", "female", "male", "vocal", "vocals",
+    "instrumental", "soundtrack", "ost", "music", "other", "unknown", "all", "n/a",
+})
+_MB_DECADE_RE = re.compile(r"^(?:\d{4}|\d{2}s|\d{4}s|\d{2}'s)$")
+_MB_GENRE_LIMIT = 3
+
+
+def genre_names(entity: dict | None, limit: int = _MB_GENRE_LIMIT) -> list[str]:
+    """The genres on a MusicBrainz recording, most-voted first, at most *limit*.
+
+    A lookup with `inc=genres` returns "genres", the curated list, and those are
+    taken as they come. A search result carries only "tags": every word anybody
+    ever voted for, so those are filtered (no "seen live", no decades, nobody's
+    nationality) and must have a positive vote. Both are read here, so a
+    recording that arrives either way is handled by the one rule. Names are
+    returned lower-case, as MusicBrainz spells its genres.
+    """
+    entity = entity or {}
+    curated = entity.get("genres") or []
+    candidates, vetted = (curated, True) if curated else (entity.get("tags") or [], False)
+    ranked = []
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        name = " ".join(str(item.get("name") or "").lower().split())
+        try:
+            votes = int(item.get("count") or 0)
+        except (TypeError, ValueError):
+            votes = 0
+        if not name or len(name) > 40 or votes < 1:
+            continue
+        if not vetted and (name in _MB_NOT_GENRES or _MB_DECADE_RE.match(name)):
+            continue
+        ranked.append((-votes, name))
+    names = []
+    for _votes, name in sorted(ranked):
+        if name not in names:
+            names.append(name)
+    return names[:limit]
+
+
 # Markers that say "this is not the canonical studio take". A recording called
 # "Karma Police (Live at Glastonbury)" is a fine recording; it is just not the one
 # anybody means when they ask for Karma Police.
@@ -463,6 +511,9 @@ def lookup_musicbrainz(artist: str, title: str) -> Optional[dict]:
             "recording_id": recording.get("id"),
             "metadata_source": "musicbrainz_text",
         }
+        genres = genre_names(recording)
+        if genres:
+            metadata["genres"] = genres
 
         # length is in milliseconds; convert to seconds for the duration check
         length_ms = recording.get("length")
@@ -705,7 +756,7 @@ def _mb_fetch_recording_with_releases(recording_id: str, headers: dict) -> Optio
     """
     try:
         url = f"https://musicbrainz.org/ws/2/recording/{recording_id}"
-        params = {"inc": "releases release-groups artist-credits media", "fmt": "json"}
+        params = {"inc": "releases release-groups artist-credits media genres", "fmt": "json"}
         with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
             response = client.get(url, params=params, headers=headers)
         if response.status_code != 200:
@@ -785,6 +836,12 @@ def _lookup_musicbrainz_by_id(recording_id: str, expected_artist: str = "") -> O
         length_ms = data.get("length")
         if length_ms:
             result["expected_duration_secs"] = length_ms / 1000.0
+
+        # Genres belong to the recording, so they are wanted even when the
+        # release was too much of a compilation to trust for an album.
+        genres = genre_names(data)
+        if genres:
+            result["genres"] = genres
 
         return result if result else None
 

@@ -897,6 +897,63 @@ def read_musicbrainz_album_id(file_path: Path) -> str | None:
     return values[0] if values else None
 
 
+def write_genre_tag(file_path: Path, genres) -> bool:
+    """Give a file a genre, but only if it has none; a genre it already has is left alone.
+
+    A Soulseek rip or a site's own tags may well know better than a MusicBrainz
+    vote count, and the person who chose a genre should not find it replaced.
+    "Has one" means any non-blank genre value, in any spelling the container
+    uses (Vorbis GENRE, ID3 TCON, MP4 the (c)gen atom). Several genres go in as
+    several values. Returns True when the file was written; a file that already
+    had a genre, a container with nowhere to put one, and a failed write all
+    return False, and a failure is logged and never raised.
+    """
+    genres = [g for g in _as_list(genres) if g.strip()]
+    if not genres:
+        return False
+    suffix = file_path.suffix.lower()
+    try:
+        if suffix in (".flac", ".ogg", ".opus"):
+            if suffix == ".flac":
+                audio = FLAC(str(file_path))
+            elif suffix == ".opus":
+                from mutagen.oggopus import OggOpus
+                audio = OggOpus(str(file_path))
+            else:
+                from mutagen.oggvorbis import OggVorbis
+                audio = OggVorbis(str(file_path))
+            if any(str(v).strip() for v in audio.get("GENRE") or []):
+                return False
+            audio["GENRE"] = genres
+            audio.save()
+
+        elif suffix in (".mp3", ".aif", ".aiff"):
+            from mutagen.id3 import TCON
+            container, id3 = _open_id3(file_path, create=True)
+            if any(str(t).strip() for frame in id3.getall("TCON") for t in frame.text):
+                return False
+            id3.add(TCON(encoding=3, text=genres))
+            if container is not None:
+                container.save(v2_version=3)
+            else:
+                id3.save(str(file_path), v2_version=3)
+
+        elif suffix in (".m4a", ".mp4"):
+            from mutagen.mp4 import MP4
+            audio = MP4(str(file_path))
+            if any(str(v).strip() for v in audio.get("\xa9gen") or []) or audio.get("gnre"):
+                return False
+            audio["\xa9gen"] = genres
+            audio.save()
+
+        else:
+            return False  # webm and friends: nowhere sensible to put it
+        return True
+    except Exception as e:
+        print(f"Genre tag write failed for {file_path.name}: {e}")
+        return False
+
+
 # The album-level tags a release decides, and the track artist beside them, read
 # and written as a set so a field can be cleared as well as filled. apply_metadata_to_file treats blank as
 # "leave it alone", which is right for a download and useless for "remove this".

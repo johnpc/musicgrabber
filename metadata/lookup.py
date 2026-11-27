@@ -19,6 +19,9 @@ from toolkit import deezer
 from toolkit.matching import compute_match_confidence
 
 
+# Deezer lists up to a handful of genres per album; two is plenty to tag a track with.
+DEEZER_GENRE_LIMIT = 2
+
 # Deezer occasionally files a track under a greatest-hits or live package even
 # when record_type says "album", and the title usually gives it away. Belt and
 # braces alongside the record_type check so we don't route a studio single into
@@ -99,6 +102,14 @@ def lookup_deezer_album(artist: str, title: str) -> Optional[dict]:
         release_date = album.get("release_date") or ""
         if len(release_date) >= 4 and release_date[:4].isdigit():
             meta["year"] = release_date[:4]
+        # The album object we already fetched names its genres; "All" and "N/A"
+        # are Deezer's way of saying it has not decided.
+        genres = [
+            str(g.get("name")).strip() for g in (album.get("genres") or {}).get("data") or []
+            if isinstance(g, dict) and g.get("name") and str(g["name"]).strip().lower() not in ("all", "n/a")
+        ]
+        if genres:
+            meta["genres"] = genres[:DEEZER_GENRE_LIMIT]
         nb_tracks = album.get("nb_tracks")
         if isinstance(nb_tracks, int) and nb_tracks > 0:
             meta["track_total"] = nb_tracks
@@ -144,7 +155,7 @@ def lookup_metadata(artist: str, title: str, file_path: Path = None) -> Optional
         if deezer and deezer.get("album"):
             if result is None:
                 result = {"title": title, "artist": artist}
-            for key in ("album", "year", "track_number", "track_total", "album_artist"):
+            for key in ("album", "year", "track_number", "track_total", "album_artist", "genres"):
                 if deezer.get(key) and not result.get(key):
                     result[key] = deezer[key]
             result.setdefault("metadata_source", deezer.get("metadata_source", "deezer_album"))
@@ -194,6 +205,8 @@ def _lookup_metadata_musicbrainz(artist: str, title: str, file_path: Path = None
                             acoustid_meta["expected_duration_secs"] = mb_extra["expected_duration_secs"]
                         if mb_extra.get("release_mbid") and not acoustid_meta.get("release_mbid"):
                             acoustid_meta["release_mbid"] = mb_extra["release_mbid"]
+                        if mb_extra.get("genres") and not acoustid_meta.get("genres"):
+                            acoustid_meta["genres"] = mb_extra["genres"]
 
                 return acoustid_meta
 
