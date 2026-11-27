@@ -724,3 +724,14 @@ def test_the_setting_is_on_by_default_with_an_env_override():
     assert SETTINGS_SCHEMA["sound_analysis_enabled"] == {
         "type": "bool", "default": True, "env": "SOUND_ANALYSIS_ENABLED",
     }
+
+
+def test_analyse_one_hears_a_single_file_now_and_then_says_already(lib, monkeypatch):
+    monkeypatch.setattr(sound_analysis, "models_ready", lambda: True)
+    _three(lib)
+    root = str(lib.root)
+
+    assert sound_analysis.analyse_one(root, "Singles/b.flac") == "ok"
+    assert sorted(lib.rows()) == ["Singles/b.flac"]
+    assert sound_analysis.analyse_one(root, "Singles/b.flac") == "already"
+    assert sound_analysis.analyse_one(root, "Singles/missing.flac") is None

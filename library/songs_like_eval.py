@@ -51,7 +51,7 @@ import sys
 from pathlib import Path
 
 from core.constants import DB_PATH
-from library import songs_like
+from library import songs_like, sound_analysis
 
 DEFAULT_DIR = DB_PATH.parent / "songs-like-eval"
 POOL_TOP = 30           # the blended ranking's own top
@@ -111,6 +111,10 @@ def _hand_over(path: Path) -> None:
 
 
 def cmd_pool(args) -> int:
+    # A seed outside the pilot is analysed now, so its pool tests sound, not just tags.
+    heard = sound_analysis.analyse_one(songs_like._music_root(args.user), args.seed)
+    if heard and heard != "already":
+        print(f"Analysed the seed first ({heard})")
     found = wide_pool(args.user, args.seed)
     if found is None:
         print(f"{args.seed} is not in the library index", file=sys.stderr)

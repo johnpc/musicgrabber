@@ -1063,6 +1063,50 @@ def analyse_previews(previews: list[tuple[str, str]], budget_s: float) -> int:
     return stored
 
 
+def analyse_one(root: str, rel: str) -> str | None:
+    """Analyse one library file now, outside the background pass, and say how it went.
+
+    For the rating tool: a seed outside the pilot should be judged on its sound,
+    not just its tags. Returns the stored status ("ok", "basic", "failed"),
+    "already" if a valid analysis exists, or None if it cannot be done.
+    """
+    if not available() or not _ensure_tables():
+        return None
+    rows = library_index.indexed_files(root) or []
+    row = next((r for r in rows if r.get("relative_path") == rel), None)
+    if row is None:
+        return None
+    item = {"root": str(root), "rel": rel, "size": row.get("size_bytes"), "mtime_ns": row.get("mtime_ns"),
+            "duration": row.get("duration"), "artist_key": row.get("artist_key"),
+            "title_key": row.get("title_key"), "plays": 0}
+    full = models_ready()
+    with library_index.index_conn() as conn:
+        valid = conn.execute(
+            """SELECT 1 FROM track_sound WHERE root_path = ? AND relative_path = ? AND size_bytes = ?
+                 AND mtime_ns = ? AND analyser_version = ? AND status IN ('ok', 'basic')
+                 AND (status != 'basic' OR ? = 0)""",
+            (str(root), rel, item["size"], item["mtime_ns"], SOUND_ENGINE_VERSION, 1 if full else 0),
+        ).fetchone()
+    if valid:
+        return "already"
+    state = {"analysed": 0, "reused": 0, "failed": 0}
+    engine = None
+    try:
+        engine = _Engine(basic=not full)
+        _handle(engine, item, full, state)
+    except (EngineUnavailable, EngineError) as exc:
+        print(f"Sound analysis: could not analyse {rel} ({exc})")
+        return None
+    finally:
+        if engine is not None:
+            engine.kill()
+    with library_index.index_conn() as conn:
+        found = conn.execute(
+            "SELECT status FROM track_sound WHERE root_path = ? AND relative_path = ?", (str(root), rel),
+        ).fetchone()
+    return found[0] if found else None
+
+
 # =============================================================================
 # For Settings
 # =============================================================================
