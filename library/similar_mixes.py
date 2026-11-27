@@ -10,7 +10,7 @@ from pathlib import Path
 from core.constants import LIBRARY_AUDIO_EXTENSIONS
 from core.db import db_conn
 from core.paths import clean_relative
-from core.utils import authoritative_audio_file
+from core.utils import authoritative_audio_file, truncate_to_bytes
 from library import library_index, playlist_files, similar_mix_acquisition, songs_like
 
 
@@ -140,7 +140,11 @@ def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: b
         if write_playlist:
             # Include the mix ID so a new press cannot claim the path of an
             # earlier mix whose playlist the listener has since deleted.
-            name = f"Songs like this one - {date.today()} - {mix_id}"
+            seed_track = owned[0]
+            label = seed_track["title"] or Path(seed).stem
+            if seed_track["artist"]:
+                label = f"{label} ({seed_track['artist']})"
+            name = f"{date.today()} - Songs like {truncate_to_bytes(label, 90)} - {mix_id}"
             entries = [{"file": str(root / track["path"])} for track in owned]
             try:
                 playlist_path = playlist_files.create_playlist(user_id, name, entries=entries)["path"]

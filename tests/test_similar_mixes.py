@@ -72,6 +72,7 @@ def test_concurrent_presses_share_only_their_own_saved_playlist(music):
     assert len({m["playlist_path"] for m in (same, other, fourth)}) == 3
     m3u = music / same["playlist_path"]
     assert m3u.parent == music / "Mixes"
+    assert "Songs like Seed (Seed)" in m3u.name
     assert m3u.read_text().splitlines() == ["#EXTM3U", "../Seed.flac", "../Match.flac"]
     assert same["tracks"][0]["reasons"] == ["your pick"]
     assert [t["path"] for t in same["tracks"]] == ["Seed.flac", "Match.flac"]
