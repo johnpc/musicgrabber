@@ -15,6 +15,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from core.db import db_conn
+from library.library_index import _tag_keys
 
 MIN_TRACK_SECONDS = 30.0
 ENOUGH_SECONDS = 240.0
@@ -75,6 +76,36 @@ def _since(days: int) -> tuple[str, tuple]:
     if days > 0:
         return "AND played_at >= datetime('now', ?)", (f"-{int(days)} days",)
     return "", ()
+
+
+def listen_key(path: str, artist: str | None = None, title: str | None = None) -> tuple[str, str] | str:
+    """Match the same tagged recording after a move, or use its exact path."""
+    artist_key, title_key = _tag_keys(artist, title)
+    if artist_key and title_key:
+        return artist_key, title_key
+    return path
+
+
+def listen_stats(user_id: str | None) -> dict[tuple[str, str] | str, tuple[int, str]]:
+    """Local 90-day play counts and all-time latest UTC timestamps by listen key.
+
+    A recording heard only before the window has a count of zero. A recording
+    with no plays has no entry.
+    """
+    stats = {}
+    with db_conn() as conn:
+        rows = conn.execute(
+            """SELECT relative_path, artist, title,
+                       SUM(played_at >= datetime('now', '-90 days')), MAX(played_at)
+               FROM plays WHERE user_id IS ? AND played_at IS NOT NULL
+               GROUP BY relative_path, artist, title""",
+            (user_id,),
+        ).fetchall()
+    for path, artist, title, plays, last_played in rows:
+        key = listen_key(path, artist, title)
+        prior_plays, prior_latest = stats.get(key, (0, last_played))
+        stats[key] = (prior_plays + plays, max(prior_latest, last_played))
+    return stats
 
 
 def top_tracks(user_id: str | None, days: int = 0, limit: int = 100) -> list[dict]:

@@ -494,6 +494,21 @@ def test_a_dismissed_gap_bans_only_that_track_not_the_artist(store, world, monke
     assert any(t["kind"] == "missing" and t["artist"] == gap["artist"] for t in second)
 
 
+def test_permanent_dismissal_keys_exclude_weekly_recency_and_other_accounts(store, world):
+    rows = made_for_you.weekly("alice")["tracks"]
+    artist = next(row for row in rows if row["kind"] == "new_artist")
+    track = next(row for row in rows if row["kind"] == "missing")
+    assert made_for_you.dismissed("alice") == (set(), set())
+    assert made_for_you.dismiss("alice", artist["id"])
+    assert made_for_you.dismiss("alice", track["id"])
+
+    artist_key, _ = made_for_you.dismissal_keys(artist["artist"], artist["title"])
+    recording_key = made_for_you.dismissal_keys(track["artist"], track["title"])
+    assert made_for_you.dismissed("alice") == ({artist_key}, {recording_key})
+    assert made_for_you.dismissed("bob") == (set(), set())
+    assert made_for_you.dismissed(None) == (set(), set())
+
+
 # ---------------------------------------------------------------------------
 # Whose list is it
 # ---------------------------------------------------------------------------

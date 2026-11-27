@@ -117,7 +117,7 @@ def _week_number(week: str) -> int:
     return int(week.rsplit("W", 1)[1])
 
 
-def _keys(artist: str, title: str) -> tuple[str, str]:
+def dismissal_keys(artist: str, title: str) -> tuple[str, str]:
     """Library index identities, with remasters grouped by recording."""
     artist_key, title_key = library_index._tag_keys(artist, _without_remaster(title))
     return artist_key or "", title_key or ""
@@ -171,23 +171,31 @@ def _music_root(user_id: str | None) -> str:
 
 # ── What not to offer ───────────────────────────────────────────────────
 
+def dismissed(user_id: str | None) -> tuple[set[str], set[tuple[str, str]]]:
+    """Return permanently dismissed artist keys and recording key pairs."""
+    artists = set()
+    tracks = set()
+    with db_conn() as conn:
+        rows = conn.execute(
+            "SELECT artist_key, title_key FROM made_for_you_dismissed WHERE user_id IS ?",
+            (user_id,),
+        ).fetchall()
+    for artist_key, title_key in rows:
+        if title_key:
+            tracks.add((artist_key, title_key))
+        else:
+            artists.add(artist_key)
+    return artists, tracks
+
+
 class _Avoid:
     """Everything this account has said no to, or been shown lately."""
 
     def __init__(self, user_id: str | None):
-        self.artists: set[str] = set()     # artists permanently dismissed
+        self.artists, self.tracks = dismissed(user_id)
         self.recent_artists: set[str] = set()   # recent new-artist suggestions
-        self.tracks: set[tuple[str, str]] = set()   # (artist, title) identities to skip
         with db_conn() as conn:
             conn.row_factory = sqlite3.Row
-            for row in conn.execute(
-                "SELECT artist_key, title_key FROM made_for_you_dismissed WHERE user_id IS ?",
-                (user_id,),
-            ).fetchall():
-                if row["title_key"]:
-                    self.tracks.add((row["artist_key"], row["title_key"]))
-                else:
-                    self.artists.add(row["artist_key"])
             for row in conn.execute(
                 """SELECT artist_key, title_key, kind FROM made_for_you
                    WHERE user_id IS ? AND created_at >= datetime('now', ?)""",
@@ -207,7 +215,7 @@ class _Avoid:
 # ── Building ────────────────────────────────────────────────────────────
 
 def _row(kind: str, seed: dict, artist: str, title: str, reason: str, **extra) -> dict:
-    artist_key, title_key = _keys(artist, title)
+    artist_key, title_key = dismissal_keys(artist, title)
     return {
         "kind": kind,
         "artist": artist,
@@ -260,7 +268,7 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
             title = (track.get("title") or "").strip()
             if not title or not track.get("preview"):
                 continue
-            keys = _keys(name, title)
+            keys = dismissal_keys(name, title)
             if not all(keys) or keys in avoid.tracks:
                 continue
             song = (artist_key, _song_key(title))

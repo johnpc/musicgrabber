@@ -658,6 +658,39 @@ def _age_plays(plays, seconds=60):
         conn.commit()
 
 
+def test_listen_stats_follow_tags_across_a_rename_and_keep_older_plays(plays):
+    from datetime import datetime, timedelta, timezone
+    from library import play_history
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    recent = now - timedelta(days=2)
+    older = now - timedelta(days=91)
+
+    def record(user_id, path, artist, title, when):
+        track = {"path": path, "artist": artist, "title": title, "duration": 300.0}
+        assert play_history.record(user_id, track, 150, played_at=when.timestamp())
+
+    record("alice", "old.flac", "The Artist", "Song", older)
+    record("alice", "nested/moved.flac", "the artist", "SONG", recent)
+    record("alice", "first.flac", "The Artist", "Song", recent - timedelta(days=1))
+    record("alice", "older.flac", "The Artist", "Older Song", older)
+    record("alice", "live.flac", "The Artist", "Song (Live)", recent)
+    record("alice", "untagged.flac", "", "", recent)
+    record("bob", "bob.flac", "The Artist", "Song", now)
+
+    stats = play_history.listen_stats("alice")
+    latest = recent.strftime("%Y-%m-%d %H:%M:%S")
+    assert stats == {
+        ("the artist", "song"): (2, latest),
+        ("the artist", "song live"): (1, latest),
+        ("the artist", "older song"): (0, older.strftime("%Y-%m-%d %H:%M:%S")),
+        "untagged.flac": (1, latest),
+    }
+    assert stats[play_history.listen_key("another-move.flac", "The Artist", "Song")] == (2, latest)
+    assert stats[play_history.listen_key("untagged.flac")] == (1, latest)
+    assert play_history.listen_stats(None) == {}
+
+
 def test_a_play_counts_at_half_the_track_or_four_minutes():
     from library.play_history import counts_as_played
     assert counts_as_played(200, 100) and not counts_as_played(200, 99)
