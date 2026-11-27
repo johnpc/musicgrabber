@@ -39,6 +39,20 @@ def music(tmp_path, monkeypatch):
         "artist": path.stem, "title": path.stem, "codec": "flac", "duration": 180,
     })
     (root / "Vanished.flac").unlink()
+
+    def rank_fixture(user_id, seed, *, size, new_slots):
+        # The ranker's own tests cover which tracks sound alike. Here the
+        # selection is fixed so these checks only exercise the mix lifecycle.
+        paths = sorted(row["relative_path"] for row in library_index.indexed_files(root) or [])
+        if seed not in paths:
+            return None
+        tracks = library_index.tracks_by_path(root, paths)
+        ordered = [{**tracks[seed], "reasons": ["your pick"]}]
+        ordered.extend(tracks[path] for path in paths if path != seed and path in tracks)
+        count = size - new_slots
+        return {"owned": ordered[:count], "reserve": ordered[count:], "signals": "tags"}
+
+    monkeypatch.setattr(songs_like, "owned_mix", rank_fixture)
     yield root
     library_index.reset_for_tests()
 
