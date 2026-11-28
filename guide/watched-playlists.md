@@ -31,6 +31,14 @@ What each option does once the playlist is running:
 Private Spotify playlists need your Spotify cookies, and private Apple Music library
 playlists your user token; see [Bulk Import](bulk-import.md#spotify-private-playlists-and-personal-library).
 
+## SoundCloud Likes
+
+To watch a profile's track Likes, paste `https://soundcloud.com/PROFILE/likes`
+using the profile's SoundCloud handle. Use the public profile address in place
+of the `/you/likes` shortcut in your SoundCloud library. MusicGrabber follows
+individual track Likes. If SoundCloud returns an incomplete list, the refresh
+keeps previously known tracks and warns that some entries could not be read.
+
 ## UK Official Charts
 
 New and not sure what to watch first? Open **+ UK Official Charts** under the URL box

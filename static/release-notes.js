@@ -16,6 +16,9 @@ const RELEASE_NOTES = {
             heading: "Songs like this one",
             items: ["Pick Songs like this one from a track’s menu in Native. It starts with music you already own, saves a playlist, and adds any new finds as the downloads finish."]
         }, {
+            heading: "SoundCloud Likes",
+            items: ["Paste your public profile’s Likes URL into Bulk Import or Watched Playlists. A partial refresh warns you and keeps the tracks MusicGrabber already knew about."]
+        }, {
             heading: "Search sources",
             items: ["FreeMp3Cloud has retired its music search, so MusicGrabber has dropped it from search and Settings. Anything you already downloaded from it stays exactly where it is.", "Soulseek lossless copies were being turned down for track upgrades and watched playlists because MusicGrabber mistook the person sharing the file for the band. It now reads the artist properly, so the FLAC wins when it is there."]
         }, {
