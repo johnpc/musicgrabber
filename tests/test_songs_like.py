@@ -588,6 +588,10 @@ def test_eval_pool_and_score_round_trip(lib, tmp_path, capsys):
     checklist = folder / "massive-attack-teardrop.md"
     key = json.loads((folder / "massive-attack-teardrop.key.json").read_text())
     text = checklist.read_text()
+    assert songs_like_eval.main(["--dir", str(folder), "score"]) == 1
+    assert "No labelled checklists" in capsys.readouterr().out
+    (folder / "skipped.md").write_text(text)
+    (folder / "skipped.key.json").write_text(json.dumps(key))
     assert "Massive Attack - Teardrop" in text.splitlines()[0]
     assert "dark0" not in text  # blind: no paths, no ranks
     by_path = {item["path"]: i for i, item in key["items"].items()}
@@ -607,6 +611,7 @@ def test_eval_pool_and_score_round_trip(lib, tmp_path, capsys):
     capsys.readouterr()
     assert songs_like_eval.main(["--dir", str(folder), "score", "--holdout", "nothing-matches"]) == 0
     out = capsys.readouterr().out
+    assert "tuning (1 seeds)" in out
     assert "good@5 5/5" in out and "wrong@25  0" in out and "recall 100%" in out
     assert songs_like_eval.main(["--dir", str(folder), "score", "--holdout", "teardrop"]) == 0
     assert "holdout (1 seeds)" in capsys.readouterr().out

@@ -205,7 +205,10 @@ def cmd_score(args) -> int:
         if not key_path.is_file():
             continue
         key = json.loads(key_path.read_text(encoding="utf-8"))
-        result = score_seed(key, read_labels(checklist))
+        labels = {item_id: label for item_id, label in read_labels(checklist).items() if item_id in key["items"]}
+        if not labels:
+            continue
+        result = score_seed(key, labels)
         named = checklist.stem.casefold()
         is_held = any(h in named or h in key["seed"].casefold() for h in held)
         groups["holdout" if is_held else "tuning"].append(result)
