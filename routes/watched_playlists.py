@@ -38,7 +38,7 @@ from ingest.watch_scheduler import refresh_all_due
 from library import playlist_files
 from ingest.watched_playlists import (
     detect_playlist_platform, fetch_playlist_tracks, refresh_watched_playlist,
-    fetch_listenbrainz_createdfor, wake_scheduler,
+    lb_name_parts, fetch_listenbrainz_createdfor, wake_scheduler,
 )
 import platforms
 from platforms.base import read_lengths
@@ -88,10 +88,8 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
     if platform == "listenbrainz_user":
         lb_playlists = fetch_listenbrainz_createdfor(platform_id)
 
-        # LB playlists are weekly  -  mirror mode is the sensible default
+        # LB reissues these playlists, so mirror mode is the sensible default
         sync_mode = "mirror"
-        # Weekly refresh makes sense since LB regenerates them weekly
-        refresh_hours = max(body.refresh_interval_hours, 168)
 
         created = []
         imports = []
@@ -104,19 +102,26 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
                     "SELECT id FROM watched_playlists WHERE url = ? AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))",
                     (lb["playlist_url"], user_id, user_id)
                 ).fetchone()
-                if not existing:
-                    # LB rotates playlist UUIDs weekly, so also match by username + name prefix
-                    # (the part before ", week of YYYY-MM-DD") to avoid duplicate watched playlists.
-                    name_prefix = lb["name"].split(", week of")[0]
-                    existing = conn.execute(
-                        """SELECT id FROM watched_playlists
-                           WHERE lb_username = ? AND name LIKE ?
-                           AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))""",
-                        (platform_id, name_prefix + "%", user_id, user_id)
-                    ).fetchone()
+                parts = lb_name_parts(lb["name"])
+                if not existing and parts:
+                    # LB reissues each playlist under a new UUID (weekly, or daily for Daily
+                    # Jams), so an existing watch of the same family counts as this one.
+                    # Compared in Python: usernames often hold "_", which LIKE treats as a wildcard.
+                    rows = conn.execute(
+                        """SELECT id, name FROM watched_playlists
+                           WHERE lb_username = ? AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))""",
+                        (platform_id, user_id, user_id)
+                    ).fetchall()
+                    existing = next(
+                        (row for row in rows if (theirs := lb_name_parts(row["name"])) and theirs[0] == parts[0]),
+                        None,
+                    )
                 if existing:
                     skipped += 1
                     continue
+                # Refresh no more often than LB reissues it: daily for Daily Jams, else weekly.
+                daily = bool(parts) and not parts[3]
+                refresh_hours = max(body.refresh_interval_hours, 24 if daily else 168)
 
                 playlist_id = str(uuid.uuid4())[:8]
                 _lb_priority = (body.priority_source or "").strip().lower() or None

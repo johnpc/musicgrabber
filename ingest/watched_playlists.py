@@ -654,7 +654,7 @@ _LB_GENERATED_NAME = re.compile(
 )
 
 
-def _lb_name_parts(name: str | None) -> tuple[str, str, datetime, bool] | None:
+def lb_name_parts(name: str | None) -> tuple[str, str, datetime, bool] | None:
     """(family, user, issue date, weekly) for a generated ListenBrainz name, else None."""
     m = _LB_GENERATED_NAME.match(name or "")
     if not m:
@@ -729,7 +729,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         partial = False
         # ListenBrainz "Created for You" playlists are reissued under a new ID: weekly ones
         # every Monday ("week of YYYY-MM-DD"), Daily Jams every day ("YYYY-MM-DD"). Check the
-        # date in the name and re-resolve once an issue is out of date (see _lb_name_parts).
+        # date in the name and re-resolve once an issue is out of date (see lb_name_parts).
         # Also re-resolves reactively on 404 in case the name date wasn't parseable.
 
         # Self-heal: playlists added before lb_username was introduced have NULL stored.
@@ -737,7 +737,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         # persist it so the re-resolution logic can do its job.
         if playlist["platform"] == "listenbrainz" and not playlist.get("lb_username"):
             _name_for_heal = playlist.get("name") or ""
-            _heal = _lb_name_parts(_name_for_heal)
+            _heal = lb_name_parts(_name_for_heal)
             if _heal:
                 _healed_username = _heal[1]
                 write("UPDATE watched_playlists SET lb_username = ? WHERE id = ?",
@@ -750,14 +750,14 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 
             def _lb_needs_reresolution() -> bool:
                 # A daily issue is stale the next day, a weekly one after six.
-                parts = _lb_name_parts(playlist_name)
+                parts = lb_name_parts(playlist_name)
                 if not parts:
                     return False
                 age_days = (datetime.now(timezone.utc) - parts[2]).days
                 return age_days >= (6 if parts[3] else 1)
 
             def _lb_playlist_week_date(name: str) -> datetime:
-                parts = _lb_name_parts(name)
+                parts = lb_name_parts(name)
                 return parts[2] if parts else datetime.min.replace(tzinfo=timezone.utc)
 
             def _lb_reresolution_fetch(prefer_latest: bool = False) -> dict:
@@ -766,10 +766,10 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 lb_playlists = fetch_listenbrainz_createdfor(playlist["lb_username"])
                 # The same family exactly ("Daily Jams for karl"), never a name that
                 # merely starts the same way.
-                ours = _lb_name_parts(playlist_name)
+                ours = lb_name_parts(playlist_name)
                 same_family = [
                     p for p in lb_playlists
-                    if ours and (theirs := _lb_name_parts(p["name"])) and theirs[0] == ours[0]
+                    if ours and (theirs := lb_name_parts(p["name"])) and theirs[0] == ours[0]
                 ]
                 if prefer_latest and same_family:
                     matched = max(same_family, key=lambda p: _lb_playlist_week_date(p["name"]))

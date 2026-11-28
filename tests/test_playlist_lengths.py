@@ -706,9 +706,39 @@ def test_listenbrainz_resolver_never_hands_one_family_another_familys_playlist(f
 def test_listenbrainz_generated_names_are_the_only_ones_parsed():
     from ingest import watched_playlists as watches
 
-    daily = watches._lb_name_parts("Daily Jams for itzatom, 2026-11-27 Fri")
-    weekly = watches._lb_name_parts("Weekly Exploration for karl, week of 2026-11-23 Mon")
+    daily = watches.lb_name_parts("Daily Jams for itzatom, 2026-11-27 Fri")
+    weekly = watches.lb_name_parts("Weekly Exploration for karl, week of 2026-11-23 Mon")
     assert daily[:2] == ("Daily Jams for itzatom", "itzatom") and daily[3] is False
     assert weekly[:2] == ("Weekly Exploration for karl", "karl") and weekly[3] is True
-    assert watches._lb_name_parts("My road trip, 2026-11-27") is None
-    assert watches._lb_name_parts("Daily Jams for itzatom, 2026-13-45 Fri") is None
+    assert watches.lb_name_parts("My road trip, 2026-11-27") is None
+    assert watches.lb_name_parts("Daily Jams for itzatom, 2026-13-45 Fri") is None
+
+
+def test_listenbrainz_username_add_knows_daily_jams_is_daily_and_never_duplicates_it(fresh_db, monkeypatch):
+    """Re-adding a username after the daily reissue must not watch Daily Jams twice."""
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    monday = today - timedelta(days=today.weekday())
+    old, new, weekly = ("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222",
+                        "44444444-4444-4444-4444-444444444444")
+    editions = {
+        old: (f"Daily Jams for ex_ample, {yesterday} {yesterday:%a}", "Blur", "Song 2"),
+        new: (f"Daily Jams for ex_ample, {today} {today:%a}", "Pulp", "Common People"),
+        weekly: (f"Weekly Jams for ex_ample, week of {monday} Mon", "Oasis", "Wonderwall"),
+    }
+    current = [[old, weekly]]
+    _listenbrainz_world(monkeypatch, editions, current)
+    ids, queued, watches = _watch_listenbrainz(monkeypatch)
+    with fresh_db() as conn:
+        hours = dict(conn.execute("SELECT name, refresh_interval_hours FROM watched_playlists").fetchall())
+    assert hours[editions[old][0]] < 168 and hours[editions[weekly][0]] >= 168
+
+    current[0] = [new, weekly]
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as refused:
+        _watch_listenbrainz(monkeypatch)
+    assert refused.value.status_code == 409  # both families are already watched
+    with fresh_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM watched_playlists").fetchone()[0] == 2
