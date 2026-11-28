@@ -600,3 +600,115 @@ def test_listenbrainz_weekly_playlists_keep_lengths_at_add_and_rollover(fresh_db
             (playlist_id,),
         ).fetchall()
     assert dict(rows) == {"Song 2": 121.5, "Common People": 251.25}
+
+
+def _listenbrainz_world(monkeypatch, editions, current):
+    """createdfor and playlist endpoints serving `editions` {id: (title, artist, song)};
+    `current` is a one-item list holding the ids createdfor lists right now."""
+    import httpx
+
+    from platforms import listenbrainz
+
+    def response(request):
+        if request.url.path.endswith("/createdfor"):
+            return httpx.Response(200, json={"playlists": [
+                {"playlist": {"identifier": f"https://listenbrainz.org/playlist/{pid}/", "title": editions[pid][0]}}
+                for pid in current[0]
+            ]})
+        pid = request.url.path.rsplit("/", 1)[-1]
+        if pid not in current[0]:
+            return httpx.Response(404, json={"error": "gone"})
+        title, artist, song = editions[pid]
+        return httpx.Response(200, json={"playlist": {
+            "identifier": f"https://listenbrainz.org/playlist/{pid}/", "title": title,
+            "track": [{"creator": artist, "title": song, "duration": 200000}],
+        }})
+
+    client = httpx.Client
+    monkeypatch.setattr(listenbrainz.httpx, "Client", lambda **kwargs: client(transport=httpx.MockTransport(response), **kwargs))
+
+
+def _watch_listenbrainz(monkeypatch):
+    from core.models import WatchedPlaylistRequest
+    from ingest import watched_playlists as watches
+    from routes import watched_playlists as routes
+
+    monkeypatch.setattr(watches, "library_problem", lambda: None)
+    monkeypatch.setattr(routes, "wake_scheduler", lambda: None)
+    queued = []
+
+    def capture_import(tracks, convert_audio, *, watch_playlist_id, track_seconds, **kwargs):
+        queued.append(tracks)
+        return "imp"
+
+    monkeypatch.setattr(routes, "start_bulk_import_for_tracks", capture_import)
+    monkeypatch.setattr(watches, "start_bulk_import_for_tracks", capture_import)
+    request = SimpleNamespace(state=SimpleNamespace(user_id=None, is_admin=True))
+    added = routes.add_watched_playlist(WatchedPlaylistRequest(url="example"), request)
+    return {p["name"]: p["id"] for p in added["playlists"]}, queued, watches
+
+
+def test_listenbrainz_daily_jams_follows_its_daily_reissue(fresh_db, monkeypatch):
+    """GitLab #119: Daily Jams has a date but no "week of", and is reissued every day."""
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    old, new = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+    editions = {
+        old: (f"Daily Jams for example, {yesterday} {yesterday:%a}", "Blur", "Song 2"),
+        new: (f"Daily Jams for example, {today} {today:%a}", "Pulp", "Common People"),
+    }
+    current = [[old]]
+    _listenbrainz_world(monkeypatch, editions, current)
+    ids, queued, watches = _watch_listenbrainz(monkeypatch)
+    playlist_id = ids[editions[old][0]]
+
+    current[0] = [new]  # ListenBrainz has moved on a day, and the old one is gone
+    refreshed = watches.refresh_watched_playlist(playlist_id)
+
+    assert refreshed["new_tracks"] == 1
+    assert queued[-1] == [("Pulp", "Common People")]
+    with fresh_db() as conn:
+        name, url, user = conn.execute(
+            "SELECT name, url, lb_username FROM watched_playlists WHERE id = ?", (playlist_id,)).fetchone()
+    assert name == editions[new][0] and new in url and user == "example"
+
+
+def test_listenbrainz_resolver_never_hands_one_family_another_familys_playlist(fresh_db, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    old, weekly = "11111111-1111-1111-1111-111111111111", "33333333-3333-3333-3333-333333333333"
+    editions = {
+        old: (f"Daily Jams for example, {yesterday} {yesterday:%a}", "Blur", "Song 2"),
+        weekly: (f"Daily Jams for example extra, week of {today} {today:%a}", "Oasis", "Wonderwall"),
+    }
+    current = [[old]]
+    _listenbrainz_world(monkeypatch, editions, current)
+    ids, queued, watches = _watch_listenbrainz(monkeypatch)
+    playlist_id = ids[editions[old][0]]
+
+    # Only a newer playlist from a different family is on offer: it must not be taken,
+    # so the refresh counts a "not found" strike rather than importing Wonderwall.
+    current[0] = [weekly]
+    try:
+        watches.refresh_watched_playlist(playlist_id)
+    except Exception:
+        pass
+    assert queued == [[("Blur", "Song 2")]]
+    with fresh_db() as conn:
+        name = conn.execute("SELECT name FROM watched_playlists WHERE id = ?", (playlist_id,)).fetchone()[0]
+    assert name == editions[old][0]
+
+
+def test_listenbrainz_generated_names_are_the_only_ones_parsed():
+    from ingest import watched_playlists as watches
+
+    daily = watches._lb_name_parts("Daily Jams for itzatom, 2026-11-27 Fri")
+    weekly = watches._lb_name_parts("Weekly Exploration for karl, week of 2026-11-23 Mon")
+    assert daily[:2] == ("Daily Jams for itzatom", "itzatom") and daily[3] is False
+    assert weekly[:2] == ("Weekly Exploration for karl", "karl") and weekly[3] is True
+    assert watches._lb_name_parts("My road trip, 2026-11-27") is None
+    assert watches._lb_name_parts("Daily Jams for itzatom, 2026-13-45 Fri") is None

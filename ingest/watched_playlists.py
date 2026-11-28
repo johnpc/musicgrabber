@@ -645,6 +645,27 @@ def _deleted_mid_refresh(playlist_id: str, error: Exception) -> bool:
     return deleted_mid_refresh("watched_playlists", playlist_id, error, "Watched playlist")
 
 
+# ListenBrainz names its generated playlists "<Family> for <user>, <date>": the weekly
+# ones "Weekly Jams for karl, week of 2026-11-23 Mon", the daily one "Daily Jams for
+# karl, 2026-11-27 Fri" (GitLab #119). Only names of that shape are parsed, so a
+# playlist someone named themselves is never mistaken for a dated issue.
+_LB_GENERATED_NAME = re.compile(
+    r"^(?P<family>.+ for (?P<user>[^,]+)), (?P<weekly>week of )?(?P<date>\d{4}-\d{2}-\d{2})\b"
+)
+
+
+def _lb_name_parts(name: str | None) -> tuple[str, str, datetime, bool] | None:
+    """(family, user, issue date, weekly) for a generated ListenBrainz name, else None."""
+    m = _LB_GENERATED_NAME.match(name or "")
+    if not m:
+        return None
+    try:
+        issued = datetime.strptime(m["date"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return m["family"], m["user"].strip(), issued, bool(m["weekly"])
+
+
 def refresh_watched_playlist(playlist_id: str) -> dict:
     """Fetch playlist and queue any new tracks for download
 
@@ -706,8 +727,9 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         set_refresh_stage("fetching")
         fetch_warning = None
         partial = False
-        # ListenBrainz "Created for You" playlists rotate every Monday; check the date stamp in
-        # the playlist name ("week of YYYY-MM-DD") and proactively re-resolve if it's ≥6 days old.
+        # ListenBrainz "Created for You" playlists are reissued under a new ID: weekly ones
+        # every Monday ("week of YYYY-MM-DD"), Daily Jams every day ("YYYY-MM-DD"). Check the
+        # date in the name and re-resolve once an issue is out of date (see _lb_name_parts).
         # Also re-resolves reactively on 404 in case the name date wasn't parseable.
 
         # Self-heal: playlists added before lb_username was introduced have NULL stored.
@@ -715,9 +737,9 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
         # persist it so the re-resolution logic can do its job.
         if playlist["platform"] == "listenbrainz" and not playlist.get("lb_username"):
             _name_for_heal = playlist.get("name") or ""
-            _heal_m = re.search(r'.+ for ([^,]+), week of \d{4}-\d{2}-\d{2}', _name_for_heal)
-            if _heal_m:
-                _healed_username = _heal_m.group(1).strip()
+            _heal = _lb_name_parts(_name_for_heal)
+            if _heal:
+                _healed_username = _heal[1]
                 write("UPDATE watched_playlists SET lb_username = ? WHERE id = ?",
                       (_healed_username, playlist_id))
                 playlist["lb_username"] = _healed_username
@@ -727,31 +749,28 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             playlist_name = playlist["name"] or ""
 
             def _lb_needs_reresolution() -> bool:
-                m = re.search(r'week of (\d{4}-\d{2}-\d{2})', playlist_name)
-                if not m:
+                # A daily issue is stale the next day, a weekly one after six.
+                parts = _lb_name_parts(playlist_name)
+                if not parts:
                     return False
-                try:
-                    week_date = datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                    age_days = (datetime.now(timezone.utc) - week_date).days
-                    return age_days >= 6
-                except ValueError:
-                    return False
+                age_days = (datetime.now(timezone.utc) - parts[2]).days
+                return age_days >= (6 if parts[3] else 1)
 
             def _lb_playlist_week_date(name: str) -> datetime:
-                m = re.search(r'week of (\d{4}-\d{2}-\d{2})', name or "")
-                if not m:
-                    return datetime.min.replace(tzinfo=timezone.utc)
-                try:
-                    return datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                except ValueError:
-                    return datetime.min.replace(tzinfo=timezone.utc)
+                parts = _lb_name_parts(name)
+                return parts[2] if parts else datetime.min.replace(tzinfo=timezone.utc)
 
             def _lb_reresolution_fetch(prefer_latest: bool = False) -> dict:
                 """Re-query the createdfor API and update the stored URL."""
                 print(f"ListenBrainz playlist '{playlist_name}' appears stale, re-resolving via createdfor API")
                 lb_playlists = fetch_listenbrainz_createdfor(playlist["lb_username"])
-                name_prefix = playlist_name.split(", week of")[0]
-                same_family = [p for p in lb_playlists if p["name"].startswith(name_prefix)]
+                # The same family exactly ("Daily Jams for karl"), never a name that
+                # merely starts the same way.
+                ours = _lb_name_parts(playlist_name)
+                same_family = [
+                    p for p in lb_playlists
+                    if ours and (theirs := _lb_name_parts(p["name"])) and theirs[0] == ours[0]
+                ]
                 if prefer_latest and same_family:
                     matched = max(same_family, key=lambda p: _lb_playlist_week_date(p["name"]))
                 else:
