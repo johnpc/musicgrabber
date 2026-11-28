@@ -615,6 +615,11 @@ def test_eval_pool_and_score_round_trip(lib, tmp_path, capsys):
     assert "good@5 5/5" in out and "wrong@25  0" in out and "recall 100%" in out
     assert songs_like_eval.main(["--dir", str(folder), "score", "--holdout", "teardrop"]) == 0
     assert "holdout (1 seeds)" in capsys.readouterr().out
+    (folder / "skipped.md").write_text(checklist.read_text())
+    assert songs_like_eval.main(["--dir", str(folder), "score", "--exclude", "SKIPPED", "--holdout", "teardrop"]) == 0
+    assert "holdout (1 seeds)" in capsys.readouterr().out
+    assert songs_like_eval.main(["--dir", str(folder), "score", "--exclude", "seed.flac"]) == 1
+    assert "No labelled checklists" in capsys.readouterr().out
 
 
 def test_a_library_that_is_all_one_genre_still_has_that_genre_in_common(monkeypatch, tmp_path):

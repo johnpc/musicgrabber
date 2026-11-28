@@ -23,7 +23,7 @@ pool SEED_PATH
     A line with none or more than one of good, meh, and wrong left counts as
     unlabelled. The tick box is for your own benefit and is ignored.
 
-score [--holdout SEED ...]
+score [--holdout SEED ...] [--exclude SEED ...]
     Reads every labelled file, ranks each seed again with the code as it is
     now, and reports per seed:
       good@5     labelled-good tracks among the five picks after the seed
@@ -33,7 +33,8 @@ score [--holdout SEED ...]
       recall     labelled-good owned tracks still present in the wide pool
     --holdout names seeds (slug or path, any part of it) kept out of tuning;
     they are totalled separately so a tweak that only flatters the tuning set
-    shows up. Common options: --dir (default /data/songs-like-eval) and
+    shows up. --exclude leaves selected seeds out of both groups. Common
+    options: --dir (default /data/songs-like-eval) and
     --user (the account id; default the single-user account).
 
 Nothing here writes to the library or the database; it only reads them.
@@ -199,18 +200,22 @@ def _row(result: dict) -> str:
 def cmd_score(args) -> int:
     folder = Path(args.dir)
     held = [h.casefold() for h in args.holdout or []]
+    excluded = [name.casefold() for name in args.exclude or []]
     groups: dict[str, list[dict]] = {"tuning": [], "holdout": []}
     for checklist in sorted(folder.glob("*.md")):
         key_path = checklist.with_suffix(".key.json")
         if not key_path.is_file():
             continue
         key = json.loads(key_path.read_text(encoding="utf-8"))
+        slug = checklist.stem.casefold()
+        seed = key["seed"].casefold()
+        if any(name in slug or name in seed for name in excluded):
+            continue
         labels = {item_id: label for item_id, label in read_labels(checklist).items() if item_id in key["items"]}
         if not labels:
             continue
         result = score_seed(key, labels)
-        named = checklist.stem.casefold()
-        is_held = any(h in named or h in key["seed"].casefold() for h in held)
+        is_held = any(h in slug or h in seed for h in held)
         groups["holdout" if is_held else "tuning"].append(result)
     if not any(groups.values()):
         print(f"No labelled checklists in {folder}")
@@ -242,6 +247,7 @@ def main(argv=None) -> int:
     pool.add_argument("--new", action="store_true", help="add new tracks from Deezer (slow)")
     score = commands.add_parser("score", help="score every labelled checklist")
     score.add_argument("--holdout", nargs="*", default=[], help="seeds held back from tuning")
+    score.add_argument("--exclude", nargs="+", default=[], help="seeds to leave out of the scores")
     args = parser.parse_args(argv)
     return cmd_pool(args) if args.command == "pool" else cmd_score(args)
 
