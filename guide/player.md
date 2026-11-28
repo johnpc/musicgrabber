@@ -64,7 +64,8 @@ and Native adds a fourth.
   from an artist, for **Play all** and **Add all**. The player tells you when the
   selection was cut short.
 - **Search** finds tracks whose artist, title, album or path contain every word you
-  type. **Play all** and **Add all** take the results. The last row, **Find "..."
+  type. You can paste `Artist - Song` to find a track. **Play all** and **Add all**
+  take the results. The last row, **Find "..."
   to download**, is for when the library does not have it: it sends your words to
   the Tracks search in the main app, in a MusicGrabber tab you already have open
   or a new one, where you pick a result to download as usual. Whatever you
