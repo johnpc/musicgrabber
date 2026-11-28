@@ -73,7 +73,7 @@ usual matching rules.
 - **UK Official Charts**: any song chart on officialcharts.com, read from the page after it loads in the bundled headless Chromium (the site turns away anything that is not a browser), which takes about five seconds. Album charts are turned away. See [UK Official Charts](watched-playlists.md#uk-official-charts)
 - **Monochrome playlists**: Public `indiachrome.pages.dev/playlist/...`, `monochrome.st/playlist/...` (and older `monochrome.tf`) URLs carry a Tidal playlist UUID, so they use the same paginated Tidal API and limited embed fallback as a Tidal link. Personal `/userplaylist/` links live in Monochrome's own accounts and are not supported
 - **Qobuz playlists**: any public playlist, as a store link (`qobuz.com/gb-en/playlists/...`) or a share link (`open.qobuz.com/playlist/...`, `play.qobuz.com/playlist/...`), read from Qobuz's public store pages 50 tracks at a time, no account needed. A playlist Qobuz features is named by its store page; a listener's own playlist is named only on its share page, which opens in the bundled headless Chromium and adds about five seconds. If that fails, the tracks still come in, filed as "Qobuz playlist" and its number
-- **ListenBrainz**: A playlist URL, or a bare username to fetch every "Created for You" playlist; see [ListenBrainz](watched-playlists.md#listenbrainz-weekly-playlists)
+- **ListenBrainz** reads a playlist URL or a username to fetch every **Created for You** playlist. [ListenBrainz Created for You playlists](watched-playlists.md#listenbrainz-created-for-you-playlists)
 
 ### Spotify private playlists and personal library
 

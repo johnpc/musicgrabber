@@ -207,22 +207,23 @@ A download whose artist or title disagrees with what the playlist asked for goes
 the Trash rather than into the playlist, so you can listen before deciding; see
 [Watch Mismatches](queue.md#watch-mismatches).
 
-## ListenBrainz weekly playlists
+<a id="listenbrainz-weekly-playlists"></a>
 
-ListenBrainz "Created for You" playlists (Weekly Jams, Weekly Exploration) are
-reissued under a fresh UUID every Monday. Add one by URL, or add your bare
-ListenBrainz username to set up every "Created for You" playlist at once, each as
-its own watched playlist; added by username, they default to Mirror and a weekly
-check. MusicGrabber follows the weekly reissue across automatically, re-querying
-ListenBrainz when a playlist goes stale or its URL starts 404ing.
+## ListenBrainz Created for You playlists
 
-The playlist's name carries the week (`Weekly Jams for you, week of 2026-09-21`), so
-its folder and M3U are dated and each week gets its own file. Set such a playlist to
-**Mirror** sync and each week's M3U holds that week's tracks, with previous weeks'
-M3Us left intact beside it; on **Append** the newest file accumulates every track
-since you started watching. Audio is never deleted either way, and a track carried
-over from an earlier week is played from where it already lives rather than
-downloaded twice.
+ListenBrainz reissues Daily Jams daily and Weekly Jams and Weekly Exploration
+each Monday. Add a playlist by URL, or add your ListenBrainz username to watch
+all its **Created for You** playlists. Adding by username defaults to Mirror and
+uses a daily check for Daily Jams and a weekly check for the weekly playlists.
+MusicGrabber follows the newest issue of the same playlist when the current
+issue goes stale or its URL returns 404. If a watch has already paused, re-enable
+it in Watched to resume checking.
+
+The playlist's name carries the issue date, so its default folder and M3U are
+dated. In **Mirror** mode, each issue has its own M3U, with earlier M3Us kept
+beside it. In **Append** mode, the newest M3U accumulates the tracks added since
+you started watching. Both modes keep the audio files and reuse tracks already
+in your library.
 
 ## M3U files
 
