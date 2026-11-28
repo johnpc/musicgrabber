@@ -1063,3 +1063,12 @@ def test_player_search_can_wait_for_a_busy_index(index, library, monkeypatch):
     loads.clear()
     assert index.search_files(library, "praise")[0]["path"] == str(library / "Fatboy Slim/Praise You.flac")
     assert loads == [{"read_only": True, "wait_ms": 0}]
+
+
+def test_player_search_ignores_the_dash_between_artist_and_title(index, library):
+    """'Fatboy Slim - Praise You' is how people type it; the "-" is not a word to match."""
+    _track(library, "Praise You.flac")
+    index.reconcile(library, probe=Probe())
+    for query in ("Fatboy Slim - Praise You", "fatboy slim – praise", "Fatboy / Praise"):
+        assert [row["path"] for row in index.search_tracks(library, query)] == ["Fatboy Slim/Praise You.flac"], query
+    assert index.search_tracks(library, " - ") == []
