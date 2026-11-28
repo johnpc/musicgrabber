@@ -1066,9 +1066,11 @@ def test_player_search_can_wait_for_a_busy_index(index, library, monkeypatch):
 
 
 def test_player_search_ignores_the_dash_between_artist_and_title(index, library):
-    """'Fatboy Slim - Praise You' is how people type it; the "-" is not a word to match."""
+    """'Fatboy Slim - Praise You' is how people type it; a lone dash is not a word to match."""
     _track(library, "Praise You.flac")
+    _track(library, "!!!.flac")  # a title that is all punctuation, as the band !!! is
     index.reconcile(library, probe=Probe())
-    for query in ("Fatboy Slim - Praise You", "fatboy slim – praise", "Fatboy / Praise"):
+    for query in ("Fatboy Slim - Praise You", "fatboy slim \u2013 praise", "Fatboy \u2014 Praise"):
         assert [row["path"] for row in index.search_tracks(library, query)] == ["Fatboy Slim/Praise You.flac"], query
     assert index.search_tracks(library, " - ") == []
+    assert [row["path"] for row in index.search_tracks(library, "!!!")] == ["Fatboy Slim/!!!.flac"]

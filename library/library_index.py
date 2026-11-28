@@ -657,10 +657,7 @@ _PLAYER_COLUMNS = "relative_path, artist, title, album, duration, codec, bitrate
 
 def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms: int) -> list[dict] | None:
     """Match every word across the artist, title, album and path of each file."""
-    # A word with no letter or digit in it (the "-" people type between artist
-    # and title, an en dash, a stray "/") cannot narrow anything down, but as a
-    # required match it hid every track whose tags and path lack that character.
-    words = [w for w in (query or "").split() if any(ch.isalnum() for ch in w)][:8]
+    words = [w for w in (query or "").split() if w][:8]
     if not words:
         return []
     if not init_index():
@@ -711,8 +708,19 @@ def search_files(root: Path | str, query: str, limit: int = 50, *, wait_ms: int 
     return _search(root, query, limit, picker_track, wait_ms=wait_ms)
 
 
+# A dash standing on its own between spaces: hyphen, en dash, or em dash.
+_LONE_DASHES = {"-", "\u2013", "\u2014"}
+
+
 def search_tracks(root: Path | str, query: str, limit: int = 50) -> list[dict] | None:
-    """Matching player tracks, with tags and bitrate read in the search itself."""
+    """Matching player tracks, with tags and bitrate read in the search itself.
+
+    The dash people type between artist and title ("Portishead - Glory Box") is
+    dropped first: as a required word it hid every track with no hyphen in its
+    tags or path. Hyphens inside a word (Jay-Z) and punctuation-only names (!!!)
+    still count.
+    """
+    query = " ".join(w for w in (query or "").split() if w not in _LONE_DASHES)
     return _search(root, query, limit, _player_track, wait_ms=PLAYER_WAIT_MS)
 
 
