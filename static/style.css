@@ -537,6 +537,91 @@ h1 {
     color: var(--text-secondary);
 }
 
+/* Lyric search: the Lyrics switch under the search box, and the two short lists it
+   answers with. The rows are .result-item cards, so they match everything else. */
+.lyric-search-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2-5);
+    margin-bottom: var(--space-3);
+}
+
+.lyric-search-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.lyric-search-toggle:has(input:checked) {
+    color: var(--accent);
+}
+
+.lyric-search-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.lyric-results {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.lyric-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.lyric-section .related-title {
+    margin-bottom: 0;
+}
+
+/* Not downloadable, so no hover tooltip, lift, or press. */
+.result-item.lyric-result,
+.result-item.lyric-result:hover {
+    cursor: default;
+    background: var(--bg-secondary);
+    border-color: var(--border);
+}
+
+.result-item.lyric-result:active {
+    transform: none;
+}
+
+.result-item.lyric-result::after {
+    display: none;
+}
+
+.lyric-result .btn {
+    flex: none;
+    align-self: center;
+}
+
+.lyric-line {
+    font-size: 13px;
+    font-style: italic;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.lyric-empty,
+.lyric-warning {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.lyric-warning {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--warning);
+    border-radius: 8px;
+}
+
 .source-health-strip {
     display: flex;
     align-items: center;

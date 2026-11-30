@@ -457,6 +457,22 @@ def search_source(source: str, query: str, limit: int,
     return results[:limit]
 
 
+def search_plain(source: str, query: str, limit: int, slot_wait: float = SEARCH_SLOT_WAIT_INTERACTIVE) -> list[dict]:
+    """One source's own results as it ranks them, and nothing else.
+
+    No MusicBrainz duration lookup and no blacklist re-ranking: for callers whose
+    query is not a song name (a lyric line) and who only want to read the titles.
+    It still queues for the provider's slot like any other search. An unknown or
+    switched-off source is an empty list, as search_source does it.
+    """
+    registered = sources.get(source)
+    if registered is None:
+        raise ValueError(f"Unknown search source: {source}")
+    if not registered.enabled() or registered.albums_only:
+        return []
+    return _run_source_search(registered, query, limit, slot_wait=slot_wait)
+
+
 def _search_all_events(
     query: str,
     limit: int,

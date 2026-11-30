@@ -20,7 +20,8 @@ from downloads.staging import sweep_staging_dirs
 from ingest.watched_artists import start_artist_scheduler
 from ingest.watched_playlists import start_scheduler
 from library.health import library_roots, start_health_scheduler
-from library.library_index import start_library_index_scheduler
+from library import lyrics_index
+from library.library_index import add_pass_listener, start_library_index_scheduler
 from library.library_mount import library_problem
 from library.scrobbles import start_worker as start_scrobble_worker
 from library.similar_mix_acquisition import start_worker as start_similar_mix_worker
@@ -66,6 +67,10 @@ async def _lifespan(_app: FastAPI):
     # settled, and nothing reads it yet except the storage tile. If it cannot open
     # its database it says so once and everything carries on walking the disk.
     start_library_index_scheduler()
+    # Lyric search reads the .lrc files beside the music into that same index: after
+    # each pass finishes, and once after boot for roots that are already indexed.
+    add_pass_listener(lyrics_index.start_refresh)
+    lyrics_index.start_startup_refresh(library_roots)
     # Listens to the library at the lowest priority, after the index has had its start.
     # New downloads need no hook: they are simply files nobody has listened to yet.
     start_sound_scheduler(library_roots)

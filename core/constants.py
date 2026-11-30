@@ -485,6 +485,23 @@ LIBRARY_MOUNT_RECHECK_SECONDS = 30
 # from one start to the next, which would otherwise trip the check every time.
 # Only a plain "no" switches it off; a typo leaves the guard where it is.
 LIBRARY_MOUNT_CHECK = os.getenv("LIBRARY_MOUNT_CHECK", "true").strip().lower() not in ("false", "0", "no", "off")
+
+# Lyric search (library/lyrics_index.py, search/lyric_suggestions.py). The .lrc
+# files beside the music are read into the library index database so a half-
+# remembered line can find the song you already own. The refresh is deliberately
+# polite, because a Raspberry Pi is somebody's whole media server: a short sleep
+# every LYRICS_REFRESH_BATCH files, and no .lrc bigger than LYRICS_MAX_LRC_BYTES
+# (a real one is a few kilobytes; a megabyte "lyric" file is something else).
+LYRICS_REFRESH_BATCH = 300
+LYRICS_REFRESH_PAUSE_SECONDS = 0.25
+LYRICS_MAX_LRC_BYTES = 256 * 1024
+LYRICS_STARTUP_DELAY_SECONDS = 90
+# The suggestions ask this source (through the registry) which song a line comes
+# from. How many results to read, how many songs to offer, and how long to wait.
+LYRIC_SUGGEST_SOURCE = "youtube"
+LYRIC_SUGGEST_FETCH = 8
+LYRIC_SUGGEST_MAX = 5
+LYRIC_SUGGEST_TIMEOUT_SECONDS = 45
 ROOT_PATH = _normalise_root_path(os.getenv("ROOT_PATH", ""))
 
 # Other settings that don't change at runtime (not in UI)

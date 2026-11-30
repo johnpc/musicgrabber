@@ -1349,6 +1349,26 @@ ON CONFLICT(root_path, relative_path) DO UPDATE SET
 """
 
 
+# Callbacks told the root's path each time a reconciliation of it finishes
+# cleanly. Registered once at start-up (app.py), so the unit tests, which call
+# reconcile() a few hundred times, do not each set a background thread off.
+_pass_listeners: list = []
+
+
+def add_pass_listener(listener) -> None:
+    """Have `listener(root)` called after every clean reconciliation. Must not block."""
+    if listener not in _pass_listeners:
+        _pass_listeners.append(listener)
+
+
+def _tell_pass_listeners(root: str) -> None:
+    for listener in list(_pass_listeners):
+        try:
+            listener(root)
+        except Exception as exc:
+            print(f"Library index: a pass listener failed for {root}: {exc}")
+
+
 def reconcile(root: Path | str, *, walker=None, probe=None) -> dict:
     """Bring one library root's index back in line with what is on disk.
 
@@ -1383,7 +1403,10 @@ def reconcile(root: Path | str, *, walker=None, probe=None) -> dict:
         _scans_running.add(root_str)
     try:
         summary["ran"] = True
-        return _reconcile_locked(root_str, summary, walker=walker, probe=probe)
+        finished = _reconcile_locked(root_str, summary, walker=walker, probe=probe)
+        if not finished["error"]:
+            _tell_pass_listeners(root_str)
+        return finished
     except Exception as exc:
         summary["error"] = str(exc)
         _record_failure(root_str, str(exc))

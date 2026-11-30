@@ -21,13 +21,17 @@ from fastapi.responses import StreamingResponse
 
 from core.constants import (
     TIMEOUT_SLSKD_SEARCH, SEARCH_SLOT_WAIT_INTERACTIVE, PREVIEW_STREAM_TTL_SECONDS, SEARCH_ALL_DEADLINE,
+    LYRIC_SUGGEST_TIMEOUT_SECONDS,
 )
 from core.db import db_conn
 from core.models import SearchRequest, SearchResult
 from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
+from library import lyrics_index
+from library.health import music_root
 from metadata.coverart import fetch_cover_art_url
 from routes.common import _app_path
 from routes.sources import _parked_enabled_sources
+from search import lyric_suggestions
 from search.engine import (
     search_source, search_all, _search_all_events, project_search_result, SourceSearchBusy,
 )
@@ -468,3 +472,57 @@ def search_artwork(artist: str, title: str = "", album: str = ""):
         return {"url": None}
     url = fetch_cover_art_url(artist, album or title, album=bool(album))
     return {"url": url}
+
+
+# Lyric search needs a few words to go on; "love you" matches half the library.
+LYRIC_MIN_WORDS = 3
+LYRIC_MAX_CHARS = 200
+
+
+@router.get("/api/search/lyrics")
+def search_lyrics(http_request: Request, q: str = ""):
+    """Find a song from a half-remembered line.
+
+    "library" is owned tracks whose .lrc contains the line (with the matching
+    line); "suggestions" is up to five songs a web search thinks it comes from.
+    The two run side by side, and either can fail without taking the other down:
+    the failure comes back as a plain-English "warning" beside whatever worked.
+    """
+    line = " ".join((q or "").split())[:LYRIC_MAX_CHARS]
+    if len(lyrics_index.words(line)) < LYRIC_MIN_WORDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Give me at least {LYRIC_MIN_WORDS} words of the lyric, or half the library will answer.",
+        )
+    root = music_root(http_request.state.user_id)
+    warnings = []
+
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        library_future = pool.submit(lyrics_index.search, root, line)
+        suggest_future = pool.submit(lyric_suggestions.suggest, line)
+        try:
+            library = library_future.result()
+        except Exception as exc:
+            print(f"Lyric search of the library failed: {exc}")
+            library = None
+        if library is None:
+            library = []
+            warnings.append("Your library's lyrics are not searchable yet; the index is still being built.")
+        try:
+            suggestions = suggest_future.result(timeout=LYRIC_SUGGEST_TIMEOUT_SECONDS)
+        except lyric_suggestions.SuggestionsUnavailable as exc:
+            suggestions = []
+            warnings.append(str(exc))
+        except Exception as exc:
+            print(f"Lyric suggestions failed: {exc}")
+            suggestions = []
+            warnings.append("The song suggestions did not come back. Your library results are still here.")
+    finally:
+        # A suggestion search that outlives its patience finishes on its own; nobody waits for it.
+        pool.shutdown(wait=False)
+
+    result = {"library": library, "suggestions": suggestions}
+    if warnings:
+        result["warning"] = " ".join(warnings)
+    return result

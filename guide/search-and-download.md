@@ -17,6 +17,40 @@ still the heart of MusicGrabber; the rest of this page is what happens in betwee
 The single-song search collapses when you leave Tracks, keeping the other
 workspaces focused on their own jobs.
 
+### Finding a song by a line of its lyrics
+
+Remember a line but not the song? Switch on **Lyrics** under the search box, type
+the line (at least three words; the rest can be as vague as your memory), and search.
+The switch starts off every time the page loads, so searching for a song name never
+goes wrong by surprise. Two short lists come back:
+
+- **In your library:** songs you already own whose `.lrc` file (the synced lyrics
+  MusicGrabber saves beside each download, see [Lyrics](audio-quality-and-metadata.md#lyrics))
+  contains the line, with the matching lyric line shown under each. It tries the
+  words as a phrase first, then as words that sit close together, so a line you
+  have half-misremembered can still land
+- **Suggestions:** up to five songs (artist and title) that a YouTube search thinks
+  the line comes from. **Search for this** puts `Artist - Title` in the search box,
+  switches Lyrics off, and runs the normal search across every source, so source
+  choice and quality ranking are exactly what they always were
+
+How it works, and where it stops:
+
+- The library lists are read from `.lrc` files into the library index database. A
+  background pass refreshes them after every library index pass and once shortly
+  after start-up, looking at a file only when its size or modified time has changed,
+  and pausing every few hundred files so a small server stays responsive. Lyrics for
+  a track appear once that pass has run; a library whose index has not finished its
+  first scan says so rather than claiming nothing matched
+- Only tracks with an `.lrc` file can be found. Lyrics embedded in a file's tags are
+  not searched
+- Suggestions need YouTube enabled under Settings, Downloads, Search Sources. If
+  YouTube cannot be reached, the library list still comes back with a note saying so
+- A line that is badly garbled will get you no suggestion, and a famous cover can
+  outrank the original, which is why the list offers several songs rather than one
+- The search is for the Tracks tab only; the Native player's own search does not
+  look at lyrics
+
 ## The sources
 
 | Badge | Source | What it supplies | On by default |

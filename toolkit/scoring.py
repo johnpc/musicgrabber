@@ -224,6 +224,11 @@ def _parse_result_artist_title(text: str) -> tuple[str | None, str]:
     return artist, title or ""
 
 
+def parse_result_artist_title(text: str) -> tuple[str | None, str]:
+    """Split a result title like 'Artist - Title'; the artist is None when it will not split."""
+    return _parse_result_artist_title(text)
+
+
 def _score_search_result_with_breakdown(
     title: str,
     channel: str,

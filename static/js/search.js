@@ -275,6 +275,12 @@
                 return;
             }
 
+            // A half-remembered line is not a song name, so it takes its own route.
+            if (lyricModeOn()) {
+                await searchLyrics(query);
+                return;
+            }
+
             const searchToken = ++currentSearchToken;
             currentSearchLogToken = null;
             lastCompletedSearchQuery = '';
@@ -1492,12 +1498,150 @@
             }
         }
 
+        // ----- Lyric search -----
+        // The Lyrics switch beside the search box turns a half-remembered line into two
+        // short lists: owned tracks whose .lrc has it, and songs a web search thinks it
+        // is from. A suggestion's button runs the ordinary search, so which source gets
+        // used, and how the results rank, is exactly as it ever was. Off on every load:
+        // left on, searching for "Hurt" would be a baffling experience.
+        const lyricToggle = document.getElementById('lyricSearchToggle');
+        const lyricHint = document.getElementById('lyricSearchHint');
+        const LYRIC_MIN_WORDS = 3;
+        const LYRIC_PLACEHOLDER = 'Type a line you remember...';
+        const SONG_PLACEHOLDER = searchInput.placeholder || 'Search for a song...';
+
+        function lyricModeOn() {
+            return !!(lyricToggle && lyricToggle.checked);
+        }
+
+        function setLyricMode(on) {
+            if (lyricToggle) lyricToggle.checked = !!on;
+            searchInput.placeholder = on ? LYRIC_PLACEHOLDER : SONG_PLACEHOLDER;
+            if (lyricHint) lyricHint.hidden = !on;
+        }
+
+        if (lyricToggle) {
+            lyricToggle.addEventListener('change', () => setLyricMode(lyricToggle.checked));
+        }
+
+        function lyricEmptyState(icon, message) {
+            resultsTab.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon"><i class="fa-solid ${icon}"></i></div>
+                    <p>${escapeHtml(message)}</p>
+                </div>
+            `;
+        }
+
+        async function searchLyrics(query) {
+            const wordCount = (query.match(/[\p{L}\p{N}]+/gu) || []).length;
+            if (wordCount < LYRIC_MIN_WORDS) {
+                lyricEmptyState('fa-music', `Give me at least ${LYRIC_MIN_WORDS} words of the lyric, or half the library will answer.`);
+                return;
+            }
+
+            const searchToken = ++currentSearchToken;
+            currentSearchLogToken = null;
+            lastCompletedSearchQuery = '';
+            lastResults = [];
+            hideSearchHistory();
+            searchBtn.disabled = true;
+            searchBtn.textContent = 'Searching…';
+            resultsTab.innerHTML = `
+                <div class="loading loading-with-copy" role="status">
+                    <div class="spinner"></div>
+                    <span>Humming the tune at the library…</span>
+                </div>
+            `;
+            clearDuplicateNotice();
+            relatedSuggestions.style.display = 'none';
+            exploreBar.style.display = 'none';
+            const qualityRow = document.getElementById('qualityFilterRow');
+            if (qualityRow) qualityRow.style.display = 'none';
+            const destRow = document.getElementById('destinationPickerRow');
+            if (destRow) destRow.style.display = 'none';
+            stopPreview();
+
+            try {
+                const response = await apiFetch(`/api/search/lyrics?q=${encodeURIComponent(query)}`);
+                const data = await response.json().catch(() => ({}));
+                if (searchToken !== currentSearchToken) return;
+                if (!response.ok) {
+                    lyricEmptyState('fa-circle-exclamation', data.detail || 'The lyric search failed. Try again.');
+                    return;
+                }
+                renderLyricResults(data);
+            } catch (error) {
+                if (searchToken !== currentSearchToken) return;
+                lyricEmptyState('fa-circle-exclamation', 'The lyric search failed. Try again.');
+                showToast('Lyric search failed', true);
+            } finally {
+                if (searchToken === currentSearchToken) {
+                    searchBtn.disabled = false;
+                    searchBtn.textContent = 'Search';
+                }
+            }
+        }
+
+        function renderLyricResults(data) {
+            const library = Array.isArray(data.library) ? data.library : [];
+            const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+
+            const libraryHtml = library.length ? library.map(track => `
+                <div class="result-item lyric-result">
+                    <div class="result-info">
+                        <div class="result-title">${escapeHtml(track.title || 'Untitled')}</div>
+                        <div class="result-meta">${escapeHtml([track.artist, track.album].filter(Boolean).join(' • '))}</div>
+                        <div class="lyric-line">“${escapeHtml(track.lyric_line || '')}”</div>
+                    </div>
+                </div>
+            `).join('') : '<p class="lyric-empty">No song in your library has that line.</p>';
+
+            const suggestionsHtml = suggestions.length ? suggestions.map((song, index) => `
+                <div class="result-item lyric-result">
+                    <div class="result-info">
+                        <div class="result-title">${escapeHtml(song.title || '')}</div>
+                        <div class="result-meta">${escapeHtml(song.artist || '')}</div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm lyric-search-for" data-index="${index}">Search for this</button>
+                </div>
+            `).join('') : '<p class="lyric-empty">YouTube had no idea either.</p>';
+
+            resultsTab.innerHTML = `
+                <div class="lyric-results">
+                    ${data.warning ? `<p class="lyric-warning" role="status">${escapeHtml(data.warning)}</p>` : ''}
+                    <section class="lyric-section" aria-label="In your library">
+                        <div class="related-title">In your library</div>
+                        ${libraryHtml}
+                    </section>
+                    <section class="lyric-section" aria-label="Suggestions">
+                        <div class="related-title">Suggestions</div>
+                        ${suggestionsHtml}
+                    </section>
+                </div>
+            `;
+            resultsTab.querySelectorAll('.lyric-search-for').forEach(button => {
+                button.addEventListener('click', () => {
+                    const song = suggestions[Number(button.dataset.index)];
+                    if (song) searchForSuggestion(song);
+                });
+            });
+        }
+
+        // Back to a normal search for the song a suggestion names.
+        function searchForSuggestion(song) {
+            setLyricMode(false);
+            setSearchValue(`${song.artist} - ${song.title}`);
+            search();
+        }
+
         // The player hands over a search it could not answer from the library:
         // over this channel when the app is already open, or as ?search= in
         // the address when it had to open one.
         function searchFor(query) {
             const wanted = String(query || '').trim().slice(0, 200);
             if (!wanted) return;
+            setLyricMode(false);  // the player means a song, not a line
             document.querySelector('.tabs .tab[data-tab="results"]')?.click();
             setSearchValue(wanted);
             search();
