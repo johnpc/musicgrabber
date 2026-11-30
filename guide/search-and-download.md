@@ -28,7 +28,10 @@ goes wrong by surprise. Two short lists come back:
   MusicGrabber saves beside each download, see [Lyrics](audio-quality-and-metadata.md#lyrics))
   contains the line, with the matching lyric line shown under each. It tries the
   words as a phrase first, then as words that sit close together, so a line you
-  have half-misremembered can still land
+  have half-misremembered can still land. **Play** plays the song in the
+  [player](player.md) straight away, opening the player if it is not already open,
+  and **+** adds it to the end of the player's queue without interrupting what is
+  playing. A song you own several copies of shows once per copy, each with its album
 - **Suggestions:** up to five songs (artist and title) that a YouTube search thinks
   the line comes from. **Search for this** puts `Artist - Title` in the search box,
   switches Lyrics off, and runs the normal search across every source, so source
@@ -48,8 +51,8 @@ How it works, and where it stops:
   YouTube cannot be reached, the library list still comes back with a note saying so
 - A line that is badly garbled will get you no suggestion, and a famous cover can
   outrank the original, which is why the list offers several songs rather than one
-- The search is for the Tracks tab only; the Native player's own search does not
-  look at lyrics
+- The player's own **Search** checks your library's lyrics as well, once you type
+  three words or more; it does not ask YouTube
 
 ## The sources
 

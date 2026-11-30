@@ -21,13 +21,13 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from core.constants import LIBRARY_AUDIO_EXTENSIONS, MUSIC_DIR
+from core.constants import LIBRARY_AUDIO_EXTENSIONS, LYRIC_MIN_WORDS, MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
 from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest, SimilarMixRequest
-from library import library_index, play_history, player_transcode, playlist_files, scrobbles, similar_mixes
+from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, scrobbles, similar_mixes
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -322,6 +322,33 @@ def search(http_request: Request, q: str = "", limit: int = 100):
     if found is None:
         return _index_not_ready(root, tracks=[])
     return {"index_ready": True, "tracks": found}
+
+
+@router.get("/api/player/lyrics")
+def search_lyrics(http_request: Request, q: str = "", limit: int = 20):
+    """Tracks whose .lrc holds this line, each with the line that matched.
+
+    The player asks on every pause in typing, so a short query is an empty
+    answer rather than a 400: three words is where a line stops matching half
+    the library. Library only; the main app's lyric search also asks YouTube.
+    """
+    line = " ".join((q or "").split())[:200]
+    if len(lyrics_index.words(line)) < LYRIC_MIN_WORDS:
+        return {"index_ready": True, "tracks": []}
+    found = lyrics_index.search(_music_root(http_request.state.user_id), line, limit=max(1, min(limit, 50)))
+    if found is None:
+        return {"index_ready": False, "tracks": []}
+    return {"index_ready": True, "tracks": found}
+
+
+@router.get("/api/player/track")
+def track(http_request: Request, path: str = ""):
+    """One indexed track by its path: how the main app hands the player a song."""
+    rel = _clean_rel(path)
+    found = library_index.tracks_by_path(_music_root(http_request.state.user_id), [rel]).get(rel)
+    if not found:
+        raise HTTPException(status_code=404, detail="That track is not in the library index")
+    return {"track": found}
 
 
 @router.get("/api/player/playlists")

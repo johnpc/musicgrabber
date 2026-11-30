@@ -338,6 +338,8 @@ installation does not expose this preference.
 | `GET` | `/api/player/artist?key=...` | One artist's tracks (the `key` from the list above): albums by name, each in disc and track order, then tracks with no album. Up to 500, with `truncated` |
 | `GET` | `/api/player/job-track?job_id=...` | What a download became, for the player's queue: `state` is `waiting` until the file is in the library index, then `ready` with `track`, or `failed`. 404 for a job that is not the caller's |
 | `GET` | `/api/player/search?q=...` | Tracks whose artist, title, album or path contain every word. Standalone dashes can separate artist and title (`limit` up to 200) |
+| `GET` | `/api/player/lyrics?q=...` | Tracks in the caller's library whose `.lrc` contains the line, each a player track plus `lyric_line` (`limit` up to 50). Fewer than three words is an empty `tracks` list rather than an error; `index_ready` is false while the lyric index cannot answer. Library only, no YouTube |
+| `GET` | `/api/player/track?path=...` | One indexed track by its path relative to the library, as `{"track": {...}}`. 404 when the index does not hold it for the caller |
 | `GET` | `/api/player/playlists` | The M3U files the player can load: `path`, `name`, `folder`, `entries`, `missing`, and `watched` (a watched playlist's M3U is rewritten on every refresh, so it cannot be added to) |
 | `GET` | `/api/player/playlist?path=...` | One M3U as tracks, in order. Entries not in the library index are left out and counted in `skipped` |
 | `POST` | `/api/player/similar-mixes` | Start a Native mix with `{seed_path, request_id}`. Use an indexed library path and a fresh request ID per press. Retrying the same press returns the existing mix. Peon mixes play owned tracks in the queue only |

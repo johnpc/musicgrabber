@@ -389,6 +389,19 @@ body.player-page > .webamp-desktop canvas {
     background: var(--bg-primary);
 }
 
+.player-list-heading {
+    padding: var(--space-3) var(--space-3) var(--space-1);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+}
+
+.player-row-lyric {
+    font-style: italic;
+}
+
 .player-empty {
     padding: var(--space-6) var(--space-4);
     text-align: center;

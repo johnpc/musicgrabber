@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 
 from core.constants import (
     TIMEOUT_SLSKD_SEARCH, SEARCH_SLOT_WAIT_INTERACTIVE, PREVIEW_STREAM_TTL_SECONDS, SEARCH_ALL_DEADLINE,
-    LYRIC_SUGGEST_TIMEOUT_SECONDS,
+    LYRIC_SUGGEST_TIMEOUT_SECONDS, LYRIC_MIN_WORDS,
 )
 from core.db import db_conn
 from core.models import SearchRequest, SearchResult
@@ -475,7 +475,6 @@ def search_artwork(artist: str, title: str = "", album: str = ""):
 
 
 # Lyric search needs a few words to go on; "love you" matches half the library.
-LYRIC_MIN_WORDS = 3
 LYRIC_MAX_CHARS = 200
 
 

@@ -1089,3 +1089,31 @@ def test_a_download_not_yet_indexed_is_still_waiting_and_a_failed_one_says_so(li
     jobs("d", "completed", "/somewhere/else/entirely.flac")
     assert client.get("/api/player/job-track", params={"job_id": "d"}).json()["state"] == "failed"
     assert client.get("/api/player/job-track", params={"job_id": "nope"}).status_code == 404
+
+
+# --- lyric search and the main app's hand-over ----------------------------------
+
+def test_one_track_by_path_for_the_main_apps_hand_over(library, client):
+    r = client.get("/api/player/track", params={"path": RIGHT_HERE})
+    assert r.status_code == 200 and r.json()["track"]["path"] == RIGHT_HERE
+
+    assert client.get("/api/player/track", params={"path": "Nobody/Never.flac"}).status_code == 404
+    assert client.get("/api/player/track", params={"path": "../etc/passwd"}).status_code == 400
+
+
+def test_player_lyric_search_is_library_only_and_quiet_about_short_queries(library, client, monkeypatch):
+    from library import lyrics_index
+
+    asked = []
+    hit = {"path": RIGHT_HERE, "title": "Right Here", "lyric_line": "an invented line about trams"}
+    monkeypatch.setattr(lyrics_index, "search", lambda root, line, limit=20: asked.append((str(root), line)) or [hit])
+
+    assert client.get("/api/player/lyrics", params={"q": "two words"}).json() == {"index_ready": True, "tracks": []}
+    assert not asked, "two words never reach the index"
+
+    data = client.get("/api/player/lyrics", params={"q": "  invented   line about trams "}).json()
+    assert data == {"index_ready": True, "tracks": [hit]}
+    assert asked == [(str(library), "invented line about trams")]
+
+    monkeypatch.setattr(lyrics_index, "search", lambda root, line, limit=20: None)
+    assert client.get("/api/player/lyrics", params={"q": "invented line about trams"}).json() == {"index_ready": False, "tracks": []}

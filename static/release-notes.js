@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.7.0: Give and Take",
         sections: [{
             heading: "Name that tune",
-            items: ["Got a line stuck in your head but no idea what the song is? Flip the new Lyrics switch under the search box, type what you remember, and MusicGrabber looks through the lyrics of the songs you own and suggests a few songs it might be from. Tap Search for this on the right one and the usual search takes over."]
+            items: ["Got a line stuck in your head but no idea what the song is? Flip the new Lyrics switch under the search box, type what you remember, and MusicGrabber looks through the lyrics of the songs you own and suggests a few songs it might be from. Tap Search for this on the right one and the usual search takes over. Found it in your own music? Press Play and the player starts it. The player's search knows lyrics too: type a few words of a line and the song turns up."]
         }, {
             heading: "Your music, no signal required",
             items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab offers to update copies whose files changed and remove copies whose files left the library. To take the whole queue with you, press Save to device at the top of Up next, and the player will tell you first if it will not all fit. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],

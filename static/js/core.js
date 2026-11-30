@@ -787,10 +787,17 @@
         // The player lives in its own window so the music carries on whatever
         // the app gets up to. One already open is focused, not reloaded, since
         // reloading it stops the song: the one thing a player must never do.
-        // Given a playlist, a fresh window plays it on arrival and an open one
-        // hears about it over the channel.
-        function openPlayer(playlistPath = '') {
-            const query = playlistPath ? `?playlist=${encodeURIComponent(playlistPath)}` : '';
+        // Given a playlist, or one library track ({ path, add }: play it now, or
+        // add it to the end of the queue), a fresh window acts on it on arrival
+        // and an open one hears about it over the channel.
+        function openPlayer(playlistPath = '', track = null) {
+            const params = new URLSearchParams();
+            if (playlistPath) params.set('playlist', playlistPath);
+            else if (track?.path) {
+                params.set('track', track.path);
+                if (track.add) params.set('add', '1');
+            }
+            const query = params.size ? `?${params}` : '';
             const native = serverConfig?.player_type !== 'winamp';
             const path = withRootPath(native ? '/player2' : '/player');
             const phone = window.matchMedia('(max-width: 720px), (pointer: coarse)').matches;
@@ -804,10 +811,12 @@
             try { fresh = win.location.href === 'about:blank' || win.location.pathname !== path; } catch { fresh = true; }
             if (fresh) {
                 win.location.href = path + query;
-            } else if (playlistPath) {
+            } else if (query) {
                 try {
                     const channel = new BroadcastChannel(native ? 'musicgrabber-player-native' : 'musicgrabber-player');
-                    channel.postMessage({ type: 'play-playlist', path: playlistPath });
+                    channel.postMessage(playlistPath
+                        ? { type: 'play-playlist', path: playlistPath }
+                        : { type: 'play-track', path: track.path, add: Boolean(track.add) });
                     channel.close();
                 } catch { /* no BroadcastChannel: it is open, at least */ }
             }

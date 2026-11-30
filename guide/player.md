@@ -65,7 +65,11 @@ and Native adds a fourth.
   selection was cut short.
 - **Search** finds tracks whose artist, title, album or path contain every word you
   type. You can paste `Artist - Song` to find a track. **Play all** and **Add all**
-  take the results. The last row, **Find "..."
+  take the results. Type three words or more and songs whose lyrics contain them
+  appear below as **Lyrics that match**, each showing the line it matched, which
+  finds the song you can sing but not name (it needs the `.lrc` files MusicGrabber
+  saves, see [lyric search](search-and-download.md#finding-a-song-by-a-line-of-its-lyrics)).
+  The last row, **Find "..."
   to download**, is for when the library does not have it: it sends your words to
   the Tracks search in the main app, in a MusicGrabber tab you already have open
   or a new one, where you pick a result to download as usual. Whatever you

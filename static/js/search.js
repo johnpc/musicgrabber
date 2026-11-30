@@ -1587,12 +1587,16 @@
             const library = Array.isArray(data.library) ? data.library : [];
             const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
 
-            const libraryHtml = library.length ? library.map(track => `
+            const libraryHtml = library.length ? library.map((track, index) => `
                 <div class="result-item lyric-result">
                     <div class="result-info">
                         <div class="result-title">${escapeHtml(track.title || 'Untitled')}</div>
                         <div class="result-meta">${escapeHtml([track.artist, track.album].filter(Boolean).join(' • '))}</div>
                         <div class="lyric-line">“${escapeHtml(track.lyric_line || '')}”</div>
+                    </div>
+                    <div class="lyric-actions">
+                        <button type="button" class="btn btn-primary btn-sm lyric-play" data-index="${index}" title="Play it now in the player">Play</button>
+                        <button type="button" class="btn btn-ghost btn-sm lyric-queue" data-index="${index}" title="Add it to the end of the player's queue" aria-label="Add ${escapeHtml(track.title || 'this track')} to the player's queue">+</button>
                     </div>
                 </div>
             `).join('') : '<p class="lyric-empty">No song in your library has that line.</p>';
@@ -1620,6 +1624,12 @@
                     </section>
                 </div>
             `;
+            resultsTab.querySelectorAll('.lyric-play, .lyric-queue').forEach(button => {
+                button.addEventListener('click', () => {
+                    const track = library[Number(button.dataset.index)];
+                    if (track) openPlayer('', { path: track.path, add: button.classList.contains('lyric-queue') });
+                });
+            });
             resultsTab.querySelectorAll('.lyric-search-for').forEach(button => {
                 button.addEventListener('click', () => {
                     const song = suggestions[Number(button.dataset.index)];

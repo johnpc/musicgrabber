@@ -496,6 +496,8 @@ LYRICS_REFRESH_BATCH = 300
 LYRICS_REFRESH_PAUSE_SECONDS = 0.25
 LYRICS_MAX_LRC_BYTES = 256 * 1024
 LYRICS_STARTUP_DELAY_SECONDS = 90
+# Fewer words than this and half the library matches, so lyric search waits for more.
+LYRIC_MIN_WORDS = 3
 # The suggestions ask this source (through the registry) which song a line comes
 # from. How many results to read, how many songs to offer, and how long to wait.
 LYRIC_SUGGEST_SOURCE = "youtube"

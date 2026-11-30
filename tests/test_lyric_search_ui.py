@@ -18,6 +18,11 @@ HTML = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 JS = (ROOT / "static" / "js" / "search.js").read_text(encoding="utf-8")
 CSS = (ROOT / "static" / "style.css").read_text(encoding="utf-8")
 ROUTES = (ROOT / "routes" / "search.py").read_text(encoding="utf-8")
+CONSTANTS = (ROOT / "core" / "constants.py").read_text(encoding="utf-8")
+CORE_JS = (ROOT / "static" / "js" / "core.js").read_text(encoding="utf-8")
+PLAYER_JS = (ROOT / "static" / "js" / "player-library.js").read_text(encoding="utf-8")
+PLAYER_CSS = (ROOT / "static" / "player.css").read_text(encoding="utf-8")
+PLAYER_ROUTES = (ROOT / "routes" / "player.py").read_text(encoding="utf-8")
 
 
 def _lyric_js():
@@ -52,7 +57,8 @@ def test_search_branches_to_lyrics_only_when_the_switch_is_on():
 def test_the_route_the_code_calls_exists_with_the_three_word_rule():
     assert "/api/search/lyrics?q=${encodeURIComponent(query)}" in _lyric_js()
     assert '@router.get("/api/search/lyrics")' in ROUTES
-    assert "LYRIC_MIN_WORDS = 3" in _lyric_js() and "LYRIC_MIN_WORDS = 3" in ROUTES
+    assert "LYRIC_MIN_WORDS = 3" in _lyric_js() and "LYRIC_MIN_WORDS = 3" in CONSTANTS
+    assert "LYRIC_MIN_WORDS" in ROUTES and "LYRIC_MIN_WORDS" in PLAYER_ROUTES
 
 
 def test_suggestions_hand_back_to_the_normal_search_with_lyrics_off():
@@ -86,8 +92,9 @@ def test_user_text_reaches_the_page_only_through_escapeHtml():
 
 def test_every_class_the_lyric_code_writes_has_a_style():
     classes = set(re.findall(r'class="([^"]*)"', _lyric_js())) | {"lyric-search-row", "lyric-search-toggle", "lyric-search-hint"}
-    # lyric-search-for is a hook for querySelectorAll; the button is styled as a .btn.
-    wanted = {c for group in classes for c in group.split() if c.startswith("lyric")} - {"lyric-search-for"}
+    # These are hooks for querySelectorAll; the buttons are styled as a .btn.
+    hooks = {"lyric-search-for", "lyric-play", "lyric-queue"}
+    wanted = {c for group in classes for c in group.split() if c.startswith("lyric")} - hooks
 
     assert wanted
     assert all(f".{c}" in CSS for c in wanted), sorted(c for c in wanted if f".{c}" not in CSS)
@@ -102,3 +109,42 @@ def test_the_lyric_css_uses_the_spacing_scale():
         for length in re.findall(r"(?<![\w.-])(\d+(?:\.\d+)?px)", value):
             assert length == "1px", f"raw spacing in the lyric CSS: {value}"
         assert value.strip() in {"0"} or "var(--space-" in value, value
+
+
+def test_a_library_hit_plays_or_queues_in_the_player():
+    rendered = _lyric_js()[_lyric_js().index("function renderLyricResults"):]
+
+    assert "lyric-play" in rendered and "lyric-queue" in rendered
+    assert "openPlayer('', { path: track.path, add: button.classList.contains('lyric-queue') })" in rendered
+
+
+def test_open_player_hands_a_track_over_by_address_or_channel():
+    opener = CORE_JS[CORE_JS.index("function openPlayer("):CORE_JS.index("// DOM Elements")]
+
+    assert "params.set('track', track.path)" in opener and "params.set('add', '1')" in opener
+    assert "type: 'play-track', path: track.path, add: Boolean(track.add)" in opener
+
+
+def test_the_player_takes_a_track_from_the_address_and_the_channel():
+    assert "params.get('track')" in PLAYER_JS
+    assert "message.type === 'play-track'" in PLAYER_JS
+    assert "/api/player/track?path=${encodeURIComponent(path)}" in PLAYER_JS
+    assert '@router.get("/api/player/track")' in PLAYER_ROUTES
+
+
+def test_the_player_search_also_asks_the_lyrics_and_never_waits_on_failure():
+    run = PLAYER_JS[PLAYER_JS.index("async function runSearch("):PLAYER_JS.index("function searchTheWeb(")]
+
+    assert "/api/player/lyrics?q=${encodeURIComponent(query)}" in run
+    assert ".catch(() => null)" in run, "a lyric failure must not break the normal search"
+    assert "Lyrics that match" in run
+    assert run.index("/api/player/lyrics") < run.index("/api/player/search"), "asked side by side, not after"
+    assert '@router.get("/api/player/lyrics")' in PLAYER_ROUTES
+
+
+def test_the_player_lyric_styles_exist_and_use_the_spacing_scale():
+    for name in ("player-list-heading", "player-row-lyric"):
+        assert f".{name} {{" in PLAYER_CSS and name in PLAYER_JS
+    block = PLAYER_CSS[PLAYER_CSS.index(".player-list-heading {"):PLAYER_CSS.index(".player-empty {")]
+    for value in re.findall(r"\b(?:margin|padding|gap)[a-z-]*\s*:\s*([^;]*);", block):
+        assert "var(--space-" in value, value

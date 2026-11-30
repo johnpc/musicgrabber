@@ -641,9 +641,14 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         $('playerSearchActions').hidden = true;
         if (query.length < 2) {
             searchResults = [];
-            list.replaceChildren(empty(query ? 'Keep going...' : 'Search by artist, title, album or path.'));
+            list.replaceChildren(empty(query ? 'Keep going...' : 'Search by artist, title, album, path, or a line of the lyrics.'));
             return;
         }
+        // Three words or more might be a remembered line, so the lyrics are
+        // asked at the same time; they never hold up or break the normal results.
+        const lyricsAsked = query.split(/\s+/).length >= 3
+            ? api(`/api/player/lyrics?q=${encodeURIComponent(query)}`).catch(() => null)
+            : Promise.resolve(null);
         let data;
         try {
             data = await api(`/api/player/search?q=${encodeURIComponent(query)}&limit=200`);
@@ -660,6 +665,19 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         $('playerSearchActions').hidden = !searchResults.length;
         const rows = searchResults.map((track, index) => trackRow(track, index, searchResults));
         if (!rows.length) rows.push(empty('Nothing by that name in the library.'));
+        const lyrics = await lyricsAsked;
+        if (signedOut || serial !== searchSerial) return;
+        const named = new Set(searchResults.map(track => track.path));
+        const sung = (lyrics?.tracks || []).filter(track => !named.has(track.path));
+        if (sung.length) {
+            rows.push(el('li', { class: 'player-list-heading', text: 'Lyrics that match' }));
+            rows.push(...sung.map((track, index) => {
+                const row = trackRow(track, index, sung);
+                row.querySelector('.player-row-text')?.append(
+                    el('span', { class: 'player-row-sub player-row-lyric', text: `“${track.lyric_line}”` }));
+                return row;
+            }));
+        }
         // Not here, or not the right one: hand the search to the main app, which
         // knows how to go and fetch things.
         rows.push(el('li', { class: 'player-row is-web' },
@@ -838,13 +856,27 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         } finally { awaited.delete(jobId); }
     }
 
+    // One library track from the main app (its lyric search): played now, or
+    // added to the end of the queue without interrupting what is playing.
+    async function takeTrack(path, add) {
+        await guarded(async () => {
+            const { track } = await api(`/api/player/track?path=${encodeURIComponent(path)}`);
+            if (add) addTracks([track]);
+            else await playTracks([track]);
+        });
+    }
+
     // A playlist named in the address (/player?playlist=Playlists/Foo.m3u) plays
     // on arrival: how the main app hands one over when no player is open yet.
+    // ?track= (and &add=1) does the same for a single track.
     async function playRequestedPlaylist() {
-        const path = new URLSearchParams(location.search).get('playlist');
-        if (!path) return;
+        const params = new URLSearchParams(location.search);
+        const path = params.get('playlist');
+        const track = params.get('track');
+        if (!path && !track) return;
         history.replaceState(null, '', location.pathname);
-        await guarded(async () => playTracks(await playlistTracks(path)));
+        if (path) await guarded(async () => playTracks(await playlistTracks(path)));
+        else await takeTrack(track, params.get('add') === '1');
     }
 
     // And while one is open, the main app talks to it here instead, because
@@ -856,6 +888,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             if (message.type === 'play-playlist' && message.path) {
                 guarded(async () => playTracks(await playlistTracks(message.path)));
             }
+            if (message.type === 'play-track' && message.path) takeTrack(String(message.path), message.add === true);
             if (message.type === 'queue-job' && message.job_id) awaitDownload(String(message.job_id));
         });
     } catch { /* no BroadcastChannel: the address route still works */ }
