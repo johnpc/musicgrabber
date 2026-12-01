@@ -86,6 +86,22 @@ def test_only_lines_that_resolve_to_the_upgraded_file_change(library):
     )
 
 
+def test_replacement_preview_counts_the_same_entries_without_writing(library):
+    old, new = _swap_files(library)
+    playlist = library / "Playlists" / "Mix.m3u"
+    original = f"#EXTM3U\n../Singles/Artist/Home.mp3\nfile://{old}\n../Singles/Other/Home.mp3\n"
+    playlist.write_text(original)
+    (library / "Playlists" / "Unrelated.m3u").write_text("../Singles/Other/Home.mp3\n")
+
+    assert upgrades.playlists_referencing_track(None, old) == [
+        {"path": "Playlists/Mix.m3u", "name": "Mix", "entries": 2},
+    ]
+    assert playlist.read_text() == original
+    upgrades._fix_m3u_references(None, old, new)
+    assert playlist.read_text().count("Home.flac") == 2
+    assert upgrades.playlists_referencing_track(None, old) == []
+
+
 def test_entry_style_survives_and_untouched_bytes_go_back_exactly(library):
     old, new = _swap_files(library)
     m3u = library / "Playlists" / "Mix.m3u"

@@ -941,6 +941,48 @@ def _m3u_files_to_check(user_id: str | None, track: Path) -> list[Path]:
     return [m for m in found.values() if m.is_file() and not m.is_symlink()]
 
 
+def _matching_m3u_entries(lines, m3u: Path, old_path: Path, music_dir: Path):
+    """Yield filename spans for the entries a replacement can safely repoint."""
+    from urllib.parse import unquote
+    from library.playlist_files import resolve_entry
+
+    target = os.path.normpath(old_path)
+    for index, line in enumerate(lines):
+        body = line.rstrip("\r\n")
+        stripped = body.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        path, _state = resolve_entry(stripped, m3u.parent, music_dir)
+        if path is None or os.path.normpath(path) != target:
+            continue
+        is_url = "://" in stripped
+        cut = max(body.rfind("/"), body.rfind("\\")) + 1
+        tail = body[cut:].strip()
+        if (unquote(tail) if is_url else tail) == old_path.name:
+            yield index, cut, len(body), is_url
+
+
+def playlists_referencing_track(user_id: str | None, track: Path) -> list[dict]:
+    """List the managed playlists that use this file without opening them for writing."""
+    from library.playlist_files import m3u_encoding
+
+    music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
+    results = []
+    for m3u in _m3u_files_to_check(user_id, track):
+        try:
+            relative = m3u.relative_to(music_dir)
+            if not m3u.resolve().is_relative_to(music_dir.resolve()):
+                continue
+            raw = m3u.read_bytes()
+        except (OSError, ValueError):
+            continue
+        text = raw.decode(m3u_encoding(raw), errors="surrogateescape")
+        count = sum(1 for _ in _matching_m3u_entries(text.splitlines(), m3u, track, music_dir))
+        if count:
+            results.append({"path": relative.as_posix(), "name": m3u.stem, "entries": count})
+    return sorted(results, key=lambda result: (result["name"].casefold(), result["path"]))
+
+
 def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> None:
     """Best-effort: repoint playlist entries at an upgraded file whose name changed.
 
@@ -952,12 +994,11 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
     if old_path.name == new_path.name:
         return
     try:
-        from urllib.parse import quote, unquote
+        from urllib.parse import quote
         from downloads.m3u import m3u_lock
-        from library.playlist_files import resolve_entry, _atomic_write, m3u_encoding, encode_m3u
+        from library.playlist_files import _atomic_write, m3u_encoding, encode_m3u
 
         music_dir = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
-        target = os.path.normpath(old_path)
         for m3u in _m3u_files_to_check(user_id, old_path):
             try:
                 with m3u_lock(m3u):
@@ -967,21 +1008,10 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
                     text = raw.decode(encoding, errors="surrogateescape")
                     lines = text.splitlines(keepends=True)
                     changed = False
-                    for i, line in enumerate(lines):
-                        body = line.rstrip("\r\n")
-                        stripped = body.strip()
-                        if not stripped or stripped.startswith("#"):
-                            continue
-                        path, _state = resolve_entry(stripped, m3u.parent, music_dir)
-                        if path is None or os.path.normpath(path) != target:
-                            continue
-                        is_url = "://" in stripped
-                        cut = max(body.rfind("/"), body.rfind("\\")) + 1
-                        tail = body[cut:]
-                        if (unquote(tail.strip()) if is_url else tail.strip()) != old_path.name:
-                            continue  # resolved through a form we will not guess at
+                    for i, cut, end, is_url in _matching_m3u_entries(lines, m3u, old_path, music_dir):
+                        line = lines[i]
                         new_tail = quote(new_path.name) if is_url else new_path.name
-                        lines[i] = body[:cut] + new_tail + line[len(body):]
+                        lines[i] = line[:cut] + new_tail + line[end:]
                         changed = True
                     if changed:
                         _atomic_write(m3u, encode_m3u("".join(lines), encoding))
