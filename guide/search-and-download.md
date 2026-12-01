@@ -20,7 +20,7 @@ workspaces focused on their own jobs.
 ### Finding a song by a line of its lyrics
 
 Remember a line but not the song? Tap the music note inside the search box (it lights
-up, and the box asks for a line you remember), type the line (at least three words;
+up, and the box asks for a lyric line), type the line (at least three words;
 the rest can be as vague as your memory), and search. Tap it again to go back to
 searching for songs. It starts off every time the page loads, so searching for a song
 name never goes wrong by surprise. Two short lists come back:
