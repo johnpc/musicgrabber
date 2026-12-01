@@ -233,7 +233,7 @@ gapless does not guess which quiet bits an artist meant to keep.
 ## Songs like this one
 
 Open a track’s menu in Native and choose **Songs like this one**. The selected
-track starts a new mix of up to 25 tracks. If it is already playing, it carries on
+track starts a new mix with up to 19 matches after it. If it is already playing, it carries on
 from its current position. The mix starts with music in your library and turns
 shuffle off so the tracks play in the recommended order. Pick the same action on
 another track to start from there. The queue names the track the mix started

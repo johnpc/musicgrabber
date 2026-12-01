@@ -20,7 +20,7 @@ const RELEASE_NOTES = {
             items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab offers to update copies whose files changed and remove copies whose files left the library. To take the whole queue with you, press Save to device at the top of Up next, and the player will tell you first if it will not all fit. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
         }, {
             heading: "Songs like this one",
-            items: ["Pick Songs like this one from a track’s menu in Native. It starts with music you already own, saves a playlist, and adds any new finds as the downloads finish."]
+            items: ["Pick Songs like this one from a track’s menu in Native to queue up to 19 matches. It starts with music you already own, saves a playlist, and adds any new finds as the downloads finish."]
         }, {
             heading: "SoundCloud Likes",
             items: ["Paste your public profile’s Likes URL into Bulk Import or Watched Playlists. A partial refresh warns you and keeps the tracks MusicGrabber already knew about."]

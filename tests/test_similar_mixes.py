@@ -112,6 +112,32 @@ def test_stream_guards_apply_to_mixes(music):
     assert [t["path"] for t in press()["tracks"]] == ["Seed.flac"]
 
 
+@pytest.mark.parametrize("discover", [False, True])
+def test_mix_keeps_the_seed_and_at_most_nineteen_matches(music, monkeypatch, discover):
+    for number in range(30):
+        (music / f"Pick {number}.flac").write_bytes(b"audio")
+    library_index.reconcile(music, probe=lambda path: {
+        "artist": path.stem, "title": path.stem, "codec": "flac", "duration": 180,
+    })
+    monkeypatch.setattr(similar_mix_acquisition, "has_download_sources", lambda: discover)
+    monkeypatch.setattr(songs_like, "new_candidates", lambda *args, **kwargs: [])
+
+    mix = press()
+    assert mix["tracks"][0]["path"] == "Seed.flac"
+    if discover:
+        assert mix["status"] == "pending"
+        assert len(mix["tracks"]) == 12
+        similar_mix_acquisition.reconcile_pending()
+        mix = player.similar_mix(mix["id"], account())
+
+    assert mix["status"] == "settled"
+    paths = [track["path"] for track in mix["tracks"]]
+    assert paths[0] == "Seed.flac"
+    assert len(paths) == len(set(paths)) == 20
+    playlist = (music / mix["playlist_path"]).read_text().splitlines()
+    assert playlist == ["#EXTM3U", *[f"../{path}" for path in paths]]
+
+
 def test_initial_reserve_respects_artist_spacing(music, monkeypatch):
     for name in ("Match", "Another"):
         (music / f"{name}.flac").write_bytes(b"different audio")
@@ -182,7 +208,7 @@ def test_empty_discovery_tops_up_owned_and_leaves_deleted_m3u_alone(music, monke
         "artist": path.stem, "title": path.stem, "codec": "flac", "duration": 180,
     })
     added = press()
-    assert len(added["tracks"]) == 17
+    assert len(added["tracks"]) == 12
     path = music / added["playlist_path"]
     path.unlink()
     similar_mix_acquisition.reconcile_pending()

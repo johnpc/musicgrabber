@@ -14,7 +14,7 @@ from ingest.bulk_import import start_bulk_import_for_tracks
 from library import library_index, made_for_you, playlist_files, songs_like
 from search.engine import get_available_sources
 
-MIX_SIZE = 25
+MIX_SIZE = 20  # The selected track plus up to 19 matches.
 NEW_SLOTS = 8
 _TICK_SECONDS = 3
 _INDEX_GRACE = "-5 minutes"
