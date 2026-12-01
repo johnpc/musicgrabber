@@ -983,7 +983,7 @@ def playlists_referencing_track(user_id: str | None, track: Path) -> list[dict]:
     return sorted(results, key=lambda result: (result["name"].casefold(), result["path"]))
 
 
-def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> None:
+def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> bool:
     """Best-effort: repoint playlist entries at an upgraded file whose name changed.
 
     Only a line that actually resolves to old_path is touched, and only its
@@ -992,7 +992,8 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
     byte for byte (encoding, BOM, line endings), via a temp file and a rename.
     """
     if old_path.name == new_path.name:
-        return
+        return True
+    complete = True
     try:
         from urllib.parse import quote
         from downloads.m3u import m3u_lock
@@ -1016,9 +1017,118 @@ def _fix_m3u_references(user_id: str | None, old_path: Path, new_path: Path) -> 
                     if changed:
                         _atomic_write(m3u, encode_m3u("".join(lines), encoding))
             except Exception:
-                continue
+                complete = False
+    except Exception:
+        complete = False
+    return complete
+
+
+_swap_lock = threading.Lock()
+
+
+def swap_staged_audio(user_id: str | None, current: Path, staged: Path, original_hash: str,
+                      current_info: dict, artist: str, title: str, *, keep_recording_ids: bool = True) -> dict:
+    """Install verified staged audio, keeping the old file available to restore."""
+    with _swap_lock:
+        return _swap_staged_audio(user_id, current, staged, original_hash, current_info,
+                                  artist, title, keep_recording_ids)
+
+
+def _swap_staged_audio(user_id, current, staged, original_hash, current_info, artist, title,
+                       keep_recording_ids):
+    uid = _norm_user(user_id)
+    # The download may have taken minutes. Recheck the live file immediately
+    # before touching it to close the time-of-check/time-of-use window.
+    try:
+        if not current.exists() or content_sha256(current) != original_hash:
+            return {"status": "error", "_rescan": True,
+                    "reason": "Original file changed while the upgrade downloaded; swap aborted"}
+    except OSError:
+        return {"status": "error",
+                "reason": "Original file could not be revalidated before swap"}
+
+    # 3) All gates passed. Quarantine the old file, swap the new one into its place.
+    new_path = current.with_suffix(staged.suffix)
+    import shutil
+    # A format change lands beside the old file under a new extension. If
+    # something already sits there (a FLAC from Lidarr next to the MP3, say)
+    # the move would overwrite it unquarantined, so refuse before touching anything.
+    if new_path != current and os.path.lexists(new_path) and not (
+        os.path.exists(new_path) and os.path.samefile(new_path, current)
+    ):
+        return {"status": "error",
+                "reason": f"{new_path.name} already exists beside the original; "
+                          f"swap aborted, nothing was changed"}
+    quarantined = _quarantine_path_for(current.name)
+    shutil.move(str(current), str(quarantined))
+    try:
+        shutil.move(str(staged), str(new_path))
+    except Exception as e:
+        # Swap failed mid-flight: restore the original so we never lose the file.
+        shutil.move(str(quarantined), str(current))
+        return {"status": "error", "reason": f"Swap failed, original restored: {e}"}
+
+    try:
+        with db_conn() as conn:
+            conn.execute(
+                """INSERT INTO upgrade_quarantine
+                   (user_id, quarantine_path, original_path, replaced_by_path,
+                    artist, title, file_size)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (uid, str(quarantined), str(current), str(new_path),
+                 artist, title, quarantined.stat().st_size),
+            )
+            conn.commit()
+    except Exception as e:
+        shutil.move(str(new_path), str(staged))
+        shutil.move(str(quarantined), str(current))
+        print(f"Quarantine tracking failed for {current.name}: {e}")
+        return {"status": "error", "reason": "Could not record the original for undo. The original was restored."}
+
+    # Keep the library entry's identity (artist/title/album); the download
+    # already stamped SOURCE/SOURCE_QUALITY. current_info was read from the
+    # original file before it went to quarantine, so this survives even if
+    # the new copy's own tags (or lack thereof) disagree.
+    try:
+        from metadata.tags import apply_metadata_to_file
+        apply_metadata_to_file(
+            new_path, artist or "", title or new_path.stem,
+            album=current_info.get("album") or "",
+            album_artist=current_info.get("album_artist") or None,
+            track_number=current_info.get("track_no"), disc_number=current_info.get("disc_no"),
+        )
+        # The original's MusicBrainz IDs, not whatever the download looked
+        # up: same album ID keeps it in its album, same recording ID keeps
+        # its play count in Navidrome.
+        from metadata.tags import MB_ALL_TAGS, read_musicbrainz_tags, write_musicbrainz_tags
+        if keep_recording_ids:
+            write_musicbrainz_tags(new_path, read_musicbrainz_tags(quarantined), clear=MB_ALL_TAGS)
+    except Exception as e:
+        print(f"Retagging the upgraded {new_path.name} failed: {e}")
+
+    # Not a move as far as the index is concerned: the file now sitting at
+    # new_path is a different file with a different codec, bitrate and, after
+    # the retagging above, possibly different tags. So the old row goes and a
+    # fresh one is read, rather than carrying yesterday's facts to a new home.
+    library_index.remove_file(current)
+    library_index.index_file(new_path)
+
+    playlists_updated = _fix_m3u_references(user_id, current, new_path)
+    # All three, same as every other completed-download site. This used to
+    # poke Navidrome only, so Jellyfin and Plex users were left staring at
+    # the old file's tags until their next scheduled scan wandered past.
+    try:
+        from downloads.media_servers import (
+            trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
+        )
+        trigger_navidrome_scan(user_id=user_id)
+        trigger_jellyfin_scan(user_id=user_id)
+        trigger_plex_scan(user_id=user_id)
     except Exception:
         pass
+
+    return {"status": "upgraded", "path": str(new_path), "quarantined": str(quarantined),
+            "playlists_updated": playlists_updated is not False}
 
 
 def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False,
@@ -1158,91 +1268,12 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
                             "reason": f"Fingerprint says different recording ({sim:.0%})"}
             # If fpcalc is unavailable we don't hard-fail; duration + confidence already passed.
 
-        # The download may have taken minutes. Recheck the live file immediately
-        # before touching it to close the time-of-check/time-of-use window.
-        try:
-            if not current.exists() or content_sha256(current) != original_hash:
-                return {"status": "error", "_rescan": True,
-                        "reason": "Original file changed while the upgrade downloaded; swap aborted"}
-        except OSError:
-            return {"status": "error",
-                    "reason": "Original file could not be revalidated before swap"}
-
-        # 3) All gates passed. Quarantine the old file, swap the new one into its place.
-        new_path = current.with_suffix(staged.suffix)
-        import shutil
-        # A format change lands beside the old file under a new extension. If
-        # something already sits there (a FLAC from Lidarr next to the MP3, say)
-        # the move would overwrite it unquarantined, so refuse before touching anything.
-        if new_path != current and os.path.lexists(new_path) and not (
-            os.path.exists(new_path) and os.path.samefile(new_path, current)
-        ):
-            return {"status": "error",
-                    "reason": f"{new_path.name} already exists beside the original; "
-                              f"swap aborted, nothing was changed"}
-        quarantined = _quarantine_path_for(current.name)
-        shutil.move(str(current), str(quarantined))
-        try:
-            shutil.move(str(staged), str(new_path))
-        except Exception as e:
-            # Swap failed mid-flight: restore the original so we never lose the file.
-            shutil.move(str(quarantined), str(current))
-            return {"status": "error", "reason": f"Swap failed, original restored: {e}"}
+        swapped = swap_staged_audio(user_id, current, staged, original_hash, current_info, row["artist"], row["title"])
+        if swapped["status"] != "upgraded":
+            return swapped
+        new_path = Path(swapped["path"])
+        quarantined = swapped["quarantined"]
         upgraded_ok = True
-
-        try:
-            with db_conn() as conn:
-                conn.execute(
-                    """INSERT INTO upgrade_quarantine
-                       (user_id, quarantine_path, original_path, replaced_by_path,
-                        artist, title, file_size)
-                       VALUES (?,?,?,?,?,?,?)""",
-                    (uid, str(quarantined), str(current), str(new_path),
-                     row["artist"], row["title"], quarantined.stat().st_size),
-                )
-                conn.commit()
-        except Exception as e:
-            print(f"Quarantine tracking row failed (candidate {candidate_id}): {e}")
-
-        # Keep the library entry's identity (artist/title/album); the download
-        # already stamped SOURCE/SOURCE_QUALITY. current_info was read from the
-        # original file before it went to quarantine, so this survives even if
-        # the new copy's own tags (or lack thereof) disagree.
-        try:
-            from metadata.tags import apply_metadata_to_file
-            apply_metadata_to_file(
-                new_path, row["artist"] or "", row["title"] or new_path.stem,
-                album=current_info.get("album") or "",
-                album_artist=current_info.get("album_artist") or None,
-            )
-            # The original's MusicBrainz IDs, not whatever the download looked
-            # up: same album ID keeps it in its album, same recording ID keeps
-            # its play count in Navidrome.
-            from metadata.tags import MB_ALL_TAGS, read_musicbrainz_tags, write_musicbrainz_tags
-            write_musicbrainz_tags(new_path, read_musicbrainz_tags(quarantined), clear=MB_ALL_TAGS)
-        except Exception as e:
-            print(f"Retagging the upgraded {new_path.name} failed: {e}")
-
-        # Not a move as far as the index is concerned: the file now sitting at
-        # new_path is a different file with a different codec, bitrate and, after
-        # the retagging above, possibly different tags. So the old row goes and a
-        # fresh one is read, rather than carrying yesterday's facts to a new home.
-        library_index.remove_file(current)
-        library_index.index_file(new_path)
-
-        _fix_m3u_references(user_id, current, new_path)
-        # All three, same as every other completed-download site. This used to
-        # poke Navidrome only, so Jellyfin and Plex users were left staring at
-        # the old file's tags until their next scheduled scan wandered past.
-        try:
-            from downloads.media_servers import (
-                trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan,
-            )
-            trigger_navidrome_scan(user_id=user_id)
-            trigger_jellyfin_scan(user_id=user_id)
-            trigger_plex_scan(user_id=user_id)
-        except Exception:
-            pass
 
         # Refresh the candidate row to reflect the upgraded file.
         new_info = probe_file(new_path) or info
@@ -1567,6 +1598,7 @@ def restore_from_quarantine(user_id: str | None, entry_id: int, is_admin: bool =
     if bumped_path is not None:
         library_index.move_file(replaced_by, bumped_path)
     library_index.move_file(quarantined, original)
+    _fix_m3u_references(row["user_id"] or None, replaced_by, original)
 
     scan_user_library(row["user_id"])
     return {"status": "restored", "path": str(original)}

@@ -4,6 +4,7 @@
 
 ### Added
 - **Turn a night into a playlist** (Native, **Played**, **By time**): pick a start and an end, up to a week apart, and you get what you heard in the order you heard it, each song once at its first play, with the time beside it. **Play all** queues it again, and **Save as playlist** writes an M3U named after the day (or whatever you type) through the same route that saves the queue, so songs that have since left the library are counted and left out. It starts on this evening from six, because that is when most good playlists begin. `GET /api/player/history` takes `since` and `until` for it. Peons can replay a night but not save one.
+- **Fix this track** in Native auditions a staged replacement at matched volume, previews affected playlists, and keeps the original in upgrade quarantine when you apply the swap.
 - **Scrolling song title in Native** (Karl's idea): a title too long for the display holds still for three seconds, glides left at a steady reading pace until its last letter shows, rests a moment, flicks back, and goes round again. It is a transform animation, so the browser's compositor does the moving and it stays smooth while the visualiser is hard at work. It measures the title's own space, so dragging the queue divider or a change of font gets a fresh measurement. Short titles never move, and devices set to reduce motion keep the plain ellipsis.
 
 ## v4.7.0 (2026-12-01)

@@ -564,3 +564,53 @@ def test_desktop_queue_resizes_without_stealing_the_title_or_play_centre(origin,
         assert_centred()
     finally:
         context.close()
+
+
+def test_fix_this_track_compares_both_copies_before_explicit_replacement(library, origin, browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    page = context.new_page()
+    requests = []
+    wav = (library / TONE).read_bytes()
+
+    def repair_route(route):
+        request = route.request
+        path = request.url.partition("/api/player/track-repairs")[2]
+        requests.append((request.method, path))
+        if not path:
+            route.fulfill(json={"id": "repair", "candidates": [{"index": 0, "title": "Tone alternate", "source": "fixture"}]})
+        elif request.method == "DELETE":
+            route.fulfill(json={"status": "discarded"})
+        elif path.endswith("/stage"):
+            route.fulfill(status=202, json={"status": "staging"})
+        elif path.endswith("/apply"):
+            route.fulfill(json={"path": TONE})
+        elif "/clip/" in path:
+            route.fulfill(content_type="audio/wav", body=wav)
+        else:
+            route.fulfill(json={"status": "ready", "duration": 10, "clip_seconds": 20,
+                               "playlists": [{"path": "Mixes/Night.m3u", "entries": 1}]})
+
+    page.route(re.compile(r"/api/player/track-repairs(?:[/?]|$)"), repair_route)
+    try:
+        page.goto(f"{origin}/player2")
+        page.locator("#playerBrowseList .player-row", has_text="Tone").locator(".player-row-main").click()
+        expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
+        page.locator("#nativeTrackActions").click()
+        page.get_by_role("button", name="Fix this track").click()
+        dialog = page.get_by_role("dialog", name="Fix this track")
+        dialog.get_by_role("button", name="Find copies").click()
+        expect(dialog.locator("#nativeRepairChoice option")).to_contain_text("Tone alternate")
+        dialog.get_by_role("button", name="Prepare comparison").click()
+        expect(dialog.get_by_text("Mixes/Night.m3u")).to_be_visible()
+        dialog.get_by_role("button", name="Play clips").click()
+        expect(dialog.get_by_role("button", name="Pause clips")).to_be_visible()
+        dialog.get_by_role("button", name="B · Candidate").click()
+        expect(dialog.get_by_role("button", name="B · Candidate")).to_have_attribute("aria-pressed", "true")
+        assert ("POST", "/repair/apply") not in requests
+        assert sum("/clip/" in path for _, path in requests) == 2
+        dialog.get_by_role("button", name="Replace and keep undo").click()
+        expect(dialog).to_be_hidden()
+        assert requests.count(("POST", "/repair/apply")) == 1
+        expect(page.locator("#playerToast")).to_contain_text("upgrade quarantine")
+    finally:
+        context.close()

@@ -19,7 +19,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from core.constants import LIBRARY_AUDIO_EXTENSIONS, LYRIC_MIN_WORDS, MUSIC_DIR
@@ -27,8 +27,11 @@ from core.middleware import CONTENT_SECURITY_POLICY
 from core.paths import clean_relative
 from core.settings import get_setting
 from core.utils import authoritative_audio_file
-from core.models import PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest, SimilarMixRequest
-from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, scrobbles, similar_mixes
+from core.models import (
+    PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest,
+    SimilarMixRequest, TrackRepairChoice, TrackRepairSearch,
+)
+from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, scrobbles, similar_mixes, track_repair
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -414,6 +417,53 @@ def similar_mix(mix_id: str, http_request: Request):
         return similar_mixes.get(user_id, _music_root(user_id), mix_id)
     except similar_mixes.MixError as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
+
+
+def _repair_call(request, action, *args, repair_id=None):
+    _forbid_peons(request, "Fix this track is not available to this account")
+    user = request.state.user_id
+    root = _music_root(user)
+    try:
+        if repair_id is not None:
+            return action(track_repair.get(user, root, repair_id), *args)
+        path, query = args
+        return action(user, root, _indexed_file(user, path), query)
+    except track_repair.RepairError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+@router.post("/api/player/track-repairs")
+def search_track_repair(body: TrackRepairSearch, request: Request):
+    return _repair_call(request, track_repair.search, body.path, body.query)
+
+
+@router.post("/api/player/track-repairs/{repair_id}/stage", status_code=202)
+def stage_track_repair(repair_id: str, body: TrackRepairChoice, request: Request):
+    return _repair_call(request, track_repair.stage, body.index, repair_id=repair_id)
+
+
+@router.get("/api/player/track-repairs/{repair_id}")
+def track_repair_state(repair_id: str, request: Request):
+    return _repair_call(request, track_repair.state, repair_id=repair_id)
+
+
+@router.get("/api/player/track-repairs/{repair_id}/clip/{side}")
+def track_repair_clip(repair_id: str, side: str, request: Request, at: float = Query(0, ge=0, le=86400)):
+    if side not in ("original", "candidate"):
+        raise HTTPException(status_code=404, detail="Unknown comparison side")
+    clip = _repair_call(request, track_repair.clip, side, at, repair_id=repair_id)
+    return Response(clip, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/api/player/track-repairs/{repair_id}/apply")
+def apply_track_repair(repair_id: str, request: Request):
+    return _repair_call(request, track_repair.apply, repair_id=repair_id)
+
+
+@router.delete("/api/player/track-repairs/{repair_id}")
+def discard_track_repair(repair_id: str, request: Request):
+    _repair_call(request, track_repair.discard, repair_id=repair_id)
+    return {"status": "discarded"}
 
 
 @router.post("/api/player/queue-playlist")

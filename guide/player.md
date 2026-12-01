@@ -241,6 +241,22 @@ metadata, and a browser decoder that honours it. FLAC and other lossless formats
 avoid that padding issue. Silence already recorded in a file stays in the file;
 gapless does not guess which quiet bits an artist meant to keep.
 
+## Fix this track
+
+Open the **…** menu beside the controls for the playing track and choose **Fix
+this track**. Search your enabled sources and pick a candidate to prepare in a
+temporary folder. Play the clips, and switch between **A · Original** and
+**B · Candidate** without changing position. Both clips play at matched volume.
+You can load another section by entering a time in seconds. The same time can
+land at a different musical moment in versions with different intros.
+
+Native lists the managed playlists that use the original file. **Replace and
+keep undo** installs the candidate and keeps the original in **Watched →
+Upgrades → Quarantine**, where you can restore it. An extension change also
+updates matching playlist entries. Closing the dialog before applying leaves
+the library alone. This action requires a connection and is available to
+standard users and admins.
+
 ## Songs like this one
 
 Open a track’s menu in Native and choose **Songs like this one**. The selected

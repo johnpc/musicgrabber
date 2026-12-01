@@ -8,6 +8,7 @@ import { SavedStore, Outbox, idbBackend } from './player-store.mjs';
 import { SaveQueue, queueSaveOrder, estimateBytes, fitInRoom } from './player-saved.mjs';
 import { canSave, standalone, isOffline, onConnectivity, initConnectivity, registerWorker, initInstall, askToKeepStorage, checkServer } from './player-app.js';
 import { initSavedView, capBytes, formatBytes } from './player-saved-view.js';
+import { initTrackRepair } from './player-repair.js';
 
 const user = currentUser();
 const preferenceKey = `mg_native_player_${user?.id || user?.username || 'default'}`;
@@ -1393,6 +1394,7 @@ for (const query of Object.values(queueSideRoom)) query.addEventListener('change
 
 const trackMenu = $('nativeTrackMenu');
 const similarMixAction = $('nativeStartSimilarMix');
+const fixTrackAction = $('nativeFixTrack');
 const queueTrackMenu = $('nativeQueueTrackActions');
 let menuSeed = null;
 let menuTrigger = null;
@@ -1405,6 +1407,7 @@ function openTrackActions(trigger, track, actions = []) {
     menuSeed = track;
     menuTrigger = trigger;
     similarMixAction.hidden = offline;
+    fixTrackAction.hidden = offline || user?.role === 'peon' || trigger !== $('nativeTrackActions');
     similarMixAction.lastElementChild.textContent = similarMix ? 'More like this' : 'Songs like this one';
     queueTrackMenu.hidden = !actions.length;
     queueTrackMenu.replaceChildren(...actions.map(action => queueActionButton(action, true)));
@@ -1482,6 +1485,38 @@ function mixReason(track) {
 }
 
 trackMenu.addEventListener('toggle', event => { if (event.newState === 'closed') closeTrackActions(); });
+const openRepair = initTrackRepair({
+    pauseOriginal: () => {
+        if (audio.paused) return null;
+        const playing = queue.current;
+        audio.pause();
+        return () => { if (queue.current === playing && audio.paused) togglePlay(); };
+    },
+    applyReplacement: async (original, { path, warning }) => {
+        const { track } = await api(`/api/player/track?path=${encodeURIComponent(path)}`);
+        const refreshCurrent = queue.current?.path === original.path;
+        for (const entry of queue.tracks) {
+            if (entry.path === original.path) Object.assign(entry, track);
+        }
+        audio.loader?.forget(original.path);
+        if (refreshCurrent) {
+            resumePoint = null;
+            await loadCurrent(false);
+        } else {
+            audio.refreshNext();
+            renderQueue();
+        }
+        rememberQueue();
+        library.refreshPlaylists();
+        toast(warning || 'Track replaced. The original is in upgrade quarantine.');
+    },
+});
+fixTrackAction.addEventListener('click', () => {
+    const track = menuSeed;
+    const trigger = menuTrigger;
+    closeTrackActions();
+    if (track) openRepair(track, trigger, audio.currentTime);
+});
 similarMixAction.addEventListener('click', () => {
     const track = menuSeed;
     const trigger = menuTrigger;

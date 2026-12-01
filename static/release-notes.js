@@ -15,6 +15,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Titles that do not fit",
             items: ["Playing something with a title longer than the display? Native now shows all of it: the title waits a few seconds, glides along to the last word, and pops back to the start. If your device is set to reduce motion, it stays put."]
+        }, {
+            heading: "Fix this track",
+            items: ["The playing track's menu can find a replacement, let you hear it at the same volume, and show the playlists that use the original. The original stays in quarantine when you apply the replacement, ready to restore."]
         }]
     },
     "4.7.0": {

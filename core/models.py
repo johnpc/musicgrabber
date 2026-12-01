@@ -697,6 +697,15 @@ class SimilarMixRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
 
 
+class TrackRepairSearch(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+    query: str = Field(default="", max_length=250)
+
+
+class TrackRepairChoice(BaseModel):
+    index: int = Field(ge=0)
+
+
 class QueuePlaylistRequest(BaseModel):
     """The player's queue, to be saved as an M3U of this name."""
     name: str
