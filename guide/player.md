@@ -143,11 +143,13 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
   are listed but cannot be picked, because every refresh rewrites them. Not
   available to peons.
   In a window at least 1280 px wide (960 px with the library hidden), the queue
-  has a full-height column of its own between the player and the library. The
-  button at the top right of the queue moves it underneath the player and back.
-  Smaller windows always show it underneath. Beside the player, a row's move and
-  remove buttons appear when you point at it or reach it with the keyboard; on a
-  touch screen they always show.
+  has a full-height column of its own between the player and the library. Drag
+  the divider between the player and queue to give either more room. The divider
+  also works with the left and right arrow keys, and the browser remembers the
+  width. The button at the top right of the queue moves it underneath the player
+  and back. Smaller windows show it underneath. Click the track title to play
+  it, or open its **…** menu to move, remove, or save it. Play/Pause stays
+  centred in the player as the extra controls wrap.
 - **Shuffle** visits every queued entry before repeating; Previous retraces what
   you actually heard. **Repeat** cycles through off, all, and one. The Next button
   still advances when repeat-one is selected.
@@ -234,7 +236,8 @@ Open a track’s menu in Native and choose **Songs like this one**. The selected
 track starts a new mix of up to 25 tracks. If it is already playing, it carries on
 from its current position. The mix starts with music in your library and turns
 shuffle off so the tracks play in the recommended order. Pick the same action on
-another track to start from there. A reason appears beside a pick when available.
+another track to start from there. The queue names the track the mix started
+from, and the full reason appears beneath each pick when available.
 
 MusicGrabber saves a dated M3U in your configured playlist folder. When it can
 find new music, it sends up to eight picks to Bulk Import and adds playable
@@ -371,8 +374,8 @@ you asked: there is no automatic caching.
 To keep whatever is in the queue, press **Save to device** at the top of **Up
 next**. It saves every track not already on the device, starting at the playing
 one and going round to the start, so what plays next is safe first. Each unsaved
-row in the queue also has its own **download** button (beside the player, it
-shows when you point at the row), and a track on its way shows a spinner. If the
+row in the queue also has **Save to device** in its **…** menu, and a track on
+its way shows a spinner. If the
 queue looks too big for the room left, the player says so before starting, with
 a rough size, and offers to save the first few that fit, or cancel. The size is
 a guess from each track's length, so lossless files at **Original** can come out

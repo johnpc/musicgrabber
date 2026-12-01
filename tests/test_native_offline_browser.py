@@ -10,6 +10,7 @@ The library is one generated WAV, so the browser can decode it with no
 converting, and offline quality is set to Original so saving needs no ffmpeg.
 """
 
+import json
 import math
 import os
 import re
@@ -202,7 +203,7 @@ def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
 
 
 def test_the_queue_saves_on_this_device_from_its_header_or_a_row(origin, browser):
-    """Up next's Save to device takes the whole queue; a row's own button takes one track."""
+    """Up next's Save to device takes the whole queue; the row menu takes one track."""
     problems = []
     for use_row in (False, True):
         # A fresh context each time: its own IndexedDB, so nothing is saved yet.
@@ -229,12 +230,13 @@ def test_the_queue_saves_on_this_device_from_its_header_or_a_row(origin, browser
                     return heading.right <= actions.left && actions.right <= head.getBoundingClientRect().right;
                 }"""), f"Queue header controls overlap or clip at {width}px"
             if use_row:
-                queued.first.hover()  # Beside the player, row buttons show on hover.
-                queued.first.locator(".np-save-btn").click()
+                queued.first.get_by_role("button", name="Track actions for Tone").click()
+                page.locator("#nativeTrackMenu").get_by_role("button", name="Save to device").click()
             else:
                 header.click()
             expect(page.locator("#nativeQueue .np-queue-row.is-saved")).to_have_count(1)
-            expect(queued.first.locator(".np-save-btn")).to_have_count(0)
+            queued.first.get_by_role("button", name="Track actions for Tone").click()
+            expect(page.locator("#nativeTrackMenu").get_by_role("button", name="Save to device")).to_have_count(0)
             expect(header).to_be_disabled()
             expect(header).to_have_attribute("title", "Everything in the queue is saved on this device")
             expect(page.locator("#playerBrowseList .player-row.is-saved")).to_have_count(1)
@@ -471,6 +473,7 @@ def test_a_similar_mix_keeps_the_seed_playing_and_resumes_pending_arrivals(origi
         page.get_by_role("button", name="Songs like this one").click()
         expect(page.locator("#nativeQueue")).to_contain_text("Shares dream pop")
         expect(page.locator("#nativeSimilarMixStatus")).to_be_visible()
+        expect(page.locator("#nativeSimilarMixTitle")).to_have_text("Songs like Test Pilots – Tone")
         assert int(seek.input_value()) >= 200
         expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
         assert len(requests) == 1
@@ -480,6 +483,7 @@ def test_a_similar_mix_keeps_the_seed_playing_and_resumes_pending_arrivals(origi
         page.reload()
         expect(page.locator("#nativeQueue .player-row-title")).to_have_text(["Tone", "Harmony", "Refrain"], timeout=8000)
         expect(page.locator("#nativeSimilarMixStatus")).to_be_hidden()
+        expect(page.locator("#nativeSimilarMixTitle")).to_have_text("Songs like Test Pilots – Tone")
         expect(page.locator("#nativeStatus")).to_have_text("PRESS PLAY TO CARRY ON")
         expect(page.locator("#nativeQueue .np-mix-reason")).to_have_text("Shares dream pop")
 
@@ -491,3 +495,72 @@ def test_a_similar_mix_keeps_the_seed_playing_and_resumes_pending_arrivals(origi
     finally:
         context.close()
     assert not problems
+
+
+def test_desktop_queue_resizes_without_stealing_the_title_or_play_centre(origin, browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    seed = {"path": TONE, "title": "A track with a long title that has to wrap in the mix heading", "artist": "Test Pilots"}
+    reason = "Shares the same dream pop sound, quiet arrangement, slower tempo, and dark mood"
+    pick = {"path": TONE, "title": "Second Tone", "artist": "Test Pilots", "reasons": [reason]}
+    stored = {"tracks": [seed, pick], "mix": {"id": "restored", "status": "settled", "seen": [TONE]}}
+    context.add_init_script("""
+        if (!localStorage.getItem('mg_native_player_default_queue')) {
+            localStorage.setItem('mg_native_player_default_queue', JSON.stringify(%s));
+        }
+    """ % json.dumps(stored))
+    page = context.new_page()
+
+    def assert_centred():
+        button = page.locator("#nativePlay").bounding_box()
+        bar = page.locator(".np-control-row").bounding_box()
+        assert abs((button["x"] + button["width"] / 2) - (bar["x"] + bar["width"] / 2)) < 1
+
+    try:
+        page.goto(f"{origin}/player2")
+        divider = page.get_by_role("separator", name="Resize player and queue")
+        queue = page.locator("#nativeQueuePanel")
+        expect(divider).to_be_visible()
+        expect(page.locator("#nativeSimilarMixTitle")).to_have_text(f"Songs like Test Pilots – {seed['title']}")
+        assert_centred()
+
+        start = divider.bounding_box()
+        start_width = queue.bounding_box()["width"]
+        page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(start["x"] - 88, start["y"] + start["height"] / 2, steps=5)
+        page.mouse.up()
+        assert queue.bounding_box()["width"] > start_width + 70
+        assert_centred()
+        divider.press("Home")
+        narrow_width = queue.bounding_box()["width"]
+        assert narrow_width < start_width
+        assert_centred()
+
+        page.reload()
+        expect(divider).to_be_visible()
+        assert abs(queue.bounding_box()["width"] - narrow_width) < 1
+        title = page.locator('#nativeQueue button[title="Play Second Tone"]')
+        before = title.bounding_box()
+        title.hover()
+        assert title.bounding_box() == before
+        expect(page.locator("#nativeQueue .np-mix-reason")).to_have_text(reason)
+        assert page.locator("#nativeQueue .np-mix-reason").evaluate("el => el.scrollWidth <= el.clientWidth")
+        title.click()
+        expect(page.locator("#nativeTitle")).to_have_text("Second Tone")
+
+        page.get_by_role("button", name="Track actions for Second Tone").click()
+        page.get_by_role("button", name="Move up").click()
+        expect(page.locator("#nativeQueue .player-row-title").first).to_have_text("Second Tone")
+        page.get_by_role("button", name="Track actions for Second Tone").click()
+        page.get_by_role("button", name="Remove from queue").click()
+        expect(page.locator("#nativeQueue .player-row-title")).to_have_text([seed["title"]])
+        assert_centred()
+
+        page.get_by_role("button", name="Move the queue under the player").click()
+        expect(divider).to_be_hidden()
+        assert_centred()
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(divider).to_be_hidden()
+        assert_centred()
+    finally:
+        context.close()

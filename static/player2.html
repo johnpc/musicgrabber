@@ -25,6 +25,7 @@
 <body class="player-page native-page">
     <div id="nativeTrackMenu" class="np-track-menu" popover>
         <button type="button" class="np-toolbar-btn" id="nativeStartSimilarMix"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Songs like this one</span></button>
+        <div id="nativeQueueTrackActions" class="np-queue-track-actions" hidden></div>
     </div>
     <header class="player-bar">
         <a class="player-home" href="__ROOT_PATH__/" target="_blank" rel="noopener" title="Open MusicGrabber">
@@ -85,10 +86,12 @@
             </section>
             <section class="np-queue" id="nativeQueuePanel" aria-label="Play queue">
                 <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueDevice" title="Save the queue on this device" aria-label="Save the queue on this device" hidden disabled><i class="fa-solid fa-download" aria-hidden="true"></i><span>Save to device</span></button><button type="button" class="np-toolbar-btn" id="nativeQueueSave" title="Save the queue as an M3U playlist" aria-label="Save the queue as a playlist"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Save as playlist</span></button><button type="button" class="np-toolbar-btn" id="nativeQueueClear" title="Empty the queue">Clear</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
+                <p id="nativeSimilarMixTitle" class="np-mix-title" hidden></p>
                 <p id="nativeSimilarMixStatus" class="np-mix-status" role="status" hidden></p>
                 <ol class="np-queue-list" id="nativeQueue"><li class="player-empty">An empty queue. A world of questionable musical decisions awaits.</li></ol>
             </section>
         </main>
+        <div class="np-queue-divider" id="nativeQueueDivider" role="separator" tabindex="0" aria-label="Resize player and queue" aria-orientation="vertical" aria-controls="nativeMain nativeQueuePanel" hidden></div>
         <aside class="player-library" id="playerLibrary" aria-label="Library">
             <div class="player-library-head">
                 <div class="np-library-title"><span class="np-eyebrow">YOUR COLLECTION</span><span class="np-live-dot" aria-hidden="true"></span></div>
