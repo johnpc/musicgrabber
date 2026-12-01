@@ -1506,7 +1506,7 @@
         // left on, searching for "Hurt" would be a baffling experience.
         const lyricToggle = document.getElementById('lyricSearchToggle');
         const LYRIC_MIN_WORDS = 3;
-        const LYRIC_PLACEHOLDER = 'Type a lyric line...';  // short: a 320 px phone has 138 px for it
+        const LYRIC_PLACEHOLDER = 'Type a lyric line';
         const SONG_PLACEHOLDER = searchInput.placeholder || 'Search for a song...';
 
         function lyricModeOn() {
