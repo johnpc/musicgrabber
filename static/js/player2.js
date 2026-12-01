@@ -78,6 +78,13 @@ let frequencyData, waveformData, channelData;
 const peaks = new Float32Array(64);
 const barLevels = new Float32Array(64);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// The scrolling now-playing title (fitTitle).
+const TITLE_HOLD_MS = 3000;
+const TITLE_END_MS = 1200;
+const TITLE_FLICK_MS = 400;
+const TITLE_PX_PER_SECOND = 40;
+let titleScroll = null;
+let titleFitted = '';
 let visualWanted = false;
 let loadingTrack = false;
 let lastLoadFailed = false;
@@ -930,7 +937,7 @@ function renderCurrent() {
     $('nativeTrackActions').hidden = !track;
     if ($('nativeAddToPlaylist')) $('nativeAddToPlaylist').disabled = !track || isOffline();
     if (track) {
-        $('nativeTitle').textContent = trackName(track);
+        $('nativeTitle').firstElementChild.textContent = trackName(track);
         $('nativeTitle').title = trackName(track);
         $('nativeArtist').textContent = track.artist || 'Unknown artist';
         $('nativeAlbum').textContent = track.album || 'NOW PLAYING';
@@ -940,7 +947,43 @@ function renderCurrent() {
     syncSaveTrack();
     renderArtwork(track);
     updateProgress();
+    fitTitle();
 }
+
+// A title too long for its space stays still for a few seconds, glides left
+// until its last letter shows, rests there a moment, flicks back, and goes
+// round again. It is a transform on the compositor, so it stays smooth while
+// the visualiser is busy and never reflows the player. Short titles, and anyone
+// whose device asks for less motion, keep the plain ellipsis.
+function fitTitle(force = false) {
+    const box = $('nativeTitle');
+    const text = box.firstElementChild;
+    const key = `${text.textContent}|${box.clientWidth}|${text.offsetWidth}`;
+    if (!force && key === titleFitted) return;
+    titleFitted = key;
+    titleScroll?.cancel();
+    titleScroll = null;
+    box.classList.remove('is-scrolling');
+    if (reducedMotion.matches || box.scrollWidth - box.clientWidth < 2) return;
+    box.classList.add('is-scrolling');
+    const distance = text.offsetWidth - box.clientWidth;
+    if (distance < 2) { box.classList.remove('is-scrolling'); return; }
+    const glide = Math.max(1500, distance / TITLE_PX_PER_SECOND * 1000);
+    const total = TITLE_HOLD_MS + glide + TITLE_END_MS + TITLE_FLICK_MS;
+    const at = ms => ms / total;
+    const start = 'translateX(0)';
+    const end = `translateX(${-distance}px)`;
+    titleScroll = text.animate([
+        { offset: 0, transform: start },
+        { offset: at(TITLE_HOLD_MS), transform: start, easing: 'ease-in-out' },
+        { offset: at(TITLE_HOLD_MS + glide), transform: end },
+        { offset: at(TITLE_HOLD_MS + glide + TITLE_END_MS), transform: end, easing: 'cubic-bezier(.3, 0, .2, 1)' },
+        { offset: 1, transform: start },
+    ], { duration: total, iterations: Infinity });
+}
+new ResizeObserver(() => fitTitle()).observe($('nativeTitle'));
+document.fonts?.addEventListener('loadingdone', () => fitTitle(true));
+reducedMotion.addEventListener('change', () => fitTitle(true));
 
 function renderQueue() {
     const list = $('nativeQueue');

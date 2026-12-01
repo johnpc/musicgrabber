@@ -2,6 +2,9 @@
 
 ## v4.7.1 (DEV)
 
+### Added
+- **Scrolling song title in Native** (Karl's idea): a title too long for the display holds still for three seconds, glides left at a steady reading pace until its last letter shows, rests a moment, flicks back, and goes round again. It is a transform animation, so the browser's compositor does the moving and it stays smooth while the visualiser is hard at work. It measures the title's own space, so dragging the queue divider or a change of font gets a fresh measurement. Short titles never move, and devices set to reduce motion keep the plain ellipsis.
+
 ## v4.7.0 (2026-12-01)
 
 **Give and Take.** MusicGrabber leaves the house: the player moves into your pocket, plays with no signal, and finally tells ListenBrainz what it heard. FreeMp3Cloud, meanwhile, leaves for good.

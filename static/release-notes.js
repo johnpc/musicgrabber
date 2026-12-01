@@ -9,7 +9,10 @@
 const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
-        sections: []
+        sections: [{
+            heading: "Titles that do not fit",
+            items: ["Playing something with a title longer than the display? Native now shows all of it: the title waits a few seconds, glides along to the last word, and pops back to the start. If your device is set to reduce motion, it stays put."]
+        }]
     },
     "4.7.0": {
         title: "What's New in v4.7.0: Give and Take",

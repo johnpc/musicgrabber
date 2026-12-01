@@ -166,8 +166,10 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
 - **Library**, **Queue**, and **Equaliser** let you show only the panes you need.
 
 Volume, equaliser values and bypass, visualiser style and visibility, and where
-the queue sits are remembered per account in this browser. With reduced motion enabled, visuals start
-off until you choose otherwise. Rendering stops while paused, hidden, or switched
+the queue sits are remembered per account in this browser. A song title too long
+for the display stays still for a few seconds, glides left to its last letter,
+rests a moment, and flicks back to the start. With reduced motion enabled, the
+title stays still with its usual "..." and visuals start off until you choose otherwise. Rendering stops while paused, hidden, or switched
 off; visualisers run at up to 30 fps with a bounded canvas resolution to avoid
 asking an UltraHD monitor to double as a space heater. Milkdrop needs WebGL 2;
 if it cannot start, the player falls back to Spectrum and keeps playing.
