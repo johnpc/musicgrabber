@@ -826,6 +826,40 @@ def test_history_is_per_account_and_can_be_cleared(library, client, plays):
     assert len(play_history.recent("someone-else")) == 1
 
 
+
+def test_a_night_comes_back_in_the_order_it_was_heard(library, client, plays):
+    """Turn a night into a playlist: the plays between two times, oldest first."""
+    from datetime import datetime, timezone
+    from library import play_history
+    evening = lambda hour, minute=0: datetime(2026, 11, 28, hour, minute, tzinfo=timezone.utc).timestamp()
+    heard = [(SONG_2, evening(17, 50)), (RIGHT_HERE, evening(19, 5)), (SONG_2, evening(21, 30)), (RIGHT_HERE, evening(23, 59))]
+    for rel, when in heard:
+        assert play_history.record(None, {"path": rel, "title": rel, "duration": 300.0}, 200, played_at=when)
+    play_history.record("someone-else", {"path": SONG_2, "duration": 300.0}, 200, played_at=evening(20))
+
+    night = client.get("/api/player/history", params={"since": "2026-11-28T18:00:00Z", "until": "2026-11-28T23:59:00Z"}).json()["plays"]
+    assert [(p["path"], p["played_at"]) for p in night] == [(RIGHT_HERE, "2026-11-28 19:05:00"), (SONG_2, "2026-11-28 21:30:00")]
+    assert all(p["track"] for p in night)
+
+    # The browser sends local time with its offset; 18:00 in UTC+2 is 16:00 UTC.
+    offset = client.get("/api/player/history", params={"since": "2026-11-28T18:00:00+02:00", "until": "2026-11-28T20:00:00+02:00"}).json()["plays"]
+    assert [p["path"] for p in offset] == [SONG_2]
+
+    # The ordinary list is untouched: newest first.
+    assert [p["path"] for p in client.get("/api/player/history").json()["plays"]][:2] == [RIGHT_HERE, SONG_2]
+
+
+@pytest.mark.parametrize("params, detail", [
+    ({"since": "2026-11-28T18:00:00Z"}, "Give both a start and an end"),
+    ({"since": "2026-11-28T18:00:00Z", "until": "2026-11-28T17:00:00Z"}, "The end has to come after the start"),
+    ({"since": "2026-11-01T00:00:00Z", "until": "2026-11-28T00:00:00Z"}, "Pick a week or less"),
+    ({"since": "teatime", "until": "2026-11-28T00:00:00Z"}, "'since' is not a time this player can read"),
+])
+def test_a_night_needs_a_sensible_start_and_end(library, client, plays, params, detail):
+    response = client.get("/api/player/history", params=params)
+    assert response.status_code == 400
+    assert response.json()["detail"] == detail
+
 # --- saving the queue -----------------------------------------------------------
 
 def test_the_queue_saves_as_a_playlist_of_what_the_library_holds(library, client, monkeypatch):

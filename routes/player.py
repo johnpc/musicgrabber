@@ -16,6 +16,7 @@ import json
 import mimetypes
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -568,11 +569,39 @@ def _pass_on(user_id: str | None, track: dict, listened_seconds: float, file_pat
         print(f"Scrobble not queued: {type(exc).__name__}: {exc}")
 
 
+# Turn a night into a playlist: a week is plenty of night, and a week of plays
+# fits comfortably in one playlist.
+HISTORY_RANGE_MAX = timedelta(days=7)
+HISTORY_RANGE_LIMIT = 1000
+
+
+def _moment(value: str, name: str) -> datetime:
+    """An ISO 8601 time from the player. One without an offset is taken as UTC."""
+    try:
+        moment = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"'{name}' is not a time this player can read")
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
 @router.get("/api/player/history")
-def history(http_request: Request, limit: int = 100):
-    """What this account played lately, newest first."""
+def history(http_request: Request, limit: int = 100, since: str = "", until: str = ""):
+    """What this account played lately, newest first.
+
+    With `since` and `until` (ISO 8601), the plays between them instead, oldest
+    first, so an evening reads in the order it was heard."""
     user_id = http_request.state.user_id
-    rows = play_history.recent(user_id, max(1, min(limit, SEARCH_LIMIT)))
+    if since or until:
+        if not (since and until):
+            raise HTTPException(status_code=400, detail="Give both a start and an end")
+        start, end = _moment(since, "since"), _moment(until, "until")
+        if end <= start:
+            raise HTTPException(status_code=400, detail="The end has to come after the start")
+        if end - start > HISTORY_RANGE_MAX:
+            raise HTTPException(status_code=400, detail="Pick a week or less")
+        rows = play_history.between(user_id, start, end, HISTORY_RANGE_LIMIT)
+    else:
+        rows = play_history.recent(user_id, max(1, min(limit, SEARCH_LIMIT)))
     return {"plays": _with_playable(_music_root(user_id), rows)}
 
 

@@ -777,7 +777,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
 
     function historyRow(entry, index, playable) {
         const title = entry.title || fileStem(entry.path);
-        const when = entry.plays ? `${entry.plays} ${entry.plays === 1 ? 'play' : 'plays'}` : timeAgo(entry.played_at);
+        const when = entry.heardAt || (entry.plays ? `${entry.plays} ${entry.plays === 1 ? 'play' : 'plays'}` : timeAgo(entry.played_at));
         const sub = [entry.artist, when].filter(Boolean).join(' · ');
         const text = el('span', { class: 'player-row-text' },
             el('span', { class: 'player-row-title', text: title }),
@@ -799,10 +799,12 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         const list = $('playerHistoryList');
         if (!list) return;
         historyView = view;
-        $('playerHistoryRecent').classList.toggle('btn-primary', view === 'recent');
-        $('playerHistoryTop').classList.toggle('btn-primary', view === 'top');
-        $('playerHistoryRecent').setAttribute('aria-pressed', String(view === 'recent'));
-        $('playerHistoryTop').setAttribute('aria-pressed', String(view === 'top'));
+        for (const [id, name] of [['playerHistoryRecent', 'recent'], ['playerHistoryTop', 'top'], ['playerHistoryNight', 'night']]) {
+            $(id)?.classList.toggle('btn-primary', view === name);
+            $(id)?.setAttribute('aria-pressed', String(view === name));
+        }
+        if ($('playerNight')) $('playerNight').hidden = view !== 'night';
+        if (view === 'night') return loadNight();
         let rows;
         try {
             rows = view === 'top' ? (await api('/api/player/most-played?limit=200')).tracks : (await api('/api/player/history?limit=200')).plays;
@@ -815,6 +817,123 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         const playable = rows.filter((row) => row.track).map((row) => row.track);
         list.replaceChildren(...(rows.length ? rows.map((row, index) => historyRow(row, index, playable))
             : [empty('Nothing played yet. A track counts once you have heard half of it, or four minutes.')]));
+    }
+
+    // -----------------------------------------------------------------------------
+    // Played, By time: turn a night into a playlist. Pick when, see what you heard
+    // in the order you heard it (each song once, at its first play), then play it
+    // again or save it as an M3U through the same route that saves the queue.
+    // -----------------------------------------------------------------------------
+
+    let nightTracks = [];
+    let nightTimer = 0;
+
+    // <input type="datetime-local"> speaks local time with no zone: "2026-12-01T18:00".
+    const localInputValue = (date) => {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+
+    // This evening from six, or last night's if it is not six yet.
+    function defaultNight() {
+        const now = new Date();
+        const from = new Date(now);
+        from.setHours(18, 0, 0, 0);
+        if (from > now) from.setDate(from.getDate() - 1);
+        $('playerNightFrom').value = localInputValue(from);
+        $('playerNightTo').value = localInputValue(now);
+    }
+
+    function nightName() {
+        const from = new Date($('playerNightFrom').value);
+        // Built by hand: browsers disagree on whether "Sat 28 Nov" wants a comma.
+        const part = (options) => from.toLocaleDateString('en-GB', options);
+        const day = Number.isFinite(from.getTime())
+            ? [part({ weekday: 'short' }), from.getDate(), part({ month: 'short' }), from.getFullYear()].join(' ')
+            : '';
+        return `Played ${day}`.trim();
+    }
+
+    function showNightSave(open) {
+        $('playerNightSaveForm').hidden = !open;
+        $('playerNightActions').hidden = open || !nightTracks.length;
+        if (open) {
+            $('playerNightName').value = nightName();
+            $('playerNightName').focus();
+            $('playerNightName').select();
+        }
+    }
+
+    async function loadNight() {
+        const list = $('playerHistoryList');
+        $('playerHistoryClear').hidden = true;
+        if (!$('playerNightFrom').value) defaultNight();
+        const from = new Date($('playerNightFrom').value);
+        const to = new Date($('playerNightTo').value);
+        const summary = $('playerNightSummary');
+        nightTracks = [];
+        showNightSave(false);
+        if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from) {
+            summary.textContent = 'Pick a start, and an end after it.';
+            list.replaceChildren();
+            return;
+        }
+        const query = new URLSearchParams({ since: from.toISOString(), until: to.toISOString() });
+        let rows;
+        try {
+            rows = (await api(`/api/player/history?${query}`)).plays;
+        } catch (error) {
+            summary.textContent = '';
+            if (!signedOut) list.replaceChildren(empty(error.message));
+            return;
+        }
+        if (historyView !== 'night') return;
+        const seen = new Set();
+        const firsts = rows.filter((row) => !seen.has(row.path) && seen.add(row.path));
+        nightTracks = firsts.filter((row) => row.track).map((row) => row.track);
+        const gone = firsts.length - nightTracks.length;
+        summary.textContent = firsts.length
+            ? `${firsts.length} ${firsts.length === 1 ? 'song' : 'songs'}${gone ? `, ${gone} no longer in the library` : ''}`
+            : '';
+        showNightSave(false);
+        const at = (stamp) => {
+            const when = new Date(`${String(stamp || '').replace(' ', 'T')}Z`);
+            return Number.isFinite(when.getTime()) ? when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+        };
+        list.replaceChildren(...(firsts.length
+            ? firsts.map((row, index) => historyRow({ ...row, heardAt: at(row.played_at) }, index, nightTracks))
+            : [empty('Nothing played between those times.')]));
+    }
+
+    if ($('playerNight')) {
+        const reload = () => { clearTimeout(nightTimer); nightTimer = setTimeout(() => loadHistory('night'), 300); };
+        $('playerHistoryNight').addEventListener('click', () => loadHistory('night'));
+        $('playerNightFrom').addEventListener('change', reload);
+        $('playerNightTo').addEventListener('change', reload);
+        $('playerNightPlay').addEventListener('click', () => { if (nightTracks.length) playTracks(nightTracks, 0); });
+        if (currentUser()?.role === 'peon') $('playerNightSave').remove();
+        else $('playerNightSave').addEventListener('click', () => showNightSave(true));
+        $('playerNightSaveCancel').addEventListener('click', () => showNightSave(false));
+        $('playerNightSaveForm').addEventListener('submit', (event) => {
+            event.preventDefault();
+            const name = $('playerNightName').value.trim();
+            const button = $('playerNightSaveOk');
+            if (!name || button.disabled || !nightTracks.length) return;
+            button.disabled = true;
+            guarded(async () => {
+                try {
+                    const made = await api('/api/player/queue-playlist', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, paths: nightTracks.map((track) => track.path) }),
+                    });
+                    showNightSave(false);
+                    toast(`Saved ${made.name} with ${made.entries} ${made.entries === 1 ? 'track' : 'tracks'}`);
+                    playlistsLoaded = false;
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        });
     }
 
     if ($('playerHistoryList')) {

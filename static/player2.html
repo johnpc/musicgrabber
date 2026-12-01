@@ -141,8 +141,25 @@
                 <div class="player-actions player-switch">
                     <button type="button" class="btn btn-sm btn-primary" id="playerHistoryRecent" aria-pressed="true">Recent</button>
                     <button type="button" class="btn btn-sm" id="playerHistoryTop" aria-pressed="false">Most played</button>
+                    <button type="button" class="btn btn-sm" id="playerHistoryNight" aria-pressed="false" title="Pick an evening and turn what you heard into a playlist">By time</button>
                     <span class="player-bar-spacer"></span>
                     <button type="button" class="btn btn-sm" id="playerHistoryClear" title="Forget everything this account has played">Clear</button>
+                </div>
+                <div class="player-night" id="playerNight" hidden>
+                    <div class="player-filter-row">
+                        <label class="player-night-field">From <input type="datetime-local" class="player-search" id="playerNightFrom"></label>
+                        <label class="player-night-field">To <input type="datetime-local" class="player-search" id="playerNightTo"></label>
+                    </div>
+                    <p class="np-saved-summary player-night-summary" id="playerNightSummary"></p>
+                    <div class="player-actions" id="playerNightActions" hidden>
+                        <button type="button" class="btn btn-sm btn-primary" id="playerNightPlay"><i class="fa-solid fa-play"></i> Play all</button>
+                        <button type="button" class="btn btn-sm" id="playerNightSave"><i class="fa-solid fa-list"></i> Save as playlist</button>
+                    </div>
+                    <form class="player-filter-row" id="playerNightSaveForm" hidden>
+                        <input type="text" class="player-search" id="playerNightName" maxlength="120" autocomplete="off" aria-label="Playlist name">
+                        <button type="submit" class="btn btn-sm btn-primary" id="playerNightSaveOk">Save</button>
+                        <button type="button" class="btn btn-sm" id="playerNightSaveCancel">Cancel</button>
+                    </form>
                 </div>
                 <ul class="player-list" id="playerHistoryList"></ul>
             </div>

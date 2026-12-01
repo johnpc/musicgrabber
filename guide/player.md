@@ -83,8 +83,9 @@ and Native adds a fourth.
   Entries that are not in your library (missing files, or paths from another
   machine) are left out, and the player says how many. Peons can browse and play
   playlists too, but cannot save or change them.
-- **Played** (Native only) is your listening history: **Recent**, newest first, and
-  **Most played**. Tap a track to play from there. See
+- **Played** (Native only) is your listening history: **Recent**, newest first,
+  **Most played**, and **By time**, which turns a night into a playlist. Tap a
+  track to play from there. See
   [Play history](#play-history) below.
 
 A folder that holds one album (every file names the same album and has a track
@@ -204,6 +205,14 @@ longer where it was stays in the list, greyed, without a play button. **Clear**
 (press twice) forgets your whole history; it cannot be undone, and it does not
 unsend anything already scrobbled. Removing an
 account removes its history. Winamp does not record plays.
+
+**By time** turns an evening back into music. Pick **From** and **To** (it starts
+on this evening from 18:00, or last night's if it is not 18:00 yet), and you get
+what you heard in the order you heard it, each song once, at its first play, with
+the time beside it. Anything up to a week works. **Play all** queues the lot, and
+**Save as playlist** saves it as a playlist named after the day, or whatever you
+type instead. Songs no longer in the library are counted and left out. Peons can
+play a night but not save it.
 
 Your history is also what Find New Artists listens to: once the last 30 days hold at
 least 20 plays, they decide whose lookalikes you are shown and what goes on your

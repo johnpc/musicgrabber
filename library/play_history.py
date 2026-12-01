@@ -72,6 +72,21 @@ def recent(user_id: str | None, limit: int = 100) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def between(user_id: str | None, since: datetime, until: datetime, limit: int = 1000) -> list[dict]:
+    """Plays heard from `since` up to (not including) `until`, oldest first: an
+    evening in the order it happened. Both are aware datetimes; the table keeps UTC."""
+    utc = lambda moment: moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """SELECT relative_path AS path, artist, title, album, duration, played_at
+               FROM plays WHERE user_id IS ? AND played_at >= ? AND played_at < ?
+               ORDER BY played_at, id LIMIT ?""",
+            (user_id, utc(since), utc(until), limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def _since(days: int) -> tuple[str, tuple]:
     if days > 0:
         return "AND played_at >= datetime('now', ?)", (f"-{int(days)} days",)
