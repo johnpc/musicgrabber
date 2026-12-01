@@ -108,6 +108,24 @@ def test_a_long_title_holds_glides_to_its_last_letter_and_flicks_back():
             # It stops with the last letter exactly at the edge, and rests there.
             assert _transform_at(page, glide_end) == pytest.approx(-shape["distance"], abs=0.5)
             assert _transform_at(page, end_hold - 10) == pytest.approx(-shape["distance"], abs=0.5)
+            # Karl (#246): the last letter stops clear of the edge, and tails (y, j, g) are not shaved off.
+            room = title.evaluate(
+                """(box) => {
+                    const text = box.firstElementChild;
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    const line = range.getBoundingClientRect();
+                    const edge = box.getBoundingClientRect();
+                    const style = getComputedStyle(box);
+                    const pen = document.createElement('canvas').getContext('2d');
+                    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                    const tails = pen.measureText('yjgpq');
+                    const inkBottom = line.bottom - tails.fontBoundingBoxDescent + tails.actualBoundingBoxDescent;
+                    return { right: edge.right - line.right, below: edge.bottom - inkBottom };
+                }"""
+            )
+            assert room["right"] >= 8, room
+            assert room["below"] >= 0, room
             # The flick back is quick, and it starts again from the beginning.
             assert duration - end_hold <= 600
             assert _transform_at(page, duration - 1) == pytest.approx(0, abs=1)
