@@ -1499,29 +1499,30 @@
         }
 
         // ----- Lyric search -----
-        // The Lyrics switch beside the search box turns a half-remembered line into two
+        // The music-note button in the search box turns a half-remembered line into two
         // short lists: owned tracks whose .lrc has it, and songs a web search thinks it
         // is from. A suggestion's button runs the ordinary search, so which source gets
         // used, and how the results rank, is exactly as it ever was. Off on every load:
         // left on, searching for "Hurt" would be a baffling experience.
         const lyricToggle = document.getElementById('lyricSearchToggle');
-        const lyricHint = document.getElementById('lyricSearchHint');
         const LYRIC_MIN_WORDS = 3;
         const LYRIC_PLACEHOLDER = 'Type a line you remember...';
         const SONG_PLACEHOLDER = searchInput.placeholder || 'Search for a song...';
 
         function lyricModeOn() {
-            return !!(lyricToggle && lyricToggle.checked);
+            return lyricToggle?.getAttribute('aria-pressed') === 'true';
         }
 
         function setLyricMode(on) {
-            if (lyricToggle) lyricToggle.checked = !!on;
+            lyricToggle?.setAttribute('aria-pressed', String(!!on));
             searchInput.placeholder = on ? LYRIC_PLACEHOLDER : SONG_PLACEHOLDER;
-            if (lyricHint) lyricHint.hidden = !on;
         }
 
         if (lyricToggle) {
-            lyricToggle.addEventListener('change', () => setLyricMode(lyricToggle.checked));
+            lyricToggle.addEventListener('click', () => {
+                setLyricMode(!lyricModeOn());
+                searchInput.focus();
+            });
         }
 
         function lyricEmptyState(icon, message) {

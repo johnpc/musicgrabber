@@ -33,17 +33,36 @@ def _lyric_js():
 def test_every_element_the_lyric_code_looks_up_is_in_the_page():
     ids = set(re.findall(r"getElementById\('(lyric\w+)'\)", _lyric_js()))
 
-    assert {"lyricSearchToggle", "lyricSearchHint"} <= ids
+    assert "lyricSearchToggle" in ids
     assert all(f'id="{i}"' in HTML for i in ids), ids
 
 
-def test_the_switch_sits_just_below_the_search_box_and_starts_off():
-    after_box = HTML[HTML.index('id="singleTrackSearch"'):]
+def test_the_switch_is_a_button_inside_the_search_box_and_starts_off():
+    box = HTML[HTML.index('id="singleTrackSearch"'):HTML.index('id="sourceHealthStrip"')]
+    toggle = re.search(r'<button[^>]*id="lyricSearchToggle"[^>]*>', box)
 
-    assert after_box.index('id="lyricSearchToggle"') < after_box.index('id="sourceHealthStrip"')
-    toggle = re.search(r'<input[^>]*id="lyricSearchToggle"[^>]*>', HTML).group(0)
-    assert "checked" not in toggle, "off on every load, or searching for a song name becomes baffling"
-    assert 'id="lyricSearchHint" hidden' in HTML
+    assert toggle, "the lyrics button lives inside the search box, not on a row of its own"
+    assert 'aria-pressed="false"' in toggle.group(0), "off on every load, or searching for a song name becomes baffling"
+    assert 'aria-label="Search by lyrics"' in toggle.group(0)
+    assert "lyric-search-row" not in HTML
+
+
+def test_the_lyrics_button_does_not_cover_typed_text_or_the_clear_button():
+    def rule(selector, block=CSS):
+        return block[block.index(selector + " {"):].split("}", 1)[0]
+
+    def right(selector, block=CSS):
+        return int(re.search(r"right:\s*(\d+)px", rule(selector, block)).group(1))
+
+    def padding(block=CSS):
+        return int(re.search(r"padding-right:\s*(\d+)px", rule(".search-input", block)).group(1))
+
+    assert right(".search-clear-btn") >= right(".search-lyric-btn") + 28
+    assert padding() >= right(".search-clear-btn") + 28
+    phone = CSS[CSS.index("/* Clear the 44px button and its 8px offset, with a gap */"):]
+    assert right(".search-clear-btn", phone) >= right(".search-lyric-btn", phone) + 28
+    assert padding(phone) >= right(".search-clear-btn", phone) + 28
+    assert '.search-lyric-btn[aria-pressed="true"]' in CSS, "the on state has to be obvious"
 
 
 def test_search_branches_to_lyrics_only_when_the_switch_is_on():
@@ -91,7 +110,7 @@ def test_user_text_reaches_the_page_only_through_escapeHtml():
 
 
 def test_every_class_the_lyric_code_writes_has_a_style():
-    classes = set(re.findall(r'class="([^"]*)"', _lyric_js())) | {"lyric-search-row", "lyric-search-toggle", "lyric-search-hint"}
+    classes = set(re.findall(r'class="([^"]*)"', _lyric_js()))
     # These are hooks for querySelectorAll; the buttons are styled as a .btn.
     hooks = {"lyric-search-for", "lyric-play", "lyric-queue"}
     wanted = {c for group in classes for c in group.split() if c.startswith("lyric")} - hooks
@@ -101,7 +120,7 @@ def test_every_class_the_lyric_code_writes_has_a_style():
 
 
 def test_the_lyric_css_uses_the_spacing_scale():
-    block = CSS[CSS.index("/* Lyric search: the Lyrics switch"):CSS.index(".source-health-strip {")]
+    block = CSS[CSS.index("/* Lyric search: the music-note button"):CSS.index(".source-health-strip {")]
     offenders = re.findall(r"\b(?:margin|padding|gap)[a-z-]*\s*:\s*([^;]*);", block)
 
     assert offenders

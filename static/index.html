@@ -181,18 +181,9 @@
                 <button class="source-option active" data-source="all" title="Search all sources">All</button>
             </div>
             <button class="search-clear-btn" id="searchClearBtn" title="Clear search" aria-label="Clear search" style="display:none">&#x2715;</button>
+            <button type="button" class="search-lyric-btn" id="lyricSearchToggle" aria-pressed="false" title="Search by lyrics: remember a line but not the song? Tap this, type the line, and search" aria-label="Search by lyrics"><i class="fa-solid fa-music" aria-hidden="true"></i></button>
             <button class="btn btn-primary search-btn" id="searchBtn">Search</button>
             <div class="search-history" id="searchHistory"></div>
-        </div>
-        <div class="lyric-search-row" id="lyricSearchRow">
-            <label class="lyric-search-toggle" for="lyricSearchToggle" title="Remember a line but not the song? Switch this on, type the line, and search. Your library's lyrics are checked, and so is the wider world.">
-                <span class="toggle-switch">
-                    <input type="checkbox" id="lyricSearchToggle">
-                    <span class="toggle-slider"></span>
-                </span>
-                <span>Lyrics</span>
-            </label>
-            <span class="lyric-search-hint" id="lyricSearchHint" hidden>Type a line you remember: three words or more.</span>
         </div>
         <div id="sourceHealthStrip" class="source-health-strip" style="display:none" aria-live="polite"></div>
         <div id="albumRepairBanner" class="album-search-note" style="display:none;" role="status">

@@ -516,8 +516,8 @@ h1 {
 .search-input {
     width: 100%;
     padding: var(--space-4) var(--space-4-5);
-    /* Keeps typed text from sliding under the clear button and search button. */
-    padding-right: 180px;
+    /* Keeps typed text from sliding under the clear, lyrics, and search buttons. */
+    padding-right: 212px;
     font-size: 16px;
     font-family: inherit;
     background: var(--bg-secondary);
@@ -537,34 +537,8 @@ h1 {
     color: var(--text-secondary);
 }
 
-/* Lyric search: the Lyrics switch under the search box, and the two short lists it
-   answers with. The rows are .result-item cards, so they match everything else. */
-.lyric-search-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2-5);
-    margin-bottom: var(--space-3);
-}
-
-.lyric-search-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: 13px;
-    color: var(--text-secondary);
-    cursor: pointer;
-}
-
-.lyric-search-toggle:has(input:checked) {
-    color: var(--accent);
-}
-
-.lyric-search-hint {
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
+/* Lyric search: the music-note button in the search box, and the two short lists
+   it answers with. The rows are .result-item cards, so they match everything else. */
 .lyric-results {
     display: flex;
     flex-direction: column;
@@ -841,8 +815,8 @@ h1 {
 
 .search-clear-btn {
     position: absolute;
-    /* Clears .search-btn's 128px min-width plus its 8px offset, with a gap. */
-    right: 144px;
+    /* Sits left of the lyrics button, which sits left of the search button. */
+    right: 176px;
     top: 50%;
     transform: translateY(-50%);
     width: 28px;
@@ -863,6 +837,39 @@ h1 {
 .search-clear-btn:hover {
     background: var(--border);
     color: var(--text-primary);
+}
+
+/* Lyrics mode: lit in the accent colour while on, so a song search never turns
+   into a lyric search unnoticed. Clears .search-btn's 128px plus its 8px offset. */
+.search-lyric-btn {
+    position: absolute;
+    right: 144px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.search-lyric-btn:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+.search-lyric-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #000;  /* as .btn-primary, readable on the accent in both themes */
 }
 
 /* .search-btn now only handles positioning + sizing.
@@ -911,12 +918,16 @@ h1 {
     }
 
     /* Clear the 44px button and its 8px offset, with a gap */
-    .search-clear-btn {
+    .search-lyric-btn {
         right: 60px;
     }
 
+    .search-clear-btn {
+        right: 92px;
+    }
+
     .search-input {
-        padding-right: 96px;
+        padding-right: 128px;
     }
 }
 

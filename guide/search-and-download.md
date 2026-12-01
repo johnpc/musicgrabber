@@ -19,10 +19,11 @@ workspaces focused on their own jobs.
 
 ### Finding a song by a line of its lyrics
 
-Remember a line but not the song? Switch on **Lyrics** under the search box, type
-the line (at least three words; the rest can be as vague as your memory), and search.
-The switch starts off every time the page loads, so searching for a song name never
-goes wrong by surprise. Two short lists come back:
+Remember a line but not the song? Tap the music note inside the search box (it lights
+up, and the box asks for a line you remember), type the line (at least three words;
+the rest can be as vague as your memory), and search. Tap it again to go back to
+searching for songs. It starts off every time the page loads, so searching for a song
+name never goes wrong by surprise. Two short lists come back:
 
 - **In your library:** songs you already own whose `.lrc` file (the synced lyrics
   MusicGrabber saves beside each download, see [Lyrics](audio-quality-and-metadata.md#lyrics))
@@ -34,7 +35,7 @@ goes wrong by surprise. Two short lists come back:
   playing. A song you own several copies of shows once per copy, each with its album
 - **Suggestions:** up to five songs (artist and title) that a YouTube search thinks
   the line comes from. **Search for this** puts `Artist - Title` in the search box,
-  switches Lyrics off, and runs the normal search across every source, so source
+  turns lyric mode off, and runs the normal search across every source, so source
   choice and quality ranking are exactly what they always were
 
 How it works, and where it stops:

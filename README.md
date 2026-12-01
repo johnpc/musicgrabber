@@ -56,7 +56,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **The right song first:** covers, tributes, namesakes and stray remixes rank below the real recording, however lossless they are
 - **Optional protected SoundCloud downloads:** supply your own private `.wvd` file in the data mount; [setup and limits](guide/integrations.md#soundcloud-protected-downloads)
 - **Previews** on hover or tap, before anything downloads
-- **Lyric search:** half-remember a line? Switch on Lyrics and find it in your own library, or get song suggestions to search for
+- **Lyric search:** half-remember a line? Tap the music note in the search box and find it in your own library, or get song suggestions to search for
 - **Find New Artists:** suggestions drawn from what you actually play, each with a thirty-second taster
 
 **Grab a lot at once**
