@@ -1,5 +1,7 @@
 # Changelog
 
+## v4.7.1 (DEV)
+
 ## v4.7.0 (2026-12-01)
 
 **Give and Take.** MusicGrabber leaves the house: the player moves into your pocket, plays with no signal, and finally tells ListenBrainz what it heard. FreeMp3Cloud, meanwhile, leaves for good.
