@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "Yesterday's playlist, still here",
+            items: ["Watched playlists that change, like Daily Jams, now keep their earlier versions. In Native, open Playlists and tap the clock beside one to play an older version again, or save a copy that stays put."]
+        }, {
             heading: "Turn a night into a playlist",
             items: ["Had a good evening of music and want it again? In Native, open Played and press By time, pick when it started and finished, and there it is, in the order you heard it. Play it all again, or save it as a playlist named after the day."]
         }, {

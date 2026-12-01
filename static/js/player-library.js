@@ -737,10 +737,77 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         return data.tracks;
     }
 
+    // -----------------------------------------------------------------------------
+    // Earlier versions of a watched playlist: what its M3U held before a refresh
+    // dropped or reordered tracks (library/playlist_snapshots.py). Play one, add
+    // it, or save a copy as an ordinary playlist that no refresh will touch.
+    // -----------------------------------------------------------------------------
+
+    // Server timestamps are UTC without saying so.
+    const fromServer = (stamp) => new Date(`${String(stamp || '').replace(' ', 'T')}Z`);
+    const dayName = (when) => [when.toLocaleDateString('en-GB', { weekday: 'short' }), when.getDate(),
+        when.toLocaleDateString('en-GB', { month: 'short' }), when.getFullYear()].join(' ');
+
+    async function versionTracks(version) {
+        const data = await api(`/api/player/playlist-versions/${version.id}`);
+        if (data.skipped) toast(`${data.skipped} ${data.skipped === 1 ? 'track has' : 'tracks have'} left the library since, so left out`);
+        if (!data.tracks.length) throw new Error('Nothing from that version is still in the library');
+        return data.tracks;
+    }
+
+    function versionRow(playlist, version) {
+        const when = fromServer(version.taken_at);
+        const label = Number.isFinite(when.getTime())
+            ? `${dayName(when)}, ${when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+            : version.taken_at;
+        const copyName = `${playlist.name} (${Number.isFinite(when.getTime()) ? dayName(when) : version.id})`;
+        const save = currentUser()?.role === 'peon' ? null
+            : el('button', { type: 'button', class: 'player-row-btn', title: `Save a copy as ${copyName}`, 'aria-label': `Save a copy of the ${label} version`,
+                onclick: () => guarded(async () => {
+                    const tracks = await versionTracks(version);
+                    const made = await api('/api/player/queue-playlist', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: copyName, paths: tracks.map((track) => track.path) }),
+                    });
+                    toast(`Saved ${made.name} with ${made.entries} ${made.entries === 1 ? 'track' : 'tracks'}`);
+                    await loadPlaylists();
+                }) }, icon('fa-copy'));
+        return el('li', { class: 'player-row player-version' },
+            el('button', { type: 'button', class: 'player-row-main', title: 'Play this version',
+                onclick: () => guarded(async () => playTracks(await versionTracks(version))) },
+                el('span', { class: 'player-row-icon' }, icon('fa-clock-rotate-left')),
+                el('span', { class: 'player-row-text' },
+                    el('span', { class: 'player-row-title', text: label }),
+                    el('span', { class: 'player-row-sub', text: `${version.entries} ${version.entries === 1 ? 'track' : 'tracks'}` }))),
+            save,
+            el('button', { type: 'button', class: 'player-row-btn', title: 'Add this version to the queue', 'aria-label': `Add the ${label} version to the queue`,
+                onclick: () => guarded(async () => addTracks(await versionTracks(version))) }, icon('fa-plus')));
+    }
+
+    async function toggleVersions(playlist, row, button) {
+        const open = row.nextElementSibling?.classList.contains('player-versions');
+        if (open) {
+            row.nextElementSibling.remove();
+            button.setAttribute('aria-expanded', 'false');
+            return;
+        }
+        const { versions } = await api(`/api/player/playlist-versions?path=${encodeURIComponent(playlist.path)}`);
+        const holder = el('li', { class: 'player-versions' },
+            el('ul', { class: 'player-list player-version-list', 'aria-label': `Earlier versions of ${playlist.name}` },
+                ...(versions.length ? versions.map((version) => versionRow(playlist, version)) : [empty('No earlier versions kept.')])));
+        row.after(holder);
+        button.setAttribute('aria-expanded', 'true');
+    }
+
     function playlistRow(playlist) {
         const bits = [`${playlist.entries} ${playlist.entries === 1 ? 'track' : 'tracks'}`];
         if (playlist.missing) bits.push(`${playlist.missing} missing`);
         if (playlist.folder) bits.push(playlist.folder);
+        if (playlist.versions) bits.push(`${playlist.versions} earlier ${playlist.versions === 1 ? 'version' : 'versions'}`);
+        const versionsButton = playlist.versions
+            ? el('button', { type: 'button', class: 'player-row-btn', title: 'Earlier versions of this playlist', 'aria-label': `Earlier versions of ${playlist.name}`, 'aria-expanded': 'false',
+                onclick: (event) => guarded(() => toggleVersions(playlist, event.currentTarget.closest('li'), event.currentTarget)) }, icon('fa-clock-rotate-left'))
+            : null;
         return el('li', { class: 'player-row' },
             el('button', { type: 'button', class: 'player-row-main', title: 'Play this playlist',
                 onclick: () => guarded(async () => playTracks(await playlistTracks(playlist.path))) },
@@ -748,6 +815,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                 el('span', { class: 'player-row-text' },
                     el('span', { class: 'player-row-title', text: playlist.name }),
                     el('span', { class: 'player-row-sub', text: bits.join(' · ') }))),
+            versionsButton,
             saveButton(playlist.name, () => playlistTracks(playlist.path)),
             el('button', { type: 'button', class: 'player-row-btn', title: 'Add this playlist to the playlist', 'aria-label': `Add ${playlist.name} to the playlist`,
                 onclick: () => guarded(async () => addTracks(await playlistTracks(playlist.path))) }, icon('fa-plus')));

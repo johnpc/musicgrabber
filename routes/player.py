@@ -31,7 +31,7 @@ from core.models import (
     PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest,
     SimilarMixRequest, TrackRepairChoice, TrackRepairSearch,
 )
-from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, scrobbles, similar_mixes, track_repair
+from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, scrobbles, similar_mixes, track_repair
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -362,11 +362,34 @@ def playlists(http_request: Request):
         found = playlist_files.list_playlists(http_request.state.user_id)
     except playlist_files.PlaylistFileError as e:
         raise HTTPException(status_code=e.status, detail=e.detail)
+    earlier = playlist_snapshots.counts(http_request.state.user_id)
     return {"playlists": [
         {"path": p["path"], "name": p["name"], "folder": p["folder"],
-         "entries": p["entries"], "missing": p["missing"], "watched": p["watched"]}
+         "entries": p["entries"], "missing": p["missing"], "watched": p["watched"],
+         "versions": earlier.get(p["path"], 0)}
         for p in found
     ]}
+
+
+@router.get("/api/player/playlist-versions")
+def playlist_versions(http_request: Request, path: str = ""):
+    """Earlier versions of a watched playlist's M3U, newest first: when each was
+    kept and how many tracks it had (library/playlist_snapshots.py)."""
+    return {"versions": playlist_snapshots.versions(http_request.state.user_id, path.strip().lstrip("/"))}
+
+
+@router.get("/api/player/playlist-versions/{snapshot_id}")
+def playlist_version(snapshot_id: int, http_request: Request):
+    """One earlier version as playable tracks, in its order. Files that have
+    since left the library are counted, not guessed at."""
+    user_id = http_request.state.user_id
+    found = playlist_snapshots.get(user_id, snapshot_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="That earlier version is not there any more")
+    indexed = library_index.tracks_by_path(_music_root(user_id), set(found["paths"]))
+    tracks = [indexed[rel] for rel in found["paths"] if rel in indexed]
+    return {"name": found["name"], "taken_at": found["taken_at"],
+            "tracks": tracks, "skipped": len(found["paths"]) - len(tracks)}
 
 
 @router.get("/api/player/playlist")

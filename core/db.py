@@ -1208,6 +1208,22 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_user_time ON plays (user_id, played_at)")
 
+        # Earlier versions of a watched playlist's M3U (library/playlist_snapshots.py):
+        # what the file held just before a refresh dropped or reordered its tracks,
+        # as library-relative paths. A deleted watch takes its versions with it.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS watched_playlist_snapshots (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist_id TEXT NOT NULL REFERENCES watched_playlists(id) ON DELETE CASCADE,
+            user_id     TEXT,
+            m3u_path    TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            paths       TEXT NOT NULL,
+            taken_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_playlist_snapshots_m3u ON watched_playlist_snapshots (user_id, m3u_path, taken_at)")
+
         # Plays waiting to go to ListenBrainz or Last.fm (library/scrobbles.py):
         # one row per listen per service, deleted once delivered, retried until
         # next_attempt_at says so, dropped after SCROBBLE_MAX_AGE_DAYS.

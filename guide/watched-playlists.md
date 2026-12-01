@@ -69,6 +69,15 @@ upstream drops out of the M3U on the next rebuild, and comes back if it reappear
 The audio file itself is never deleted, only its M3U entry. Audio left behind this
 way can be swept into Singles; see [Playlist housekeeping](#playlist-housekeeping).
 
+**Earlier versions:** with **Generate M3U** on, whenever a refresh is about to drop
+tracks from the M3U or change their order, MusicGrabber keeps what the file held
+first. Yesterday's Daily Jams, or a mirrored playlist's old running order, can then
+be played again from **Playlists** in the [Native player](player.md). New downloads
+joining the list do not count as a change worth keeping. The newest 30 versions of
+each playlist are kept, in MusicGrabber's database rather than as files, so your
+media server does not find a pile of extra playlists. Deleting the watch deletes its
+versions.
+
 If an importer reports a partial tracklist, MusicGrabber keeps existing tracks in
 both modes and still queues additions it can see. Tracks missing from that list
 are only marked as removed after a complete refresh. For example,

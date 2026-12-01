@@ -23,6 +23,7 @@ from core.utils import sanitize_playlist_name, check_duplicate, set_file_permiss
 from downloads.checks import _watched_track_matches_expected
 from downloads.media_servers import check_lidarr_duplicate, check_navidrome_duplicate
 from downloads.naming import _playlist_stem
+from library import playlist_snapshots
 from library.library_mount import library_problem
 from toolkit.matching import words_only
 
@@ -688,6 +689,9 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
     if playlists_dir:
         playlists_dir.mkdir(parents=True, exist_ok=True)
 
+    # Before a refresh drops or reorders what the file held, keep that as an
+    # earlier version the player can play again (library/playlist_snapshots.py).
+    playlist_snapshots.keep_outgoing(playlist_id, user_id, m3u_path, playlist_files)
     write_m3u(m3u_path, ["#EXTM3U", *playlist_files])
 
     # Persist stale path count so the frontend can warn the user

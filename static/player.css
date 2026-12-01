@@ -395,6 +395,17 @@ body.player-page > .webamp-desktop canvas {
     color: var(--text-secondary);
 }
 
+/* A watched playlist's earlier versions, opened beneath it and set in a step. */
+.player-versions {
+    list-style: none;
+}
+
+.player-version-list {
+    flex: none;
+    overflow: visible;
+    padding: 0 0 var(--space-2) var(--space-5);
+}
+
 .player-row-btn {
     flex-shrink: 0;
     width: 30px;
