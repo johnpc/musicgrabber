@@ -274,6 +274,16 @@ ZARZ_ALBUM_TRACKS_CACHE = 512
 ZARZ_AMAZON_SCOPE = "amzn@2.3.12"
 ZARZ_AMAZON_PROVIDER = "amazeamazeamaze"
 SEARCH_MAX_PER_SOURCE_AMAZON = 6
+AMAZON_MUSIC_URL = "https://music.amazon.com"
+AMAZON_CATALOGUE_URL = "https://na.mesk.skill.music.a2z.com/api"
+AMAZON_CATALOGUE_TIMEOUT = 5
+AMAZON_CATALOGUE_SESSION_SECONDS = 900
+AMAZON_PREVIEW_LENGTH_SLACK = 2  # Seconds a Deezer clip's track may differ from Amazon's and still be the same recording
+AMAZON_ALBUM_CACHE_SIZE = 512  # Albums whose track lengths we remember; a few dozen bytes each
+AMAZON_MUSIC_HOST_RE = (
+    r"music\.amazon\.(?:com|co\.uk|de|fr|it|es|nl|se|pl|ie|ca|com\.mx|com\.br|"
+    r"in|co\.jp|com\.au|ae|sa|sg|com\.tr|eg|co\.za)"
+)
 # A Widevine content key is 16 bytes; the gateway hands it back as 32 hex chars.
 AMAZON_KEY_RE = r"^[0-9a-fA-F]{32}$"
 # An Amazon Standard Identification Number for a track: B followed by nine more.
@@ -292,6 +302,13 @@ COPY_HASH_CHUNK_BYTES = 1024 * 1024   # Read size when checking a copied or move
 # this confidence bar so we don't "rescue" a dead source by grabbing the wrong song.
 # Stricter than the slskd floor on purpose; a silent fail beats a confident wrong track.
 FALLBACK_MATCH_CONFIDENCE_FLOOR = float(os.getenv("FALLBACK_MATCH_CONFIDENCE_FLOOR", "0.70"))  # 0.0-1.0
+# Search ranking. A word of the query a result cannot account for (usually the
+# artist, when a cover answers a free-text search) costs this much, up to the cap.
+QUERY_MISSING_WORD_PENALTY = 20
+QUERY_MISSING_WORD_CAP = 60
+# A source that hands over genuine lossless (Zarz, Amazon) earns this on top of
+# its label-release bonus, so it outranks the same song in AAC or MP3 320 (+30).
+LOSSLESS_SOURCE_BONUS = 40
 # Automatic acquisition cycles a watched track gets before refreshes stop
 # requeueing it. Each cycle already tries every source, so the fifth failure is
 # not bad luck; it needs a human. Retry by hand still has another go.

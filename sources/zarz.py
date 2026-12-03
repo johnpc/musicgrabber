@@ -12,7 +12,7 @@ from core.constants import (
     SEARCH_MAX_PER_SOURCE_ZARZ, SERVICECHECK_TIMEOUT, TIDAL_API_BASE,
     TIDAL_API_COUNTRY, TIDAL_API_PAGE_SIZE, TIDAL_API_TOKENS, TIDAL_AUTH_RETRY_DELAY,
     TIDAL_AUTH_URL, TIDAL_CATALOGUE_URL, TIDAL_CLIENT_ID, TIDAL_CLIENT_SECRET,
-    TIER_LOSSLESS, TIMEOUT_TIDAL_API_SEARCH,
+    LOSSLESS_SOURCE_BONUS, TIER_LOSSLESS, TIMEOUT_TIDAL_API_SEARCH,
     TIMEOUT_TIDAL_BROWSER_SEARCH, TIMEOUT_ZARZ_HTTP, ZARZ_ALBUM_TRACKS_CACHE,
     ZARZ_SEARCH_ALBUMS_COOLDOWN, ZARZ_SEARCH_ALBUMS_MAX, ZARZ_SEARCH_ALBUMS_TIMEOUT,
 )
@@ -211,8 +211,8 @@ def _result(track, query):
         f"{artist} - {title}", artist, query, duration_seconds=duration or None,
         view_count=None,
     )
-    score += 70
-    breakdown.append("label_release=+70")
+    score += 70 + LOSSLESS_SOURCE_BONUS
+    breakdown += ["label_release=+70", f"source_quality=+{LOSSLESS_SOURCE_BONUS} (lossless)"]
     album = track.get("album") or {}
     cover = str(album.get("cover") or "").replace("-", "/")
     return {

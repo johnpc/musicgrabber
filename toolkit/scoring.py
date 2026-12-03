@@ -11,7 +11,7 @@ up being load-bearing for Monochrome.
 
 import re
 
-from core.constants import MIN_SONG_DURATION_SECS
+from core.constants import MIN_SONG_DURATION_SECS, QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY
 from toolkit.matching import compute_match_confidence, words_only
 
 
@@ -355,14 +355,18 @@ def _score_search_result_with_breakdown(
         }
         query_tokens = [t for t in query_norm.split() if t not in stopwords]
         if query_tokens:
-            matches = sum(1 for t in query_tokens if t in combined_norm)
-            coverage = matches / len(query_tokens)
-            if coverage == 1:
+            # Each word of the query the result cannot account for costs it.
+            # In a free-text search ("Radiohead Weird Fishes") the usual missing
+            # word is the artist, and this is the only place a cover by somebody
+            # else pays for that: the match confidence below needs "Artist -
+            # Title". A word every result lacks (a typo, a year) costs them all
+            # alike, so it reorders nothing.
+            missing = sum(1 for t in query_tokens if t not in combined_norm)
+            if not missing:
                 _bump(20, "query_full_coverage")
-            elif coverage >= 0.7:
-                _bump(10, "query_good_coverage")
-            elif coverage < 0.4:
-                _bump(-15, "query_poor_coverage")
+            else:
+                _bump(-min(QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY * missing),
+                      f"query_missing_words({missing})")
 
         # Confidence-based title/artist matching (replaces the old token-overlap
         # logic). Uses SequenceMatcher fuzzy similarity, version-aware penalty,

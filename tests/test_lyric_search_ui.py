@@ -6,6 +6,8 @@ browser: a switch that does nothing, a button that never searches.
 """
 
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -68,9 +70,27 @@ def test_the_lyrics_button_does_not_cover_typed_text_or_the_clear_button():
 def test_search_branches_to_lyrics_only_when_the_switch_is_on():
     search = JS[JS.index("async function search()"):JS.index("// Streaming search:")]
 
-    assert "if (lyricModeOn())" in search and "await searchLyrics(query)" in search
-    # After the link check, so a pasted URL still goes to Bulk Import.
+    assert "if (!isTrackLink && lyricModeOn())" in search and "await searchLyrics(query)" in search
+    # Track links stay in Tracks and album and playlist links go to Bulk Import.
     assert search.index("isSearchableTrackLink(query)") < search.index("lyricModeOn()")
+
+
+def test_amazon_track_links_stay_in_tracks():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for the browser link check")
+    classifier = JS[JS.index("function isSearchableTrackLink"):JS.index("async function search()")]
+    checks = """
+        const assert = require('node:assert/strict');
+        assert.equal(isSearchableTrackLink('https://music.amazon.co.uk/tracks/B0TRACK00Y'), true);
+        assert.equal(isSearchableTrackLink('https://music.amazon.de/albums/B0ALBUM000X?ref=share&trackAsin=B0TRACK00Y'), true);
+        assert.equal(isSearchableTrackLink('https://music.amazon.com/albums/B0ALBUM000X'), false);
+        assert.equal(isSearchableTrackLink('https://music.amazon.com/playlists/B0ALBUM000X'), false);
+        assert.equal(isSearchableTrackLink('https://music.amazon.com.example.org/tracks/B0TRACK00Y'), false);
+        assert.equal(isSearchableTrackLink('https://tidal.com/browse/track/12345'), true);
+    """
+    result = subprocess.run([node, "-e", classifier + checks], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
 
 
 def test_the_route_the_code_calls_exists_with_the_three_word_rule():

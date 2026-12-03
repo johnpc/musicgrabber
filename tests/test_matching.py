@@ -233,6 +233,41 @@ def test_search_coverage_bonus_reaches_non_latin_queries():
     assert "query_full_coverage=+20" in breakdown, breakdown
 
 
+def test_free_text_search_ranks_the_named_artist_above_a_cover():
+    # "Radiohead Weird Fishes" has no " - ", so the match confidence never runs
+    # and a cover used to lose nothing for lacking the artist. Five JioSaavn
+    # covers outranked the real track on Zarz for it.
+    scoring = pytest.importorskip("toolkit.scoring")
+    query = "Radiohead Weird Fishes"
+    real, _ = scoring.score_search_result_with_breakdown(
+        "Radiohead - Weird Fishes / Arpeggi", "Radiohead", query, duration_seconds=318)
+    cover, breakdown = scoring.score_search_result_with_breakdown(
+        "Basilio Martí - Weird Fishes", "Basilio Martí", query, duration_seconds=318)
+    assert "query_missing_words(1)=-20" in breakdown, breakdown
+    # The gap must survive AAC 320's +30 over a lossless source's +40.
+    assert real - cover >= 40
+
+
+def test_missing_query_words_are_capped():
+    scoring = pytest.importorskip("toolkit.scoring")
+    _, breakdown = scoring.score_search_result_with_breakdown(
+        "Somebody - Something Else", "Somebody", "alpha bravo charlie delta echo")
+    assert "query_missing_words(5)=-60" in breakdown, breakdown
+
+
+def test_zarz_lossless_outranks_the_same_song_in_aac_320():
+    zarz = pytest.importorskip("sources.zarz")
+    track = {"id": 1, "title": "Weird Fishes / Arpeggi", "duration": 318,
+             "artists": [{"name": "Radiohead"}], "album": {"title": "In Rainbows"}}
+    result = zarz._result(track, "Radiohead Weird Fishes")
+    assert "source_quality=+40 (lossless)" in result["score_breakdown"]
+    scoring = pytest.importorskip("toolkit.scoring")
+    aac, _ = scoring.score_search_result_with_breakdown(
+        "Radiohead - Weird Fishes / Arpeggi", "Radiohead", "Radiohead Weird Fishes",
+        duration_seconds=318)
+    assert result["relevance_score"] > aac + 70 + 30  # JioSaavn's label + 320 bonuses
+
+
 def test_watched_fuzzy_file_pass_finds_non_latin_names(tmp_path):
     # The exact-stem check misses because the file's title carries a suffix;
     # the fuzzy pass used to give up on any name that squashed to "".

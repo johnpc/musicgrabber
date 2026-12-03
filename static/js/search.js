@@ -250,12 +250,15 @@
         // the player's queue; a search typed here ends it.
         let searchCameFromPlayer = false;
 
-        // A link to one track that a source answers by itself (Zarz, for Tidal),
-        // so it is searched here rather than sent to Bulk Import. Mirrors
-        // _TIDAL_TRACK_LINK in sources/zarz.py: the server decides what the link
-        // is, this only keeps it on the right tab.
+        // Track links stay in Tracks. The source resolver checks them again.
         function isSearchableTrackLink(text) {
-            return /^https?:\/\/(?:www\.|listen\.)?tidal\.com\/(?:browse\/)?track\/\d+/i.test(String(text || '').trim());
+            const url = String(text || '').trim();
+            if (/^https?:\/\/(?:www\.|listen\.)?tidal\.com\/(?:browse\/)?track\/\d+/i.test(url)) return true;
+            const amazon = /^https?:\/\/music\.amazon\.(?:com|co\.uk|de|fr|it|es|nl|se|pl|ie|ca|com\.mx|com\.br|in|co\.jp|com\.au|ae|sa|sg|com\.tr|eg|co\.za)\/(tracks?|albums)\/([a-z0-9]+)(?=[/?#]|$)/i.exec(url);
+            if (!amazon) return false;
+            if (amazon[1].toLowerCase() !== 'albums' && /^b[a-z0-9]{9}$/i.test(amazon[2])) return true;
+            return [...new URL(url).searchParams].some(([key, value]) =>
+                key.toLowerCase() === 'trackasin' && /^b[a-z0-9]{9}$/i.test(value));
         }
 
         async function search() {
@@ -267,7 +270,8 @@
             // Links (playlists, albums, long videos worth splitting) belong in
             // Bulk Import, which already knows what to do with every URL shape
             // we support - send it there instead of searching Tracks for a URL.
-            if (/^https?:\/\//i.test(query) && !isSearchableTrackLink(query)) {
+            const isTrackLink = isSearchableTrackLink(query);
+            if (/^https?:\/\//i.test(query) && !isTrackLink) {
                 searchInput.value = '';
                 hideSearchHistory();
                 document.querySelector('.tab[data-tab="bulk"]')?.click();
@@ -277,7 +281,7 @@
             }
 
             // A half-remembered line is not a song name, so it takes its own route.
-            if (lyricModeOn()) {
+            if (!isTrackLink && lyricModeOn()) {
                 await searchLyrics(query);
                 return;
             }
@@ -1222,6 +1226,63 @@
             }
         }
 
+        // Zarz (Tidal) and Amazon Music are two routes through the same gateway,
+        // so one song often comes back twice, both FLAC. Same first artist, same
+        // title once feature credits are set aside, and lengths within two seconds
+        // (both known, or no merge): one card, with a chip for the other route.
+        // The twin keeps its place in lastResults and is simply not drawn, because
+        // every handler is bound to an index and renumbering is how the wrong song
+        // gets downloaded. Ties go to Zarz, the route with the longer track record.
+        const GATEWAY_ROUTES = ['zarz', 'amazon'];
+        const ROUTE_TWIN_SLACK_SECS = 2;
+
+        function _routeKey(r) {
+            const plain = text => String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+            const artist = plain(String(r.artist || r.channel || '').split(/,|&| feat\.? | ft\.? | x /i)[0]);
+            const title = plain(String(r.title || '').replace(/[([][^)\]]*\b(?:feat|ft|with)\b[^)\]]*[)\]]/gi, ''));
+            return artist && title ? `${artist}|${title}` : '';
+        }
+
+        // -> { primaries: Map(index -> [twin index, ...]), twins: Set(index) }
+        function findRouteTwins(results) {
+            const groups = new Map();
+            results.forEach((r, index) => {
+                if (!GATEWAY_ROUTES.includes(r.source)) return;
+                const secs = resultDurationSeconds(r.duration);
+                const key = _routeKey(r);
+                if (!secs || !key) return;
+                const group = (groups.get(key) || []).find(g =>
+                    Math.abs(g.secs - secs) <= ROUTE_TWIN_SLACK_SECS && !g.members.some(m => results[m].source === r.source));
+                if (group) group.members.push(index);
+                else groups.set(key, [...(groups.get(key) || []), { secs, members: [index] }]);
+            });
+            const primaries = new Map();
+            const twins = new Set();
+            for (const list of groups.values()) {
+                for (const { members } of list) {
+                    if (members.length < 2) continue;
+                    const rank = i => [results[i].relevance_score || 0, results[i].source === 'zarz' ? 1 : 0];
+                    const primary = members.reduce((best, i) => {
+                        const [a, b] = [rank(i), rank(best)];
+                        return a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]) ? i : best;
+                    });
+                    primaries.set(primary, members.filter(i => i !== primary));
+                    members.forEach(i => { if (i !== primary) twins.add(i); });
+                }
+            }
+            return { primaries, twins };
+        }
+
+        function routeChips(results, twinIndices) {
+            return (twinIndices || []).map(i => {
+                const t = results[i];
+                const label = escapeHtml(getSourceLabel(t.source));
+                return `<button type="button" class="source-badge route-alt ${escapeHtml(t.source)}" data-twin-index="${i}"
+                    title="Also on ${label}${t.quality ? ` (${escapeHtml(formatQualityLabel(t.quality))})` : ''}: download from there instead">+ ${escapeHtml(getSourceBadge(t.source))}</button>`;
+            }).join('');
+        }
+
         function renderResults(results) {
             // Store results for later access (needed for slskd fields on download)
             lastResults = results;
@@ -1240,7 +1301,9 @@
             const _destRow2 = document.getElementById('destinationPickerRow');
             if (_destRow2) _destRow2.style.display = '';
 
+            const routes = findRouteTwins(results);
             resultsTab.innerHTML = results.map((r, index) => {
+                if (routes.twins.has(index)) return '';
                 const safeSource = escapeHtml(r.source || '');
                 const safeVideoId = escapeHtml(r.video_id || '');
                 const previewable = sourceHasPreview(r.source);
@@ -1258,6 +1321,7 @@
                         <div class="result-meta">${formatResultMeta(r)}</div>
                         <div class="result-badges">
                             <span class="source-badge ${safeSource}">${getSourceBadge(r.source)}</span>
+                            ${routeChips(results, routes.primaries.get(index))}
                             ${r.quality ? `<span class="quality-badge ${getQualityBadgeClass(r.quality)}">${formatQualityLabel(r.quality)}</span>` : ''}
                             ${r.duration ? `<span class="result-duration">${r.duration}</span>` : ''}
                             ${r.bitrate ? `<span class="result-detail">${Number(r.bitrate)} kbps</span>` : ''}
@@ -1316,6 +1380,17 @@
                         }
                     });
                 }
+
+                // The same song by the other gateway route
+                item.querySelectorAll('.route-alt').forEach(chip => {
+                    chip.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const twin = lastResults[parseInt(chip.dataset.twinIndex, 10)];
+                        if (!twin || downloadingIds.has(twin.video_id) || downloadingIds.has(videoId)) return;
+                        stopPreview();
+                        downloadTrack(twin, item);
+                    });
+                });
 
                 // Similar artists button - explore via ListenBrainz
                 const exploreBtn = item.querySelector('.explore-btn');

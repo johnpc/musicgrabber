@@ -22,6 +22,10 @@ const RELEASE_NOTES = {
             heading: "Fix this track",
             items: ["The playing track's menu can find a replacement, let you hear it at the same volume, and show the playlists that use the original. The original stays in quarantine when you apply the replacement, ready to restore."]
         }, {
+            heading: "The real song, top of the list",
+            items: ["Searching for something like Radiohead Weird Fishes no longer buries Radiohead under a pile of other people's covers. And when the same song turns up in lossless and in AAC, the lossless one now comes first.",
+                    "When Zarz and Amazon Music both have a song, you get one card instead of two lookalikes. Click it as usual, or press the second badge to fetch it from the other one. Hovering an Amazon result now plays a preview too."]
+        }, {
             heading: "Zarz, a little more talkative",
             items: ["If Zarz needs you to tick its \"I'm human\" box, a banner now says so, and one click takes you straight to the right spot in Settings. When Zarz itself is having a bad day, downloads say so plainly instead of a mysterious error, and get one more try before giving up."]
         }, {
@@ -29,7 +33,7 @@ const RELEASE_NOTES = {
             items: ["The Lossless Check has moved to the new version of FraysKosher's FLAC Verifier (thank you again!). It is better at telling real lossless from fakes and raises fewer false alarms on quiet tracks. If you have the check on, it reads your FLACs once more in the background after this update, so give it an evening; until a file's turn comes, you see its old verdict."]
         }, {
             heading: "Amazon Music, in lossless",
-            items: ["A new source that fetches lossless FLAC from Amazon Music through the same gateway as Zarz, no extra account needed. It finds a track by its fingerprint (ISRC), so albums, watched playlists, and bulk imports can all use it, or you can paste an Amazon Music track link. Verify it once in Settings, Connections, Amazon Music, the same way as Zarz. Typing a search straight into Amazon is still to come."]
+            items: ["A new source that fetches lossless FLAC from Amazon Music through the same gateway as Zarz, no extra account needed. Type an artist and song title or paste an Amazon Music track link in Tracks. Albums, watched playlists, and bulk imports can also use it to find exact recordings by ISRC. If it needs verification, open Settings, Connections, Amazon Music."]
         }]
     },
     "4.7.0": {

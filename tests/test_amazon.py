@@ -1,8 +1,8 @@
-"""Amazon Music through Zarz: its own scoped session, ISRC pinning, and a
-decrypt-in-place download. No free-text search yet (phase two)."""
+"""Amazon Music catalogue search, ISRC pinning, and downloads through Zarz."""
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from sources import amazon as source
+from toolkit import amazon_catalogue
 from toolkit import zarz_amazon as audio
 from toolkit import zarz_amazon_session as session
 
@@ -96,13 +97,70 @@ def test_a_pasted_amazon_link_is_that_track(link, asin):
 
 @pytest.mark.parametrize("text", [
     "Daft Punk Get Lucky", "https://tidal.com/track/1", "https://music.amazon.com/artists/B0X",
+    "https://music.amazon.com/albums/B0ALBUM000X",
+    "https://music.amazon.co.uk.example.org/tracks/B0TRACK00Y",
 ])
 def test_anything_else_is_not_a_claimed_link(text):
     assert source.resolve_link(text) is None
 
 
-def test_search_is_not_here_yet():
-    assert source.search("anything", 10) == []
+def test_catalogue_search_returns_deduplicated_downloadable_tracks(monkeypatch):
+    track = {
+        "interface": "Web.WidgetsInterface.SquareHorizontalItemElement",
+        "primaryText": {"text": "Get Lucky"},
+        "secondaryText": {"text": "Daft Punk"},
+        "image": "https://m.media-amazon.com/cover.jpg",
+        "primaryLink": {"deeplink": "/albums/B0ALBUM000X?trackAsin=B0TRACK00Y"},
+    }
+    table_track = {
+        **track,
+        "interface": "Web.WidgetsInterface.DescriptiveRowItemElement",
+        "primaryTextLink": {"deeplink": "/tracks/B0TRACK00Y"},
+        "secondaryText3": {"text": "3:45"},
+    }
+    album = {**track, "primaryLink": {"deeplink": "/albums/B0ALBUM000X"}}
+    other_track = {
+        **track,
+        "primaryText": {"text": "One More Time"},
+        "primaryLink": {"deeplink": "/tracks/B0TRACK00Z"},
+    }
+    monkeypatch.setattr(amazon_catalogue, "search", lambda query: {
+        "widgets": [{"items": [other_track, track, table_track, album]}],
+    })
+
+    results = source.search("Daft Punk - Get Lucky", 10)
+    assert [result["video_id"] for result in results] == ["amazon_B0TRACK00Y", "amazon_B0TRACK00Z"]
+    assert source.search("Daft Punk - Get Lucky", 1) == results[:1]
+    assert results[0]["channel"] == "Daft Punk"
+    assert results[0]["duration"] == "3:45"
+    assert results[0]["source_url"] == "amazon://track/B0TRACK00Y?d=225"
+    assert source.SOURCE.owns_url(results[0]["source_url"])
+
+
+def test_catalogue_search_retries_an_expired_session_once(monkeypatch):
+    requests = []
+    monkeypatch.setattr(amazon_catalogue, "_session", None)
+    monkeypatch.setattr(amazon_catalogue, "_expires", 0)
+
+    def post(url, **kwargs):
+        requests.append((url, kwargs))
+        if url.endswith("/config.json"):
+            payload = {"deviceId": "device", "sessionId": str(len(requests)), "version": "1",
+                       "csrf": {"token": "anonymous", "rnd": "12", "ts": "34"}}
+        else:
+            template = "DialogTemplate" if len(requests) == 2 else "SearchTemplate"
+            payload = {"methods": [{"template": {"interface": template}}]}
+        return httpx.Response(200, request=httpx.Request("POST", url), json=payload)
+
+    monkeypatch.setattr(amazon_catalogue.httpx, "post", post)
+    assert amazon_catalogue.search("Daft Punk") == {"interface": "SearchTemplate"}
+    assert amazon_catalogue.search("another query") == {"interface": "SearchTemplate"}
+    assert [url.rsplit("/", 1)[-1] for url, _ in requests] == [
+        "config.json", "showSearch", "config.json", "showSearch", "showSearch",
+    ]
+    body = json.loads(requests[3][1]["content"])
+    assert json.loads(body["keyword"])["keyword"] == "Daft Punk"
+    assert json.loads(body["headers"])["x-amzn-session-id"] == "3"
 
 
 # --- the signed session ----------------------------------------------------
@@ -237,3 +295,72 @@ def test_download_without_a_known_duration_skips_the_duration_check(transfers, m
     monkeypatch.setattr(audio.subprocess, "run", _decrypt_to_file)
     # verify_length reports 30s; a zero expected duration must not fail on it.
     audio.download_amazon("B0ABCDEFGH", tmp_path / "track.flac", 0.0)
+
+
+def test_search_reads_missing_lengths_off_the_album_page_and_ranks_lossless(monkeypatch):
+    tile = {
+        "interface": "Web.WidgetsInterface.SquareHorizontalItemElement",
+        "primaryText": {"text": "Weird Fishes / Arpeggi"},
+        "secondaryText": "Radiohead",
+        "primaryLink": {"deeplink": "/albums/B01F0MEAM6?trackAsin=B01F0MEGV6"},
+    }
+    asked = []
+    monkeypatch.setattr(amazon_catalogue, "search", lambda query: {"items": [tile]})
+    monkeypatch.setattr(amazon_catalogue, "album_lengths",
+                        lambda album: asked.append(album) or {"B01F0MEGV6": 318})
+    [result] = source.search("Radiohead Weird Fishes", 6)
+    assert asked == ["B01F0MEAM6"]
+    assert result["duration"] == "5:18"
+    assert result["source_url"] == "amazon://track/B01F0MEGV6?d=318"
+    assert "source_quality=+40 (lossless)" in result["score_breakdown"]
+
+
+def test_an_album_that_will_not_answer_leaves_the_length_out(monkeypatch):
+    tile = {
+        "interface": "Web.WidgetsInterface.SquareHorizontalItemElement",
+        "primaryText": {"text": "Song"}, "secondaryText": "Band",
+        "primaryLink": {"deeplink": "/albums/B0ALBUM000X?trackAsin=B0TRACK00Y"},
+    }
+    monkeypatch.setattr(amazon_catalogue, "search", lambda query: {"items": [tile]})
+
+    def refuse(album):
+        raise httpx.ConnectError("no")
+    monkeypatch.setattr(amazon_catalogue, "album_lengths", refuse)
+    [result] = source.search("Band Song", 6)
+    assert result["duration"] == "" and result["source_url"] == "amazon://track/B0TRACK00Y"
+
+
+def test_album_lengths_maps_track_rows_and_is_cached(monkeypatch):
+    calls = []
+    page = {"widgets": [{"items": [
+        {"interface": "X.DescriptiveRowItemElement", "primaryTextLink": {"deeplink": "/tracks/B01F0MEC6K"},
+         "secondaryText3": "03:57"},
+        {"interface": "X.DescriptiveRowItemElement", "primaryTextLink": {"deeplink": "/tracks/B01F0MEGV6"},
+         "secondaryText3": "1:05:18"},
+        {"interface": "X.DescriptiveRowItemElement", "primaryTextLink": {"deeplink": "/artists/B001E36OLG"},
+         "secondaryText3": "03:00"},
+    ]}]}
+    monkeypatch.setattr(amazon_catalogue, "_album_lengths", amazon_catalogue.OrderedDict())
+    monkeypatch.setattr(amazon_catalogue, "_ask", lambda *args: calls.append(args) or page)
+    assert amazon_catalogue.album_lengths("B01F0MEAM6") == {"B01F0MEC6K": 237, "B01F0MEGV6": 3918}
+    amazon_catalogue.album_lengths("B01F0MEAM6")
+    assert len(calls) == 1
+    assert calls[0][0] == "showCatalogAlbum" and calls[0][2] == {"id": "B01F0MEAM6"}
+
+
+def test_preview_takes_only_a_deezer_clip_of_the_same_length(monkeypatch):
+    clips = [
+        {"title": "Get Lucky (Radio Edit)", "duration": 248, "preview": "https://cdn/radio.mp3",
+         "artist": {"name": "Daft Punk"}},
+        {"title": "Get Lucky", "duration": 369, "preview": "https://cdn/album.mp3",
+         "artist": {"name": "Daft Punk"}},
+    ]
+    monkeypatch.setattr(source.deezer, "search_tracks", lambda query, limit=None: clips)
+    assert source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K?d=370",
+                          "Daft Punk", "Get Lucky") == "https://cdn/album.mp3"
+    with pytest.raises(LookupError):
+        source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K?d=200", "Daft Punk", "Get Lucky")
+    # No length to go on: the title and artist have to match exactly.
+    assert source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K",
+                          "Daft Punk", "Get Lucky") == "https://cdn/album.mp3"
+    assert source.SOURCE.preview is source.preview

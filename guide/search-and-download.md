@@ -9,7 +9,7 @@ still the heart of MusicGrabber; the rest of this page is what happens in betwee
 ## Using the Tracks tab
 
 1. **Search:** type a song and press Enter. Every enabled source is searched in parallel, and results arrive as each one answers
-2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings, Downloads, Search if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews; Zarz plays Tidal's own 30-second clip rather than the whole track
+2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings, Downloads, Search if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews; Zarz plays Tidal's own 30-second clip rather than the whole track, and Amazon Music plays Deezer's clip of the same recording
 3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, JioSaavn, and Zarz declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
 4. **Download:** tap or click a result. It shows "Processing..." immediately, then "Added to queue", and the job appears in the [Queue](queue.md)
 5. **Send it somewhere other than Singles:** once results are showing, **+ Add to...** under the search bar picks a destination for the downloads that follow. **Playlist** takes any watched playlist or existing `.m3u` file, or a new one; see [File Organisation](file-organisation.md#playlists-and-m3us). **Album** takes an album folder already in your library: if its `.albuminfo` names a MusicBrainz release, the download gets that album's tags and track number, matched automatically or picked from the tracklist with **Pick track...**; without one it just lands in the folder, untagged by album
@@ -65,7 +65,7 @@ How it works, and where it stops:
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
 | MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | Yes |
 | ZARZ | Zarz | CD-quality FLAC | Yes |
-| AMZN | Amazon Music | Lossless FLAC through the Zarz gateway; ISRC pinning and pasted links only, no free-text search yet | Yes |
+| AMZN | Amazon Music | Lossless FLAC through the Zarz gateway | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
 | TOR | Torrents | Whole albums through qBittorrent; never in the track search | No |
@@ -251,18 +251,32 @@ the Widevine licence itself and returns the content key, and MusicGrabber
 decrypts the stream with ffmpeg. It is enabled by default under **Settings,
 Downloads, Search Sources**, and supplies lossless FLAC.
 
-Free-text search is not available yet, so Amazon does not appear in the Tracks
-source picker as something you can type a query into. It finds a track two other
-ways, which between them cover every automated download:
+Amazon joins the normal **Tracks** search when enabled. It can find a recording
+three ways:
 
-- **By ISRC.** Albums, watched playlists, bulk imports, and upgrades all know a
-  track's ISRC from MusicBrainz, and Amazon turns that into an Amazon ASIN via
-  Deezer and [song.link](https://song.link). This is how Amazon takes part in
-  those flows, as a lossless source pinned to the exact recording.
+- **By artist or title.** Type a query such as `Daft Punk - Get Lucky`. Amazon's
+  signed-out US web catalogue supplies the results, which are marked **AMZN**.
+  Availability can differ from other Amazon storefronts.
+- **By ISRC.** When MusicBrainz supplies an ISRC, Amazon turns it into an Amazon
+  ASIN via Deezer and [song.link](https://song.link). Albums, watched playlists,
+  bulk imports, and upgrades can use this to pin the exact recording.
 - **By link.** Paste an Amazon Music track link
-  (`music.amazon.<tld>/tracks/<ASIN>`, or an album link carrying `trackAsin=`)
-  into **Tracks** and you get that track. Amazon must be enabled for the link to
-  be answered.
+  (`music.amazon.<tld>/tracks/<ASIN>`, or an album link carrying `trackAsin=`).
+  The track opens in **Tracks**. An album link on its own goes to **Bulk Import**.
+
+Amazon's search results carry no track lengths, so MusicGrabber reads them off
+each result's album page (fetched side by side, and remembered while the app
+runs). An album that is slow to answer leaves its tracks without a length for that
+search only. Hovering an Amazon result plays Deezer's 30-second clip of the same
+recording, taken only when its length agrees with Amazon's to within two seconds;
+signed out, Amazon offers no clip of its own.
+
+When Zarz and Amazon both find the same song (same artist, same title once
+feature credits are set aside, lengths within two seconds), it shows as one card
+with both badges. Clicking the card downloads through the route shown first, the
+higher-scoring one, or Zarz on a tie; the second badge, such as **+ AMZN**,
+downloads through the other route instead. Both are FLAC, so the choice is about
+which route is working today rather than about quality.
 
 The download is a single DRM-protected MP4. MusicGrabber transfers it, decrypts
 it to FLAC with the gateway's key, and then holds it to the usual length,
@@ -277,8 +291,8 @@ automatically when a download needs a session, the session is saved privately in
 and an admin can verify by hand under **Settings, Connections, Amazon Music** on
 the servers that never pass the check on their own.
 
-The health badge checks that the gateway is reachable and still owns an Amazon
-provider. To switch the source off, use its toggle or
+The health badge checks that the download gateway and Amazon catalogue search
+respond. To switch the source off, use its toggle or
 `SOURCE_AMAZON_ENABLED=false`.
 
 ### JioSaavn
@@ -313,6 +327,12 @@ a tribute, or a namesake such as "Nirvana (UK)"), a named mix, or a medley is pu
 below the real recording however lossless it is, unless your search asks for that
 version. Official uploads, artist and title agreement, and a plausible duration help
 a result; fan channels, altered audio and unwanted variants count against it.
+
+A search without " - " (`Radiohead Weird Fishes`) cannot be split into artist and
+title, so instead each word of it a result does not account for costs that result,
+up to a cap. A cover by somebody else is usually missing the artist's name, and
+sinks accordingly. Between two copies of the same song, genuine lossless (Zarz,
+Amazon Music) earns more than AAC or MP3 320, which earns more than 160.
 
 For "Artist - Title" queries, MusicBrainz's expected duration is used as a scoring
 signal at search time, so a 1:41 DJ edit won't outrank the 3:31 original. Sources

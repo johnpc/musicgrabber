@@ -1507,6 +1507,18 @@ h1 {
 
 /* Each source's colour is painted from /api/sources (paintSourceBadges in shared.js). */
 
+/* The same song by another route (Zarz and Amazon Music): a badge you can press. */
+.source-badge.route-alt {
+    border: none;
+    font-family: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    opacity: 0.75;
+    transition: opacity 0.15s, transform 0.15s;
+}
+.source-badge.route-alt:hover,
+.source-badge.route-alt:focus-visible { opacity: 1; transform: translateY(-1px); }
+
 /* Watched Upgrades rows */
 .upgrade-row {
     cursor: default;

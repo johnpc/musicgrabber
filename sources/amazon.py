@@ -1,9 +1,7 @@
 """Amazon Music's lossless catalogue, delivered through api.zarz.moe.
 
-Phase one: no free-text search yet (that needs Amazon's own "skill" API, a job
-for another day). What this does give is the download, and two ways in that
-cover the automated flows: a pasted Amazon Music track link, and ISRC pinning,
-which is how albums, watched playlists, bulk imports and upgrades find a track.
+Text search uses Amazon's signed-out web catalogue. Pasted track links and
+ISRC pinning also find tracks, including in automated imports and upgrades.
 
 The handle is amazon://track/<ASIN>, carrying the ISRC and duration when the
 thing that resolved it knew them, so the download gets an exact MusicBrainz
@@ -13,25 +11,24 @@ bytes are decrypted with ffmpeg in toolkit/zarz_amazon.py.
 """
 
 import re
-from urllib.parse import parse_qsl, urlsplit
+from concurrent.futures import ThreadPoolExecutor, wait
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import httpx
 
 from core.constants import (
-    AMAZON_ASIN_RE, SEARCH_MAX_PER_SOURCE_AMAZON, SERVICECHECK_TIMEOUT,
-    TIER_LOSSLESS, TIMEOUT_DEEZER,
+    AMAZON_ASIN_RE, AMAZON_CATALOGUE_TIMEOUT, AMAZON_MUSIC_HOST_RE, AMAZON_MUSIC_URL,
+    AMAZON_PREVIEW_LENGTH_SLACK, LOSSLESS_SOURCE_BONUS, SEARCH_MAX_PER_SOURCE_AMAZON, SERVICECHECK_TIMEOUT, TIER_LOSSLESS, TIMEOUT_DEEZER,
 )
-from toolkit import deezer, zarz_amazon_session
-from toolkit.scoring import parse_duration, score_search_result_with_breakdown
+from toolkit import amazon_catalogue, deezer, zarz_amazon_session
+from toolkit.matching import words_only
+from toolkit.scoring import parse_duration, parse_duration_string, score_search_result_with_breakdown
 from toolkit.zarz_amazon import download_amazon
 from sources.base import Source, Verification
 
 _ASIN = re.compile(AMAZON_ASIN_RE)
 _ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}\d{7}$")
-# music.amazon.<tld>/albums/<asin>?trackAsin=<asin>, or /tracks/<asin>.
-_LINK = re.compile(
-    r"https?://music\.amazon\.[a-z.]{2,6}/(?:albums|tracks|track)/([A-Za-z0-9]+)(?:/[^\s?#]*)?(?:\?[^\s#]*)?",
-    re.IGNORECASE | re.ASCII)
+_MUSIC_HOST = re.compile(AMAZON_MUSIC_HOST_RE, re.ASCII)
 _ODESLI = "https://api.song.link/v1-alpha.1/links"
 
 
@@ -82,8 +79,8 @@ def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", que
     score, breakdown = score_search_result_with_breakdown(
         f"{artist} - {title}", artist, query or f"{artist} {title}",
         duration_seconds=duration or None, view_count=None)
-    score += 70
-    breakdown.append("label_release=+70")
+    score += 70 + LOSSLESS_SOURCE_BONUS
+    breakdown += ["label_release=+70", f"source_quality=+{LOSSLESS_SOURCE_BONUS} (lossless)"]
     return {
         "video_id": f"amazon_{asin}", "title": title, "channel": artist,
         "album": album, "duration": parse_duration(duration) if duration else "",
@@ -100,15 +97,21 @@ def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", que
 
 def _asin_from_amazon_url(url):
     """The track ASIN an Amazon Music URL points at: trackAsin wins, else path."""
-    parts = urlsplit(url or "")
-    if not parts.hostname or not parts.hostname.lower().startswith("music.amazon."):
+    try:
+        parts = urlsplit(url or "")
+    except ValueError:
         return ""
-    track_asin = dict(parse_qsl(parts.query)).get("trackAsin") or dict(parse_qsl(parts.query)).get("trackasin")
-    if track_asin and _ASIN.fullmatch(track_asin.upper()):
-        return track_asin.upper()
-    segments = [segment for segment in parts.path.split("/") if segment]
-    if len(segments) >= 2 and segments[0].lower() in ("tracks", "track") and _ASIN.fullmatch(segments[1].upper()):
-        return segments[1].upper()
+    if parts.scheme not in ("https", "http") or not _MUSIC_HOST.fullmatch(parts.netloc.lower()):
+        return ""
+    kind, _, path_asin = parts.path.lower().removeprefix("/").partition("/")
+    asin = path_asin.split("/", 1)[0].upper()
+    if kind in ("tracks", "track", "albums") and asin.isascii() and asin.isalnum():
+        fields = {key.lower(): value.upper() for key, value in parse_qsl(parts.query)}
+        track_asin = fields.get("trackasin", "")
+        if _ASIN.fullmatch(track_asin):
+            return track_asin
+        if kind != "albums" and _ASIN.fullmatch(asin):
+            return asin
     return ""
 
 
@@ -154,34 +157,87 @@ def resolve_isrc(isrc, artist, title):
 
 
 def resolve_link(text):
-    """A pasted Amazon Music track link, answered with that track.
-
-    We have no catalogue lookup yet, so the card is thin (the ASIN, no title);
-    the download's fingerprint and MusicBrainz pass fill the tags in.
-    """
-    match = _LINK.fullmatch((text or "").strip())
-    if not match:
-        return None
-    asin = match.group(1).upper()
-    direct = _asin_from_amazon_url(text.strip())
-    asin = direct or (asin if _ASIN.fullmatch(asin) else "")
+    """Resolve a pasted track link. Fingerprinting and MusicBrainz fill the tags in."""
+    asin = _asin_from_amazon_url((text or "").strip())
     if not asin:
-        return []
+        return None
     return [_result(asin, f"Amazon Music track {asin}", "", query=asin)]
 
 
-# ---------------------------------------------------------------------------
-# Search is phase two; the source still needs to answer the call.
-# ---------------------------------------------------------------------------
+def _text(value):
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        return _text(value.get("text") or value.get("defaultValue") or value.get("observer"))
+    return ""
+
+
+def _album_of(link):
+    """The album ASIN in a tile's "/albums/<ASIN>?trackAsin=..." link, or ""."""
+    path = urlsplit(link or "").path
+    asin = path.removeprefix("/albums/").split("/", 1)[0].upper() if path.startswith("/albums/") else ""
+    return asin if _ASIN.fullmatch(asin) else ""
+
+
+def _lengths(albums):
+    """{track ASIN: seconds} across these albums, fetched side by side.
+
+    Amazon's search tiles carry no length, and a result without one misses the
+    duration checks every other lossless source gets. An album that does not
+    answer in time just leaves its tracks without a length, as before.
+    """
+    found = {}
+    if not albums:
+        return found
+    pool = ThreadPoolExecutor(max_workers=min(4, len(albums)))
+    futures = [pool.submit(amazon_catalogue.album_lengths, album) for album in albums]
+    done, _ = wait(futures, timeout=AMAZON_CATALOGUE_TIMEOUT)
+    pool.shutdown(wait=False, cancel_futures=True)
+    for future in done:
+        try:
+            found.update(future.result())
+        except (httpx.HTTPError, ValueError, RuntimeError):
+            pass
+    return found
+
 
 def search(query, limit):
-    # Free-text search needs Amazon's own skill API (see sources/amazon.py).
-    # Until then the source works through resolve_isrc and resolve_link only.
-    return []
+    if limit <= 0 or not query.strip() or query.lstrip().lower().startswith(("https://", "http://")):
+        return []
+    tiles = {}
+    for item in amazon_catalogue.track_items(amazon_catalogue.search(query)):
+        title = _text(item.get("primaryText"))
+        artist = _text(item.get("secondaryText1")) or _text(item.get("secondaryText"))
+        if not title or not artist:
+            continue
+        for field in ("primaryTextLink", "primaryLink"):
+            link = (item.get(field) or {}).get("deeplink")
+            asin = _asin_from_amazon_url(urljoin(AMAZON_MUSIC_URL, link or ""))
+            if asin:
+                break
+        else:
+            continue
+        cover = _text(item.get("image"))
+        duration = parse_duration_string(_text(item.get("secondaryText3") or item.get("duration"))) or 0
+        album = _album_of((item.get("primaryLink") or {}).get("deeplink"))
+        tile = tiles.setdefault(asin, {
+            "title": title, "artist": artist, "album": album, "duration": duration,
+            "cover": cover if cover.startswith("https://") else "",
+        })
+        # The same track as a tile and as a table row: keep what each knows.
+        tile["duration"] = tile["duration"] or duration
+        tile["album"] = tile["album"] or album
+    # Rank without lengths first, so only the albums of results we keep are fetched.
+    ranked = sorted(tiles.items(), key=lambda pair: _result(
+        pair[0], pair[1]["title"], pair[1]["artist"], query=query)["relevance_score"], reverse=True)[:limit]
+    lengths = _lengths(sorted({tile["album"] for asin, tile in ranked if tile["album"] and not tile["duration"]}))
+    results = [_result(asin, tile["title"], tile["artist"], duration=tile["duration"] or lengths.get(asin, 0),
+                       cover=tile["cover"], query=query) for asin, tile in ranked]
+    return sorted(results, key=lambda result: result["relevance_score"], reverse=True)
 
 
 def health():
-    """Is the Zarz gateway up and does it still own an Amazon provider?"""
+    """Check that the download gateway and the search catalogue both respond."""
     try:
         response = httpx.get("https://api.zarz.moe/v1/health", timeout=SERVICECHECK_TIMEOUT)
         response.raise_for_status()
@@ -194,12 +250,41 @@ def health():
         provider = services.get(key)
         if isinstance(provider, dict) and provider.get("ok") is False:
             return False, "Zarz reports its Amazon provider unavailable"
+    try:
+        if not search("Daft Punk Get Lucky", 1):
+            return False, "Amazon Music catalogue search returned no tracks"
+    except (httpx.HTTPError, ValueError, RuntimeError):
+        return False, "Amazon Music catalogue search is unavailable"
     return True, ""
 
 
 def download(handle, output_path, artist="", title=""):
     asin, _isrc, duration = _parse(handle)
     download_amazon(asin, output_path, float(duration))
+
+
+def preview(video_id, source_url, artist="", title=""):
+    """Deezer's 30-second clip of the same recording; Amazon gives none signed out.
+
+    Asked only when somebody hovers. A clip is taken only when its length
+    agrees with Amazon's, or, with no length to go on, when its title and artist
+    match exactly, so a radio edit never previews as the album cut.
+    """
+    _asin, _isrc, duration = _parse(source_url)
+    if not artist or not title:
+        raise LookupError("No artist and title to find a preview by")
+    wanted_title, wanted_artist = words_only(title).casefold(), words_only(artist).casefold()
+    for track in deezer.search_tracks(f'artist:"{artist}" track:"{title}"', limit=10):
+        clip = track.get("preview") or ""
+        if not clip.startswith("https://"):
+            continue
+        if duration:
+            if abs(int(track.get("duration") or 0) - duration) <= AMAZON_PREVIEW_LENGTH_SLACK:
+                return clip
+        elif (words_only(track.get("title") or "").casefold() == wanted_title
+              and words_only((track.get("artist") or {}).get("name") or "").casefold() == wanted_artist):
+            return clip
+    raise LookupError("No matching preview of this track")
 
 
 def isrc_of(handle):
@@ -214,7 +299,7 @@ SOURCE = Source(
     pipeline="direct", search=search, health=health, owns_url=_owns,
     estimate_tier=lambda result: (TIER_LOSSLESS, False),
     max_per_search=SEARCH_MAX_PER_SOURCE_AMAZON,
-    download=download, download_ext=".flac",
+    download=download, download_ext=".flac", preview=preview,
     resolve_isrc=resolve_isrc, resolve_link=resolve_link, isrc_of=isrc_of,
     expected_hosts="amazon://track/<ASIN>",
     verification=Verification(

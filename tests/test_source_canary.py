@@ -27,15 +27,10 @@ ARTIST_WORD, TITLE_WORD = "macleod", "monkeys"
 
 TRACK_SOURCES = [
     "youtube", "soundcloud", "zvu4no",
-    "jiosaavn", "monochrome", "zarz", "soulseek",
+    "jiosaavn", "monochrome", "zarz", "amazon", "soulseek",
 ]
 # Album-only sources have no single track to fetch, so they answer a search.
 ALBUM_SOURCES = ["prowlarr", "torrents"]
-# Track sources with no free-text search yet, so there is nothing for the
-# canary to search and deliver. Amazon downloads through resolve_isrc and
-# resolve_link only until its catalogue search lands (sources/amazon.py); when
-# it does, it moves up into TRACK_SOURCES.
-SEARCHLESS_SOURCES = ["amazon"]
 
 # A peer can be offline and a CDN link can be stale, so one bad result is not a
 # dead source. Three in a row is.
@@ -135,7 +130,7 @@ def test_the_canary_knows_every_source(api, base_url):
     listed = _listed(api, base_url)
     tracks = {sid for sid, s in listed.items() if not s["albums_only"]}
     albums = {sid for sid, s in listed.items() if s["albums_only"]}
-    assert tracks == set(TRACK_SOURCES) | set(SEARCHLESS_SOURCES), "TRACK_SOURCES is out of step with the registry"
+    assert tracks == set(TRACK_SOURCES), "TRACK_SOURCES is out of step with the registry"
     assert albums == set(ALBUM_SOURCES), "ALBUM_SOURCES is out of step with the registry"
 
 
