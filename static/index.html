@@ -146,6 +146,15 @@
             </div>
         </div>
 
+        <div id="verifyBanner" class="update-banner library-banner" role="alert" hidden>
+            <i class="fa-solid fa-user-check update-banner-icon" aria-hidden="true"></i>
+            <span class="update-banner-text"><strong id="verifyBannerTitle"></strong> MusicGrabber tried to tick its "Verify you are human" box itself and was turned away, so it waits for you. It takes one click and a tick; other sources carry on meanwhile.</span>
+            <div class="update-banner-actions">
+                <button type="button" class="btn btn-primary update-banner-btn" data-ui-click="goToVerification">Verify now</button>
+                <button type="button" class="modal-close-btn update-banner-close" data-ui-click="dismissVerifyBanner" title="Hide until this page is reloaded" aria-label="Dismiss verification notice">&#x2715;</button>
+            </div>
+        </div>
+
         <div id="updateBanner" class="update-banner" style="display:none;" role="status">
             <i class="fa-solid fa-gift update-banner-icon" aria-hidden="true"></i>
             <span class="update-banner-text">MusicGrabber <strong id="updateBannerLatest"></strong> is out; you are on <span id="updateBannerCurrent"></span>. Worth pulling before the next download trips over something already fixed.</span>
@@ -1869,7 +1878,7 @@
             </div>
 
             <!-- Zarz: verification by hand, for a server Cloudflare will not wave through -->
-            <div class="settings-section admin-only">
+            <div id="zarzVerifySection" class="settings-section admin-only">
                 <h3 class="settings-section-title">Zarz</h3>
                 <div class="settings-form">
                     <div id="zarzVerifyStatus" class="test-result"></div>

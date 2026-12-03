@@ -4550,6 +4550,8 @@ h1 {
 }
 
 /* The music library is not the one it was: the same banner, in red */
+.update-banner[hidden] { display: none; }
+
 .library-banner {
     border-color: var(--error);
 }

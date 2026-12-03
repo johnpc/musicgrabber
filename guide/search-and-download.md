@@ -198,6 +198,12 @@ another device instead? Its **Copy link** button gives you a `grant=...` line
 to paste into the box under the button. The link works for five minutes, and
 the saved session is replaced only once the new one has been issued.
 
+You do not have to go looking for it. When MusicGrabber's own attempt has been
+turned away, admins get a banner at the top of every page saying Zarz needs
+you to verify, and its **Verify now** button opens Settings at the Zarz
+section. The banner goes by itself once you have verified; dismissing it hides
+it until the page is reloaded.
+
 Tidal's own track search returns only some releases of a song, so a search typed
 into **Tracks** also opens up to three of the searched artist's albums (any album
 your words name first, then the oldest, since that is usually the original the

@@ -1546,6 +1546,7 @@
                 statusDiv.textContent = message;
                 statusDiv.className = 'test-result warning';
             } else if (data.verified) {
+                noticeVerificationNeeded([]);  // no need to wait for the next health poll
                 statusDiv.textContent = `Verified until ${new Date(data.expires_at).toLocaleString()}, and refreshed before then.`;
                 statusDiv.className = 'test-result success';
             } else if (data.cooling_down) {

@@ -26,13 +26,14 @@ import uuid
 import httpx
 
 from core.constants import (
-    DB_PATH, VERSION, ZARZ_API_URL, ZARZ_SESSION_SCOPE, ZARZ_AUTH_BACKOFF,
+    DB_PATH, VERSION, ZARZ_API_URL, ZARZ_SESSION_SCOPE, ZARZ_AUTH_BACKOFF, ZARZ_PROVIDER_RETRY_DELAY,
     ZARZ_REFRESH_SKEW, TIMEOUT_ZARZ_AUTH, TIMEOUT_ZARZ_HTTP,
 )
 
 _lock = threading.RLock()
 _retry_at = 0.0
 _refresh_retry_at = 0.0
+_needs_person = False  # the automatic verification failed; a person must verify
 _HEADERS = {"Accept": "application/json", "User-Agent": f"MusicGrabber/{VERSION}"}
 
 
@@ -89,7 +90,25 @@ def _sign(state, path, body):
     return {"X-Zarz-" + key: value for key, value in fields.items()}
 
 
-def _response(response):
+class _ProviderUnavailable(RuntimeError):
+    def __init__(self, detail, retry):
+        super().__init__(f"Zarz's Tidal download service is temporarily unavailable ({detail}, PROVIDER_UNAVAILABLE)")
+        self.retry = retry
+
+
+def _error_data(response):
+    try:
+        data = response.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _error_code(data):
+    return str(data.get("code") or data.get("error") or "").upper()
+
+
+def _response(response, path):
     global _retry_at
     if response.status_code == 429:
         try:
@@ -99,8 +118,20 @@ def _response(response):
         _retry_at = time.time() + wait
         raise RuntimeError(f"Zarz rate limit; waiting {wait} seconds before trying again")
     if response.status_code >= 400:
-        # Do not include URLs, headers, or gateway payloads carrying live tokens.
-        raise RuntimeError(f"Zarz refused the request (HTTP {response.status_code})")
+        # Use only the fixed route and recognised code. Payloads can carry tokens.
+        detail = f"/v2{path}, HTTP {response.status_code}"
+        if path == "/dl/tid" and response.status_code == 503:
+            data = _error_data(response)
+            if _error_code(data) == "PROVIDER_UNAVAILABLE":
+                wait = response.headers.get("Retry-After", data.get("retry_after_seconds", ZARZ_PROVIDER_RETRY_DELAY))
+                try:
+                    within_backoff = 0 <= int(wait) <= ZARZ_PROVIDER_RETRY_DELAY
+                except (ValueError, TypeError, OverflowError):
+                    within_backoff = False
+                retry = (data.get("retryable") is True and data.get("retry_mode") == "same_operation"
+                         and within_backoff)
+                raise _ProviderUnavailable(detail, retry)
+        raise RuntimeError(f"Zarz refused the request ({detail})")
     data = response.json()
     if not isinstance(data, dict):
         raise RuntimeError("Zarz returned an invalid response")
@@ -115,18 +146,15 @@ def _post(state, path, data, extra_headers=None):
     response = httpx.post(ZARZ_API_URL + path, content=body, headers=headers,
                           timeout=TIMEOUT_ZARZ_HTTP)
     if response.status_code in (401, 428):
-        try:
-            error = response.json()
-            code = str(error.get("code") or error.get("error") or "").lower()
-        except (ValueError, AttributeError):
-            code = ""
+        code = _error_code(_error_data(response))
         if response.status_code == 428 or code in {
-            "session_expired", "session_revoked", "invalid_session", "session_invalid",
-            "session_not_found", "verification_required", "verify_required",
+            "SESSION_EXPIRED", "SESSION_REVOKED", "INVALID_SESSION", "SESSION_INVALID",
+            "SESSION_NOT_FOUND", "VERIFICATION_REQUIRED", "VERIFY_REQUIRED",
         }:
             _save({"install_id": state["install_id"]})
             _retry_at = max(_retry_at, time.time() + ZARZ_AUTH_BACKOFF)
-    return _response(response)
+            raise RuntimeError(f"Zarz needs browser verification (/v2{path}, HTTP {response.status_code})")
+    return _response(response, path)
 
 
 def _browser_said(stderr):
@@ -179,7 +207,7 @@ def _browser_grant(challenge_id):
 
 
 def _session():
-    global _retry_at, _refresh_retry_at
+    global _retry_at, _refresh_retry_at, _needs_person
     if time.time() < _retry_at:
         raise RuntimeError("Zarz is cooling down after a failed verification or rate limit")
     state = _load()
@@ -199,7 +227,13 @@ def _session():
         _save({"install_id": state["install_id"]})
         bootstrap = _bootstrap(state["install_id"])
         if not bootstrap.get("session_secret"):
-            bootstrap = _exchange(state["install_id"], _browser_grant(bootstrap["challenge_id"]))
+            try:
+                grant = _browser_grant(bootstrap["challenge_id"])
+            except Exception:
+                # Our own browser could not tick the box; only a person can now.
+                _needs_person = True
+                raise
+            bootstrap = _exchange(state["install_id"], grant)
         return _keep(state["install_id"], bootstrap)
     except Exception:
         _retry_at = max(_retry_at, time.time() + ZARZ_AUTH_BACKOFF)
@@ -207,23 +241,27 @@ def _session():
 
 
 def _bootstrap(install_id):
-    return _response(httpx.get(ZARZ_API_URL + "/bootstrap",
+    path = "/bootstrap"
+    return _response(httpx.get(ZARZ_API_URL + path,
         params={"install_id": install_id, "app_version": ZARZ_SESSION_SCOPE},
-        headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP))
+        headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP), path)
 
 
 def _exchange(install_id, grant):
-    return _response(httpx.post(ZARZ_API_URL + "/session/exchange", json={
+    path = "/session/exchange"
+    return _response(httpx.post(ZARZ_API_URL + path, json={
         "grant": grant, "install_id": install_id,
         "app_version": ZARZ_SESSION_SCOPE, "platform": "extension",
-    }, headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP))
+    }, headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP), path)
 
 
 def _keep(install_id, issued):
+    global _needs_person
     if not all(issued.get(key) for key in ("session_secret", "session_id", "expires_at")):
         raise RuntimeError("Zarz did not issue a usable session")
     state = {"install_id": install_id, **issued}
     _save(state)
+    _needs_person = False
     return state
 
 
@@ -247,6 +285,7 @@ def verification_status():
         "verified": live,
         "expires_at": state.get("expires_at") if live else None,
         "cooling_down": time.time() < _retry_at,
+        "needs_person": _needs_person and not live,
     }
 
 
@@ -292,7 +331,7 @@ def keep_alive():
 
 
 def resolve_tidal(track_id):
-    """One ticket, immediately used for the same track; never cached or reused."""
+    """One ticket per track operation, including a gateway-authorised retry."""
     with _lock:
         state = _session()
         ticket = _post(state, "/tickets", {
@@ -302,5 +341,12 @@ def resolve_tidal(track_id):
         ticket_id = ticket.get("ticket_id") or ticket.get("ticket")
         if not ticket_id:
             raise RuntimeError("Zarz did not issue a download ticket")
-        return _post(state, "/dl/tid", {"id": str(track_id), "quality": "LOSSLESS"},
-                     {"X-Zarz-Ticket": ticket_id})
+        request = {"id": str(track_id), "quality": "LOSSLESS"}
+        headers = {"X-Zarz-Ticket": ticket_id}
+        try:
+            return _post(state, "/dl/tid", request, headers)
+        except _ProviderUnavailable as exc:
+            if not exc.retry:
+                raise
+        time.sleep(ZARZ_PROVIDER_RETRY_DELAY)
+        return _post(state, "/dl/tid", request, headers)

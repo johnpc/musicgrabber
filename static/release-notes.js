@@ -21,6 +21,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Fix this track",
             items: ["The playing track's menu can find a replacement, let you hear it at the same volume, and show the playlists that use the original. The original stays in quarantine when you apply the replacement, ready to restore."]
+        }, {
+            heading: "Zarz, a little more talkative",
+            items: ["If Zarz needs you to tick its \"I'm human\" box, a banner now says so, and one click takes you straight to the right spot in Settings. When Zarz itself is having a bad day, downloads say so plainly instead of a mysterious error, and get one more try before giving up."]
         }]
     },
     "4.7.0": {

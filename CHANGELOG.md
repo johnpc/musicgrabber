@@ -8,6 +8,9 @@
 - **Fix this track** in Native auditions a staged replacement at matched volume, previews affected playlists, and keeps the original in upgrade quarantine when you apply the swap.
 - **Scrolling song title in Native** (Karl's idea): a title too long for the display holds still for three seconds, glides left at a steady reading pace until its last letter shows, rests a moment, flicks back, and goes round again. It is a transform animation, so the browser's compositor does the moving and it stays smooth while the visualiser is hard at work. It measures the title's own space, so dragging the queue divider or a change of font gets a fresh measurement. Short titles never move, and devices set to reduce motion keep the plain ellipsis.
 
+### Fixed
+- **Zarz says what went wrong, and says when it needs you**: every Zarz failure used to be the same shrug, `Zarz refused the request (HTTP 503)`. Failures now name the gateway route and status, and when Zarz's own Tidal download service is down (`PROVIDER_UNAVAILABLE`) it says exactly that, so nobody spends an evening re-verifying a session that was fine all along. That case is retried once, with the same ticket, after the ten seconds Zarz asks for; a real outage still fails, just with better manners. And when MusicGrabber's own attempt at Cloudflare's "Verify you are human" box is turned away, admins now get a banner on every page with a **Verify now** button that opens Settings at the Zarz section, rather than finding out from a pile of failed downloads. It goes by itself once verified. `/api/sources/health` gains `verification`, and `/api/sources/{id}/verification` gains `needs_person`.
+
 ## v4.7.0 (2026-12-01)
 
 **Give and Take.** MusicGrabber leaves the house: the player moves into your pocket, plays with no signal, and finally tells ListenBrainz what it heard. FreeMp3Cloud, meanwhile, leaves for good.

@@ -18,6 +18,8 @@
             reloadPage: function(event, args) { location.reload(); },
             dismissReloadBanner: function(event, args) { dismissReloadBanner(); },
             acceptLibraryMount: function(event, args) { acceptLibraryMount(); },
+            goToVerification: function(event, args) { goToVerification(); },
+            dismissVerifyBanner: function(event, args) { dismissVerifyBanner(); },
             upgradeAll: function(event, args) { upgradeAll(); },
             exportAudioAuditCsv: function(event, args) { exportAudioAudit('csv'); },
             exportAudioAuditJson: function(event, args) { exportAudioAudit('json'); },
@@ -1498,6 +1500,37 @@
             document.getElementById('libraryBannerText').textContent = library.message;
             document.getElementById('libraryBannerAccept').style.display = isAdmin() ? '' : 'none';
             banner.style.display = 'flex';
+        }
+
+        // A source whose own automatic verification failed now waits for an
+        // admin (the health poll only tells admins). One click takes them to
+        // its section in Settings; it goes by itself once they have verified.
+        let verifyBannerSource = '';
+        let dismissedVerifySource = '';
+
+        function noticeVerificationNeeded(waiting) {
+            const banner = document.getElementById('verifyBanner');
+            if (!banner) return;
+            const first = Array.isArray(waiting) ? waiting[0] : null;
+            if (!first || first.id === dismissedVerifySource) {
+                banner.hidden = true;
+                if (!first) dismissedVerifySource = '';
+                return;
+            }
+            verifyBannerSource = first.id;
+            document.getElementById('verifyBannerTitle').textContent = `${first.label} needs you to verify.`;
+            banner.hidden = false;
+        }
+
+        function goToVerification() {
+            const target = `${verifyBannerSource}VerifySection`;
+            document.querySelector('.tab[data-tab="settings"]')?.click();
+            jumpToSetting(target);
+        }
+
+        function dismissVerifyBanner() {
+            dismissedVerifySource = verifyBannerSource;
+            document.getElementById('verifyBanner').hidden = true;
         }
 
         async function acceptLibraryMount() {

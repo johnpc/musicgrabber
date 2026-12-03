@@ -179,20 +179,67 @@ def test_failed_verification_does_not_repeat_for_each_track(state, monkeypatch):
 
 def test_rate_limit_respects_gateway_retry_after(state):
     with pytest.raises(RuntimeError, match="7200"):
-        session._response(httpx.Response(429, headers={"Retry-After": "7200"}))
+        session._response(httpx.Response(429, headers={"Retry-After": "7200"}), "/tickets")
     assert session._retry_at >= time.time() + 7199
+
+
+def test_unavailable_tidal_provider_reports_the_route_without_upstream_text(state, monkeypatch):
+    session._save(state)
+    monkeypatch.setattr(session.httpx, "post", lambda *a, **k: httpx.Response(503, json={
+        "code": "PROVIDER_UNAVAILABLE", "error": "private upstream detail",
+    }))
+    with pytest.raises(RuntimeError, match="Tidal download service is temporarily unavailable") as failure:
+        session._post(state, "/dl/tid", {})
+    assert "/v2/dl/tid, HTTP 503, PROVIDER_UNAVAILABLE" in str(failure.value)
+    assert "private upstream detail" not in str(failure.value)
+    assert session._load() == state
+
+
+@pytest.mark.parametrize(("retry_after", "recovers", "waits"), [
+    ("10", True, [10]), ("10", False, [10]), ("60", False, []),
+])
+def test_provider_retry_uses_the_same_ticket_once(state, monkeypatch, retry_after, recovers, waits):
+    session._save(state)
+    calls = []
+    slept = []
+
+    def post(url, *, content, headers, timeout):
+        calls.append((url, content, headers.get("X-Zarz-Ticket")))
+        if url.endswith("/tickets"):
+            return httpx.Response(200, json={"ticket_id": "same-ticket"})
+        if recovers and len(calls) == 3:
+            return httpx.Response(200, json={"data": {"available": True}})
+        return httpx.Response(503, headers={"Retry-After": retry_after}, json={
+            "code": "PROVIDER_UNAVAILABLE", "retryable": True, "retry_mode": "same_operation",
+        })
+
+    monkeypatch.setattr(session.httpx, "post", post)
+    monkeypatch.setattr(session.time, "sleep", slept.append)
+    if recovers:
+        assert session.resolve_tidal("123") == {"data": {"available": True}}
+    else:
+        with pytest.raises(RuntimeError, match="Tidal download service is temporarily unavailable"):
+            session.resolve_tidal("123")
+
+    assert slept == waits
+    assert len(calls) == 2 + len(waits)
+    assert calls[0][0].endswith("/tickets")
+    assert calls[1][0].endswith("/dl/tid")
+    assert calls[1][2] == "same-ticket"
+    if waits:
+        assert calls[2] == calls[1]
 
 
 def test_revoked_gateway_session_is_cleared_but_provider_auth_failure_is_not(state, monkeypatch):
     session._save(state)
     monkeypatch.setattr(session.httpx, "post", lambda *a, **k:
                         httpx.Response(401, json={"error": "provider subscription expired"}))
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match=r"refused the request \(/v2/tickets, HTTP 401\)"):
         session._post(state, "/tickets", {})
     assert session._load() == state
     monkeypatch.setattr(session.httpx, "post", lambda *a, **k:
                         httpx.Response(401, json={"code": "SESSION_REVOKED"}))
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="needs browser verification"):
         session._post(state, "/tickets", {})
     assert session._load() == {"install_id": state["install_id"]}
     assert session._retry_at > time.time()
@@ -959,3 +1006,24 @@ def test_verification_routes_are_for_admins_and_sources_that_have_one():
         routes.finish_verification("youtube", routes.VerificationAnswer(grant="grant=x"), admin)
     assert missing.value.status_code == 404
     assert source.SOURCE.verification is not None
+
+
+def test_only_a_failed_browser_check_asks_for_a_person_until_verified(state, monkeypatch):
+    monkeypatch.setattr(session, "_needs_person", False)
+    # Zarz itself unreachable: nothing a person could tick would help.
+    monkeypatch.setattr(session, "_bootstrap", lambda install_id: (_ for _ in ()).throw(httpx.ConnectError("offline")))
+    with pytest.raises(httpx.ConnectError):
+        session._session()
+    assert session.verification_status()["needs_person"] is False
+
+    monkeypatch.setattr(session, "_retry_at", 0)
+    monkeypatch.setattr(session, "_bootstrap", lambda install_id: {"challenge_id": "challenge"})
+    def refused(challenge_id):
+        raise RuntimeError("Cloudflare said no")
+    monkeypatch.setattr(session, "_browser_grant", refused)
+    with pytest.raises(RuntimeError):
+        session._session()
+    assert session.verification_status()["needs_person"] is True
+
+    session._keep("test-install", {key: state[key] for key in ("session_id", "session_secret", "expires_at")})
+    assert session.verification_status()["needs_person"] is False

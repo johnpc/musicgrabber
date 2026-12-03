@@ -211,6 +211,12 @@ automatically. If that fails, wait at least five minutes before retrying;
 rate-limit responses can ask for a longer wait. The usual cross-source fallback
 can use another enabled source meanwhile.
 
+If a download reports **Zarz's Tidal download service is temporarily
+unavailable** (`PROVIDER_UNAVAILABLE`), Zarz could not serve the audio.
+MusicGrabber retries the same download once after ten seconds if Zarz marks
+it safe to retry within that time. This error can still appear with a verified
+session and a green source badge. Try again later or use another source.
+
 Verification runs a real Chrome on a virtual display inside the container. If
 it fails, the log line beginning `Zarz: browser verification failed` says how
 far it got (for example, that the Turnstile checkbox never ticked) and what

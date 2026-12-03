@@ -101,6 +101,21 @@ def keep_sessions_alive() -> None:
                     print(f"[sources] {source.id} could not refresh its session: {type(exc).__name__}")
 
 
+def waiting_for_a_person() -> list[dict]:
+    """Switched-on sources stuck until someone verifies by hand: their own
+    automatic attempt failed, so nothing more happens without a person."""
+    waiting = []
+    for source in list(SOURCES.values()):
+        if not (source.verification and source.enabled()):
+            continue
+        try:
+            if source.verification.status().get("needs_person"):
+                waiting.append({"id": source.id, "label": source.label})
+        except Exception:
+            pass  # A status that cannot be read is no reason to nag anyone
+    return waiting
+
+
 def pipeline_of(source_id: str | None) -> str | None:
     """Which download pipeline a source's jobs travel, or None if it is gone."""
     source = get(source_id)

@@ -94,11 +94,15 @@ def sources_health(http_request: Request):
     Also carries the static build token. Every open tab polls this, so it is how
     a tab left open across a redeploy finds out it is running yesterday's scripts,
     and how every tab hears that the music library has gone missing (`library`,
-    null while it is fine; where it was mounted from is for admins' eyes)."""
+    null while it is fine; where it was mounted from is for admins' eyes).
+    `verification` lists sources waiting for an admin to verify by hand; only
+    admins can, so only admins are told."""
+    is_admin = http_request.state.is_admin
     return {
         "sources": servicecheck.health_snapshot(),
         "build": _static_cache_bust(),
-        "library": library_mount.status(with_source=http_request.state.is_admin),
+        "library": library_mount.status(with_source=is_admin),
+        "verification": sources.waiting_for_a_person() if is_admin else [],
     }
 
 
