@@ -28,6 +28,7 @@ _MODULES = (
     "soulseek",
     "monochrome",
     "zarz",
+    "amazon",
     "prowlarr",
     "torrents",
 )

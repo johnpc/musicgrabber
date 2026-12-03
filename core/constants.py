@@ -265,6 +265,21 @@ ZARZ_SEARCH_ALBUMS_MAX = 3
 ZARZ_SEARCH_ALBUMS_COOLDOWN = 600
 ZARZ_SEARCH_ALBUMS_TIMEOUT = 8   # Per album; a slow one ends the lookups, so the search never risks a timeout strike
 ZARZ_ALBUM_TRACKS_CACHE = 512
+
+# Amazon Music rides the same Zarz gateway as Tidal, but the gateway binds a
+# session to the provider contract's own scope, so Amazon carries its own
+# session, verification and cooldowns (toolkit/zarz_amazon_session.py). The
+# provider alias is what /tickets and /dl are keyed by; the scope is the
+# amazon-music extension's manifest version, not MusicGrabber's.
+ZARZ_AMAZON_SCOPE = "amzn@2.3.12"
+ZARZ_AMAZON_PROVIDER = "amazeamazeamaze"
+SEARCH_MAX_PER_SOURCE_AMAZON = 6
+# A Widevine content key is 16 bytes; the gateway hands it back as 32 hex chars.
+AMAZON_KEY_RE = r"^[0-9a-fA-F]{32}$"
+# An Amazon Standard Identification Number for a track: B followed by nine more.
+AMAZON_ASIN_RE = r"^B[0-9A-Z]{9}$"
+# The CDNs Amazon Music's audio is served from; a stream URL off these is refused.
+AMAZON_AUDIO_HOSTS = ("cloudfront.net", "media-amazon.com", "amazonaws.com")
 AUTOMATED_SEARCH_CACHE_TTL_SECONDS = 900  # Reuse identical bulk/watch searches briefly without keeping direct links stale for long
 AUTOMATED_SEARCH_CACHE_MAX_ENTRIES = 500 # Bound the in-memory cache on large libraries
 SLSKD_MIN_QUALITY_SCORE = 50     # Minimum quality score to include result

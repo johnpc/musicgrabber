@@ -65,6 +65,7 @@ How it works, and where it stops:
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
 | MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | Yes |
 | ZARZ | Zarz | CD-quality FLAC | Yes |
+| AMZN | Amazon Music | Lossless FLAC through the Zarz gateway; ISRC pinning and pasted links only, no free-text search yet | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
 | TOR | Torrents | Whole albums through qBittorrent; never in the track search | No |
@@ -241,6 +242,44 @@ usual fallback to another enabled source, subject to the job's restrictions.
 The gateway's verification and session protocol can change independently of
 MusicGrabber. To switch the source off, use its toggle or
 `SOURCE_ZARZ_ENABLED=false`.
+
+### Amazon Music
+
+Amazon Music is delivered through the same `api.zarz.moe` gateway as Zarz, so it
+needs no streaming account and no decryption device on disk: the gateway resolves
+the Widevine licence itself and returns the content key, and MusicGrabber
+decrypts the stream with ffmpeg. It is enabled by default under **Settings,
+Downloads, Search Sources**, and supplies lossless FLAC.
+
+Free-text search is not available yet, so Amazon does not appear in the Tracks
+source picker as something you can type a query into. It finds a track two other
+ways, which between them cover every automated download:
+
+- **By ISRC.** Albums, watched playlists, bulk imports, and upgrades all know a
+  track's ISRC from MusicBrainz, and Amazon turns that into an Amazon ASIN via
+  Deezer and [song.link](https://song.link). This is how Amazon takes part in
+  those flows, as a lossless source pinned to the exact recording.
+- **By link.** Paste an Amazon Music track link
+  (`music.amazon.<tld>/tracks/<ASIN>`, or an album link carrying `trackAsin=`)
+  into **Tracks** and you get that track. Amazon must be enabled for the link to
+  be answered.
+
+The download is a single DRM-protected MP4. MusicGrabber transfers it, decrypts
+it to FLAC with the gateway's key, and then holds it to the usual length,
+CD-quality, and duration checks before it is filed; a lossy or wrong-length
+reply, an unexpected codec, or audio from an unexpected host is refused.
+
+Amazon keeps its **own** gateway session, scoped to its own provider contract, so
+it verifies separately from Zarz even though they share the gateway. Verification
+works exactly as Zarz's: the bundled browser completes Cloudflare's check
+automatically when a download needs a session, the session is saved privately in
+`/data/zarz/amazon-session.json` beside the database and refreshed before expiry,
+and an admin can verify by hand under **Settings, Connections, Amazon Music** on
+the servers that never pass the check on their own.
+
+The health badge checks that the gateway is reachable and still owns an Amazon
+provider. To switch the source off, use its toggle or
+`SOURCE_AMAZON_ENABLED=false`.
 
 ### JioSaavn
 

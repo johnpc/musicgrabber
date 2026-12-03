@@ -1120,6 +1120,13 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
+                            <label class="source-toggle-item" title="Pin a track on Amazon Music by its ISRC (albums, watched playlists, bulk imports, upgrades) or a pasted Amazon Music link, and download lossless FLAC through Zarz. Browser verification runs automatically when needed, the same as Zarz. Free-text search is not available yet.">
+                                <span class="source-toggle-text">Amazon Music <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Amazon Music help"></i></span>
+                                <div class="toggle-switch">
+                                    <input type="checkbox" id="settingSourceAmazon" checked>
+                                    <span class="toggle-slider"></span>
+                                </div>
+                            </label>
                             <label class="source-toggle-item" title="Whole albums from your Usenet indexers, through Prowlarr and SABnzbd, asked first whenever an album is downloaded. Also the last resort for single tracks in bulk imports, watched playlists and an album's missing tracks: once every other source has failed on a track, a single, EP or CD single of it is fetched from Usenet. Never part of the track search. Needs both set up under Connections.">
                                 <span class="source-toggle-text">Prowlarr (albums, singles last) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Prowlarr help"></i></span>
                                 <div class="toggle-switch">
@@ -1891,6 +1898,24 @@
                             <button type="button" class="btn test-btn" id="zarzVerifyFinishBtn">Use It</button>
                         </div>
                         <span class="settings-hint">The link is <a id="zarzVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Amazon Music: the same by-hand verification, its own session -->
+            <div id="amazonVerifySection" class="settings-section admin-only">
+                <h3 class="settings-section-title">Amazon Music</h3>
+                <div class="settings-form">
+                    <div id="amazonVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="amazonVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">Amazon Music rides the same gateway as Zarz but keeps its own session, so it verifies separately. MusicGrabber ticks Cloudflare's "Verify you are human" itself when it can; if that keeps failing, tick it yourself. The verification page opens in a new tab and closes itself once done. On another device instead? Paste what its <strong>Copy link</strong> button gives you below. A verified session is refreshed in the background.</span>
+                    <div id="amazonVerifyPaste" class="settings-row" hidden>
+                        <label for="amazonVerifyGrant">From the verification page</label>
+                        <div class="setting-input-group">
+                            <input type="text" id="amazonVerifyGrant" placeholder="grant=..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn test-btn" id="amazonVerifyFinishBtn">Use It</button>
+                        </div>
+                        <span class="settings-hint">The link is <a id="amazonVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
                     </div>
                 </div>
             </div>

@@ -154,6 +154,7 @@
             'source_soulseek_enabled': 'settingSourceSoulseek',
             'source_monochrome_enabled': 'settingSourceMonochrome',
             'source_zarz_enabled': 'settingSourceZarz',
+            'source_amazon_enabled': 'settingSourceAmazon',
             'source_prowlarr_enabled': 'settingSourceProwlarr',
             'source_torrents_enabled': 'settingSourceTorrents',
             'source_offline_fallback': 'settingSourceOfflineFallback',
@@ -341,6 +342,7 @@
 
                 settingsLoaded = true;
                 loadZarzVerification();
+                amazonVerification.load();
                 loadSoundAnalysisStatus();
 
                 // Sync notify_on checkboxes from the hidden field value
@@ -962,7 +964,7 @@
                 'settingSpotifyBrowserTimeout', 'settingSpotifyBrowserStall',
                 'customSubdirInput', 'customPlaylistsSubdirInput', 'customAlbumsSubdirInput',
                 'settingSinglesTemplate', 'settingAlbumsTemplate',  // a preset and Custom instead
-                'zarzVerifyGrant',  // a one-off paste box, not a setting
+                'zarzVerifyGrant', 'amazonVerifyGrant',  // one-off paste boxes, not settings
                 'settingListenbrainzUser',  // filled by Test Connection
             ]);
 
@@ -1668,6 +1670,102 @@
             finishZarzVerification(event.data.grant);
         });
 
+        // Verification by hand for any source with its own gateway session.
+        // Zarz keeps its own hand-written pair above; new sources (Amazon) run
+        // through this one, which reads and writes the source-prefixed elements
+        // (amazonVerifyStatus, amazonVerifyBtn, ...) and the same challenge page.
+        function byHandVerification(sourceId, label) {
+            let origin = '';
+            const el = (suffix) => document.getElementById(sourceId + 'Verify' + suffix);
+
+            function show(data, message = '') {
+                const statusDiv = el('Status');
+                if (message) {
+                    statusDiv.textContent = message;
+                    statusDiv.className = 'test-result warning';
+                } else if (data.verified) {
+                    noticeVerificationNeeded([]);
+                    statusDiv.textContent = `Verified until ${new Date(data.expires_at).toLocaleString()}, and refreshed before then.`;
+                    statusDiv.className = 'test-result success';
+                } else if (data.cooling_down) {
+                    statusDiv.textContent = 'Not verified: the automatic check failed a moment ago. Verify it yourself below.';
+                    statusDiv.className = 'test-result error';
+                } else {
+                    statusDiv.textContent = `Not verified yet. The next ${label} download will try on its own first.`;
+                    statusDiv.className = 'test-result warning';
+                }
+            }
+
+            async function load() {
+                if (!isAdmin()) return;
+                try {
+                    const response = await apiFetch(`/api/sources/${sourceId}/verification`);
+                    if (response.ok) show(await response.json());
+                } catch (error) { /* the section simply stays quiet */ }
+            }
+
+            async function start() {
+                const btn = el('Btn');
+                const popup = window.open('', `musicgrabber-${sourceId}-verify`);
+                btn.disabled = true;
+                try {
+                    const response = await apiFetch(`/api/sources/${sourceId}/verification/start`, { method: 'POST' });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.detail || 'Could not start a verification');
+                    if (!data.url) {
+                        popup?.close();
+                        show(data);
+                        return;
+                    }
+                    origin = new URL(data.url).origin;
+                    el('Link').href = data.url;
+                    el('Paste').hidden = false;
+                    if (popup) popup.location.href = data.url;
+                    show(data, popup
+                        ? 'Tick the box in the new tab. It closes itself when done.'
+                        : 'Your browser blocked the new tab. Open the link below, tick the box, and paste what it gives you.');
+                } catch (error) {
+                    popup?.close();
+                    show({}, error.message);
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            async function finish(grant) {
+                const btn = el('FinishBtn');
+                btn.disabled = true;
+                try {
+                    const response = await apiFetch(`/api/sources/${sourceId}/verification/finish`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ grant })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.detail || 'The verification was not accepted');
+                    origin = '';
+                    el('Grant').value = '';
+                    el('Paste').hidden = true;
+                    show(data);
+                    showToast(`${label} verified`);
+                } catch (error) {
+                    show({}, error.message);
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            window.addEventListener('message', (event) => {
+                if (!origin || event.origin !== origin) return;
+                if (event.data?.type !== 'zarz_grant' || typeof event.data.grant !== 'string') return;
+                finish(event.data.grant);
+            });
+
+            return { load, start, finish };
+        }
+
+        const amazonVerification = byHandVerification('amazon', 'Amazon Music');
+
         // The Monochrome test reports a whole ladder of legs rather than a single
         // yes/no, so it gets its own renderer instead of squeezing into testConnection.
         async function testSourceDownloads(sourceId, buttonId, resultId, stepsId) {
@@ -1986,6 +2084,8 @@
         document.getElementById('testSoundcloudBtn').addEventListener('click', () => testSourceDownloads('soundcloud', 'testSoundcloudBtn', 'soundcloudTestResult', 'soundcloudTestSteps'));
         document.getElementById('zarzVerifyBtn').addEventListener('click', startZarzVerification);
         document.getElementById('zarzVerifyFinishBtn').addEventListener('click', () => finishZarzVerification(document.getElementById('zarzVerifyGrant').value));
+        document.getElementById('amazonVerifyBtn').addEventListener('click', () => amazonVerification.start());
+        document.getElementById('amazonVerifyFinishBtn').addEventListener('click', () => amazonVerification.finish(document.getElementById('amazonVerifyGrant').value));
         document.getElementById('testAppriseBtn').addEventListener('click', () => testConnection('apprise'));
         document.getElementById('testEmailBtn').addEventListener('click', () => testConnection('email'));
         const uploadYoutubeCookiesBtn = document.getElementById('uploadYoutubeCookiesBtn');
