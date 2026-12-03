@@ -413,18 +413,17 @@ PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
 SAVED_CHECK_LIMIT = 5000
 
 # The lossless check (library/lossless_check.py): the FLAC Verifier by
-# FraysKosher, AGPL-3.0-or-later since v2.10.6, installed unmodified by the
-# Dockerfile in its own Python environment and pinned to one commit. Moving the
-# pin means moving the Dockerfile's commit and checksum together, and this
-# version with them; every verdict recorded under another version is then
-# checked again by the background pass.
-LOSSLESS_CHECK_PYTHON = "/opt/flac-verifier/bin/python"
-LOSSLESS_CHECK_ENGINE = "/opt/flac-verifier/engine/motor_flac.py"
-LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 4f6cf54"
-# A file usually takes about three seconds; a long live recording, longer.
+# FraysKosher, AGPL-3.0-or-later, installed unmodified by the Dockerfile as the
+# release's static Linux binary for the image's architecture. Moving the pin
+# means the Dockerfile's version and both checksums together, and this version
+# with them; every verdict recorded under another version is then checked
+# again by the background pass.
+LOSSLESS_CHECK_BINARY = "/opt/flac-verifier/flac-verifier-rs"
+LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 4.1.3"
+# A file usually takes two or three seconds; a long live recording, longer.
 LOSSLESS_CHECK_TIMEOUT_SECONDS = 300
 # Files checked at once by the background library pass. Each is one CPU core
-# for its three seconds, so a small NAS may want 1.
+# for its few seconds, so a small NAS may want 1.
 LOSSLESS_CHECK_WORKERS = int(os.getenv("LOSSLESS_CHECK_WORKERS", "2"))
 
 # The sound analyser behind Songs like this one (library/sound_engine/): its own

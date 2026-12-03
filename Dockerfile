@@ -147,24 +147,31 @@ RUN python3 -m venv /opt/soundcloud-drm && \
     rm /tmp/soundcloud-plugin.tar.gz
 
 # The lossless check: the FLAC Verifier by FraysKosher, which reads a FLAC's
-# audio to say whether it was ever lossy. Pinned at v2.10.6. It is AGPL-3.0-or-
-# later from that release on (2.10.5 and earlier were MIT); it runs unmodified,
-# as a separate program, and its source is the public commit named below. Its
-# own runtime too, so numpy and scipy stay out of ours; only the engine's six
-# files are kept, LICENSE among them, and Pillow is left out because we never
-# ask for its pictures. Moving the pin means a new commit and checksum here,
-# LOSSLESS_CHECK_ENGINE_VERSION in core/constants.py to match, and a look at
-# the licence in case it has moved again. Verdicts from the old engine are
-# checked again in the background, once.
-RUN python3 -m venv /opt/flac-verifier && \
-    /opt/flac-verifier/bin/pip install --no-cache-dir \
-      'numpy==2.5.5' 'scipy==1.18.1' 'soundfile==0.14.0' 'mutagen==1.48.1' && \
-    curl -fSL https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/4f6cf54a5ecb0e71cc23d6f10d933fb3c061b437 -o /tmp/flac-verifier.tar.gz && \
-    echo "902b5ab2b74c6f1b72d9dbdb23bdc3f76b2458c182235a6ed9bbceb4c3b7209b  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
-    mkdir -p /opt/flac-verifier/engine && \
-    tar -xzf /tmp/flac-verifier.tar.gz -C /opt/flac-verifier/engine --strip-components=1 \
-      --wildcards '*/motor_flac.py' '*/_motor_*.py' '*/LICENSE' && \
-    /opt/flac-verifier/bin/pip uninstall -y pip && \
+# audio to say whether it was ever lossy. Pinned at v4.1.3 (Engine 17.5), the
+# release's static musl binary for this architecture, about 2 MB with no
+# runtime of its own to drag in. AGPL-3.0-or-later; it runs unmodified, as a
+# separate program, with its LICENSE beside it, and its source is the tagged
+# commit c82068bc5859715c2eb28d77598dc9d2c53a57e3. Upstream ships amd64 and
+# arm64; anything else builds without it and the check reports itself not
+# installed. Moving the pin means the version and both checksums here,
+# LOSSLESS_CHECK_ENGINE_VERSION in core/constants.py to match, the source
+# commit in guide/audio-quality-and-metadata.md, and a look at the licence in
+# case it has moved. Verdicts from the old engine are checked again in the
+# background, once.
+ARG TARGETARCH
+RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    case "$ARCH" in \
+      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=5c7ab2b0e47228b95ee56a8d3a61be5925ce836c8875bc455700e9ebd3c2979a ;; \
+      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=6100bab1f6463ac6121370924a5c5c7a08ddc44957430c256a094ed1c8ce6c8a ;; \
+      *) echo "FLAC Verifier: no build for $ARCH, the lossless check will be unavailable"; exit 0 ;; \
+    esac && \
+    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.1.3/flac-verifier-cli-4.1.3-${TRIPLE}.tar.gz" \
+      -o /tmp/flac-verifier.tar.gz && \
+    echo "${SUM}  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
+    mkdir -p /opt/flac-verifier && \
+    tar -xzf /tmp/flac-verifier.tar.gz -C /opt/flac-verifier --no-same-owner flac-verifier-rs LICENSE && \
+    chmod 0755 /opt/flac-verifier/flac-verifier-rs && \
+    /opt/flac-verifier/flac-verifier-rs --version && \
     rm /tmp/flac-verifier.tar.gz
 
 # The sound analyser behind Songs like this one (library/sound_engine/), in its
@@ -180,8 +187,7 @@ RUN python3 -m venv /opt/flac-verifier && \
 # in the COPY only so it has something to copy when vendor/ does not exist;
 # BuildKit forgives a glob that finds nothing as long as another source does.
 # The vendored wheel is checked against vendor/wheels/SHA256SUMS. Moving a pin
-# means new hashes here and there; numpy matches the FLAC Verifier's.
-ARG TARGETARCH
+# means new hashes here and there.
 COPY entrypoint.sh vendor*/wheels/*.whl vendor*/wheels/SHA256SUMS /tmp/sound-wheels/
 RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     python3 -m venv /opt/sound-analyser && \

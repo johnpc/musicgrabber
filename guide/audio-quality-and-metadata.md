@@ -475,19 +475,20 @@ cut-off above which an encoder throws everything away, the quantisation patterns
 MP3, AAC and Opus stamp on what they touch, and the like.
 
 It is the [FLAC Verifier](https://github.com/FraysKosher/flac-verifier) by
-FraysKosher, bundled in the image, pinned to one version (currently v2.10.6), and
-run unmodified in its own Python environment. From v2.10.6 it is licensed
-AGPL-3.0-or-later (earlier versions were MIT). The image keeps the licence at
-`/opt/flac-verifier/engine/LICENSE`. The
-[pinned source archive](https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/4f6cf54a5ecb0e71cc23d6f10d933fb3c061b437)
-contains the exact version used by the image.
+FraysKosher, bundled in the image as the release's static Linux program for amd64
+or arm64, pinned to one version (currently v4.1.3, Engine 17.5), and run
+unmodified as a separate program. It is licensed AGPL-3.0-or-later. The image
+keeps the program and its licence in `/opt/flac-verifier/`. The
+[pinned source archive](https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/c82068bc5859715c2eb28d77598dc9d2c53a57e3)
+contains the exact version used by the image. An image built for any other
+architecture goes without, and the Audit says the check is not installed.
 Many thanks to its author for writing it and for sharing it.
 
 Off by default. An admin turns it on in **Settings**, under Track Upgrades
 (**Lossless Check**), or with `LOSSLESS_CHECK_ENABLED=true`. Then:
 
 - **Your library:** each new or changed FLAC under the music folder is checked in
-  the background. It takes about three seconds of CPU a
+  the background. It takes two or three seconds of CPU a
   file, two files at a time (`LOSSLESS_CHECK_WORKERS`), so a library of 9,000 FLACs
   takes a few hours the first time; a small NAS may want `LOSSLESS_CHECK_WORKERS=1`.
   Turning it off stops a pass within about a minute, and a restart picks up where it
@@ -520,9 +521,9 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
 | Genuine lossless | Full bandwidth and no lossy marks |
 | Probably lossless | Clean, with a conservative ceiling on the score |
 | Suspicious | Something odd, not enough to call it; shown, never acted on |
-| Probable lossy transcode | The audio shows signs of a lossy encode. The label names MP3, AAC, or Opus when the checker can suggest a codec |
+| Probable lossy transcode | The audio shows signs of a lossy encode, or of treble painted back on afterwards by a harmonic exciter or AI bandwidth extension. The label names MP3, AAC, or Opus when the checker can suggest a codec |
 | Padded hi-res | 16-bit audio in a 24-bit file, or a high sample rate with nothing up there. Still lossless, just not hi-res; never treated as lossy |
-| Could not check | Unreadable, or not quite a FLAC (an ID3 tag stuck on the front, say) |
+| Could not check | Unreadable, not quite a FLAC (an ID3 tag stuck on the front, say), or nothing the checker could measure, such as audio too short to judge |
 
 The codec name usually comes from a quantisation pattern. When that gives no
 name, other findings can suggest MP3, Opus, or HE-AAC (shown as AAC). Ambiguous

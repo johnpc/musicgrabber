@@ -1,12 +1,13 @@
 """The lossless check: reading the FLAC Verifier's verdicts, and what they are allowed to change.
 
-The engine itself never runs here (it lives in the image's own environment);
+The engine itself never runs here (it is a binary that only the image carries);
 its answers are stood in by result lines shaped like the ones it gave on Karl's
-library in the trial of 2026-11-16. The slow suite runs the real one.
+library in the trials of 2026-11-16 and 2026-12-03. The slow suite runs the real one.
 """
 
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -72,6 +73,18 @@ def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None,
           codes=["psychoacoustic_mod_20k", "lapped_codec_lattice", "container_not_backed"]),
      "transcode", "opus"),
     (_raw("GENUINE LOSSLESS", score=1.0, ceiling=21447), "genuine", None),
+    # Engine 17's harmonic exciter and AI bandwidth extension family is a lossy
+    # source too, not a padded one,
+    (_raw("PROBABLE UPSCALE", ["spectral_envelope"], codes=["spectral_folding_bwe"]), "transcode", "lossy"),
+    # and it spoils the upsampled-CD excuse a bare cut-off would get.
+    (_raw("PROBABLE UPSCALE", ["spectral_cutoff", "spectral_envelope"], ceiling=21141, nyquist=48000),
+     "transcode", "lossy"),
+    # What v4.1.3 said on 2026-12-03 about a hi-res Cat Power FLAC that v2.10.6
+    # could only call lossy: the lattice turned up as well.
+    (_raw("PROBABLE UPSCALE", ["spectral_cutoff", "filterbank_lattice"], "MDCT-1024 (Vorbis/AAC)", score=0.0,
+          codes=["hires_below_cd", "hires_no_ultrasonic", "nyquist_brickwall", "hires_upscale_cutoff",
+                 "lapped_codec_lattice"]),
+     "transcode", "vorbis/aac"),
 ])
 def test_engine_verdicts_in_our_words(raw, verdict, codec):
     check = lossless_check.interpret(raw)
@@ -141,6 +154,17 @@ def test_a_codec_is_named_only_for_a_transcode():
     assert check["verdict"] == "padded" and check["codec"] is None
 
 
+def test_nothing_measurable_is_could_not_check_not_suspicious():
+    raw = _raw("indeterminate", score=0.0)
+    raw["notes"] = ["Spectral analysis skipped: Audio too short"]
+    check = lossless_check.interpret(raw)
+    assert check == {"verdict": "unreadable", "score": None, "codec": None,
+                     "detail": "Spectral analysis skipped: Audio too short"}
+    raw = _raw("indeterminate", score=0.0)
+    raw["evidencias_forenses"] = []
+    assert lossless_check.interpret(raw)["detail"] == "The checker could not judge this file"
+
+
 def test_the_reason_is_the_engines_own_problems_or_else_its_evidence():
     assert lossless_check.interpret(_raw("SUSPICIOUS", problems=["Side channel collapses"]))["detail"] == "Side channel collapses"
     assert lossless_check.interpret(_raw("GENUINE LOSSLESS"))["detail"] == "Spectral ceiling 20.0 kHz"
@@ -188,23 +212,26 @@ def test_one_file_one_engine_run_low_priority_no_cache(monkeypatch, tmp_path):
 
     assert check["verdict"] == "transcode"
     argv, kwargs = calls[0]
-    assert argv[:3] == ["nice", "-n", "19"]
+    assert argv[:4] == ["nice", "-n", "19", lossless_check.LOSSLESS_CHECK_BINARY]
+    assert argv[argv.index("--workers") + 1] == "1"
     assert "--no-cache" in argv and str(tmp_path / "song.flac") in argv
     assert kwargs["timeout"] == lossless_check.LOSSLESS_CHECK_TIMEOUT_SECONDS
 
 
-def test_an_engine_that_gives_no_verdict_is_broken_not_a_bad_file(monkeypatch, tmp_path):
-    _engine_says(monkeypatch, _lines({"tipo": "error", "mensaje": "Invalid path"}), returncode=1)
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_an_engine_that_gives_no_verdict_is_broken_not_a_bad_file(monkeypatch, tmp_path, returncode):
+    # The Rust engine reports a bad path on stdout and still exits 0.
+    _engine_says(monkeypatch, _lines({"tipo": "error", "mensaje": "Invalid path"}), returncode=returncode)
     with pytest.raises(lossless_check.EngineUnavailable):
         lossless_check.check_file(tmp_path / "song.flac")
 
-    _engine_says(monkeypatch, raises=FileNotFoundError("no python here"))
+    _engine_says(monkeypatch, raises=FileNotFoundError("no engine here"))
     with pytest.raises(lossless_check.EngineUnavailable):
         lossless_check.check_file(tmp_path / "song.flac")
 
 
 def test_a_file_that_takes_too_long_is_unreadable_not_fatal(monkeypatch, tmp_path):
-    _engine_says(monkeypatch, raises=subprocess.TimeoutExpired("python", 300))
+    _engine_says(monkeypatch, raises=subprocess.TimeoutExpired("flac-verifier-rs", 300))
     assert lossless_check.check_file(tmp_path / "song.flac")["verdict"] == "unreadable"
 
 
@@ -644,9 +671,14 @@ def test_the_setting_is_off_unless_asked():
 
 
 def test_the_pinned_engine_is_the_one_the_dockerfile_installs():
-    dockerfile = (Path(__file__).resolve().parent.parent / "Dockerfile").read_text()
-    commit = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION.split()[-1]
-    assert f"flac-verifier/tar.gz/{commit}" in dockerfile
+    root = Path(__file__).resolve().parent.parent
+    dockerfile = (root / "Dockerfile").read_text()
+    version = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION.split()[-1]
+    assert f"flac-verifier/releases/download/v{version}/flac-verifier-cli-{version}-" in dockerfile
+    assert lossless_check.LOSSLESS_CHECK_BINARY.rsplit("/", 1)[-1] in dockerfile
+    # The guide names the source commit the Dockerfile pins, for the AGPL's sake.
+    commit = re.search(r"tagged\s+#?\s*commit ([0-9a-f]{40})", dockerfile).group(1)
+    assert commit in (root / "guide" / "audio-quality-and-metadata.md").read_text()
 
 
 def test_a_locked_index_costs_the_report_its_verdicts_not_the_report(library, monkeypatch):

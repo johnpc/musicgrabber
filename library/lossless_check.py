@@ -8,10 +8,9 @@ FraysKosher (https://github.com/FraysKosher/flac-verifier, AGPL-3.0-or-later
 since v2.10.6), which reads the audio itself: the cut-off a lossy encoder
 leaves, the quantisation lattice MP3, AAC and Opus stamp on everything they
 touch, 16-bit audio padded out to look like 24, and a good deal more. The
-Dockerfile installs it in its own Python environment, pinned to one commit, and
-it runs unmodified as a separate process, so its numpy and scipy never meet
-anything of ours. When the pin changes, the background pass checks the files
-again. The previous verdict stays visible while its file is unchanged, until
+Dockerfile installs the release's static binary, pinned to one version, and it
+runs unmodified as a separate process. When the pin changes, the background
+pass checks the files again. The previous verdict stays visible while its file is unchanged, until
 the new engine replaces it.
 
 Its verdict is evidence, not proof, and is used as such:
@@ -25,7 +24,7 @@ Its verdict is evidence, not proof, and is used as such:
   APE, WavPack, or ALAC download is checked through a throwaway FLAC when
   its decoded samples can be stored in FLAC without losing precision.
 
-Off by default (`lossless_check_enabled`): about three seconds of CPU a file,
+Off by default (`lossless_check_enabled`): two or three seconds of CPU a file,
 which across a big library is an evening, not a coffee.
 """
 
@@ -43,9 +42,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.constants import (
-    LOSSLESS_CHECK_ENGINE,
+    LOSSLESS_CHECK_BINARY,
     LOSSLESS_CHECK_ENGINE_VERSION,
-    LOSSLESS_CHECK_PYTHON,
     LOSSLESS_CHECK_TIMEOUT_SECONDS,
     LOSSLESS_CHECK_WORKERS,
     LOSSLESS_TO_FLAC_EXTENSIONS,
@@ -71,10 +69,14 @@ LABELS = {
     "padded": "Padded hi-res",
     "unreadable": "Could not check",
 }
-# The engine's evidence families that point at a lossy encoder. The fifth,
-# bit_depth_container, is 16-bit audio dressed as 24-bit: still lossless, just
-# not as hi-res as it claims, so it never counts as a transcode.
-LOSSY_FAMILIES = {"spectral_cutoff", "filterbank_lattice", "temporal_modulation", "stereo_collapse"}
+# The engine's evidence families that point at a lossy source. spectral_envelope
+# (Engine 17) is a harmonic exciter or AI bandwidth extension painting treble
+# back onto audio that had lost it, which no genuine lossless master needs. The
+# odd one out, bit_depth_container, is 16-bit audio dressed as 24-bit: still
+# lossless, just not as hi-res as it claims, so it never counts as a transcode.
+LOSSY_FAMILIES = {
+    "spectral_cutoff", "filterbank_lattice", "temporal_modulation", "stereo_collapse", "spectral_envelope",
+}
 # Which codec a transform lattice names ("PQMF-576 (MP3)", "MDCT-1024
 # (Vorbis/AAC)", "CELT-960 (Opus)"). The MDCT-1024 lattice cannot tell Vorbis
 # from AAC, so it is named as both: calling it AAC got 17 of 17 Vorbis fakes wrong.
@@ -107,7 +109,7 @@ class EngineUnavailable(RuntimeError):
 
 
 def available() -> bool:
-    return Path(LOSSLESS_CHECK_PYTHON).is_file() and Path(LOSSLESS_CHECK_ENGINE).is_file()
+    return Path(LOSSLESS_CHECK_BINARY).is_file()
 
 
 def enabled() -> bool:
@@ -135,6 +137,14 @@ def interpret(raw: dict) -> dict:
             "verdict": "unreadable", "score": None, "codec": None,
             "detail": str(raw.get("error") or "The checker gave no verdict"),
         }
+    if raw["veredicto"] == "indeterminate":
+        # Nothing measurable (audio too short, say): no verdict, which is not
+        # the same as a suspicious one.
+        why = raw.get("problemas") or raw.get("notes") or raw.get("evidencias_forenses") or []
+        return {
+            "verdict": "unreadable", "score": None, "codec": None,
+            "detail": "; ".join(str(item) for item in why)[:600] or "The checker could not judge this file",
+        }
     esp = raw.get("esp") or {}
     families = set(esp.get("familias_evidencia_lossy") or [])
     verdict = _VERDICTS.get(raw["veredicto"], "suspicious")
@@ -161,7 +171,7 @@ def check_file(path: Path) -> dict:
     """Ask the engine about one FLAC. Raises EngineUnavailable if it cannot answer at all."""
     try:
         proc = subprocess.run(
-            ["nice", "-n", "19", LOSSLESS_CHECK_PYTHON, LOSSLESS_CHECK_ENGINE,
+            ["nice", "-n", "19", LOSSLESS_CHECK_BINARY,
              "--path", str(path), "--no-cache", "--workers", "1"],
             capture_output=True, text=True, timeout=LOSSLESS_CHECK_TIMEOUT_SECONDS,
             cwd=tempfile.gettempdir(),

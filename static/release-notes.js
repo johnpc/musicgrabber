@@ -25,6 +25,9 @@ const RELEASE_NOTES = {
             heading: "Zarz, a little more talkative",
             items: ["If Zarz needs you to tick its \"I'm human\" box, a banner now says so, and one click takes you straight to the right spot in Settings. When Zarz itself is having a bad day, downloads say so plainly instead of a mysterious error, and get one more try before giving up."]
         }, {
+            heading: "A sharper lossless check",
+            items: ["The Lossless Check has moved to the new version of FraysKosher's FLAC Verifier (thank you again!). It is better at telling real lossless from fakes and raises fewer false alarms on quiet tracks. If you have the check on, it reads your FLACs once more in the background after this update, so give it an evening; until a file's turn comes, you see its old verdict."]
+        }, {
             heading: "Amazon Music, in lossless",
             items: ["A new source that fetches lossless FLAC from Amazon Music through the same gateway as Zarz, no extra account needed. It finds a track by its fingerprint (ISRC), so albums, watched playlists, and bulk imports can all use it, or you can paste an Amazon Music track link. Verify it once in Settings, Connections, Amazon Music, the same way as Zarz. Typing a search straight into Amazon is still to come."]
         }]
