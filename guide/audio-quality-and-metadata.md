@@ -502,6 +502,21 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
   takes a few hours the first time; a small NAS may want `LOSSLESS_CHECK_WORKERS=1`.
   Turning it off stops a pass within about a minute, and a restart picks up where it
   left off.
+- **Albums are judged as albums:** a FLAC in an album folder under `Albums/` or
+  `Artists/` is checked on its own first, then weighed with the rest of its album.
+  A quiet or low-treble track (a piano ballad, an interlude) can look suspicious on
+  its own, but if the rest of its album shows it comes from the same genuine master,
+  it is called probably lossless and **Why this classification?** says the album
+  vouched for it. A track that looks like a real lossy fake stays flagged whatever
+  its album says. Each folder is one album, so the discs of a multi-disc set
+  (`CD 01`, `CD 02`) are judged apart, and a track alone in its folder keeps its own
+  verdict. Singles and playlist folders are mixed bags where the neighbours vouch
+  for nothing, so their tracks are judged alone, as before. A new track joining an
+  album is the only one read; the album is then weighed again from what is already
+  known, which takes a moment. When an album download's last track lands, the check
+  starts on it straight away rather than at the next hourly look. The first update
+  with album mode checks every album FLAC once more in the background, about as long
+  as a first pass over those folders.
 - **After an update that brings a newer checker:** every FLAC is checked once more,
   in the background, so the new version's improvements reach the files you already
   have. Until a file's turn comes, the Audit and Track Upgrades keep using its old

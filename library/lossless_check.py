@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import zlib
 import subprocess
 import tempfile
 import threading
@@ -97,6 +98,14 @@ _SHARED_SHELF_CODE = "opus_20k_cutoff"
 _CD_CEILING_HZ = 21000
 _CD_NYQUIST_HZ = 24000
 BATCH = 50
+# Album mode: tracks under these folders are judged with the rest of their album
+# (the engine's album coherence), so a quiet track on an otherwise clean album is
+# not flagged for being quiet. Singles and playlist folders are mixed bags where
+# the neighbours vouch for nothing. One folder is one album: a multi-disc set's
+# CD 01 and CD 02 are judged apart, as the engine itself groups them.
+ALBUM_ROOTS = ("Albums/", "Artists/")
+# What the engine appends to a track its album rescued.
+_ALBUM_RESCUE_NOTE = "validated by album-level master consistency"
 
 _table_ready_for: str | None = None
 _table_lock = threading.Lock()
@@ -159,6 +168,9 @@ def interpret(raw: dict) -> dict:
     reasons = [str(item) for item in raw.get("problemas") or []]
     if not reasons:
         reasons = [str(item) for item in raw.get("evidencias_forenses") or []][:2]
+    if any(_ALBUM_RESCUE_NOTE in str(note) for note in raw.get("notes") or []):
+        reasons.insert(0, "Quiet or low-treble, but the rest of its album shows it comes from the same "
+                          "genuine lossless master")
     return {
         "verdict": verdict,
         "score": raw.get("score"),
@@ -167,8 +179,22 @@ def interpret(raw: dict) -> dict:
     }
 
 
+def _timed_out() -> dict:
+    return {"verdict": "unreadable", "score": None, "codec": None,
+            "detail": f"The check took longer than {LOSSLESS_CHECK_TIMEOUT_SECONDS} seconds"}
+
+
 def check_file(path: Path) -> dict:
     """Ask the engine about one FLAC. Raises EngineUnavailable if it cannot answer at all."""
+    raw = engine_result(path)
+    return _timed_out() if raw is None else interpret(raw)
+
+
+def engine_result(path: Path) -> dict | None:
+    """The engine's own result line for one FLAC, or None if it took too long.
+
+    Raises EngineUnavailable if it cannot answer at all.
+    """
     try:
         proc = subprocess.run(
             ["nice", "-n", "19", LOSSLESS_CHECK_BINARY,
@@ -177,8 +203,7 @@ def check_file(path: Path) -> dict:
             cwd=tempfile.gettempdir(),
         )
     except subprocess.TimeoutExpired:
-        return {"verdict": "unreadable", "score": None, "codec": None,
-                "detail": f"The check took longer than {LOSSLESS_CHECK_TIMEOUT_SECONDS} seconds"}
+        return None
     except OSError as exc:
         raise EngineUnavailable(str(exc)) from exc
     for line in proc.stdout.splitlines():
@@ -187,7 +212,7 @@ def check_file(path: Path) -> dict:
         except ValueError:
             continue
         if item.get("tipo") == "resultado":
-            return interpret(item)
+            return item
     tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["no output"]
     raise EngineUnavailable(f"exit {proc.returncode}: {tail[0][:300]}")
 
@@ -222,9 +247,18 @@ CREATE TABLE IF NOT EXISTS lossless_checks (
     detail        TEXT,
     engine        TEXT NOT NULL,
     checked_at    TEXT NOT NULL,
+    raw           BLOB,
+    album         INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (root_path, relative_path)
 )
 """
+# Added for album mode. raw is the engine's own result line for a track under
+# ALBUM_ROOTS, zlib-compressed, kept so a new track can be judged alone and its
+# album re-scored from what is already known; b"" when there was nothing to keep
+# (the file had gone, the check timed out). NULL means not yet checked in album
+# mode, which is how every album track is re-checked once after the upgrade.
+# album is 1 once the verdict has been through album coherence.
+_ADDED_COLUMNS = (("raw", "BLOB"), ("album", "INTEGER NOT NULL DEFAULT 0"))
 # A verdict counts only while the file is the one that was checked: same path,
 # same size, same modification time. Anything else and it is checked again.
 # One from an older engine still shows until the new engine replaces it (see
@@ -248,6 +282,10 @@ def _ensure_table() -> bool:
             return False
         with library_index.index_conn() as conn:
             conn.execute(_TABLE)
+            have = {row[1] for row in conn.execute("PRAGMA table_info(lossless_checks)")}
+            for name, kind in _ADDED_COLUMNS:
+                if name not in have:
+                    conn.execute(f"ALTER TABLE lossless_checks ADD COLUMN {name} {kind}")
             conn.commit()
         _table_ready_for = database
         return True
@@ -264,7 +302,7 @@ def current(root: Path | str) -> dict[str, dict]:
             return {}
         with library_index.index_conn() as conn:
             rows = conn.execute(
-                f"""SELECT c.relative_path, c.verdict, c.score, c.codec, c.detail
+                f"""SELECT c.relative_path, c.verdict, c.score, c.codec, c.detail, c.album
                     FROM lossless_checks c JOIN library_files f ON {_MATCHES}
                     WHERE c.root_path = ?""",
                 (str(root),),
@@ -273,8 +311,8 @@ def current(root: Path | str) -> dict[str, dict]:
         print(f"Lossless check: could not read verdicts for {root}: {exc}")
         return {}
     found = {
-        rel: {"verdict": verdict, "score": score, "codec": codec, "detail": detail}
-        for rel, verdict, score, codec, detail in rows
+        rel: {"verdict": verdict, "score": score, "codec": codec, "detail": detail, "album": bool(album)}
+        for rel, verdict, score, codec, detail, album in rows
     }
     for check in found.values():
         check["label"] = label(check)
@@ -297,27 +335,155 @@ def pending(root: Path | str, limit: int = BATCH) -> list[tuple[str, int, int]]:
                     FROM library_files f LEFT JOIN lossless_checks c ON {_MATCHES}
                     WHERE f.root_path = ? AND f.codec = 'flac' AND f.size_bytes > 0
                       AND f.mtime_ns >= 0
-                      AND (c.relative_path IS NULL OR c.engine != ?)
+                      AND (c.relative_path IS NULL OR c.engine != ?
+                           OR (c.raw IS NULL AND (substr(f.relative_path, 1, 7) = ?
+                                                  OR substr(f.relative_path, 1, 8) = ?)))
                     ORDER BY f.relative_path LIMIT ?""",
-                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, limit),
+                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, *ALBUM_ROOTS, limit),
             ).fetchall()
     except sqlite3.Error as exc:
         print(f"Lossless check: could not list unchecked FLACs under {root}: {exc}")
         return []
 
 
-def record(root: Path | str, rel: str, size: int, mtime_ns: int, check: dict) -> None:
+def record(root: Path | str, rel: str, size: int, mtime_ns: int, check: dict,
+           raw: bytes | None = None) -> None:
     with library_index.index_conn() as conn:
         conn.execute(
             """INSERT OR REPLACE INTO lossless_checks
                (root_path, relative_path, size_bytes, mtime_ns, verdict, score,
-                codec, detail, engine, checked_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                codec, detail, engine, checked_at, raw, album)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
             (str(root), rel, size, mtime_ns, check["verdict"], check.get("score"),
              check.get("codec"), check.get("detail"), LOSSLESS_CHECK_ENGINE_VERSION,
-             datetime.now(timezone.utc).isoformat(timespec="seconds")),
+             datetime.now(timezone.utc).isoformat(timespec="seconds"), raw),
         )
         conn.commit()
+
+
+# =============================================================================
+# Album mode
+# =============================================================================
+
+def in_album_root(rel: str) -> bool:
+    return rel.startswith(ALBUM_ROOTS)
+
+
+def album_folder(rel: str) -> str | None:
+    """The album a FLAC belongs to, as its folder's relative path, or None.
+
+    Only for a FLAC inside an album under ALBUM_ROOTS, never one loose in the
+    root folder itself. One folder, one album.
+    """
+    folder, _, name = rel.rpartition("/")
+    if not name.lower().endswith(".flac") or not in_album_root(rel) or "/" not in folder:
+        return None
+    return folder
+
+
+def _pack(raw: dict | None) -> bytes:
+    return zlib.compress(json.dumps(raw, separators=(",", ":")).encode()) if raw else b""
+
+
+def _album_rows(conn, root: str, folder: str) -> list[tuple] | None:
+    """(rel, size, mtime, raw) for every FLAC in the folder, or None while one still waits for a check."""
+    rows = conn.execute(
+        f"""SELECT f.relative_path, f.size_bytes, f.mtime_ns, c.raw, c.engine
+            FROM library_files f LEFT JOIN lossless_checks c ON {_MATCHES}
+            WHERE f.root_path = ? AND f.codec = 'flac' AND f.size_bytes > 0
+              AND substr(f.relative_path, 1, ?) = ?
+              AND instr(substr(f.relative_path, ?), '/') = 0""",
+        (root, len(folder) + 1, folder + "/", len(folder) + 2),
+    ).fetchall()
+    if any(raw is None or engine != LOSSLESS_CHECK_ENGINE_VERSION for _rel, _size, _mtime, raw, engine in rows):
+        return None
+    return [row[:4] for row in rows]
+
+
+def _coherence(results: list[dict]) -> list[dict]:
+    """The engine's album pass over results we already hold: no audio is read."""
+    try:
+        proc = subprocess.run(
+            [LOSSLESS_CHECK_BINARY, "--phase2-coherence"], input=json.dumps(results),
+            capture_output=True, text=True, timeout=LOSSLESS_CHECK_TIMEOUT_SECONDS,
+            cwd=tempfile.gettempdir(),
+        )
+        return json.loads(proc.stdout)["results"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+        raise EngineUnavailable(f"album coherence: {exc}") from exc
+
+
+def judge_album(root: str, folder: str) -> bool:
+    """Re-score an album's stored verdicts together. False if it is not ready yet.
+
+    Every track is judged alone first and its raw result kept; this only asks the
+    engine to weigh them against each other, which takes milliseconds. A track
+    that changes is told to the Audit, and Track Upgrades hears the album is done.
+    """
+    with library_index.index_conn() as conn:
+        rows = _album_rows(conn, root, folder)
+    if rows is None:
+        return False
+    held = {}
+    for rel, _size, _mtime, raw in rows:
+        if raw:
+            held[rel] = json.loads(zlib.decompress(raw))
+    by_path = {str(Path(root) / rel): rel for rel in held}
+    scored = {}
+    if len(held) >= 2:
+        for result in _coherence(list(held.values())):
+            rel = by_path.get(str(result.get("ruta")))
+            if rel:
+                scored[rel] = result
+    changed = []
+    with library_index.index_conn() as conn:
+        for rel, size, mtime_ns, raw in rows:
+            if rel in scored:
+                check = interpret(scored[rel])
+                before = conn.execute(
+                    "SELECT verdict FROM lossless_checks WHERE root_path = ? AND relative_path = ?",
+                    (root, rel)).fetchone()
+                conn.execute(
+                    """UPDATE lossless_checks SET verdict = ?, score = ?, codec = ?, detail = ?, album = 1
+                       WHERE root_path = ? AND relative_path = ? AND size_bytes = ? AND mtime_ns = ?""",
+                    (check["verdict"], check.get("score"), check.get("codec"), check.get("detail"),
+                     root, rel, size, mtime_ns))
+                if before and before[0] != check["verdict"]:
+                    changed.append((rel, check))
+            else:
+                # Alone in its folder, or nothing usable to weigh: the verdict
+                # it has is as good as album mode gets.
+                conn.execute(
+                    """UPDATE lossless_checks SET album = 1
+                       WHERE root_path = ? AND relative_path = ? AND size_bytes = ? AND mtime_ns = ?""",
+                    (root, rel, size, mtime_ns))
+        conn.commit()
+    for rel, check in changed:
+        audio_provenance.note_lossless_check(root, rel, check["verdict"], label(check), check.get("detail"))
+    _tell_upgrades(root, folder)
+    return True
+
+
+def _tell_upgrades(root: str, folder: str) -> None:
+    # Imported here: upgrades imports this module. A no-op until it listens.
+    try:
+        from library import upgrades
+        hook = getattr(upgrades, "album_judged", None)
+        if hook is not None:
+            hook(root, folder)
+    except Exception as exc:
+        print(f"Lossless check: Track Upgrades could not take {folder}: {exc}")
+
+
+def _judge_albums(root: str, folders: set[str]) -> None:
+    for folder in sorted(folders):
+        try:
+            judge_album(root, folder)
+        except EngineUnavailable as exc:
+            # Each track keeps its own verdict; the album is weighed next time it changes.
+            print(f"Lossless check: could not weigh {folder} as an album ({exc})")
+        except sqlite3.Error as exc:
+            print(f"Lossless check: could not weigh {folder} as an album ({exc})")
 
 
 def status(root: Path | str) -> dict:
@@ -362,14 +528,20 @@ def start_pass(root: Path | str) -> bool:
     return True
 
 
-def _check_one(root: str, item: tuple[str, int, int]) -> tuple[tuple[str, int, int], dict]:
+def _check_one(root: str, item: tuple[str, int, int]) -> tuple[tuple[str, int, int], dict, bytes | None]:
+    """One file's verdict, and its raw result to keep if it belongs to an album."""
+    keep = in_album_root(item[0])
     path = Path(root) / item[0]
     if not path.is_file():
         # Gone since the index last looked. The engine would call that an
         # invalid path, which is indistinguishable from the engine itself
         # breaking, so it is not asked. The index drops the row on its next pass.
-        return item, {"verdict": "unreadable", "score": None, "codec": None, "detail": "The file has gone"}
-    return item, check_file(path)
+        return item, {"verdict": "unreadable", "score": None, "codec": None,
+                      "detail": "The file has gone"}, b"" if keep else None
+    if not keep:
+        return item, check_file(path), None
+    raw = engine_result(path)
+    return item, _timed_out() if raw is None else interpret(raw), _pack(raw)
 
 
 def _run_pass(root: str) -> None:
@@ -383,12 +555,17 @@ def _run_pass(root: str) -> None:
             if not batch:
                 break
             recorded = 0
+            albums = set()
             with ThreadPoolExecutor(max_workers=max(1, LOSSLESS_CHECK_WORKERS)) as pool:
-                for (rel, size, mtime_ns), check in pool.map(lambda item: _check_one(root, item), batch):
-                    record(root, rel, size, mtime_ns, check)
+                for (rel, size, mtime_ns), check, raw in pool.map(lambda item: _check_one(root, item), batch):
+                    record(root, rel, size, mtime_ns, check, raw)
                     audio_provenance.note_lossless_check(root, rel, check["verdict"], label(check), check.get("detail"))
                     recorded += 1
                     _passes[root]["checked"] += 1
+                    if folder := album_folder(rel):
+                        albums.add(folder)
+            # An album that is not fully checked yet waits for its last track.
+            _judge_albums(root, albums)
             done += recorded
             if not recorded:
                 break

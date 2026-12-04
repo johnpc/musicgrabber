@@ -695,3 +695,179 @@ def test_a_locked_index_costs_the_report_its_verdicts_not_the_report(library, mo
     assert lossless_check.current(library.root) == {}
     assert lossless_check.pending(library.root) == []
     assert lossless_check.status(library.root)["checked"] == 0
+
+
+# =============================================================================
+# Album mode: tracks under Albums/ and Artists/ are weighed with their album
+# =============================================================================
+
+ALBUM = "Albums/Artist/Record"
+
+
+@pytest.fixture
+def albums(library, monkeypatch):
+    for rel in (f"{ALBUM}/01 Loud.flac", f"{ALBUM}/02 Quiet.flac", f"{ALBUM}/03 Loud.flac",
+                "Artists/Band/Set/CD 01/01 One.flac", "Artists/Band/Set/CD 02/01 Two.flac",
+                "Albums/loose.flac"):
+        path = library.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"audio")
+    library_index.reconcile(library.root, probe=_Probe())
+    asked, weighed, told = [], [], []
+
+    def engine(path):
+        asked.append(path.name)
+        quiet = "Quiet" in path.name
+        raw = _raw("SUSPICIOUS" if quiet else "GENUINE LOSSLESS", score=0.4 if quiet else 1.0)
+        raw.update(ruta=str(path), notes=[])
+        return raw
+
+    def coherence(results):
+        weighed.append(sorted(Path(r["ruta"]).name for r in results))
+        rescued = []
+        for result in results:
+            result = dict(result)
+            if result["veredicto"] == "SUSPICIOUS":
+                result.update(veredicto="PROBABLY LOSSLESS", score=0.75,
+                              notes=["Acoustic/low-HF track validated by album-level master consistency"])
+            rescued.append(result)
+        return rescued
+
+    def singles(path):
+        asked.append(path.name)
+        return {"verdict": "genuine", "score": 0.9, "codec": None, "detail": ""}
+
+    monkeypatch.setattr(lossless_check, "engine_result", engine)
+    monkeypatch.setattr(lossless_check, "check_file", singles)
+    monkeypatch.setattr(lossless_check, "_coherence", coherence)
+    monkeypatch.setattr(lossless_check, "_tell_upgrades", lambda root, folder: told.append(folder))
+    yield SimpleNamespace(root=library.root, asked=asked, weighed=weighed, told=told, noted=library.noted)
+
+
+@pytest.mark.parametrize("rel, folder", [
+    (f"{ALBUM}/01 Loud.flac", ALBUM),
+    ("Artists/Band/Set/CD 02/01 Two.flac", "Artists/Band/Set/CD 02"),  # a disc is its own album
+    ("Albums/loose.flac", None),  # loose in the root folder: no album to weigh it with
+    ("Singles/Artist/Song.flac", None),
+    ("Playlists/Mix/Song.flac", None),
+    (f"{ALBUM}/cover.jpg", None),
+])
+def test_only_flacs_inside_an_album_folder_have_an_album(rel, folder):
+    assert lossless_check.album_folder(rel) == folder
+
+
+def test_a_quiet_track_is_cleared_by_the_rest_of_its_album(albums):
+    _run(albums.root)
+
+    checks = lossless_check.current(albums.root)
+    quiet = checks[f"{ALBUM}/02 Quiet.flac"]
+    assert quiet["verdict"] == "probably_genuine" and quiet["album"] is True
+    assert quiet["detail"].startswith("Quiet or low-treble, but the rest of its album")
+    assert albums.weighed == [["01 Loud.flac", "02 Quiet.flac", "03 Loud.flac"]]
+    # The Audit hears the album's answer, not just the lonely one.
+    assert [n[2] for n in albums.noted if n[1].endswith("02 Quiet.flac")] == ["suspicious", "probably_genuine"]
+    assert ALBUM in albums.told
+
+
+def test_singles_and_loose_files_are_judged_alone_as_before(albums):
+    _run(albums.root)
+    checks = lossless_check.current(albums.root)
+    assert checks["Singles/real.flac"]["album"] is False
+    assert checks["Albums/loose.flac"]["album"] is False
+    assert all(["Albums/loose.flac" not in name for name in sum(albums.weighed, [])])
+
+
+def test_a_disc_alone_in_its_folder_keeps_its_verdict_and_is_marked_done(albums):
+    _run(albums.root)
+    checks = lossless_check.current(albums.root)
+    assert checks["Artists/Band/Set/CD 01/01 One.flac"] == {
+        "verdict": "genuine", "score": 1.0, "codec": None, "detail": "Spectral ceiling 20.0 kHz",
+        "album": True, "label": "Genuine lossless"}
+    assert all(len(group) > 1 for group in albums.weighed)  # one track has nobody to be weighed against
+    assert {"Artists/Band/Set/CD 01", "Artists/Band/Set/CD 02"} <= set(albums.told)
+
+
+def test_a_new_track_is_judged_alone_then_the_album_is_weighed_from_what_is_kept(albums):
+    _run(albums.root)
+    albums.asked.clear()
+    albums.weighed.clear()
+    (albums.root / ALBUM / "04 Quiet.flac").write_bytes(b"audio")
+    library_index.reconcile(albums.root, probe=_Probe())
+
+    _run(albums.root)
+
+    assert albums.asked == ["04 Quiet.flac"]  # nothing already known is read again
+    assert albums.weighed == [["01 Loud.flac", "02 Quiet.flac", "03 Loud.flac", "04 Quiet.flac"]]
+    assert lossless_check.current(albums.root)[f"{ALBUM}/04 Quiet.flac"]["verdict"] == "probably_genuine"
+
+
+def test_an_album_waits_for_its_last_track_before_it_is_weighed(albums, monkeypatch):
+    monkeypatch.setattr(lossless_check, "BATCH", 2)
+    real_pending = lossless_check.pending
+    monkeypatch.setattr(lossless_check, "pending", lambda root, limit=2: real_pending(root, 2))
+    _run(albums.root)
+    # Batches of two split the album, but it is weighed once, whole.
+    assert albums.weighed.count(["01 Loud.flac", "02 Quiet.flac", "03 Loud.flac"]) == 1
+    assert all(len(group) != 2 or "CD" in group[0] for group in albums.weighed)
+
+
+def test_album_tracks_judged_before_album_mode_are_checked_again_once(albums):
+    _run(albums.root)
+    with library_index.index_conn() as conn:
+        conn.execute("UPDATE lossless_checks SET raw = NULL, album = 0")
+        conn.commit()
+    pending = sorted(rel for rel, _size, _mtime in lossless_check.pending(albums.root))
+    assert pending == sorted([f"{ALBUM}/01 Loud.flac", f"{ALBUM}/02 Quiet.flac", f"{ALBUM}/03 Loud.flac",
+                              "Artists/Band/Set/CD 01/01 One.flac", "Artists/Band/Set/CD 02/01 Two.flac",
+                              "Albums/loose.flac"])  # Singles are left alone
+    _run(albums.root)
+    assert lossless_check.pending(albums.root) == []
+
+
+def test_a_vanished_or_timed_out_album_track_is_not_rechecked_forever(albums, monkeypatch):
+    monkeypatch.setattr(lossless_check, "engine_result", lambda path: None)  # took too long
+    _run(albums.root)
+    assert lossless_check.pending(albums.root) == []
+    assert lossless_check.current(albums.root)[f"{ALBUM}/01 Loud.flac"]["verdict"] == "unreadable"
+
+
+def test_an_album_the_engine_cannot_weigh_keeps_each_tracks_own_verdict(albums, monkeypatch):
+    def broken(results):
+        raise lossless_check.EngineUnavailable("album coherence: Expecting value")
+
+    monkeypatch.setattr(lossless_check, "_coherence", broken)
+    _run(albums.root)
+    quiet = lossless_check.current(albums.root)[f"{ALBUM}/02 Quiet.flac"]
+    assert quiet["verdict"] == "suspicious" and quiet["album"] is False
+
+
+def test_the_engines_album_pass_is_read_from_its_single_reply(monkeypatch):
+    seen = {}
+
+    def run(cmd, **kwargs):
+        seen.update(cmd=cmd, sent=json.loads(kwargs["input"]))
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"results": [{"ruta": "/m/a.flac"}], "updated": [0]}), "")
+
+    monkeypatch.setattr(lossless_check.subprocess, "run", run)
+    assert lossless_check._coherence([{"ruta": "/m/a.flac"}]) == [{"ruta": "/m/a.flac"}]
+    assert seen["cmd"][1:] == ["--phase2-coherence"]
+    assert seen["sent"] == [{"ruta": "/m/a.flac"}]
+
+    monkeypatch.setattr(lossless_check.subprocess, "run",
+                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "expected JSON array"))
+    with pytest.raises(lossless_check.EngineUnavailable):
+        lossless_check._coherence([])
+
+
+def test_track_upgrades_hears_about_a_weighed_album_if_it_is_listening(monkeypatch):
+    from library import upgrades
+    heard = []
+    monkeypatch.setattr(upgrades, "album_judged", lambda root, folder: heard.append((root, folder)), raising=False)
+    lossless_check._tell_upgrades("/music", ALBUM)
+    assert heard == [("/music", ALBUM)]
+
+    def grumpy(root, folder):
+        raise RuntimeError("not today")
+
+    monkeypatch.setattr(upgrades, "album_judged", grumpy, raising=False)
+    lossless_check._tell_upgrades("/music", ALBUM)  # its trouble is not the check's

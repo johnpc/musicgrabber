@@ -372,7 +372,36 @@ def _update_job(job_id: str, **fields) -> None:
     # a file that may well have been binned. Playlist jobs point their final_path
     # at an .m3u, which the hook declines on sight.
     if fields.get("status") in _INDEXABLE_JOB_STATUSES and fields.get("final_path"):
-        library_index.index_file(fields["final_path"])
+        if library_index.index_file(fields["final_path"]):
+            _judge_album_if_complete(job_id, fields["final_path"])
+
+
+def _judge_album_if_complete(job_id: str, final_path: str) -> None:
+    """The last FLAC of an album download has landed: weigh the album now.
+
+    An album's tracks arrive as separate jobs sharing one folder. Once none of
+    them is still queued or downloading, the lossless check is nudged to judge
+    what is new straight away rather than at the next hourly look; it weighs
+    each album together once its last track is checked. A nudge it does not
+    need (switched off, or already busy) costs nothing.
+    """
+    if not str(final_path).lower().endswith(".flac"):
+        return
+    try:
+        with db_conn() as conn:
+            row = conn.execute("SELECT override_dir FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if not row or not row[0]:
+                return
+            waiting = conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE override_dir = ? AND status IN ('queued', 'downloading')",
+                (row[0],),
+            ).fetchone()[0]
+        if waiting:
+            return
+        from library import health  # imported here: health reaches back into downloads
+        health.start_lossless_checks()
+    except Exception as exc:
+        print(f"Lossless check: could not start on a finished album ({exc})")
 
 
 def _local_final_path(path: Path | str | None) -> str | None:

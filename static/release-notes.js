@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "Quiet songs aren't fakes",
+            items: ["Lossless Check now judges album tracks alongside the rest of their album, so a soft ballad on a genuine album is no longer flagged just for being quiet. Your albums get checked once more in the background to make it so."]
+        }, {
             heading: "One dodgy track needn't spoil the album",
             items: ["If Lossless Check finds a probable lossy track in an album, Watched, Upgrades can look for a better copy and verify it first. You can opt into automatic swaps, and the original stays in quarantine in case you want it back."]
         }, {

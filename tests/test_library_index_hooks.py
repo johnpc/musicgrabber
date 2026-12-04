@@ -280,6 +280,68 @@ def test_a_job_update_that_is_not_a_completion_indexes_nothing(jobs_db, library)
     assert _rows(library) == ["Singles/Orbital/Halcyon.flac"]
 
 
+def _album_jobs(jobs_db, album_dir, statuses):
+    with jobs_db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET override_dir = ? WHERE id = 'job-0001'", (str(album_dir),))
+        for n, status in enumerate(statuses, start=2):
+            conn.execute(
+                "INSERT INTO jobs (id, artist, title, status, override_dir) VALUES (?, 'Orbital', ?, ?, ?)",
+                (f"job-000{n}", f"Track {n}", status, str(album_dir)),
+            )
+        conn.commit()
+
+
+@pytest.fixture
+def nudges(monkeypatch):
+    from library import health
+    started = []
+    monkeypatch.setattr(health, "start_lossless_checks", lambda: started.append(True))
+    return started
+
+
+def _land_album_track(library, name="01 Halcyon.flac"):
+    from package_view import downloads
+    album = library / "Albums" / "Orbital" / "Orbital 2"
+    album.mkdir(parents=True, exist_ok=True)
+    (album / name).write_bytes(b"audio")
+    return downloads, album, album / name
+
+
+def test_an_albums_last_track_landing_starts_the_lossless_check(jobs_db, library, nudges):
+    downloads, album, track = _land_album_track(library)
+    _album_jobs(jobs_db, album, ["completed", "failed"])
+
+    downloads._update_job("job-0001", status="completed", final_path=str(track))
+
+    assert nudges == [True]
+
+
+def test_an_album_still_downloading_is_left_until_its_last_track(jobs_db, library, nudges):
+    downloads, album, track = _land_album_track(library)
+    _album_jobs(jobs_db, album, ["completed", "queued"])
+
+    downloads._update_job("job-0001", status="completed", final_path=str(track))
+
+    assert nudges == []
+
+
+def test_a_lossy_or_loose_download_does_not_nudge_the_check(jobs_db, library, nudges):
+    downloads, album, _track = _land_album_track(library)
+    opus = album / "02 Belfast.opus"
+    opus.write_bytes(b"audio")
+    _album_jobs(jobs_db, album, [])
+    downloads._update_job("job-0001", status="completed", final_path=str(opus))
+
+    single = library / "Singles" / "Orbital" / "Belfast.flac"
+    single.write_bytes(b"audio")
+    with jobs_db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET override_dir = NULL, status = 'downloading' WHERE id = 'job-0001'")
+        conn.commit()
+    downloads._update_job("job-0001", status="completed", final_path=str(single))
+
+    assert nudges == []
+
+
 # ---------------------------------------------------------------------------
 # A retag through the UI
 # ---------------------------------------------------------------------------
