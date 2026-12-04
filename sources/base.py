@@ -140,6 +140,11 @@ class Source:
     # fails before any bytes arrive tries the same song there first, even
     # for a result somebody picked by hand.
     alternate_route: str = ""
+    # The source this one is a road into, when it is not a source in its own
+    # right (Amazon Music, a second route through the Zarz gateway). It shares
+    # that source's on/off switch, chip and health light, and is left out of
+    # every list a person picks sources from; choosing the parent chooses it too.
+    route_of: str = ""
     # (artist, album_title, titles, *, various, other_titles) -> {index: result} for
     # the tracks it can pin. artist is the album's own; various and other_titles
     # as for fetch_album below.
@@ -204,7 +209,8 @@ class Source:
             raise ValueError(f"{self.id}: an albums-only source needs a way to find albums")
 
     def enabled(self, user_id: str | None = None) -> bool:
-        return get_setting_bool(f"source_{self.id}_enabled", self.default_enabled, user_id=user_id)
+        switch = self.route_of or self.id
+        return get_setting_bool(f"source_{switch}_enabled", self.default_enabled, user_id=user_id)
 
     @property
     def metadata_label(self) -> str:

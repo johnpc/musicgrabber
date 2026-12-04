@@ -245,6 +245,50 @@ def test_revoked_gateway_session_is_cleared_but_provider_auth_failure_is_not(sta
     assert session._retry_at > time.time()
 
 
+def test_a_session_revoked_at_the_gateway_reverifies_and_saves_the_download(state, monkeypatch):
+    """Backlog 2026-12-04: a 428 on a session that still looked live used to fail
+    that download and leave the re-verifying to the next one."""
+    session._save(state)
+    fresh = {**state, "session_id": "fresh-session", "session_secret": "fresh-secret"}
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(url.rsplit("/v2", 1)[-1])
+        if url.endswith("/session/exchange"):
+            return httpx.Response(200, json=fresh)
+        if url.endswith("/tickets"):
+            return httpx.Response(200, json={"ticket_id": f"ticket-{len(calls)}"})
+        if calls.count("/dl/tid") == 1:
+            return httpx.Response(428, json={"code": "VERIFICATION_REQUIRED"})
+        return httpx.Response(200, json={"data": {"available": True}})
+
+    monkeypatch.setattr(session.httpx, "post", post)
+    monkeypatch.setattr(session.httpx, "get", lambda *a, **k: httpx.Response(200, json={"challenge_id": "c"}))
+    monkeypatch.setattr(session, "_browser_grant", lambda challenge: "grant")
+    assert session.resolve_tidal("123") == {"data": {"available": True}}
+    assert calls == ["/tickets", "/dl/tid", "/session/exchange", "/tickets", "/dl/tid"]
+    assert session._load()["session_id"] == "fresh-session"
+
+
+def test_a_revoked_session_is_retried_once_not_forever(state, monkeypatch):
+    session._save(state)
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/session/exchange"):
+            return httpx.Response(200, json=state)
+        return httpx.Response(428, json={"code": "VERIFICATION_REQUIRED"})
+
+    monkeypatch.setattr(session.httpx, "post", post)
+    monkeypatch.setattr(session.httpx, "get", lambda *a, **k: httpx.Response(200, json={"challenge_id": "c"}))
+    monkeypatch.setattr(session, "_browser_grant", lambda challenge: "grant")
+    with pytest.raises(RuntimeError, match="needs browser verification"):
+        session.resolve_tidal("123")
+    assert sum(url.endswith("/tickets") for url in calls) == 2
+    assert session._retry_at > time.time()  # and the cool-down stands afterwards
+
+
 def test_signed_body_hash_matches_the_exact_bytes_sent(state, monkeypatch):
     captured = {}
     def post(url, **kwargs):

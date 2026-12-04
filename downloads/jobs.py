@@ -16,6 +16,7 @@ from downloads.naming import _derive_names_from_override_dir
 from library import library_index
 from library.library_mount import wait_for_library
 import sources
+import sources as sources_registry  # the local name 'sources' is taken below
 
 
 # Job statuses that mean "the audio is where it is going to stay".
@@ -227,7 +228,7 @@ def _normalise_source_allowlist(raw_sources) -> set[str] | None:
     }
     if not sources or "all" in sources:
         return None
-    return sources
+    return sources_registry.with_routes(sources)
 
 
 def get_job_source_allowlist(job_id: str) -> set[str] | None:

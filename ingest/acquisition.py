@@ -124,7 +124,7 @@ def parse_allowed_sources(value: str | None) -> set[str] | None:
     normalised = normalise_allowed_sources(value)
     if normalised == "all":
         return None
-    return set(normalised.split(","))
+    return sources.with_routes(normalised.split(","))
 
 
 def ensure_acquisition_target(
@@ -358,7 +358,10 @@ def automatic_candidate_sort_key(
     registered = sources.get(source)
     # Each source says where its undeclared results rank (unknown_quality_rank).
     quality_rank = tier * 100 if tier else (registered.unknown_quality_rank if registered else 0)
-    preferred = int(bool(priority_source) and source == priority_source.strip().lower())
+    # A route counts as the source it is a road into: preferring Zarz prefers
+    # its Amazon road too.
+    chip = (registered.route_of or source) if registered else source
+    preferred = int(bool(priority_source) and chip == priority_source.strip().lower())
     return (
         int(plausible_length(candidate, expected_seconds)),
         quality_rank,

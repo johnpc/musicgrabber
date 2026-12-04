@@ -1233,7 +1233,8 @@
         // The twin keeps its place in lastResults and is simply not drawn, because
         // every handler is bound to an index and renumbering is how the wrong song
         // gets downloaded. Ties go to Zarz, the route with the longer track record.
-        const GATEWAY_ROUTES = ['zarz', 'amazon'];
+        // Both wear the ZARZ badge; the chip for the other road names the road.
+        const GATEWAY_ROUTES = { zarz: 'Tidal', amazon: 'Amazon' };
         const ROUTE_TWIN_SLACK_SECS = 2;
 
         function _routeKey(r) {
@@ -1248,7 +1249,7 @@
         function findRouteTwins(results) {
             const groups = new Map();
             results.forEach((r, index) => {
-                if (!GATEWAY_ROUTES.includes(r.source)) return;
+                if (!(r.source in GATEWAY_ROUTES)) return;
                 const secs = resultDurationSeconds(r.duration);
                 const key = _routeKey(r);
                 if (!secs || !key) return;
@@ -1277,9 +1278,9 @@
         function routeChips(results, twinIndices) {
             return (twinIndices || []).map(i => {
                 const t = results[i];
-                const label = escapeHtml(getSourceLabel(t.source));
+                const road = escapeHtml(GATEWAY_ROUTES[t.source] || getSourceLabel(t.source));
                 return `<button type="button" class="source-badge route-alt ${escapeHtml(t.source)}" data-twin-index="${i}"
-                    title="Also on ${label}${t.quality ? ` (${escapeHtml(formatQualityLabel(t.quality))})` : ''}: download from there instead">+ ${escapeHtml(getSourceBadge(t.source))}</button>`;
+                    title="Zarz can also fetch this through ${road}${t.quality ? ` (${escapeHtml(formatQualityLabel(t.quality))})` : ''}: download that way instead">+ ${road}</button>`;
             }).join('');
         }
 

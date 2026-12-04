@@ -205,6 +205,29 @@ def test_resolve_amazon_mints_a_ticket_then_asks_for_the_media(state, monkeypatc
     assert _json.loads(calls[0][1])["resource_hash"] == hashlib.sha256(b"amazeamazeamaze:track:b0abcdefgh").hexdigest()
 
 
+def test_a_revoked_amazon_session_reverifies_and_saves_the_download(state, monkeypatch):
+    session._save(state)
+    fresh = {**state, "session_id": "fresh-session"}
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(url.rsplit("/v2", 1)[-1])
+        if url.endswith("/session/exchange"):
+            return httpx.Response(200, json=fresh)
+        if url.endswith("/tickets"):
+            return httpx.Response(200, json={"ticket_id": "amz-ticket"})
+        if calls.count("/dl/amazeamazeamaze") == 1:
+            return httpx.Response(428, json={"code": "VERIFICATION_REQUIRED"})
+        return httpx.Response(200, json=[_good_media()])
+
+    monkeypatch.setattr(session.httpx, "post", post)
+    monkeypatch.setattr(session.httpx, "get", lambda *a, **k: httpx.Response(200, json={"challenge_id": "c"}))
+    monkeypatch.setattr(session, "_browser_grant", lambda challenge: "grant")
+    assert session.resolve_amazon("B0ABCDEFGH")[0]["audio"]["url"] == GOOD_URL
+    assert calls.count("/tickets") == 2 and calls.count("/session/exchange") == 1
+    assert session._load()["session_id"] == "fresh-session"
+
+
 # --- the decrypting download -----------------------------------------------
 
 def _good_media(**over):
@@ -364,3 +387,25 @@ def test_preview_takes_only_a_deezer_clip_of_the_same_length(monkeypatch):
     assert source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K",
                           "Daft Punk", "Get Lucky") == "https://cdn/album.mp3"
     assert source.SOURCE.preview is source.preview
+
+
+def test_preview_falls_back_to_a_plain_search_and_forgives_a_few_seconds(monkeypatch):
+    # Kelis - Milkshake, 2026-12-04: the fielded search found nothing, the plain
+    # one found the song three seconds shorter than Amazon's copy.
+    def search(query, limit=None):
+        if query.startswith("artist:"):
+            return []
+        return [
+            {"title": "Milkshake (Radio Mix)", "duration": 186, "preview": "https://cdn/radio.mp3",
+             "artist": {"name": "Kelis"}},
+            {"title": "Milkshake", "duration": 184, "preview": "https://cdn/album.mp3",
+             "artist": {"name": "Kelis"}},
+        ]
+
+    monkeypatch.setattr(source.deezer, "search_tracks", search)
+    assert source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=187",
+                          "Kelis", "Milkshake") == "https://cdn/radio.mp3"  # within 2 s: same length wins
+    assert source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=190",
+                          "Kelis", "Milkshake") == "https://cdn/album.mp3"  # 6 s, but named exactly
+    with pytest.raises(LookupError):
+        source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=230", "Kelis", "Milkshake")

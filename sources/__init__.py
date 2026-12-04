@@ -62,6 +62,15 @@ def get(source_id: str | None) -> Source | None:
     return SOURCES.get((source_id or "").strip().lower())
 
 
+def with_routes(source_ids):
+    """The ids given plus every route into them, so a person who picked Zarz
+    gets its Amazon road as well. None (every source) stays None."""
+    if source_ids is None:
+        return None
+    ids = set(source_ids)
+    return ids | {source.id for source in SOURCES.values() if source.route_of in ids}
+
+
 def owner_of(url: str | None) -> Source | None:
     """The source a source_url belongs to, by each source's own owns_url."""
     if not url:

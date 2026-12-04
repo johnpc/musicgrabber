@@ -138,6 +138,10 @@ def _response(response, path):
     return data
 
 
+class _SessionRevoked(RuntimeError):
+    """The gateway turned the session away, however live it looked here."""
+
+
 def _post(state, path, data, extra_headers=None):
     global _retry_at
     body = json.dumps(data, separators=(",", ":")).encode()
@@ -153,7 +157,7 @@ def _post(state, path, data, extra_headers=None):
         }:
             _save({"install_id": state["install_id"]})
             _retry_at = max(_retry_at, time.time() + ZARZ_AUTH_BACKOFF)
-            raise RuntimeError(f"Zarz needs browser verification (/v2{path}, HTTP {response.status_code})")
+            raise _SessionRevoked(f"Zarz needs browser verification (/v2{path}, HTTP {response.status_code})")
     return _response(response, path)
 
 
@@ -332,21 +336,33 @@ def keep_alive():
 
 def resolve_tidal(track_id):
     """One ticket per track operation, including a gateway-authorised retry."""
+    global _retry_at
     with _lock:
-        state = _session()
-        ticket = _post(state, "/tickets", {
-            "capability": "download_ticket", "provider": "tid",
-            "resource_hash": hashlib.sha256(f"tid:track:{track_id}".encode()).hexdigest(),
-        })
-        ticket_id = ticket.get("ticket_id") or ticket.get("ticket")
-        if not ticket_id:
-            raise RuntimeError("Zarz did not issue a download ticket")
-        request = {"id": str(track_id), "quality": "LOSSLESS"}
-        headers = {"X-Zarz-Ticket": ticket_id}
         try:
-            return _post(state, "/dl/tid", request, headers)
-        except _ProviderUnavailable as exc:
-            if not exc.retry:
-                raise
-        time.sleep(ZARZ_PROVIDER_RETRY_DELAY)
+            return _fetch(_session(), track_id)
+        except _SessionRevoked:
+            # Revoked at the gateway while it still looked live here (or only
+            # just issued). Verify now and try once more, rather than failing
+            # this download and leaving the next one to do the verifying.
+            _retry_at = 0.0
+            return _fetch(_session(), track_id)
+
+
+def _fetch(state, track_id):
+    """A ticket, then the download it pays for, on this session."""
+    ticket = _post(state, "/tickets", {
+        "capability": "download_ticket", "provider": "tid",
+        "resource_hash": hashlib.sha256(f"tid:track:{track_id}".encode()).hexdigest(),
+    })
+    ticket_id = ticket.get("ticket_id") or ticket.get("ticket")
+    if not ticket_id:
+        raise RuntimeError("Zarz did not issue a download ticket")
+    request = {"id": str(track_id), "quality": "LOSSLESS"}
+    headers = {"X-Zarz-Ticket": ticket_id}
+    try:
         return _post(state, "/dl/tid", request, headers)
+    except _ProviderUnavailable as exc:
+        if not exc.retry:
+            raise
+    time.sleep(ZARZ_PROVIDER_RETRY_DELAY)
+    return _post(state, "/dl/tid", request, headers)

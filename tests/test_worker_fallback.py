@@ -315,7 +315,7 @@ def test_a_hand_picked_zarz_result_that_503s_tries_the_same_song_on_amazon(env):
     assert search["exclude_sources"] == {"zarz"}
     assert search["expected_artist"] == "Jerry Lee Lewis"
     assert _repointed(env, AMAZON_ALT)
-    assert next(u for u in env.updates if "source" in u)["error"].endswith("Trying the same song via Amazon Music.")
+    assert next(u for u in env.updates if "source" in u)["error"].endswith("Trying the same song via Zarz (Amazon).")
     (args, kwargs), = env.next_calls
     assert args == ("job-1", "amazon_B00980UL1G", False)
     # Zarz is spent, so Amazon failing in turn cannot hop straight back.
@@ -349,8 +349,15 @@ def test_the_other_route_honours_the_fallback_setting_and_an_allow_list(env):
     assert env.searches == []
 
     env.offline_fallback = True
+    _dead_route("zarz", fallback_allowed_sources={"monochrome", "jiosaavn"})
+    assert env.searches == []  # the import's contract says no Zarz, so neither road
+
+
+def test_allowing_zarz_allows_its_amazon_road(env):
+    env.alternate = AMAZON_ALT
+    env.offline_fallback = True
     _dead_route("zarz", fallback_allowed_sources={"zarz", "jiosaavn"})
-    assert env.searches == []  # the import's contract says no Amazon
+    assert env.searches  # one gateway, one chip: Zarz includes Amazon
 
 
 def test_a_source_without_another_route_goes_straight_to_the_wider_fallback(env):

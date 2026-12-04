@@ -292,7 +292,6 @@ class SettingsUpdate(BaseModel):
     source_soulseek_enabled: Optional[bool] = None
     source_monochrome_enabled: Optional[bool] = None
     source_zarz_enabled: Optional[bool] = None
-    source_amazon_enabled: Optional[bool] = None
     source_prowlarr_enabled: Optional[bool] = None
     source_torrents_enabled: Optional[bool] = None
     source_offline_fallback: Optional[bool] = None

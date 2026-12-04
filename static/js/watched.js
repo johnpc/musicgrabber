@@ -1300,9 +1300,10 @@
 
         // Source chips: render per-source toggle chips for a watched playlist card or the add form.
         // Switched-on sources that can fetch a single track. Albums-only ones
-        // (Prowlarr) have no say in a playlist's tracks or a tie-break between them.
+        // (Prowlarr) have no say in a playlist's tracks or a tie-break between them,
+        // and a route (Amazon through Zarz) comes with the chip it is a road into.
         function _trackSources() {
-            return (_cachedSources || []).filter(s => s.enabled && !s.albums_only);
+            return (_cachedSources || []).filter(s => s.enabled && !s.albums_only && !s.route_of);
         }
 
         function renderSourceChips(playlistId, preferredSources) {

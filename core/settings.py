@@ -377,7 +377,6 @@ SETTINGS_SCHEMA = {
     "source_soulseek_enabled": {"type": "bool", "default": False, "env": "SOURCE_SOULSEEK_ENABLED"},
     "source_monochrome_enabled": {"type": "bool", "default": True, "env": "SOURCE_MONOCHROME_ENABLED"},
     "source_zarz_enabled": {"type": "bool", "default": True, "env": "SOURCE_ZARZ_ENABLED"},
-    "source_amazon_enabled": {"type": "bool", "default": True, "env": "SOURCE_AMAZON_ENABLED"},
     "source_prowlarr_enabled": {"type": "bool", "default": False, "env": "SOURCE_PROWLARR_ENABLED"},
     "source_torrents_enabled": {"type": "bool", "default": False, "env": "SOURCE_TORRENTS_ENABLED"},
     "source_offline_fallback": {"type": "bool", "default": True, "env": "SOURCE_OFFLINE_FALLBACK"},

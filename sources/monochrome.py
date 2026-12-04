@@ -281,6 +281,7 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
     relevance_score, _ = score_search_result_with_breakdown(
         f"{fields['artist'] or artist} - {fields['title'] or title}", fields["artist"] or artist,
         f"{artist} - {title}", duration_seconds=fields["duration"] or None, view_count=None,
+        catalogue=True,
     )
     relevance_score += bonus
     score_breakdown = ["via=isrc-direct", f"source_quality=+{bonus}"]
@@ -473,7 +474,7 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
         track_title = (dz.get("title") or titles[idx]).strip()
         score, _ = score_search_result_with_breakdown(
             f"{track_artist} - {track_title}", track_artist, f"{track_artist} - {track_title}",
-            duration_seconds=dz.get("duration") or None, view_count=None,
+            duration_seconds=dz.get("duration") or None, view_count=None, catalogue=True,
         )
         resolved[idx] = _build_monochrome_result(
             track_id=dz.get("id", ""),
@@ -538,6 +539,7 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
             duration_seconds=duration or None,
             view_count=None,
             album=album,
+            catalogue=True,
         )
         for delta, reason in (
             _version_penalty(version, query),
@@ -681,7 +683,7 @@ def _tracks_search_leg(query: str, limit: int) -> list[dict]:
         relevance_score, score_breakdown = score_search_result_with_breakdown(
             f"{fields['artist']} - {fields['title']}", fields["artist"], query,
             duration_seconds=fields["duration"] or None,
-            view_count=None,
+            view_count=None, catalogue=True,
         )
         quality = _track_quality(item)
         bonus = _QUALITY_BONUS[quality]

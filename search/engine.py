@@ -18,6 +18,7 @@ from concurrent.futures import (
 
 from search import servicecheck
 import sources
+import sources as registry  # where a parameter called sources hides the module
 from core.constants import (
     SEARCH_ALL_DEADLINE,
     SEARCH_SLOT_WAIT_INTERACTIVE,
@@ -545,11 +546,11 @@ def _search_all_events(
         # An explicit source list is an allow-list, not a preference. If none of
         # its sources are currently enabled, return no results rather than quietly
         # widening the search to every enabled provider.
-        requested = {
+        requested = registry.with_routes({
             str(name).strip().lower()
             for name in sources
             if name is not None and str(name).strip()
-        }
+        })
         active = {k: v for k, v in active.items() if k in requested}
 
     if deep:
@@ -894,6 +895,9 @@ def get_available_sources() -> list[dict]:
             # browser's "also the Dolby Atmos version" needs to be there.
             "fetches_releases": source.fetch_album is not None,
             "lists_albums": source.album_of is not None,
+            # A road into another source (Amazon through Zarz): it badges its
+            # own results, but no picker, switch or chip offers it on its own.
+            "route_of": source.route_of,
         }
         for source in sources.SOURCES.values()
     ]

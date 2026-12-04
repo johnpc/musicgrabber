@@ -371,7 +371,28 @@ def health_snapshot() -> list[dict]:
                 "available": is_source_available(sid),
                 "enabled": enabled.get(sid, True),
             })
-    return snap
+    return _fold_routes(snap)
+
+
+def _fold_routes(snap: list[dict]) -> list[dict]:
+    """One light per chip: a route (Amazon through Zarz) folds into the source
+    it is a road into, which stays green while either road delivers and says
+    which one is down."""
+    by_id = {entry["id"]: entry for entry in snap}
+    folded = []
+    for entry in snap:
+        source = sources.get(entry["id"])
+        parent = by_id.get(source.route_of) if source and source.route_of else None
+        if parent is None:
+            folded.append(entry)
+            continue
+        if entry["healthy"] is False and entry["reason"]:
+            note = f"{entry['label']} route: {entry['reason']}"
+            parent["reason"] = f"{parent['reason']}; {note}" if parent["reason"] else note
+        if entry["healthy"] and parent["healthy"] is not True:
+            parent["healthy"] = True
+            parent["available"] = True
+    return folded
 
 
 def start_health_checks() -> None:

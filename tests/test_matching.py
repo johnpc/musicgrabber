@@ -706,6 +706,21 @@ def test_joined_titles_and_medleys_are_wrong_versions():
     assert conf < 0.40
 
 
+def test_a_store_title_with_a_slash_is_one_song_not_a_medley():
+    """Backlog 2026-12-03: "Radiohead - Weird Fishes" buried Tidal's own
+    "Weird Fishes / Arpeggi" as if it were a fan medley."""
+    upload, _ = compute_match_confidence(
+        "Radiohead", "Weird Fishes", "Radiohead - Weird Fishes / Arpeggi", "Radiohead")
+    store, breakdown = compute_match_confidence(
+        "Radiohead", "Weird Fishes", "Radiohead - Weird Fishes / Arpeggi", "Radiohead", catalogue=True)
+    assert upload < 0.40  # an upload could still be two songs glued together
+    assert store >= 0.85 and not any(b.startswith("wrong_version") for b in breakdown)
+    # A store's real remix is still a remix.
+    remix, _ = compute_match_confidence(
+        "Radiohead", "Weird Fishes", "Weird Fishes (Remix)", "Radiohead", catalogue=True)
+    assert remix < store
+
+
 def test_mentioning_the_artist_is_not_being_the_artist():
     conf, _ = compute_match_confidence(
         "Daft Punk", "One More Time", "Sample a Song (Parody of Daft Punk One More Time)", "DJ Timbo")

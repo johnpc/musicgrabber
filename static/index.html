@@ -1113,17 +1113,10 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
-                            <label class="source-toggle-item" title="Search Tidal and download CD-quality FLAC through Zarz. Browser verification runs automatically when needed; sessions are saved and refreshed.">
+                            <label class="source-toggle-item" title="Lossless FLAC through the Zarz gateway, which reaches Tidal and Amazon Music. Search finds both, and a download that fails on one road quietly tries the other. Browser verification runs automatically when needed; sessions are saved and refreshed.">
                                 <span class="source-toggle-text">Zarz <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Zarz help"></i></span>
                                 <div class="toggle-switch">
                                     <input type="checkbox" id="settingSourceZarz" checked>
-                                    <span class="toggle-slider"></span>
-                                </div>
-                            </label>
-                            <label class="source-toggle-item" title="Pin a track on Amazon Music by its ISRC (albums, watched playlists, bulk imports, upgrades) or a pasted Amazon Music link, and download lossless FLAC through Zarz. Browser verification runs automatically when needed, the same as Zarz. Free-text search is not available yet.">
-                                <span class="source-toggle-text">Amazon Music <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Amazon Music help"></i></span>
-                                <div class="toggle-switch">
-                                    <input type="checkbox" id="settingSourceAmazon" checked>
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
@@ -1884,10 +1877,12 @@
                 </div>
             </div>
 
-            <!-- Zarz: verification by hand, for a server Cloudflare will not wave through -->
+            <!-- Zarz: verification by hand, for a server Cloudflare will not wave through.
+                 One gateway, two roads (Tidal and Amazon Music), each with its own session. -->
             <div id="zarzVerifySection" class="settings-section admin-only">
                 <h3 class="settings-section-title">Zarz</h3>
                 <div class="settings-form">
+                    <h4 class="settings-subheading">Tidal route</h4>
                     <div id="zarzVerifyStatus" class="test-result"></div>
                     <button type="button" class="btn test-btn" id="zarzVerifyBtn">Verify in Your Browser</button>
                     <span class="settings-hint-sm">Zarz asks for Cloudflare's "Verify you are human" now and then, and MusicGrabber normally ticks it itself. If that keeps failing on your server, tick it yourself: the verification page opens in a new tab, and closes itself once done. Opened on another device instead? Paste what its <strong>Copy link</strong> button gives you below. A verified session is refreshed in the background, so this is rarely needed twice.</span>
@@ -1899,16 +1894,11 @@
                         </div>
                         <span class="settings-hint">The link is <a id="zarzVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
                     </div>
-                </div>
-            </div>
 
-            <!-- Amazon Music: the same by-hand verification, its own session -->
-            <div id="amazonVerifySection" class="settings-section admin-only">
-                <h3 class="settings-section-title">Amazon Music</h3>
-                <div class="settings-form">
+                    <h4 class="settings-subheading">Amazon Music route</h4>
                     <div id="amazonVerifyStatus" class="test-result"></div>
                     <button type="button" class="btn test-btn" id="amazonVerifyBtn">Verify in Your Browser</button>
-                    <span class="settings-hint-sm">Amazon Music rides the same gateway as Zarz but keeps its own session, so it verifies separately. MusicGrabber ticks Cloudflare's "Verify you are human" itself when it can; if that keeps failing, tick it yourself. The verification page opens in a new tab and closes itself once done. On another device instead? Paste what its <strong>Copy link</strong> button gives you below. A verified session is refreshed in the background.</span>
+                    <span class="settings-hint-sm">The gateway keeps a separate session for its Amazon road, so it verifies separately, in exactly the same way.</span>
                     <div id="amazonVerifyPaste" class="settings-row" hidden>
                         <label for="amazonVerifyGrant">From the verification page</label>
                         <div class="setting-input-group">

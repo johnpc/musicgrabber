@@ -18,7 +18,7 @@ import httpx
 
 from core.constants import (
     AMAZON_ASIN_RE, AMAZON_CATALOGUE_TIMEOUT, AMAZON_MUSIC_HOST_RE, AMAZON_MUSIC_URL,
-    AMAZON_PREVIEW_LENGTH_SLACK, LOSSLESS_SOURCE_BONUS, SEARCH_MAX_PER_SOURCE_AMAZON, SERVICECHECK_TIMEOUT, TIER_LOSSLESS, TIMEOUT_DEEZER,
+    AMAZON_PREVIEW_LENGTH_SLACK, AMAZON_PREVIEW_NAMED_SLACK, LOSSLESS_SOURCE_BONUS, SEARCH_MAX_PER_SOURCE_AMAZON, SERVICECHECK_TIMEOUT, TIER_LOSSLESS, TIMEOUT_DEEZER,
 )
 from toolkit import amazon_catalogue, deezer, zarz_amazon_session
 from toolkit.matching import words_only
@@ -78,7 +78,7 @@ def _owns(handle):
 def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", query=""):
     score, breakdown = score_search_result_with_breakdown(
         f"{artist} - {title}", artist, query or f"{artist} {title}",
-        duration_seconds=duration or None, view_count=None)
+        duration_seconds=duration or None, view_count=None, catalogue=True)
     score += 70 + LOSSLESS_SOURCE_BONUS
     breakdown += ["label_release=+70", f"source_quality=+{LOSSLESS_SOURCE_BONUS} (lossless)"]
     return {
@@ -266,24 +266,29 @@ def download(handle, output_path, artist="", title=""):
 def preview(video_id, source_url, artist="", title=""):
     """Deezer's 30-second clip of the same recording; Amazon gives none signed out.
 
-    Asked only when somebody hovers. A clip is taken only when its length
-    agrees with Amazon's, or, with no length to go on, when its title and artist
-    match exactly, so a radio edit never previews as the album cut.
+    Asked only when somebody hovers. A clip is taken when its length agrees
+    with Amazon's, or when its title and artist match exactly and its length is
+    near enough (the same recording on another store drifts a few seconds, a
+    radio edit by thirty or more), so a radio edit never previews as the album
+    cut. Deezer's fielded search sometimes finds nothing at all for a song its
+    plain search knows perfectly well, so that is asked second.
     """
     _asin, _isrc, duration = _parse(source_url)
     if not artist or not title:
         raise LookupError("No artist and title to find a preview by")
     wanted_title, wanted_artist = words_only(title).casefold(), words_only(artist).casefold()
-    for track in deezer.search_tracks(f'artist:"{artist}" track:"{title}"', limit=10):
-        clip = track.get("preview") or ""
-        if not clip.startswith("https://"):
-            continue
-        if duration:
-            if abs(int(track.get("duration") or 0) - duration) <= AMAZON_PREVIEW_LENGTH_SLACK:
+    for query in (f'artist:"{artist}" track:"{title}"', f"{artist} {title}"):
+        for track in deezer.search_tracks(query, limit=10):
+            clip = track.get("preview") or ""
+            if not clip.startswith("https://"):
+                continue
+            gap = abs(int(track.get("duration") or 0) - duration) if duration else 0
+            if duration and gap <= AMAZON_PREVIEW_LENGTH_SLACK:
                 return clip
-        elif (words_only(track.get("title") or "").casefold() == wanted_title
-              and words_only((track.get("artist") or {}).get("name") or "").casefold() == wanted_artist):
-            return clip
+            same_song = (words_only(track.get("title") or "").casefold() == wanted_title
+                         and words_only((track.get("artist") or {}).get("name") or "").casefold() == wanted_artist)
+            if same_song and gap <= AMAZON_PREVIEW_NAMED_SLACK:
+                return clip
     raise LookupError("No matching preview of this track")
 
 
@@ -295,12 +300,14 @@ def isrc_of(handle):
 
 
 SOURCE = Source(
-    id="amazon", label="Amazon Music", badge="AMZN", colour="#00a8e1",
+    # Wears Zarz's badge and colour: one gateway, one chip. The label still
+    # says which road, for the history and the logs.
+    id="amazon", label="Zarz (Amazon)", badge="ZARZ", colour="#6366f1",
     pipeline="direct", search=search, health=health, owns_url=_owns,
     estimate_tier=lambda result: (TIER_LOSSLESS, False),
     max_per_search=SEARCH_MAX_PER_SOURCE_AMAZON,
     download=download, download_ext=".flac", preview=preview,
-    alternate_route="zarz",
+    alternate_route="zarz", route_of="zarz",
     resolve_isrc=resolve_isrc, resolve_link=resolve_link, isrc_of=isrc_of,
     expected_hosts="amazon://track/<ASIN>",
     verification=Verification(

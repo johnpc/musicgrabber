@@ -237,6 +237,7 @@ def _score_search_result_with_breakdown(
     view_count: int | None = None,
     album: str | None = None,
     expected_duration_secs: float | None = None,
+    catalogue: bool = False,
 ) -> tuple[int, list[str]]:
     """Score a search result to prioritise official content over live versions
 
@@ -383,6 +384,7 @@ def _score_search_result_with_breakdown(
                 candidate_duration_s=duration_seconds,
                 expected_duration_s=expected_duration_secs,
                 query=query,
+                catalogue=catalogue,
             )
             # Map [0,1] confidence to a bump. The poor/mismatch tiers are
             # deliberately huge because they need to exceed the maximum
@@ -512,6 +514,7 @@ def score_search_result_with_breakdown(
     view_count: int | None = None,
     album: str | None = None,
     expected_duration_secs: float | None = None,
+    catalogue: bool = False,
 ) -> tuple[int, list[str]]:
     return _score_search_result_with_breakdown(
         title,
@@ -521,6 +524,7 @@ def score_search_result_with_breakdown(
         view_count,
         album,
         expected_duration_secs,
+        catalogue,
     )
 
 

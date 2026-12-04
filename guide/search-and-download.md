@@ -64,8 +64,7 @@ How it works, and where it stops:
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
 | MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | Yes |
-| ZARZ | Zarz | CD-quality FLAC | Yes |
-| AMZN | Amazon Music | Lossless FLAC through the Zarz gateway | Yes |
+| ZARZ | Zarz | CD-quality FLAC from Tidal and Amazon Music, through one gateway | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
 | TOR | Torrents | Whole albums through qBittorrent; never in the track search | No |
@@ -168,8 +167,11 @@ cannot identify the requested recording and pretending otherwise just wastes eve
 Zarz searches Tidal's public catalogue and requests full CD-quality FLAC through
 `api.zarz.moe`, the gateway used by Mornye. It is enabled by default under
 **Settings, Downloads, Search Sources**. Browser search works without a
-streaming account, API key, or separate service. This integration uses the
-gateway's Tidal provider.
+streaming account, API key, or separate service. The gateway has two roads,
+Tidal and [Amazon Music](#zarzs-amazon-road), and Zarz's one switch, chip, and
+health light cover both: the light stays green while either road delivers, and
+its tooltip says which one is down. Choosing Zarz for a watched playlist, a
+bulk import, or as the preferred source chooses both roads.
 
 To make the Tidal catalogue API your primary search route, register an app in
 the [Tidal Developer Portal](https://developer.tidal.com/dashboard/) and set
@@ -238,26 +240,26 @@ The health badge checks the gateway's reported Tidal status, a catalogue
 track lookup, and the same search path used for Tracks. Download verification
 still happens when a download needs it.
 An unavailable recording, rejected verification, or gateway outage first tries
-the same song through [Amazon Music](#amazon-music), the gateway's other route,
+the same song through [Amazon Music](#zarzs-amazon-road), the gateway's other route,
 then the usual fallback to another enabled source, subject to the job's
 restrictions.
 The gateway's verification and session protocol can change independently of
-MusicGrabber. To switch the source off, use its toggle or
+MusicGrabber. To switch Zarz off, both roads together, use its toggle or
 `SOURCE_ZARZ_ENABLED=false`.
 
-### Amazon Music
+#### Zarz's Amazon road
 
-Amazon Music is delivered through the same `api.zarz.moe` gateway as Zarz, so it
-needs no streaming account and no decryption device on disk: the gateway resolves
-the Widevine licence itself and returns the content key, and MusicGrabber
-decrypts the stream with ffmpeg. It is enabled by default under **Settings,
-Downloads, Search Sources**, and supplies lossless FLAC.
+Amazon Music is the gateway's second road, so it needs no streaming account and
+no decryption device on disk: the gateway resolves the Widevine licence itself
+and returns the content key, and MusicGrabber decrypts the stream with ffmpeg. It
+supplies lossless FLAC, and is on whenever Zarz is.
 
-Amazon joins the normal **Tracks** search when enabled. It can find a recording
-three ways:
+It joins the normal **Tracks** search with Zarz. It can find a recording three
+ways:
 
 - **By artist or title.** Type a query such as `Daft Punk - Get Lucky`. Amazon's
-  signed-out US web catalogue supplies the results, which are marked **AMZN**.
+  signed-out US web catalogue supplies the results. They wear the **ZARZ**
+  badge, and history labels them **Zarz (Amazon)**.
   Availability can differ from other Amazon storefronts.
 - **By ISRC.** When MusicBrainz supplies an ISRC, Amazon turns it into an Amazon
   ASIN via Deezer and [song.link](https://song.link). Albums, watched playlists,
@@ -270,14 +272,15 @@ Amazon's search results carry no track lengths, so MusicGrabber reads them off
 each result's album page (fetched side by side, and remembered while the app
 runs). An album that is slow to answer leaves its tracks without a length for that
 search only. Hovering an Amazon result plays Deezer's 30-second clip of the same
-recording, taken only when its length agrees with Amazon's to within two seconds;
-signed out, Amazon offers no clip of its own.
+recording, taken only when its length agrees with Amazon's to within two seconds,
+or six when its title and artist match exactly; signed out, Amazon offers no clip
+of its own.
 
 When Zarz and Amazon both find the same song (same artist, same title once
 feature credits are set aside, lengths within two seconds), it shows as one card
-with both badges. Clicking the card downloads through the route shown first, the
-higher-scoring one, or Zarz on a tie; the second badge, such as **+ AMZN**,
-downloads through the other route instead. Both are FLAC, so the choice is about
+with a second button. Clicking the card downloads through the higher-scoring
+road, or Tidal on a tie; the button, **+ Amazon** or **+ Tidal**, downloads
+through the other road instead. Both are FLAC, so the choice is about
 which route is working today rather than about quality. You rarely need to make
 it: when one route fails before any audio arrives (a rate limit, an outage, a
 verification that will not pass), MusicGrabber searches the other for the same
@@ -291,17 +294,16 @@ it to FLAC with the gateway's key, and then holds it to the usual length,
 CD-quality, and duration checks before it is filed; a lossy or wrong-length
 reply, an unexpected codec, or audio from an unexpected host is refused.
 
-Amazon keeps its **own** gateway session, scoped to its own provider contract, so
-it verifies separately from Zarz even though they share the gateway. Verification
-works exactly as Zarz's: the bundled browser completes Cloudflare's check
+The Amazon road keeps its **own** gateway session, scoped to its own provider
+contract, so it verifies separately from the Tidal road even though they share the
+gateway. Verification works exactly as the Tidal road's: the bundled browser completes Cloudflare's check
 automatically when a download needs a session, the session is saved privately in
 `/data/zarz/amazon-session.json` beside the database and refreshed before expiry,
-and an admin can verify by hand under **Settings, Connections, Amazon Music** on
-the servers that never pass the check on their own.
+and an admin can verify by hand under **Settings, Connections, Zarz, Amazon Music
+route** on the servers that never pass the check on their own.
 
-The health badge checks that the download gateway and Amazon catalogue search
-respond. To switch the source off, use its toggle or
-`SOURCE_AMAZON_ENABLED=false`.
+Its health check (the download gateway and Amazon catalogue search) feeds the
+Zarz light.
 
 ### JioSaavn
 

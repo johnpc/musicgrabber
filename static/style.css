@@ -6365,7 +6365,8 @@ h1 {
     font-size: 12px;
 }
 
-.change-password-heading {
+.change-password-heading,
+.settings-subheading {
     margin: var(--space-4) 0 var(--space-2);
     font-size: 14px;
     font-weight: 600;

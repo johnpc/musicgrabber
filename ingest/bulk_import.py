@@ -934,7 +934,7 @@ def process_bulk_import_worker(import_id: str):
         # Parse "youtube,soundcloud" into ["youtube", "soundcloud"], or None for "all"
         preferred_sources_list = (
             None if _preferred_sources_raw == "all"
-            else [s.strip() for s in _preferred_sources_raw.split(",") if s.strip()]
+            else sorted(sources.with_routes(s.strip() for s in _preferred_sources_raw.split(",") if s.strip()))
         )
         # priority_source is a same-quality tie-breaker. It never promotes a
         # lower-quality candidate ahead of an allowed confident lossless one.

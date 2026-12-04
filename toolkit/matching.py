@@ -616,8 +616,13 @@ def compute_match_confidence(
     candidate_duration_s: float | None = None,
     expected_duration_s: float | None = None,
     query: str | None = None,
+    catalogue: bool = False,
 ) -> tuple[float, list[str]]:
     """Match confidence for flat-title sources (YouTube, Monochrome, etc).
+
+    catalogue says the title is a store's official one (Tidal, Amazon, Deezer,
+    JioSaavn), where "Weird Fishes / Arpeggi" is the song's real name rather
+    than an uploader gluing two songs together, so a slash costs nothing.
 
     Unlike score_track_against_filename this does not split paths; the
     candidate_title is treated as a single string and candidate_artist as
@@ -774,7 +779,7 @@ def compute_match_confidence(
         heavy = any(kw in candidate_title_clean for kw in _HEAVY_VERSION_KEYWORDS)
         named_mix = bool(_NAMED_MIX_RE.search(candidate_title or "")
                          and not _CANONICAL_MIX_RE.search(candidate_title or ""))
-        joined = bool(_JOINED_TITLES_RE.search(candidate_title or ""))
+        joined = not catalogue and bool(_JOINED_TITLES_RE.search(candidate_title or ""))
         if heavy or named_mix or joined:
             if (not any(kw in expected_title_clean for kw in _HEAVY_VERSION_KEYWORDS)
                     and not _NAMED_MIX_RE.search(expected_title or "")

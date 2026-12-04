@@ -240,8 +240,7 @@ enjoy finding out why they were set that way.
 | `SOURCE_JIOSAAVN_ENABLED` | `true` | Enable JioSaavn search results (320 kbps AAC, strongest on Indian music) |
 | `SOURCE_SOULSEEK_ENABLED` | `false` | Enable Soulseek/slskd search results. Credentials alone do not enable Soulseek |
 | `SOURCE_MONOCHROME_ENABLED` | `true` | Enable Monochrome search results |
-| `SOURCE_ZARZ_ENABLED` | `true` | Enable Tidal catalogue search and CD-quality FLAC through Zarz; automatic browser verification and saved sessions. See [Zarz](search-and-download.md#zarz) |
-| `SOURCE_AMAZON_ENABLED` | `true` | Enable lossless Amazon Music through the Zarz gateway: artist and title search, ISRC pinning, and pasted track links; its own saved download session and verification. See [Amazon Music](search-and-download.md#amazon-music) |
+| `SOURCE_ZARZ_ENABLED` | `true` | Enable Zarz: CD-quality FLAC through the Zarz gateway by both its roads, Tidal and Amazon Music; automatic browser verification and saved sessions. See [Zarz](search-and-download.md#zarz) |
 | `TIDAL_CLIENT_ID` | *(empty)* | Client ID of your registered Tidal developer app. Set both Tidal credentials to use the catalogue API as Zarz's primary search route |
 | `TIDAL_CLIENT_SECRET` | *(empty)* | Client secret for the same Tidal developer app. Use your deployment's private environment configuration. Zarz searches the browser if either variable is empty |
 | `SOURCE_PROWLARR_ENABLED` | `false` | Ask Prowlarr for a Usenet release first whenever an album is downloaded. Albums only; never part of the track search |

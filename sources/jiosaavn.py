@@ -168,7 +168,7 @@ def search_jiosaavn(query: str, limit: int) -> list[dict]:
             relevance_score, score_breakdown = score_search_result_with_breakdown(
                 combined_title, artist, query,
                 duration_seconds=duration_secs or None,
-                view_count=None,
+                view_count=None, catalogue=True,
             )
             # Every JioSaavn track is the label's own release, which YouTube has
             # to earn with "official" (+30) and "Official Audio" (+35) in the

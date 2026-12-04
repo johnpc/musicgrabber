@@ -24,7 +24,7 @@ const RELEASE_NOTES = {
         }, {
             heading: "The real song, top of the list",
             items: ["Searching for something like Radiohead Weird Fishes no longer buries Radiohead under a pile of other people's covers. And when the same song turns up in lossless and in AAC, the lossless one now comes first.",
-                    "When Zarz and Amazon Music both have a song, you get one card instead of two lookalikes. Click it as usual, or press the second badge to fetch it from the other one. Hovering an Amazon result now plays a preview too.",
+                    "Zarz can now fetch music from Amazon Music as well as Tidal, all under the one Zarz switch. When both have a song, you get one card instead of two lookalikes: click it as usual, or press + Amazon or + Tidal to fetch it the other way. Hovering one plays a preview too.",
                     "And if one of them is having a bad day, your download quietly tries the other instead of giving up."]
         }, {
             heading: "Zarz, a little more talkative",
@@ -33,8 +33,8 @@ const RELEASE_NOTES = {
             heading: "A sharper lossless check",
             items: ["The Lossless Check has moved to the new version of FraysKosher's FLAC Verifier (thank you again!). It is better at telling real lossless from fakes and raises fewer false alarms on quiet tracks. If you have the check on, it reads your FLACs once more in the background after this update, so give it an evening; until a file's turn comes, you see its old verdict."]
         }, {
-            heading: "Amazon Music, in lossless",
-            items: ["A new source that fetches lossless FLAC from Amazon Music through the same gateway as Zarz, no extra account needed. Type an artist and song title or paste an Amazon Music track link in Tracks. Albums, watched playlists, and bulk imports can also use it to find exact recordings by ISRC. If it needs verification, open Settings, Connections, Amazon Music."]
+            heading: "Zarz learns Amazon Music",
+            items: ["Zarz now fetches lossless FLAC from Amazon Music as well as Tidal, no extra account and no extra switch: it is all Zarz. Type an artist and song title or paste an Amazon Music track link in Tracks. Albums, watched playlists, and bulk imports can also use it to find exact recordings. If Amazon needs verifying, it is in Settings, Connections, Zarz."]
         }]
     },
     "4.7.0": {

@@ -209,7 +209,7 @@ def _result(track, query):
     duration = int(track.get("duration") or 0)
     score, breakdown = score_search_result_with_breakdown(
         f"{artist} - {title}", artist, query, duration_seconds=duration or None,
-        view_count=None,
+        view_count=None, catalogue=True,
     )
     score += 70 + LOSSLESS_SOURCE_BONUS
     breakdown += ["label_release=+70", f"source_quality=+{LOSSLESS_SOURCE_BONUS} (lossless)"]

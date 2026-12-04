@@ -279,6 +279,7 @@ AMAZON_CATALOGUE_URL = "https://na.mesk.skill.music.a2z.com/api"
 AMAZON_CATALOGUE_TIMEOUT = 5
 AMAZON_CATALOGUE_SESSION_SECONDS = 900
 AMAZON_PREVIEW_LENGTH_SLACK = 2  # Seconds a Deezer clip's track may differ from Amazon's and still be the same recording
+AMAZON_PREVIEW_NAMED_SLACK = 6  # The same, when its title and artist match exactly: stores trim silence differently, radio edits differ by far more
 AMAZON_ALBUM_CACHE_SIZE = 512  # Albums whose track lengths we remember; a few dozen bytes each
 AMAZON_MUSIC_HOST_RE = (
     r"music\.amazon\.(?:com|co\.uk|de|fr|it|es|nl|se|pl|ie|ca|com\.mx|com\.br|"
