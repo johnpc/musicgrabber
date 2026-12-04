@@ -913,8 +913,10 @@ def get_candidates_page(user_id: str | None, page: int = 1, per_page: int = 10,
     # row (found_searched=0) still belongs here, we just don't know yet.
     clauses.append("(NOT (found_searched=1 AND found_source IS NULL) OR (album_candidate=1 AND found_at<?))")
     params.append(time.time() - UPGRADE_SEARCH_TTL_SECONDS)
-    album_filter = " AND album_candidate=0" if not lossless_check.enabled() else ""
-    where = " AND ".join(clauses) + album_filter
+    show_albums = lossless_check.enabled()
+    clauses.append("(album_candidate=0 OR ?)")
+    params.append(show_albums)
+    where = " AND ".join(clauses)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         total = conn.execute(
@@ -926,7 +928,8 @@ def get_candidates_page(user_id: str | None, page: int = 1, per_page: int = 10,
             params + [per_page, (page - 1) * per_page],
         ).fetchall()
         ready = conn.execute(
-            f"SELECT COUNT(*) AS c FROM upgrade_candidates WHERE {_UPGRADE_ALL_WHERE}{album_filter}", (uid,)
+            f"SELECT COUNT(*) AS c FROM upgrade_candidates WHERE {_UPGRADE_ALL_WHERE} AND (album_candidate=0 OR ?)",
+            (uid, show_albums),
         ).fetchone()["c"]
     pages = (total + per_page - 1) // per_page if total else 0
     return {"items": [_candidate_public(r, user_id) for r in rows], "total": total,

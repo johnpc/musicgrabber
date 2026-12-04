@@ -92,6 +92,7 @@ CREATE TABLE upgrade_candidates (
     upgrade_state TEXT DEFAULT 'none',
     last_scanned TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     file_id TEXT, content_sha256 TEXT, source_quality TEXT, source_codec TEXT,
+    album_candidate INTEGER NOT NULL DEFAULT 0, album_verified INTEGER NOT NULL DEFAULT 0,
     source_bitrate_kbps INTEGER, found_at TIMESTAMP, found_searched INTEGER DEFAULT 0,
     found_source TEXT, found_quality TEXT, found_tier INTEGER, found_confidence REAL,
     found_verified INTEGER DEFAULT 0, found_video_id TEXT, found_source_url TEXT,
