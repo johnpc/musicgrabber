@@ -118,7 +118,9 @@ def test_production_code_inserts_jobs_only_through_the_helper():
     offenders = []
     for path in ROOT.glob("**/*.py"):
         parts = path.relative_to(ROOT).parts
-        if parts[0] in ("tests", ".kangentic") or path in allowed:
+        # Hidden folders hold agent worktrees (.claude/worktrees, .kangentic)
+        # carrying their own copies of everything, tests included.
+        if parts[0] == "tests" or parts[0].startswith(".") or path in allowed:
             continue
         text = path.read_text(encoding="utf-8")
         if "INSERT INTO jobs" in text or "INTO jobs (" in text:
