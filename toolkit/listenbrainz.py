@@ -17,11 +17,11 @@ Messages carry status codes, never a response body: the address is typed by a
 user, and whatever lives there should not get to speak through our Settings tab.
 """
 
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
-from core.constants import LISTENBRAINZ_API_URL, TIMEOUT_SCROBBLE, VERSION
+from core.constants import LISTENBRAINZ_API_URL, TIMEOUT_LISTENBRAINZ, TIMEOUT_SCROBBLE, VERSION
 
 _HEADERS = {"User-Agent": f"MusicGrabber/{VERSION}", "Accept": "application/json"}
 
@@ -138,3 +138,30 @@ def validate(token: str, url: str | None = None) -> tuple[str, str]:
         return "invalid", "That token was refused"
     name = data.get("user_name")
     return "valid", name.strip() if isinstance(name, str) else ""
+
+
+def top_artists(username: str, count: int, stats_range: str = "week") -> list[tuple[str, int]]:
+    """A user's most-listened artists over the last *stats_range*, from
+    listenbrainz.org's own statistics: [(artist, listens), ...], busiest first.
+
+    Only listenbrainz.org keeps these; a compatible server (Maloja, Koito) has
+    no stats API to ask. A user whose stats have not been worked out yet gets
+    204 and an empty list, which is a normal answer, not a failure.
+    """
+    username = (username or "").strip()
+    if not username:
+        return []
+    response = httpx.get(
+        f"{LISTENBRAINZ_API_URL}/1/stats/user/{quote(username, safe='')}/artists",
+        params={"range": stats_range, "count": count},
+        headers=_HEADERS, timeout=TIMEOUT_LISTENBRAINZ,
+    )
+    if response.status_code == 204:
+        return []
+    response.raise_for_status()
+    artists = ((response.json() or {}).get("payload") or {}).get("artists") or []
+    return [
+        (str(a["artist_name"]).strip(), int(a.get("listen_count") or 0))
+        for a in artists
+        if isinstance(a, dict) and str(a.get("artist_name") or "").strip()
+    ]

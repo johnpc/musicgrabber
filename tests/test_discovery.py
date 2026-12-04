@@ -928,3 +928,68 @@ def test_a_row_leads_with_the_artists_people_have_heard_of(monkeypatch):
 
     assert _names(discovery.similar_artists("Shaboozey")) == [
         "Jelly Roll", "Warren Zeiders", "Gareth", "Josh Ross"]
+
+
+# --- ListenBrainz weekly top artists ------------------------------------------
+
+LISTENBRAINZ = {"listenbrainz_user": "karl_listens"}
+
+
+def _fake_listenbrainz(monkeypatch, status, artists=None):
+    asked = {}
+
+    def get(url, params=None, **kwargs):
+        asked.update(url=url, params=params)
+        return discovery.httpx.Response(status, json={"payload": {"artists": artists or []}},
+                                        request=discovery.httpx.Request("GET", url))
+
+    monkeypatch.setattr(discovery.listenbrainz.httpx, "get", get)
+    return asked
+
+
+def test_listenbrainz_top_artists_seed_discovery_below_plex(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings(LISTENBRAINZ))
+    asked = _fake_listenbrainz(monkeypatch, 200, [
+        {"artist_name": "Boards of Canada", "listen_count": 41},
+        {"artist_name": "Various Artists", "listen_count": 30},
+        {"artist_name": "Bonobo", "listen_count": 12},
+    ])
+    monkeypatch.setattr(discovery.library_index, "index_conn",
+                        lambda **k: pytest.fail("the library is asked only when ListenBrainz has nothing"))
+
+    seeds, signal = discovery.taste_seeds()
+
+    assert signal == "listenbrainz"
+    assert sorted(s["artist"] for s in seeds) == ["Boards of Canada", "Bonobo"]
+    assert asked["url"].endswith("/1/stats/user/karl_listens/artists")
+    assert asked["params"]["range"] == "week"
+
+
+def test_listenbrainz_without_stats_yet_falls_through_to_the_library(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings(LISTENBRAINZ))
+    _fake_listenbrainz(monkeypatch, 204)
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+    assert discovery.taste_seeds()[1] == "library"
+
+
+def test_a_compatible_scrobble_server_has_no_stats_to_ask(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings(
+        {**LISTENBRAINZ, "listenbrainz_url": "https://maloja.example/apis/listenbrainz"}))
+    monkeypatch.setattr(discovery.listenbrainz.httpx, "get",
+                        lambda *a, **k: pytest.fail("Maloja has no stats API"))
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+    assert discovery.taste_seeds()[1] == "library"
+
+
+def test_a_listenbrainz_error_falls_through_rather_than_giving_up(monkeypatch):
+    monkeypatch.setattr(discovery, "get_setting", _settings(LISTENBRAINZ))
+    _fake_listenbrainz(monkeypatch, 503)
+    monkeypatch.setattr(discovery.library_index, "index_conn", _fake_index_conn([("Metallica", 200)]))
+    assert discovery.taste_seeds()[1] == "library"
+
+
+def test_an_odd_username_is_kept_inside_its_path_segment(monkeypatch):
+    asked = _fake_listenbrainz(monkeypatch, 204)
+    discovery.listenbrainz.top_artists("../admin?x=1", 5)
+    assert asked["url"].endswith("/1/stats/user/..%2Fadmin%3Fx%3D1/artists")
+

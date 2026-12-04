@@ -86,8 +86,9 @@ covered in [Albums](albums.md).
 
 The Artists tab's second half works out who you actually listen to (Native's own
 [play history](player.md#play-history) once the last 30 days hold at least 20 plays,
-otherwise Navidrome play counts if you use it, otherwise Plex's, otherwise what fills
-your library, otherwise what you have downloaded) and lays out rows of artists like
+otherwise Navidrome play counts if you use it, otherwise Plex's, otherwise your
+[ListenBrainz](integrations.md#scrobbling-listenbrainz-and-lastfm) top artists for the
+last week, otherwise what fills your library, otherwise what you have downloaded) and lays out rows of artists like
 them that you have not got, each row saying why it is there. The rows are drawn at random from the forty artists you play
 most, weighted towards your favourites, so no two visits give quite the same page.
 Every suggestion comes with a thirty-second preview, deliberately not their biggest

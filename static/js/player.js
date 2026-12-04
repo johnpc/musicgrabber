@@ -1,5 +1,5 @@
 // Webamp player. The library browser is shared with the native player at /player2.
-import { $, withRoot, storageGet, storageSet, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, toast, initLibrary, getStreamQuality, setStreamQuality } from './player-library.js';
+import { $, withRoot, storageGet, storageSet, ensurePlaybackCookie, fileStem, streamUrl, artUrl, el, toast, initLibrary, getStreamQuality, setStreamQuality, api, currentUser } from './player-library.js';
 const WEBAMP_URL = '../vendor/webamp/webamp.butterchurn-bundle.min.mjs?v=2.3.1';
 
 // Webamp's windows are fixed pixel art: 275x116 each, resized in 25x29 steps.
@@ -29,13 +29,18 @@ const shell = $('playerShell');
 
 let webamp = null;
 let milkdropOpen = false;
+// Webamp only knows a track by its stream URL; this maps each back to the
+// library track it came from, for play reporting and Save list.
+const trackByUrl = new Map();
 
 function toWebampTrack(track) {
     const title = track.title || fileStem(track.path);
     const metaData = { artist: track.artist || '', title, albumArtUrl: artUrl(track) };
     if (track.album) metaData.album = track.album;
+    const url = streamUrl(track);
+    trackByUrl.set(url, track);
     const item = {
-        url: streamUrl(track),
+        url,
         defaultName: track.artist ? `${track.artist} - ${title}` : title,
         metaData,
     };
@@ -184,6 +189,63 @@ async function trimPopOut() {
 
 
 // =============================================================================
+// Plays and playlists
+// =============================================================================
+
+// Plays count as Native counts them: heard for half the track or four
+// minutes, whichever comes first, on anything over thirty seconds, with time
+// counted only while it plays, so skipping to the end is not a listen. They
+// go to the same endpoint, so history, Made for you and scrobbling all hear
+// about Winamp too.
+let listen = { track: null, seconds: 0, reported: false };
+
+function beginListen(current) {
+    listen = { track: current ? trackByUrl.get(current.url) || null : null, seconds: 0, reported: false };
+}
+
+setInterval(() => {
+    if (!webamp || !listen.track || listen.reported || webamp.getMediaStatus() !== 'PLAYING') return;
+    listen.seconds += 1;
+    const duration = listen.track.duration || 0;
+    if (duration <= 30 || listen.seconds < Math.min(240, duration / 2)) return;
+    listen.reported = true;
+    api('/api/player/played', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: listen.track.path, listened_seconds: listen.seconds, duration }),
+    }).catch(() => { /* a missed scrobble is not worth interrupting the music for */ });
+}, 1000);
+
+// Webamp's own Save list, writing an M3U into the playlists folder through the
+// route Native's queue uses. Tracks that did not come from the library (a file
+// dropped onto the window) cannot go in, and the toast says how many.
+async function saveList(tracks) {
+    if (currentUser()?.role === 'peon') {
+        toast('Your account cannot save playlists.');
+        return null;
+    }
+    const paths = tracks.map((track) => trackByUrl.get(track.url)?.path).filter(Boolean);
+    if (!paths.length) {
+        toast('Nothing in this playlist is from your library, so there is nothing to save.');
+        return null;
+    }
+    const name = window.prompt('Save this playlist as', 'Winamp playlist')?.trim();
+    if (!name) return null;
+    try {
+        const made = await api('/api/player/queue-playlist', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, paths }),
+        });
+        const left = made.skipped + (tracks.length - paths.length);
+        toast(`Saved ${made.name} with ${made.entries} ${made.entries === 1 ? 'track' : 'tracks'}`
+            + (left ? `; ${left} not in the library` : ''));
+    } catch (error) {
+        toast(error.message || 'Could not save the playlist');
+    }
+    return null;
+}
+
+
+// =============================================================================
 // Start-up
 // =============================================================================
 
@@ -230,6 +292,7 @@ async function startWebamp() {
             showMode('playlists');
             return null;
         },
+        handleSaveListEvent: saveList,
     });
 
     webamp.onClose(() => {
@@ -239,7 +302,10 @@ async function startWebamp() {
         );
         stageNote.hidden = false;
     });
-    webamp.onTrackDidChange(() => { ensurePlaybackCookie().catch(() => {}); });
+    webamp.onTrackDidChange((current) => {
+        ensurePlaybackCookie().catch(() => {});
+        beginListen(current);
+    });
 
     webamp.store.subscribe(() => {
         const open = !!webamp.store.getState().windows?.genWindows?.milkdrop?.open;

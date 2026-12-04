@@ -38,6 +38,13 @@ const RELEASE_NOTES = {
         }, {
             heading: "Zarz learns Amazon Music",
             items: ["Zarz now fetches lossless FLAC from Amazon Music as well as Tidal, no extra account and no extra switch: it is all Zarz. Type an artist and song title or paste an Amazon Music track link in Tracks. Albums, watched playlists, and bulk imports can also use it to find exact recordings. If Amazon needs verifying, it is in Settings, Connections, Zarz."]
+        }, {
+            heading: "Winamp joins in",
+            items: ["Songs you play in Winamp now count, just like in Native: they show up under Played, help pick your Made for you list, and go to ListenBrainz or Last.fm if you have connected them.",
+                    "Winamp's Save list button finally does something: give the playlist a name and it is saved with your other playlists."]
+        }, {
+            heading: "Suggestions from everything you play",
+            items: ["Connected ListenBrainz? Find New Artists and Made for you can now use what you have been listening to this week on any app that scrobbles there, not just in MusicGrabber."]
         }]
     },
     "4.7.0": {

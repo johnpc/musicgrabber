@@ -100,7 +100,10 @@ filename order until that scan has passed.
 
 In Winamp, Webamp's own menus know about MusicGrabber too: right-click the main window and
 **Play, MusicGrabber library...** opens the Folders view, and the playlist window's
-**Load list** opens Playlists.
+**Load list** opens Playlists. **Save list**, beside it, asks for a name and saves the
+playlist window's tracks as an M3U in your playlists folder, the same as saving Native's
+queue. Anything dropped onto Webamp from your computer rather than played from the
+library is left out, and the message says how many. Peon accounts cannot save playlists.
 
 In Winamp, the list button at the top right hides the library, for when you just
 want the player. The wand beside it shows or hides **Milkdrop**; right-click Milkdrop's window
@@ -208,7 +211,9 @@ or upgrading it to a better copy, keeps its count. A track whose file is no
 longer where it was stays in the list, greyed, without a play button. **Clear**
 (press twice) forgets your whole history; it cannot be undone, and it does not
 unsend anything already scrobbled. Removing an
-account removes its history. Winamp does not record plays.
+account removes its history. Winamp records plays by the same rule, so they show up
+here, count towards Made for you, and are scrobbled; it has no offline outbox, so a
+play heard while MusicGrabber is unreachable is not kept.
 
 **By time** turns an evening back into music. Pick **From** and **To** (it starts
 on this evening from 18:00, or last night's if it is not 18:00 yet), and you get

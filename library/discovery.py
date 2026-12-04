@@ -64,13 +64,14 @@ from pathlib import Path
 
 import httpx
 
-from toolkit import deezer
+from toolkit import deezer, listenbrainz
 from library import library_index, play_history
 from core.constants import (
     MUSIC_DIR,
     NATIVE_SEED_DAYS,
     NATIVE_SEED_MIN_PLAYS,
     TIMEOUT_HTTP_REQUEST,
+    LISTENBRAINZ_API_URL,
     TIMEOUT_LISTENBRAINZ,
     VERSION,
 )
@@ -505,6 +506,30 @@ def _plex_seeds(user_id: str | None, limit: int) -> list[dict]:
     ]
 
 
+def _listenbrainz_seeds(user_id: str | None, limit: int) -> list[dict]:
+    """Seed artists from ListenBrainz's weekly top artists for this account.
+
+    Native's plays reach ListenBrainz through scrobbling, and so may every other
+    player the person owns, so this can know a taste Native alone never saw.
+    Only listenbrainz.org keeps the statistics: an account pointed at a
+    compatible server (Maloja, Koito) has none to ask, so it is skipped.
+    The username is the one its Test (or Save's config check) filled in.
+    """
+    username = get_setting("listenbrainz_user", "", user_id=user_id)
+    server = (get_setting("listenbrainz_url", "", user_id=user_id) or "").strip().rstrip("/")
+    if not username or (server and server != LISTENBRAINZ_API_URL.rstrip("/")):
+        return []
+    try:
+        artists = listenbrainz.top_artists(username, limit + 1)
+    except Exception:
+        return []
+    return [
+        {"artist": artist, "reason": f"Because you have been listening to {artist}", "weight": listens}
+        for artist, listens in artists
+        if not _is_various_artists(artist)
+    ][:limit]
+
+
 def _library_seeds(user_id: str | None, limit: int) -> list[dict]:
     """Seed artists by track count from the library index.
 
@@ -607,7 +632,8 @@ def taste_seeds(user_id: str | None = None, limit: int = 12) -> tuple[list[dict]
     """Artists to build "Find New Artists" rows from, and which source they came from.
 
     Native's own play history (once there is enough of it), then Navidrome, then
-    Plex, then the library index, then download history, in that fixed order; the
+    Plex, then ListenBrainz's weekly top artists, then the library index, then
+    download history, in that fixed order; the
     first one that yields anything wins outright, never a blend. The signals
     live on different scales, so averaging them would invent a ranking none of
     them actually gave us. See point 6 for the measurements behind the ordering.
@@ -624,6 +650,7 @@ def taste_seeds(user_id: str | None = None, limit: int = 12) -> tuple[list[dict]
         ("native", lambda: _native_seeds(user_id, _SEED_POOL)),
         ("navidrome", lambda: _navidrome_seeds(user_id, _SEED_POOL)),
         ("plex", lambda: _plex_seeds(user_id, _SEED_POOL)),
+        ("listenbrainz", lambda: _listenbrainz_seeds(user_id, _SEED_POOL)),
         ("library", lambda: _library_seeds(user_id, _SEED_POOL)),
         ("downloads", lambda: _download_seeds(_SEED_POOL)),
     ):
