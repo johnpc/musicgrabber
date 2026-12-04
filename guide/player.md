@@ -156,7 +156,8 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
   the divider between the player and queue to give either more room. The divider
   also works with the left and right arrow keys, and the browser remembers the
   width. The button at the top right of the queue moves it underneath the player
-  and back. Smaller windows show it underneath. Click the track title to play
+  and back. Smaller windows show it underneath. On phones, **Up next** has a
+  taller, independently scrollable list. Click the track title to play
   it, or open its **…** menu to move, remove, or save it. Play/Pause stays
   centred in the player as the extra controls wrap.
 - **Shuffle** visits every queued entry before repeating; Previous retraces what

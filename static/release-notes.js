@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "See more of what's up next",
+            items: ["The Up next queue is taller on phones, so more of your playlist is visible before you need to scroll."]
+        }, {
             heading: "Quiet songs aren't fakes",
             items: ["Lossless Check now judges album tracks alongside the rest of their album, so a soft ballad on a genuine album is no longer flagged just for being quiet. Your albums get checked once more in the background to make it so."]
         }, {

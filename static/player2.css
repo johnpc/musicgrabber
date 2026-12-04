@@ -259,7 +259,7 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
     .np-display { flex: none; height: clamp(260px, 44vh, 430px); }
     .np-now { bottom: 44px; }
     .np-track h1 { font-size: 25px; }
-    .np-queue { flex: none; height: 230px; }
+    .np-queue { flex: none; height: clamp(320px, 55svh, 440px); }
     .native-page .player-library { flex: none; height: 470px; border-left: 0; border-top: 1px solid var(--border); }
     .np-eq-bands { gap: var(--space-1); padding: var(--space-3) var(--space-1); }
     .np-eq-band { font-size: 8px; }
