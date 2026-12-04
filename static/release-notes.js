@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "Press play, hear music",
+            items: ["Native no longer makes you wait for a whole song to download before it starts. It begins playing straight away, and albums still flow from one track to the next without a gap."]
+        }, {
             heading: "See more of what's up next",
             items: ["The Up next queue is taller on phones, so more of your playlist is visible before you need to scroll."]
         }, {

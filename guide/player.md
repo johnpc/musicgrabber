@@ -241,13 +241,21 @@ takes that signal away again.
 Seeking, pausing, editing the queue, changing shuffle, or changing repeat rebuilds
 that schedule. The EQ and visualiser stay on the same audio path across the join.
 
+A song you press play on starts straight away. If it is not already decoded (the
+next song in the queue usually is), it streams while the following track is
+prepared behind it, and **STREAMING** shows until it ends. About two seconds from
+the end, the next song is booked on the audio clock to start as this one runs
+out, so the join is still gapless; from then on, playback carries on from decoded
+buffers. A seek or a stall in those last two seconds cancels the booking, which is
+made again once the song plays on.
+
 Only the current and following track are retained. Each decoded track is limited
 to 256 MiB (about 11½ minutes of stereo audio at a 48 kHz output rate), and each
 download to 128 MiB. The player estimates decoded size from the indexed duration
 before fetching and checks the actual buffer afterwards. Unknown durations,
 oversized recordings, and formats a browser can stream but cannot decode into a
-buffer use the existing streaming path. **STREAMING / NO GAPLESS** and a message
-make that fallback explicit. This avoids loading an hour-long mix into browser RAM.
+buffer stream from start to finish, and a message says the join into them is not
+gapless. This avoids loading an hour-long mix into browser RAM.
 Temporary download and decoder allocations use additional memory.
 
 The next file must arrive and decode before the boundary. If it does not, the

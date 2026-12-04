@@ -1674,7 +1674,7 @@ audio.addEventListener('trackchange', event => {
 });
 audio.addEventListener('gapless', event => {
     const mode = event.detail.mode;
-    const labels = { buffered: 'GAPLESS', ready: 'GAPLESS READY', preparing: 'PREPARING NEXT', unavailable: 'JOIN UNAVAILABLE', streaming: 'STREAMING / NO GAPLESS' };
+    const labels = { buffered: 'GAPLESS', ready: 'GAPLESS READY', preparing: 'PREPARING NEXT', unavailable: 'JOIN UNAVAILABLE', streaming: 'STREAMING' };
     $('nativeGapless').textContent = labels[mode] || '';
 });
 audio.addEventListener('playing', () => {

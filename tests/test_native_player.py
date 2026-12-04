@@ -359,6 +359,117 @@ player.reset();
 """)
 
 
+def test_a_song_still_downloading_streams_at_once_and_hands_over_on_the_audio_clock():
+    # Karl #156: pressing play waited for the whole file to download and decode.
+    _run_node(r"""
+import assert from 'node:assert/strict';
+import { GaplessAudio } from './static/js/player-audio.mjs';
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+class Media extends EventTarget {
+    paused = true; ended = false; seeking = false; readyState = 4; duration = 200; currentTime = 0; src = '';
+    pause() { this.paused = true; } load() {} play() { this.paused = false; this.fire('playing'); return Promise.resolve(); }
+    removeAttribute(name) { if (name === 'src') this.src = ''; } getAttribute(name) { return name === 'src' ? this.src : null; }
+    fire(type) { this.dispatchEvent(new Event(type)); }
+}
+const context = {
+    sampleRate: 48000, currentTime: 10, state: 'running', nodes: [],
+    createBufferSource() {
+        const node = { connect() {}, disconnect() {}, stopped: false, start(...args) { this.started = args; }, stop() { this.stopped = true; } };
+        this.nodes.push(node); return node;
+    },
+    createMediaElementSource() { return { connect() {} }; },
+};
+const a = { path: 'a', duration: 200 }, b = { path: 'b', duration: 3 }, c = { path: 'c', duration: 3 };
+const order = [a, b, c];
+let current = a;
+const decoded = { duration: 3, length: 144000, sampleRate: 48000, numberOfChannels: 2 };
+let slowA;
+const media = new Media();
+const warnings = [], changes = [], gapless = [];
+const player = new GaplessAudio(media, {
+    urlFor: track => `/stream?path=${track.path}`, authorise: async () => {},
+    nextTrack: () => order[order.indexOf(current) + 1] || null,
+    warning: message => warnings.push(message),
+    // 'a' is a big download still on its way; 'b' arrives at once.
+    loadBuffer: track => track.path === 'a' ? new Promise(resolve => { slowA = resolve; }) : Promise.resolve(decoded),
+});
+player.connect(context, {});
+player.addEventListener('trackchange', event => { current = event.detail.track; changes.push(current.path); });
+player.addEventListener('gapless', event => gapless.push(event.detail.mode));
+
+// Pressing play on a song still downloading starts it streaming, quietly.
+const started = Date.now();
+await player.loadTrack(a);
+assert.ok(Date.now() - started < 1000);
+assert.equal(player.mode, 'streaming');
+assert.equal(media.src, '/stream?path=a');
+assert.deepEqual(warnings, [], 'a quick start is normal, not a fallback worth a toast');
+await player.play(); await settle();
+assert.equal(player.upcoming.track, b);
+assert.ok(player.upcoming.buffer, 'the next song is decoded while this one streams');
+assert.equal(player.upcoming.slot, null, 'nothing booked with minutes still to go');
+
+// Two seconds from the end, the next song is booked on the audio clock.
+media.currentTime = 198.5; media.fire('timeupdate');
+const booked = player.upcoming.slot;
+assert.ok(booked);
+assert.equal(booked.when, 11.5);
+assert.equal(booked.node.started[0], 11.5);
+assert.equal(gapless.at(-1), 'ready');
+
+// A stall drops the booking; playing again books it afresh.
+media.fire('waiting');
+assert.equal(booked.node.stopped, true);
+assert.equal(player.upcoming.slot, null);
+media.currentTime = 199; media.fire('playing'); await settle();
+const rebooked = player.upcoming.slot;
+assert.equal(rebooked.when, 11);
+
+// The element ends a hair early: its 'pause' and 'ended' neither cancel the
+// booking nor skip ahead through the page.
+const ended = [];
+player.addEventListener('ended', () => ended.push('ended'));
+context.currentTime = 10.995;
+media.paused = true; media.ended = true; media.fire('pause'); media.fire('ended');
+assert.equal(rebooked.node.stopped, false);
+assert.deepEqual(ended, []);
+assert.equal(player.mode, 'streaming');
+
+// The clock reaches the booking: ordinary gapless playback from here.
+context.currentTime = 11.01; player.sync(); await settle();
+assert.deepEqual(changes, ['b']);
+assert.equal(player.mode, 'buffered');
+assert.equal(player.slot, rebooked);
+assert.equal(media.src, '', 'the element lets go of the old stream');
+assert.ok(Math.abs(player.currentTime - .01) < 1e-9);
+assert.equal(player.upcoming.track, c, 'and the song after is prepared as usual');
+assert.equal(player.paused, false);
+
+// A late download for the song that started streaming changes nothing.
+slowA(decoded);
+await settle();
+assert.equal(player.track, b);
+
+// A seek while streaming drops any booking.
+player.reset(); current = a;
+await player.loadTrack(a); await player.play(); await settle();
+media.currentTime = 199; media.fire('timeupdate');
+const seekBooked = player.upcoming.slot;
+player.currentTime = 20;
+assert.equal(seekBooked.node.stopped, true);
+
+// A suspended clock (a phone screen locking) never strands the ending song.
+media.currentTime = 199; media.paused = false; media.ended = false; media.fire('timeupdate');
+assert.ok(player.upcoming.slot);
+context.state = 'suspended';
+media.paused = true; media.ended = true; media.fire('pause'); media.fire('ended');
+assert.deepEqual(ended, ['ended']);
+player.reset();
+process.exit(0);
+""")
+
+
 def test_the_stream_address_follows_this_devices_quality_and_never_goes_upwards():
     _run_node(r"""
 import assert from 'node:assert/strict';

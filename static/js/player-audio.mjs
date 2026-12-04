@@ -3,6 +3,11 @@
 const MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 const START_LEAD = .02;
+// A song not decoded by then starts on the <audio> element instead, so pressing
+// play never waits for a whole download.
+const QUICK_START_MS = 250;
+// How close to its end a streaming song books the next one on the audio clock.
+const HANDOVER_LEAD = 2;
 
 export class StreamingRequired extends Error {}
 
@@ -150,11 +155,18 @@ export class GaplessAudio extends EventTarget {
         this.nextGeneration = 0;
         this.error = null;
         this.timer = null;
+        this.handoverTimer = null;
         for (const type of ['playing', 'pause', 'waiting', 'ended', 'error', 'loadedmetadata', 'durationchange', 'timeupdate', 'seeked']) {
             media.addEventListener(type, () => {
                 if (this.mode !== 'streaming') return;
+                // The next song is already booked on the audio clock: it takes over
+                // from there, not from this event's place in the task queue.
+                if (type === 'ended' && this.upcoming?.slot && this.context?.state !== 'suspended') { this.sync(); return; }
+                // An element reaching its end fires 'pause' first, which is no reason to drop the booking.
+                if ((type === 'pause' && !media.ended) || type === 'waiting') this.cancelHandover();
                 this.error = media.error;
                 if (type === 'playing') this.refreshNext();
+                if (type === 'playing' || type === 'timeupdate') this.armHandover();
                 this.emit(type);
             });
         }
@@ -193,7 +205,7 @@ export class GaplessAudio extends EventTarget {
 
     set currentTime(value) {
         if (!Number.isFinite(value)) return;
-        if (this.mode === 'streaming') { this.media.currentTime = value; return; }
+        if (this.mode === 'streaming') { this.cancelHandover(); this.media.currentTime = value; return; }
         this.sync();
         this.offset = Math.max(0, Math.min(this.buffer?.duration || 0, value));
         this.stopSlot(this.slot); this.slot = null;
@@ -214,6 +226,45 @@ export class GaplessAudio extends EventTarget {
         if (this.upcoming?.slot) { this.stopSlot(this.upcoming.slot); this.upcoming.slot = null; }
     }
 
+    cancelHandover() {
+        clearTimeout(this.handoverTimer); this.handoverTimer = null;
+        if (this.mode === 'streaming') this.cancelScheduledNext();
+    }
+
+    // Streaming and nearly done, with the next song decoded: book it to start the
+    // moment this one runs out. Booked late, not early, so a stall or a seek
+    // costs little to undo.
+    armHandover() {
+        const next = this.upcoming;
+        if (this.mode !== 'streaming' || !next?.buffer || next.slot) return;
+        if (this.media.paused || this.media.seeking || this.media.readyState < 3) return;
+        const remaining = this.media.duration - this.media.currentTime;
+        if (!Number.isFinite(remaining) || remaining > HANDOVER_LEAD) return;
+        const when = this.context.currentTime + Math.max(START_LEAD, remaining);
+        next.slot = this.makeSlot(next.track, next.buffer, when);
+        clearTimeout(this.handoverTimer);
+        this.handoverTimer = setTimeout(() => this.sync(), (when - this.context.currentTime) * 1000);
+        this.emit('gapless', { mode: 'ready' });
+    }
+
+    // The booked song has started: from here on it is ordinary gapless playback.
+    takeOver(next) {
+        clearTimeout(this.handoverTimer); this.handoverTimer = null;
+        this.mode = 'buffered';
+        this.media.pause(); this.media.removeAttribute('src'); this.media.load();
+        if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); this.objectUrl = null; }
+        this.streamSource = ''; this.streamSaved = false; this.error = null;
+        this.slot = next.slot;
+        this.track = next.track; this.buffer = next.buffer;
+        this.offset = 0; this.upcoming = null;
+        this._paused = false; this._ended = false;
+        if (!this.timer) this.timer = setInterval(() => { this.sync(); this.emit('timeupdate'); }, 100);
+        this.emit('trackchange', { track: this.track });
+        this.emit('loadedmetadata');
+        this.emit('gapless', { mode: 'buffered' });
+        this.refreshNext();
+    }
+
     reset() {
         ++this.generation; ++this.nextGeneration;
         this.mode = 'buffered';
@@ -226,6 +277,7 @@ export class GaplessAudio extends EventTarget {
         this.offset = 0; this._paused = true; this._ended = false;
         this.error = null;
         clearInterval(this.timer); this.timer = null;
+        clearTimeout(this.handoverTimer); this.handoverTimer = null;
         this.emit('gapless', { mode: 'idle' });
     }
 
@@ -237,37 +289,50 @@ export class GaplessAudio extends EventTarget {
         const generation = this.generation;
         const candidate = this.nextTrack();
         this.loader?.retain([track.path, candidate?.path]);
+        let warn = false;
+        let quickStart;
         try {
-            const buffer = await this.decode(track);
+            // Already decoded (prepared as the next song, say) wins outright;
+            // anything still downloading streams rather than keeping you waiting.
+            const decoding = this.decode(track);
+            decoding.catch(() => {});
+            const buffer = await Promise.race([decoding, new Promise(resolve => { quickStart = setTimeout(resolve, QUICK_START_MS, null); })]);
             if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
-            this.buffer = buffer;
-            this.emit('loadedmetadata');
-            this.emit('gapless', { mode: 'buffered' });
+            if (buffer) {
+                this.buffer = buffer;
+                this.emit('loadedmetadata');
+                this.emit('gapless', { mode: 'buffered' });
+                return;
+            }
+            this.loader?.forget(track.path);
         } catch (error) {
             if (generation !== this.generation || error.name === 'AbortError') throw new DOMException('Cancelled', 'AbortError');
             // Some browsers support a codec through <audio> but not decodeAudioData.
             if (!(error instanceof StreamingRequired) && error.name !== 'EncodingError' && error.name !== 'NotSupportedError') throw error;
-            this.buffer = null;
-            if (!this.mediaSource) {
-                this.mediaSource = this.context.createMediaElementSource(this.media);
-                this.mediaSource.connect(this.output);
-            }
-            // A saved copy too big to decode ahead streams from the device instead.
-            const saved = this.local ? await this.local(track).catch(() => null) : null;
-            if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
-            this.mode = 'streaming';
-            if (saved) {
-                this.objectUrl = URL.createObjectURL(saved.blob);
-                this.streamSource = saved.source || '';
-                this.streamSaved = true;
-            } else {
-                this.streamSource = this.urlFor(track);
-            }
-            this.media.src = this.objectUrl || this.streamSource;
-            this.media.load();
-            this.emit('gapless', { mode: 'streaming' });
-            this.warning('This recording is streaming. Gapless joins are unavailable for this track.');
+            warn = true;
+        } finally {
+            clearTimeout(quickStart);
         }
+        this.buffer = null;
+        if (!this.mediaSource) {
+            this.mediaSource = this.context.createMediaElementSource(this.media);
+            this.mediaSource.connect(this.output);
+        }
+        // A saved copy streams from the device instead.
+        const saved = this.local ? await this.local(track).catch(() => null) : null;
+        if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
+        this.mode = 'streaming';
+        if (saved) {
+            this.objectUrl = URL.createObjectURL(saved.blob);
+            this.streamSource = saved.source || '';
+            this.streamSaved = true;
+        } else {
+            this.streamSource = this.urlFor(track);
+        }
+        this.media.src = this.objectUrl || this.streamSource;
+        this.media.load();
+        this.emit('gapless', { mode: 'streaming' });
+        if (warn) this.warning('This recording is streaming. Gapless joins are unavailable for this track.');
     }
 
     makeSlot(track, buffer, when, offset = 0) {
@@ -321,8 +386,12 @@ export class GaplessAudio extends EventTarget {
     }
 
     sync() {
-        if (this.mode !== 'buffered' || this._paused) return;
         const next = this.upcoming;
+        if (this.mode === 'streaming') {
+            if (next?.slot && this.context.currentTime + 1e-6 >= next.slot.when) this.takeOver(next);
+            return;
+        }
+        if (this.mode !== 'buffered' || this._paused) return;
         if (!next?.slot || this.context.currentTime + 1e-6 < next.slot.when) return;
         const old = this.slot;
         this.slot = next.slot;
@@ -335,6 +404,7 @@ export class GaplessAudio extends EventTarget {
     }
 
     scheduleNext() {
+        if (this.mode === 'streaming') { this.armHandover(); return; }
         const next = this.upcoming;
         if (!next?.buffer || next.slot || !this.slot || this._paused || this.mode !== 'buffered') return;
         if (this.slot.end <= this.context.currentTime) return; // Network missed the boundary: buffer visibly, never overlap tracks.
