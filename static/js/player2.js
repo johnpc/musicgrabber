@@ -99,7 +99,10 @@ let sinkElement = null;
 let sinkNode = null;
 let sinkAudio = null;
 // Read on arrival: a ?playlist= hand-over clears the address before the first tap builds the audio.
-const sinkChoice = new URLSearchParams(location.search).get('sink');
+const playerOptions = new URLSearchParams(location.search);
+const sinkChoice = playerOptions.get('sink');
+const testMediaSession = playerOptions.get('media-session') === 'companion' && 'mediaSession' in navigator;
+let mediaSessionCompanion;
 const touchDevice = matchMedia('(pointer: coarse)').matches;
 // At 900px and under the speaker opens a vertical volume slider instead of
 // muting, and the mute button lives inside it. Keep in step with player2.css.
@@ -465,6 +468,17 @@ function clock(seconds) {
 
 function status(message) { $('nativeStatus').textContent = message; }
 
+// On Android, Web Audio and a MediaStream sink can play without giving Chrome
+// a music session. Test a regular media element without rerouting the mix.
+function playMediaSessionCompanion() {
+    if (!testMediaSession) return;
+    if (!mediaSessionCompanion) {
+        mediaSessionCompanion = new Audio(withRoot('/static/player2-silence.ogg'));
+        mediaSessionCompanion.loop = true;
+    }
+    if (mediaSessionCompanion.paused) mediaSessionCompanion.play().catch(() => {});
+}
+
 // Initialised synchronously in the user gesture, before any authenticated fetch.
 function ensureAudio() {
     if (!audioContext) {
@@ -683,6 +697,7 @@ async function loadCurrent(autoplay = true) {
     syncTransport();
     try {
         const resume = ensureAudio();
+        if (autoplay) playMediaSessionCompanion();
         await audio.loadTrack(track);
         if (serial !== trackSerial) return;
         loadingTrack = false;
@@ -894,11 +909,12 @@ async function togglePlay() {
     interrupted = false;
     try {
         const resume = ensureAudio();
+        playMediaSessionCompanion();
         if (audio.mode === 'streaming' && !audio.playingSaved) await ensurePlaybackCookie();
         await resume;
         if (audio.ended) audio.currentTime = 0;
         await audio.play();
-    } catch (error) { toast(error.message || 'Press Play again to start listening.'); }
+    } catch (error) { toast(error.message || 'Press Play again to start listening.'); syncTransport(); }
 }
 
 async function nextTrack(automatic = false) {
@@ -1037,6 +1053,8 @@ function updateProgress() {
 
 function syncTransport() {
     const playing = !audio.paused && !audio.ended;
+    if (playing) playMediaSessionCompanion();
+    else if (!loadingTrack) mediaSessionCompanion?.pause();
     for (const id of ['nativePlay', 'nativeDisplayPlay']) {
         $(id).replaceChildren(icon(playing ? 'fa-pause' : 'fa-play'));
         $(id).setAttribute('aria-label', playing ? 'Pause' : 'Play');
