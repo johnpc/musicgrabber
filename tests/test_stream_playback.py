@@ -23,6 +23,7 @@ from core.constants import STREAM_COOKIE_NAME
     "/api/trash/stream",
     "/api/mismatches/17/stream",
     "/api/preview/abc123/stream",    # an HLS preview, remuxed
+    "/api/player/skin",              # a Winamp skin, fetched by Webamp itself
 ])
 def test_playback_paths_are_recognised(path):
     assert middleware._is_audio_stream_path(path) is True
@@ -38,6 +39,8 @@ def test_playback_paths_are_recognised(path):
     "/api/mismatches/17/restore",    # a playback token is not a licence to act
     "/api/mismatches/stream",
     "/api/preview/abc123",           # resolving a preview is an ordinary API call
+    "/api/player/skins",             # listing, adding, and deleting skins are ordinary API calls
+    "/api/player/skins/default",
     "/api/settings",
     "/",
 ])

@@ -21,6 +21,9 @@
         </a>
         <span class="player-bar-spacer"></span>
         <label class="player-quality" title="Streaming quality on this device. Original sends your files as they are; High (256 kbps), Medium (160 kbps) and Low (96 kbps) send a smaller Opus copy, for a slow connection."><i class="fa-solid fa-signal" aria-hidden="true"></i><select id="playerQuality" aria-label="Streaming quality"><option value="original">Original</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+        <button type="button" class="theme-toggle-btn" id="playerSkinsToggle" title="Winamp skins" aria-haspopup="dialog">
+            <i class="fa-solid fa-palette"></i>
+        </button>
         <button type="button" class="theme-toggle-btn" id="playerVisualiserToggle" title="Show or hide the Milkdrop visualiser">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
         </button>
@@ -28,6 +31,19 @@
             <i class="fa-solid fa-list"></i>
         </button>
     </header>
+
+    <dialog class="player-skins" id="playerSkinsDialog" aria-labelledby="playerSkinsTitle">
+        <div class="player-skins-head">
+            <h2 id="playerSkinsTitle">Winamp skins</h2>
+            <button type="button" class="modal-close-btn" id="playerSkinsClose" title="Close" aria-label="Close">&#x2715;</button>
+        </div>
+        <p class="player-skins-hint">Pick the skin Winamp opens with. Skins you add are yours alone, and appear in Webamp's Skins menu too.</p>
+        <ul class="player-skins-list" id="playerSkinsList"></ul>
+        <div class="player-actions" id="playerSkinsActions">
+            <button type="button" class="btn btn-sm btn-primary" id="playerSkinsAdd"><i class="fa-solid fa-plus"></i> Add a skin</button>
+            <input type="file" id="playerSkinsFile" accept=".wsz,.zip" hidden>
+        </div>
+    </dialog>
 
     <div class="player-shell" id="playerShell">
         <section class="player-stage" id="playerStage" aria-label="Webamp">

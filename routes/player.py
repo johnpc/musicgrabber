@@ -31,7 +31,7 @@ from core.models import (
     PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest,
     SimilarMixRequest, TrackRepairChoice, TrackRepairSearch,
 )
-from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, scrobbles, similar_mixes, track_repair
+from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, scrobbles, similar_mixes, track_repair, winamp_skins
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -744,6 +744,63 @@ def stream(http_request: Request, path: str = "", transcode: bool = False,
         or "application/octet-stream"
     )
     return FileResponse(path=str(full), media_type=mime, headers=headers)
+
+
+# Winamp skins: each account's own .wsz files (library/winamp_skins.py). The file
+# itself is fetched by Webamp with no say over headers, so like the stream and the
+# cover art it accepts the playback cookie (core/middleware.py).
+
+def _skin_listing(user_id: str | None) -> dict:
+    return {"skins": winamp_skins.list_skins(user_id), "default": winamp_skins.get_default(user_id)}
+
+
+@router.get("/api/player/skins")
+def list_skins(http_request: Request):
+    return _skin_listing(http_request.state.user_id)
+
+
+@router.post("/api/player/skins")
+async def upload_skin(http_request: Request, name: str = ""):
+    """A .wsz sent as the raw request body, its file name in ?name=."""
+    _forbid_peons(http_request, "This account cannot add skins")
+    declared = http_request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > winamp_skins.MAX_SKIN_BYTES:
+        raise HTTPException(status_code=413, detail="That skin is too large to be a skin")
+    data = bytearray()
+    async for chunk in http_request.stream():
+        data.extend(chunk)
+        if len(data) > winamp_skins.MAX_SKIN_BYTES:
+            raise HTTPException(status_code=413, detail="That skin is too large to be a skin")
+    try:
+        saved = winamp_skins.save(http_request.state.user_id, name, bytes(data))
+    except winamp_skins.SkinRefused as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"name": saved, **_skin_listing(http_request.state.user_id)}
+
+
+@router.put("/api/player/skins/default")
+def choose_default_skin(http_request: Request, skin: str = ""):
+    try:
+        winamp_skins.set_default(http_request.state.user_id, skin)
+    except winamp_skins.SkinRefused as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return _skin_listing(http_request.state.user_id)
+
+
+@router.delete("/api/player/skins")
+def delete_skin(http_request: Request, name: str = ""):
+    if not winamp_skins.delete(http_request.state.user_id, name):
+        raise HTTPException(status_code=404, detail="You have no skin by that name")
+    return _skin_listing(http_request.state.user_id)
+
+
+@router.get("/api/player/skin")
+def skin_file(http_request: Request, name: str = ""):
+    path = winamp_skins.path_of(http_request.state.user_id, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="You have no skin by that name")
+    return FileResponse(path=str(path), media_type="application/zip",
+                        headers={"Cache-Control": "private, no-cache"})
 
 
 @router.get("/api/player/art")

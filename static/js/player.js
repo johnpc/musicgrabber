@@ -23,6 +23,180 @@ const SKIN = {
     name: 'MusicGrabber',
 };
 
+// Milkdrop's presets: a hand-picked two dozen from the hundred-odd Webamp bundles,
+// classics from Geiss, Flexi, Martin and friends, in place of the full sack.
+// Each is a JSON file in static/milkdrop, fetched only when Milkdrop gets to it.
+// To change the line-up, see static/milkdrop/README.md.
+const MILKDROP_PRESETS = [
+    ["Flexi - mindblob [shiny mix]", 'flexi-mindblob-shiny-mix'],
+    ["Flexi + Martin - astral projection", 'flexi-martin-astral-projection'],
+    ["Flexi - alien fish pond", 'flexi-alien-fish-pond'],
+    ["Flexi - predator-prey-spirals", 'flexi-predator-prey-spirals'],
+    ["flexi - what is the matrix", 'flexi-what-is-the-matrix'],
+    ["Flexi, fishbrain, Geiss + Martin - tokamak witchery", 'flexi-fishbrain-geiss-martin-tokamak-witchery'],
+    ["Geiss - Reaction Diffusion 2", 'geiss-reaction-diffusion-2'],
+    ["Geiss - Cauldron - painterly 2 (saturation remix)", 'geiss-cauldron-painterly-2-saturation-remix'],
+    ["_Geiss - Desert Rose 2", 'geiss-desert-rose-2'],
+    ["Geiss - Spiral Artifact", 'geiss-spiral-artifact'],
+    ["martin - castle in the air", 'martin-castle-in-the-air'],
+    ["martin - angel flight", 'martin-angel-flight'],
+    ["martin - frosty caves 2", 'martin-frosty-caves-2'],
+    ["martin - stormy sea (2010 update)", 'martin-stormy-sea-2010-update'],
+    ["martin - glass corridor", 'martin-glass-corridor'],
+    ["martin - mandelbox explorer - high speed demo version", 'martin-mandelbox-explorer-high-speed-demo-version'],
+    ["Eo.S. + Zylot - skylight (Stained Glass Majesty mix)", 'eo-s-zylot-skylight-stained-glass-majesty-mix'],
+    ["cope + martin - mother-of-pearl", 'cope-martin-mother-of-pearl'],
+    ["Rovastar + Loadus + Geiss - FractalDrop (Triple Mix)", 'rovastar-loadus-geiss-fractaldrop-triple-mix'],
+    ["Zylot - True Visionary (Final Mix)", 'zylot-true-visionary-final-mix'],
+    ["Unchained - Rewop", 'unchained-rewop'],
+    ["shifter - escape (sigur ros)", 'shifter-escape-sigur-ros'],
+    ["Aderrasi - Potion of Spirits", 'aderrasi-potion-of-spirits'],
+    ["Phat+fiShbRaiN+Eo.S_Mandala_Chasers_remix", 'phat-fishbrain-eo-s-mandala-chasers-remix'],
+];
+
+function milkdropPresets() {
+    return Promise.resolve(MILKDROP_PRESETS.map(([name, file]) => ({
+        name,
+        butterchurnPresetUrl: withRoot(`/static/milkdrop/${file}.json?v=${encodeURIComponent(BUILD)}`),
+    })));
+}
+
+// Each person's own skins (library/winamp_skins.py): offered in Webamp's Skins
+// menu beside the house skin, and the one they chose opens Winamp. Webamp fetches
+// a skin itself, so a skin of theirs needs the playback cookie first.
+const HOUSE_SKIN = 'musicgrabber';
+const BASE_SKIN = 'base';
+let skinListing = { skins: [], default: HOUSE_SKIN };
+
+// Whatever the server says, in a shape the rest can trust.
+function takeSkins(listing) {
+    const skins = Array.isArray(listing?.skins) ? listing.skins : [];
+    const chosen = listing?.default;
+    const known = chosen === HOUSE_SKIN || chosen === BASE_SKIN || skins.some((skin) => skin.name === chosen);
+    skinListing = { skins, default: known ? chosen : HOUSE_SKIN };
+}
+
+function ownSkin(name) {
+    return { url: withRoot(`/api/player/skin?name=${encodeURIComponent(name)}`), name };
+}
+
+function availableSkins() {
+    return [SKIN, ...skinListing.skins.map((skin) => ownSkin(skin.name))];
+}
+
+async function openingSkin() {
+    try {
+        takeSkins(await api('/api/player/skins'));
+    } catch (error) {
+        return SKIN;
+    }
+    if (skinListing.default === BASE_SKIN) return undefined;
+    if (skinListing.default === HOUSE_SKIN) return SKIN;
+    await ensurePlaybackCookie().catch(() => {});
+    return ownSkin(skinListing.default);
+}
+
+function wearSkin(choice) {
+    if (!webamp) return;
+    if (choice === BASE_SKIN) {
+        toast('Winamp opens in the base skin from now on. Right-click it and choose Skins, <Base Skin> to change now.');
+        return;
+    }
+    const skin = choice === HOUSE_SKIN ? SKIN : ownSkin(choice);
+    ensurePlaybackCookie().catch(() => {}).finally(() => webamp.setSkinFromUrl(skin.url));
+}
+
+function renderSkins() {
+    const peon = currentUser()?.role === 'peon';
+    const choices = [
+        { value: HOUSE_SKIN, label: 'MusicGrabber', note: 'the house skin' },
+        { value: BASE_SKIN, label: 'Base skin', note: 'as seen in 1998' },
+        ...skinListing.skins.map((skin) => ({ value: skin.name, label: skin.name, own: true })),
+    ];
+    $('playerSkinsList').replaceChildren(...choices.map((choice) => el('li', {},
+        el('label', {},
+            el('input', {
+                type: 'radio', name: 'playerSkin', value: choice.value,
+                checked: skinListing.default === choice.value,
+                onchange: () => chooseSkin(choice.value),
+            }),
+            el('span', { text: choice.label }),
+            choice.note ? el('span', { class: 'player-skins-note', text: choice.note }) : null),
+        choice.own ? el('button', {
+            type: 'button', class: 'btn btn-sm btn-ghost', title: `Delete ${choice.label}`,
+            'aria-label': `Delete ${choice.label}`, onclick: () => deleteSkin(choice.value),
+        }, el('i', { class: 'fa-solid fa-trash', 'aria-hidden': 'true' })) : null,
+    )));
+    $('playerSkinsActions').hidden = peon;
+}
+
+function updateWebampSkins() {
+    if (webamp) webamp.store.dispatch({ type: 'SET_AVAILABLE_SKINS', skins: availableSkins() });
+}
+
+async function chooseSkin(choice) {
+    try {
+        takeSkins(await api(`/api/player/skins/default?skin=${encodeURIComponent(choice)}`, { method: 'PUT' }));
+        renderSkins();
+        wearSkin(choice);
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+async function deleteSkin(name) {
+    if (!window.confirm(`Delete the skin "${name}"? It cannot be put back, short of adding it again.`)) return;
+    try {
+        const wasDefault = skinListing.default === name;
+        takeSkins(await api(`/api/player/skins?name=${encodeURIComponent(name)}`, { method: 'DELETE' }));
+        renderSkins();
+        updateWebampSkins();
+        if (wasDefault) wearSkin(HOUSE_SKIN);
+        toast(`Deleted ${name}`);
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+async function addSkin(file) {
+    try {
+        const added = await api(`/api/player/skins?name=${encodeURIComponent(file.name)}`, {
+            method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' },
+        });
+        takeSkins(added);
+        renderSkins();
+        updateWebampSkins();
+        toast(`Added ${added.name}. Pick it above to open with it.`);
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+$('playerSkinsToggle').addEventListener('click', async () => {
+    try {
+        takeSkins(await api('/api/player/skins'));
+    } catch (error) {
+        toast(error.message);
+        return;
+    }
+    renderSkins();
+    $('playerSkinsDialog').showModal();
+});
+$('playerSkinsClose').addEventListener('click', () => $('playerSkinsDialog').close());
+// A click outside the dialog's box (on the backdrop) closes it.
+$('playerSkinsDialog').addEventListener('click', (event) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const outside = event.clientX < box.left || event.clientX > box.right
+        || event.clientY < box.top || event.clientY > box.bottom;
+    if (event.target === event.currentTarget && outside) event.currentTarget.close();
+});
+$('playerSkinsAdd').addEventListener('click', () => $('playerSkinsFile').click());
+$('playerSkinsFile').addEventListener('change', (event) => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (file) addSkin(file);
+});
+
 const stage = $('playerStage');
 const stageNote = $('playerStageNote');
 const shell = $('playerShell');
@@ -270,10 +444,12 @@ async function startWebamp() {
         webampBox.style.width = `${STAGE_PAD * 2 + WIN_W * 2 + SEG_W * fit.milkdropCols}px`;
         webampBox.style.height = `${STAGE_PAD * 2 + WIN_H * 3 + SEG_H * fit.playlistRows}px`;
     }
+    const initialSkin = await openingSkin();
     webamp = new Webamp({
         windowLayout: windowLayout(),
-        initialSkin: SKIN,
-        availableSkins: [SKIN],
+        initialSkin,
+        availableSkins: availableSkins(),
+        requireButterchurnPresets: milkdropPresets,
         enableMediaSession: true,
         // Global hotkeys would fire while you type in the search box.
         enableHotkeys: false,

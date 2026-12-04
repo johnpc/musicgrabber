@@ -110,7 +110,8 @@ want the player. The wand beside it shows or hides **Milkdrop**; right-click Mil
 and choose **Fullscreen** to fill the screen, or **Desktop Mode** to turn it into
 the wallpaper behind the other windows. Right-click the wallpaper and choose
 Desktop Mode again to put it back in its window. Milkdrop only moves while
-something is playing.
+something is playing. It cycles through two dozen hand-picked presets rather than
+the hundred-odd Webamp ships with; `static/milkdrop/README.md` says how to change them.
 
 ## Native player
 
@@ -521,17 +522,23 @@ With no signal and a sign-in already stored, the player carries on as signed in.
 ## Winamp skins
 
 Winamp wears the MusicGrabber skin: green on black, Milkdrop's window included,
-with the playlist set in the app's own font. Webamp's classic skin is still there for anyone who misses 1998.
-Right-click any Webamp window, open **Skins**, and pick `<Base Skin>`.
-**Load Skin...** in the same menu tries on a `.wsz` from your computer. Either choice
-lasts until the page reloads, which puts the MusicGrabber skin back.
+with the playlist set in the app's own font, unless you choose otherwise.
+
+The palette button in the header opens **Winamp skins**. Pick the skin Winamp opens
+with: **MusicGrabber**, **Base skin** (Webamp's own, for anyone who misses 1998), or one
+of yours. **Add a skin** takes a classic `.wsz` from your computer (a zip with a
+`main.bmp` in it, 16 MB at most) and keeps it on the server, in the data folder under
+`skins/`, in a folder of your own: nobody else sees your skins, and each person picks
+their own default. The bin icon beside one of yours deletes it. Your skins also appear
+in Webamp's own menu (right-click any Webamp window, then **Skins**), where picking one
+changes the skin for now without changing your default. **Load Skin...** in that menu
+still tries on a `.wsz` without keeping it. Peon accounts can choose a skin but not
+add one.
 
 ## Things it does not do (yet)
 
 - **Gapless in Winamp**: Webamp still leaves a short gap between tracks. Native
   provides scheduled gapless playback within the buffering limits above.
-- **A Winamp skins folder**: there is nowhere yet to drop your own `.wsz` files so the
-  player offers them every time. That is on the way.
 - **Installing or saving music in Winamp**: that is Native's job. See
   [Installing the player](#installing-the-player-and-listening-offline).
 - **Reaching the installed app from the main app**: on an iPad or iPhone, the

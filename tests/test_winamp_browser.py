@@ -157,3 +157,82 @@ def test_winamp_reports_plays_and_saves_its_playlist_as_an_m3u():
             expect(page.get_by_text("Saved Night drive with 1 track")).to_be_visible()
             assert posted["/api/player/queue-playlist"] == {"name": "Night drive", "paths": ["Boards of Canada/Roygbiv.wav"]}
 
+
+
+def test_winamp_opens_in_your_skin_and_plays_the_hand_picked_presets():
+    """Each person's skins and default (library/winamp_skins.py), and Milkdrop's
+    curated presets from static/milkdrop rather than the bundle's hundred-odd."""
+    playwright_api = pytest.importorskip("playwright.sync_api")
+    house = (STATIC / "skins" / "musicgrabber.wsz").read_bytes()
+    listing = {"skins": [{"name": "Bento", "size": len(house)}], "default": "Bento"}
+    seen = []
+
+    def serve(route):
+        url = urlsplit(route.request.url)
+        if url.netloc != "musicgrabber.test":
+            return route.abort()
+        query = parse_qs(url.query)
+        if url.path.startswith("/api/") or url.path.startswith("/static/milkdrop/"):
+            seen.append((route.request.method, url.path, query))
+        if url.path == "/player":
+            html = (STATIC / "player.html").read_text(encoding="utf-8")
+            html = html.replace("__ROOT_PATH__", "").replace("__CACHE_BUST__", "test")
+            return route.fulfill(content_type="text/html", body=html)
+        if url.path.startswith("/static/"):
+            path = STATIC / url.path.removeprefix("/static/")
+            return route.fulfill(path=path) if path.is_file() else route.fulfill(status=404)
+        if url.path == "/api/player/skins" and route.request.method == "GET":
+            return route.fulfill(json=listing)
+        if url.path == "/api/player/skin":
+            return route.fulfill(body=house, content_type="application/zip")
+        if url.path == "/api/player/skins/default":
+            return route.fulfill(json={**listing, "default": query["skin"][0]})
+        if url.path == "/api/player/skins" and route.request.method == "POST":
+            name = query["name"][0].removesuffix(".wsz")
+            return route.fulfill(json={"name": name, "default": "musicgrabber",
+                                       "skins": listing["skins"] + [{"name": name, "size": 1}]})
+        if url.path == "/api/auth/stream-token":
+            return route.fulfill(json={"expires_in": 300})
+        return route.fulfill(json={})
+
+    with playwright_api.sync_playwright() as playwright:
+        executable = playwright.chromium.executable_path
+        if not Path(executable).is_file():
+            pytest.skip("Chromium is missing. Run tests/run_tests.sh to install it.")
+        with closing(playwright.chromium.launch(executable_path=executable)) as browser:
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            page.route("**/*", serve)
+            page.goto(f"{ORIGIN}/player")
+            expect = playwright_api.expect
+            expect(page.locator("#webamp #main-window")).to_be_visible()
+
+            paths = [path for _, path, _ in seen]
+            # Webamp fetches the skin itself, so the cookie comes first.
+            assert "/api/player/skin" in paths
+            assert paths.index("/api/auth/stream-token") < paths.index("/api/player/skin")
+            assert [q["name"] for _, p, q in seen if p == "/api/player/skin"][0] == ["Bento"]
+
+            if not any(p.startswith("/static/milkdrop/") for p in paths):
+                page.locator("#playerVisualiserToggle").click()
+            page.wait_for_timeout(3000)
+            presets = [p for _, p, _ in seen if p.startswith("/static/milkdrop/")]
+            assert presets, "Milkdrop never asked for a preset"
+            assert all((STATIC / p.removeprefix("/static/")).is_file() for p in presets)
+
+            page.locator("#playerSkinsToggle").click()
+            dialog = page.locator("#playerSkinsDialog")
+            expect(dialog).to_be_visible()
+            radios = dialog.locator('input[name="playerSkin"]')
+            expect(radios).to_have_count(3)
+            expect(dialog.locator('input[value="Bento"]')).to_be_checked()
+            dialog.locator('input[value="musicgrabber"]').check()
+            page.wait_for_timeout(300)
+            assert ("PUT", "/api/player/skins/default", {"skin": ["musicgrabber"]}) in seen
+
+            dialog.locator("#playerSkinsFile").set_input_files(
+                {"name": "Winamp Classic.wsz", "mimeType": "application/zip", "buffer": house})
+            expect(dialog.locator('input[value="Winamp Classic"]')).to_have_count(1)
+            assert any(m == "POST" and p == "/api/player/skins" and q["name"] == ["Winamp Classic.wsz"]
+                       for m, p, q in seen)
+            page.locator("#playerSkinsClose").click()
+            expect(dialog).to_be_hidden()

@@ -46,6 +46,9 @@ const RELEASE_NOTES = {
             items: ["Songs you play in Winamp now count, just like in Native: they show up under Played, help pick your Made for you list, and go to ListenBrainz or Last.fm if you have connected them.",
                     "Winamp's Save list button finally does something: give the playlist a name and it is saved with your other playlists."]
         }, {
+            heading: "Winamp, dressed your way",
+            items: ["Add your own Winamp skins with the palette button at the top of Winamp, and pick the one it opens with. Your skins are yours: nobody else sees them, and everyone picks their own.", "Milkdrop now plays a hand-picked set of its best visuals, rather than everything including the duds."]
+        }, {
             heading: "Your year, reviewed",
             items: ["Throughout December, MusicGrabber looks back at your year: what you grabbed, who you couldn't stop downloading, where it all came from, and how much of it you actually played. It's honest, and only a little bit rude.", "It only ever shows your own account. Nobody else gets to see your 3am habits."]
         }, {

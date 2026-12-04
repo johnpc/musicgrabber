@@ -136,8 +136,9 @@ def _is_audio_stream_path(path: str) -> bool:
     if parts == ["api", "trash", "stream"]:
         return True
     # The player's stream, and its cover art, which the lock screen fetches
-    # with no more say over headers than an <audio> element has.
-    if parts in (["api", "player", "stream"], ["api", "player", "art"]):
+    # with no more say over headers than an <audio> element has. Winamp's own
+    # skins likewise: Webamp fetches the .wsz itself.
+    if parts in (["api", "player", "stream"], ["api", "player", "art"], ["api", "player", "skin"]):
         return True
     return (
         len(parts) == 4
