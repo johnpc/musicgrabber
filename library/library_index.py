@@ -40,7 +40,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from library.audio_probe import probe_file
+from library import audio_probe
 from library.library_mount import library_problem
 from core.constants import (
     LIBRARY_AUDIO_EXTENSIONS,
@@ -67,27 +67,27 @@ from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
 # 6: genre, tempo tag, and MusicBrainz recording ID, for "Songs like this one".
 # Three more columns, added in place and every row marked stale again, the same
 # trick as 4 (see _add_sound_tags).
-SCHEMA_VERSION = 6
+# 7: embedded lyrics, collected on the same pass as the other audio tags.
+SCHEMA_VERSION = 7
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
 _REKEYABLE_VERSIONS = {2}
-# Versions that predate the genre, tempo, and recording ID columns but are
-# otherwise the right shape. Versions 2 and 3 also predate the track and disc
-# number columns, and _add_sound_tags adds whichever of them are missing.
+# Versions that predate some tag columns but are otherwise the right shape.
+# _add_sound_tags adds whichever columns are missing.
 # Version 4 marked a row "read me again" with an mtime of 0, which a file whose
 # real mtime is 0 (the epoch: some rippers and archives leave them that way)
 # matches exactly, so those were never read again and never got their track
 # numbers. Version 5 uses a value no file has. Both are in this set, so moving
 # either up marks every row with the value no file has, epoch files included,
 # which is why the old zero-mark branch is gone: it has nothing left to do.
-_UNTAGGED_VERSIONS = {2, 3, 4, 5}
+_UNTAGGED_VERSIONS = {2, 3, 4, 5, 6}
 _STALE_MTIME = -1
 # The columns added after the table's first shape, for _add_sound_tags to give
 # whichever version it is handed.
 _ADDED_COLUMNS = (
     ("track_no", "INTEGER"), ("disc_no", "INTEGER"),
-    ("genre", "TEXT"), ("bpm_tag", "REAL"), ("recording_mbid", "TEXT"),
+    ("genre", "TEXT"), ("bpm_tag", "REAL"), ("recording_mbid", "TEXT"), ("embedded_lyrics", "TEXT"),
 )
 
 _SCHEMA = """
@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS library_files (
     genre               TEXT,
     bpm_tag             REAL,
     recording_mbid      TEXT,
+    embedded_lyrics     TEXT,
     indexed_at          TEXT NOT NULL,
     PRIMARY KEY (root_path, relative_path)
 );
@@ -140,8 +141,9 @@ _PARSED_COLUMNS = (
     "artist", "title", "artist_key", "title_key", "album", "codec",
     "bitrate_kbps", "duration", "source", "source_quality", "source_codec",
     "source_bitrate_kbps", "file_id", "track_no", "disc_no",
-    "genre", "bpm_tag", "recording_mbid",
+    "genre", "bpm_tag", "recording_mbid", "embedded_lyrics",
 )
+probe_file = functools.partial(audio_probe.probe_file, include_lyrics=True)
 
 _init_lock = threading.Lock()
 _initialised = False
@@ -220,7 +222,7 @@ def init_index() -> bool:
                 if found in _UNTAGGED_VERSIONS:
                     stale = _add_sound_tags(conn)
                     print(
-                        f"Library index schema {found} gained genre, tempo, and recording ID tags; "
+                        f"Library index schema {found} gained tag columns; "
                         f"{stale} files will have their tags read again on the next scan"
                     )
                 elif found and found != SCHEMA_VERSION:
@@ -287,7 +289,8 @@ def _rekey_tag_identities(conn) -> int:
 
 def _add_sound_tags(conn) -> int:
     """Add the columns an older index lacks: track and disc numbers (before
-    schema 4), then genre, tempo, and MusicBrainz recording ID (schema 6).
+    schema 4), genre, tempo, and MusicBrainz recording ID (schema 6), and
+    embedded lyrics (schema 7).
 
     These live in the files, not in the rows, so every file has to be read
     again. An impossible stored mtime makes the next reconciliation see
@@ -1331,6 +1334,7 @@ def _row_values(info: dict | None) -> tuple:
         info.get("source_bitrate_kbps"), info.get("file_id"),
         info.get("track_no"), info.get("disc_no"),
         info.get("genre"), info.get("bpm_tag"), info.get("recording_mbid"),
+        info.get("embedded_lyrics"),
     )
 
 

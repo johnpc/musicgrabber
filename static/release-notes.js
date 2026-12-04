@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "Lyrics hiding inside your music",
+            items: ["Lyric search now finds words stored inside your music files as well as lyrics saved beside them. Your existing songs are picked up on the next library scan."]
+        }, {
             heading: "Yesterday's playlist, still here",
             items: ["Watched playlists that change, like Daily Jams, now keep their earlier versions. In Native, open Playlists and tap the clock beside one to play an older version again, or save a copy that stays put."]
         }, {

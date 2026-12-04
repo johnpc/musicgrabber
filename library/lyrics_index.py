@@ -1,17 +1,17 @@
 """
-MusicGrabber - Lyric search over the .lrc files beside your music
+MusicGrabber - Lyric search over sidecar files and embedded tags
 
 Half-remembering a line of a song you own is a common way to lose an evening.
 metadata/lyrics.py saves synced lyrics as a .lrc next to each track (the audio
 file's path with the extension swapped), so this reads those into the library
-index database and lets the Tracks tab ask "which of mine goes like this?".
+index database alongside lyrics collected by the audio tag scan, and lets the
+Tracks tab ask "which of mine goes like this?".
 
 Two tables live beside the library index's own, created on first use the way
 library/sound_analysis.py does it, and untouched by an index rebuild:
 
-  track_lyrics  one row per .lrc: its size and mtime as last read, and the plain
-                lyric text (timestamps and [ar:] style tags stripped, one lyric
-                line per text line)
+  track_lyrics  one row per track with lyrics: the source fingerprints and the
+                plain lyric text (timestamps and [ar:] style tags stripped)
   lyrics_fts    an FTS5 index over that text, kept in step by triggers
 
 Refreshing is gentle on purpose (a big library is 21,000 tracks and 15,000
@@ -61,6 +61,7 @@ _TABLES = (
         relative_path TEXT NOT NULL,
         lrc_size      INTEGER NOT NULL,
         lrc_mtime_ns  INTEGER NOT NULL,
+        embedded_signature TEXT,
         text          TEXT NOT NULL,
         UNIQUE (root_path, relative_path)
     )""",
@@ -85,11 +86,12 @@ _TABLES = (
 )
 
 _UPSERT = """
-INSERT INTO track_lyrics (root_path, relative_path, lrc_size, lrc_mtime_ns, text)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO track_lyrics (root_path, relative_path, lrc_size, lrc_mtime_ns, embedded_signature, text)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT(root_path, relative_path) DO UPDATE SET
     lrc_size = excluded.lrc_size,
     lrc_mtime_ns = excluded.lrc_mtime_ns,
+    embedded_signature = excluded.embedded_signature,
     text = excluded.text
 """
 
@@ -201,6 +203,9 @@ def _ensure_tables() -> bool:
             with library_index.index_conn() as conn:
                 for statement in _TABLES:
                     conn.execute(statement)
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(track_lyrics)")}
+                if "embedded_signature" not in columns:
+                    conn.execute("ALTER TABLE track_lyrics ADD COLUMN embedded_signature TEXT")
                 conn.commit()
         except sqlite3.Error as exc:
             # Most likely an SQLite built without FTS5. Everything else carries on.
@@ -308,41 +313,60 @@ def refresh(root: Path | str) -> dict | None:
 def _refresh_once(root: str) -> dict:
     summary = {"root": root, "checked": 0, "read": 0, "unchanged": 0, "removed": 0}
     with library_index.index_conn(read_only=True, wait_ms=library_index.PLAYER_WAIT_MS) as conn:
-        audio = [r[0] for r in conn.execute(
-            "SELECT relative_path FROM library_files WHERE root_path = ?", (root,)
-        )]
-        stored = {r[0]: (r[1], r[2]) for r in conn.execute(
-            "SELECT relative_path, lrc_size, lrc_mtime_ns FROM track_lyrics WHERE root_path = ?", (root,)
+        audio = conn.execute(
+            """SELECT relative_path, size_bytes, mtime_ns, embedded_lyrics IS NOT NULL
+               FROM library_files WHERE root_path = ?""", (root,)
+        ).fetchall()
+        stored = {r[0]: r[1:] for r in conn.execute(
+            """SELECT relative_path, lrc_size, lrc_mtime_ns, embedded_signature
+               FROM track_lyrics WHERE root_path = ?""", (root,)
         )}
 
-    upserts: list[tuple] = []
-    removals: list[tuple] = []
-    seen = set(audio)
+        upserts: list[tuple] = []
+        removals: list[tuple] = []
+        seen = {row[0] for row in audio}
 
-    for index, rel in enumerate(audio, start=1):
-        summary["checked"] += 1
-        path = _lrc_of(root, rel)
-        st = _stat_lrc(path)
-        if st is None:
-            if rel in stored:
-                removals.append((root, rel))
-                summary["removed"] += 1
-        elif stored.get(rel) == (st.st_size, st.st_mtime_ns):
-            summary["unchanged"] += 1
-        else:
-            text = _read_lrc(path)
-            if text is None:
+        for index, (rel, size, mtime, has_embedded) in enumerate(audio, start=1):
+            summary["checked"] += 1
+            path = _lrc_of(root, rel)
+            st = _stat_lrc(path)
+            sidecar_stamp = (st.st_size, st.st_mtime_ns) if st is not None else (-1, -1)
+            embedded_stamp = f"{size}:{mtime}" if has_embedded else None
+            if st is None and not has_embedded:
                 if rel in stored:
                     removals.append((root, rel))
                     summary["removed"] += 1
+            elif stored.get(rel) == (*sidecar_stamp, embedded_stamp):
+                summary["unchanged"] += 1
             else:
-                upserts.append((root, rel, st.st_size, st.st_mtime_ns, text))
-                summary["read"] += 1
-        if len(upserts) + len(removals) >= WRITE_BATCH:
-            _flush(upserts, removals)
-            upserts, removals = [], []
-        if index % REFRESH_BATCH == 0 and REFRESH_PAUSE_SECONDS > 0:
-            _sleep(REFRESH_PAUSE_SECONDS)
+                sidecar = _read_lrc(path) if st is not None else None
+                embedded = None
+                if has_embedded:
+                    row = conn.execute(
+                        """SELECT embedded_lyrics FROM library_files
+                           WHERE root_path = ? AND relative_path = ? AND size_bytes = ? AND mtime_ns = ?""",
+                        (root, rel, size, mtime),
+                    ).fetchone()
+                    if row is None:
+                        # This track changed in a concurrent library scan. Its refresh
+                        # will take care of it with the new fingerprint.
+                        continue
+                    embedded = strip_lrc(row[0])
+                if sidecar is None and embedded is None:
+                    if rel in stored:
+                        removals.append((root, rel))
+                        summary["removed"] += 1
+                else:
+                    if sidecar is None:
+                        sidecar_stamp = (-1, -1)  # Retry a sidecar that could not be read.
+                    parts = dict.fromkeys(text for text in (sidecar, embedded) if text)
+                    upserts.append((root, rel, *sidecar_stamp, embedded_stamp, "\n".join(parts)))
+                    summary["read"] += 1
+            if len(upserts) + len(removals) >= WRITE_BATCH:
+                _flush(upserts, removals)
+                upserts, removals = [], []
+            if index % REFRESH_BATCH == 0 and REFRESH_PAUSE_SECONDS > 0:
+                _sleep(REFRESH_PAUSE_SECONDS)
 
     # Rows for audio the index no longer holds: the track went, so its lyrics go.
     gone = [(root, rel) for rel in stored if rel not in seen]

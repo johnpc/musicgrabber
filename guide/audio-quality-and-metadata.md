@@ -294,6 +294,8 @@ change what Navidrome thinks the album is, so it needs no second yes.
 
 Lyrics come from LRClib (`ENABLE_LYRICS`, on by default) and are saved beside the
 audio as `.lrc` files: synced lyrics where LRClib has them, plain where it does not.
+Lyric search also reads lyrics already stored in audio tags, including FLAC
+`LYRICS`, MP3 `USLT`, and MP4 lyrics.
 
 ## Loudness
 

@@ -5,11 +5,15 @@ copyright, and the machinery does not care what the words are.
 """
 
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3, USLT
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -120,6 +124,46 @@ def test_refresh_then_search_finds_the_line_and_shows_it(lib):
     assert _titles(hits) == ["Kettle Song"]
     assert hits[0]["lyric_line"] == "the kettle sings of distant trams"
     assert hits[0]["path"] == "Kettle Song.flac" and hits[0]["artist"] == "The Imaginary Band"
+
+
+@pytest.mark.parametrize("extension", ["flac", "mp3"])
+def test_embedded_lyrics_and_sidecar_are_both_searchable_and_refresh_on_edit(lib, extension):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg needed to generate a tagged audio fixture")
+    audio = lib / f"Kettle Song.{extension}"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc", "-t", "0.2",
+         "-metadata", "title=Kettle Song", str(audio)],
+        check=True, capture_output=True, timeout=15,
+    )
+    embedded = "[00:02.00]the kettle sings of distant trams"
+    if extension == "flac":
+        tags = FLAC(audio)
+        tags["LYRICS"] = embedded
+    else:
+        tags = ID3(audio)
+        tags.add(USLT(encoding=3, lang="eng", desc="", text=embedded))
+    tags.save()
+    library_index.reconcile(lib)
+    lyrics_index.refresh(lib)
+    hits = lyrics_index.search(lib, "kettle sings of distant trams")
+    assert [hit["lyric_line"] for hit in hits] == ["the kettle sings of distant trams"]
+    assert lyrics_index.refresh(lib)["unchanged"] == 1
+
+    _lrc(lib, "Kettle Song", "a biscuit waits in silence", tick=1_700_000_000)
+    lyrics_index.refresh(lib)
+    assert _titles(lyrics_index.search(lib, "biscuit waits in silence")) == ["Kettle Song"]
+    assert _titles(lyrics_index.search(lib, "kettle sings of distant trams")) == ["Kettle Song"]
+
+    if extension == "flac":
+        del tags["LYRICS"]
+    else:
+        tags.delall("USLT")
+    tags.save()
+    library_index.reconcile(lib)
+    lyrics_index.refresh(lib)
+    assert lyrics_index.search(lib, "kettle sings of distant trams") == []
+    assert _titles(lyrics_index.search(lib, "biscuit waits in silence")) == ["Kettle Song"]
 
 
 def test_a_misremembered_line_falls_back_to_near(lib):

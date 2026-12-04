@@ -10,6 +10,8 @@ from pathlib import Path
 
 import mutagen
 
+from core.constants import LYRICS_MAX_LRC_BYTES
+
 
 def _digits_to_int(value: str) -> int:
     """Largest number in a string, else 0. Largest (not first) so codec-name digits
@@ -68,6 +70,20 @@ def _read_number(tags, vorbis_key: str, mp4_key: str, id3: str) -> int | None:
         return None
     number = int(digits)
     return number if 0 < number < 10000 else None
+
+
+def _read_lyrics(tags) -> str | None:
+    """Read unsynchronised ID3 lyrics, Vorbis LYRICS, or the MP4 lyric atom."""
+    if tags is None:
+        return None
+    try:
+        if hasattr(tags, "getall"):
+            text = "\n".join(frame.text for frame in tags.getall("USLT") if frame.text)
+        else:
+            text = _read_tag(tags, "LYRICS", "\xa9lyr")
+        return text if text and len(text.encode("utf-8")) <= LYRICS_MAX_LRC_BYTES else None
+    except Exception:
+        return None
 
 
 _MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -149,7 +165,7 @@ def _container_for_path(path: Path) -> str:
     }.get(suffix, suffix or "unknown")
 
 
-def probe_file(path: Path) -> dict | None:
+def probe_file(path: Path, *, include_lyrics: bool = False) -> dict | None:
     """Inspect an audio file without modifying it.
 
     ``None`` means Mutagen could not recognise/read the file.  A successful
@@ -217,7 +233,7 @@ def probe_file(path: Path) -> dict | None:
             tags, "SOURCE_BITRATE", "----:com.musicgrabber:SOURCE_BITRATE"
         )
 
-    return {
+    result = {
         "container": _container_for_path(path),
         "codec": codec,
         "bitrate_kbps": int((getattr(info, "bitrate", 0) or 0) / 1000),
@@ -246,3 +262,6 @@ def probe_file(path: Path) -> dict | None:
         "source_codec": source_codec,
         "source_bitrate_kbps": _digits_to_int(source_bitrate or ""),
     }
+    if include_lyrics:
+        result["embedded_lyrics"] = _read_lyrics(tags)
+    return result

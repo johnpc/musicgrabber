@@ -25,9 +25,8 @@ the rest can be as vague as your memory), and search. Tap it again to go back to
 searching for songs. It starts off every time the page loads, so searching for a song
 name never goes wrong by surprise. Two short lists come back:
 
-- **In your library:** songs you already own whose `.lrc` file (the synced lyrics
-  MusicGrabber saves beside each download, see [Lyrics](audio-quality-and-metadata.md#lyrics))
-  contains the line, with the matching lyric line shown under each. It tries the
+- **In your library:** songs you already own whose `.lrc` file or embedded lyric
+  tags contain the line, with the matching lyric line shown under each. It tries the
   words as a phrase first, then as words that sit close together, so a line you
   have half-misremembered can still land. **Play** plays the song in the
   [player](player.md) straight away, opening the player if it is not already open,
@@ -40,14 +39,10 @@ name never goes wrong by surprise. Two short lists come back:
 
 How it works, and where it stops:
 
-- The library lists are read from `.lrc` files into the library index database. A
-  background pass refreshes them after every library index pass and once shortly
-  after start-up, looking at a file only when its size or modified time has changed,
-  and pausing every few hundred files so a small server stays responsive. Lyrics for
-  a track appear once that pass has run; a library whose index has not finished its
-  first scan says so rather than claiming nothing matched
-- Only tracks with an `.lrc` file can be found. Lyrics embedded in a file's tags are
-  not searched
+- The library scan reads embedded lyrics with the other audio tags. A separate
+  background pass checks for changes to `.lrc` files and makes lyrics from both
+  sources searchable. Existing embedded lyrics appear after the next library scan
+  and lyric refresh. A library whose index has yet to finish its first scan says so
 - Suggestions need YouTube enabled under Settings, Downloads, Search Sources. If
   YouTube cannot be reached, the library list still comes back with a note saying so
 - A line that is badly garbled will get you no suggestion, and a famous cover can
