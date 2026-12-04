@@ -255,7 +255,7 @@ Which releases a follow picks up is explained in [Watched Artists](watched-artis
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/upgrades/candidates` | List library files below the configured quality tier; `ready` counts the rows Upgrade All would take on, and each row's `upgrade_state` and `upgrade_reason` say how its last attempt went |
-| `POST` | `/api/upgrades/candidates/{id}/search` | Find replacement candidates for one file |
+| `POST` | `/api/upgrades/candidates/{id}/search` | Find a replacement for one file. For an `album_candidate`, fetch and analyse the copy before offering it as `album_verified` |
 | `POST` | `/api/upgrades/candidates/{id}/dismiss` | Dismiss one upgrade candidate |
 | `POST` | `/api/upgrades/candidates/{id}/upgrade` | Download, verify and swap one proposed replacement synchronously; original goes to quarantine |
 | `POST` | `/api/upgrades/upgrade-all` | Start a background run of every proposal not already rejected; `{"status": "running"}` if one is going |

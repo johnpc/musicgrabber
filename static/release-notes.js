@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "One dodgy track needn't spoil the album",
+            items: ["If Lossless Check finds a probable lossy track in an album, Watched, Upgrades can look for a better copy and verify it first. You can opt into automatic swaps, and the original stays in quarantine in case you want it back."]
+        }, {
             heading: "Android knows what is playing",
             items: ["Leave Lock screen on in Native to see the track and control playback from your Android lock screen or compatible Bluetooth device. Your gapless joins and equaliser still work as before."]
         }, {

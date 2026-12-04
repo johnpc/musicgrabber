@@ -133,6 +133,7 @@
             'redownload_missing_files': 'settingRedownloadMissingFiles',
             'enable_track_upgrades': 'settingEnableTrackUpgrades',
             'upgrade_scan_interval_hours': 'settingUpgradeScanInterval',
+            'auto_upgrade_album_tracks': 'settingAutoUpgradeAlbumTracks',
             'lossless_check_enabled': 'settingLosslessCheck',
             'sound_analysis_enabled': 'settingSoundAnalysis',
             'sound_analysis_whole_library': 'settingSoundAnalysisWholeLibrary',

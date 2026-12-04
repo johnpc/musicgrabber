@@ -1378,7 +1378,7 @@
                             <input type="checkbox" id="settingEnableTrackUpgrades">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">When on, the daily library scan also checks files MusicGrabber downloaded (Singles and playlist tracks, never Albums) and flags any sitting below the quality you already download at, so you can hold out for a lossless or higher-bitrate copy. It only looks; it never searches, downloads, or touches a file on its own. Turning this off stops an upgrade ranking already under way shortly. Duplicate detection reads the library index either way. Off by default.</span>
+                        <span class="settings-hint settings-hint-full">Flags Singles and playlist tracks below your target quality. With Lossless Check on, it also flags probable lossy transcodes in Albums and Artists. Review candidates in Watched, Upgrades. Off by default.</span>
                     </label>
                     <label class="settings-label settings-label-wrap admin-only">
                         <span>Lossless Check (is that FLAC really lossless?)</span>
@@ -1386,7 +1386,15 @@
                             <input type="checkbox" id="settingLosslessCheck">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">Reads the audio of every FLAC in your library, and of each lossless download as it lands, for the marks a lossy encoder leaves behind, using the <a href="https://github.com/FraysKosher/flac-verifier" target="_blank" rel="noopener">FLAC Verifier</a> by FraysKosher. Watched, Audit shows what it finds. With Track Upgrades on, a FLAC in Singles or a playlist that turns out to be an MP3 in disguise is offered an upgrade, and a download caught at it is recorded as lossy. Nothing is ever rejected or changed because of it. About three seconds of CPU per file, so a big library takes an evening the first time and is checked in the background. Off by default.</span>
+                        <span class="settings-hint settings-hint-full">Reads each lossless download and the FLACs in your library for signs of lossy encoding, using the <a href="https://github.com/FraysKosher/flac-verifier" target="_blank" rel="noopener">FLAC Verifier</a> by FraysKosher. Watched, Audit shows the verdicts, and Track Upgrades can use them to suggest replacements. The check runs in the background. Off by default.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Upgrade flagged album tracks automatically</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingAutoUpgradeAlbumTracks">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Requires Track Upgrades and Lossless Check. When a probable lossy album track has a verified lossless replacement, swap it in and keep the original in quarantine. Off by default.</span>
                     </label>
                     <label class="settings-label settings-label-wrap admin-only">
                         <span>Sound Analysis (learn what the library sounds like)</span>

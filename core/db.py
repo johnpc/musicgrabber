@@ -653,6 +653,8 @@ def init_db():
             ("source_quality", "TEXT"),
             ("source_codec", "TEXT"),
             ("source_bitrate_kbps", "INTEGER"),
+            ("album_candidate", "INTEGER NOT NULL DEFAULT 0"),
+            ("album_verified", "INTEGER NOT NULL DEFAULT 0"),
             ("found_at", "TIMESTAMP"),
             ("found_searched", "INTEGER DEFAULT 0"),
             ("found_source", "TEXT"),

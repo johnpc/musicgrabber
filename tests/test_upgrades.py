@@ -549,6 +549,8 @@ _CANDIDATES_DDL = """
         source_quality TEXT,
         source_codec TEXT,
         source_bitrate_kbps INTEGER,
+        album_candidate INTEGER NOT NULL DEFAULT 0,
+        album_verified INTEGER NOT NULL DEFAULT 0,
         found_at TIMESTAMP,
         found_searched INTEGER DEFAULT 0,
         found_source TEXT,
@@ -1026,6 +1028,106 @@ def _add_proposal(conn, cid, artist, title, **extra):
     conn.execute(f"INSERT INTO upgrade_candidates ({', '.join(row)}) "
                  f"VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
     conn.commit()
+
+
+def test_album_proposal_is_verified_before_display_and_reused_for_swap(monkeypatch, tmp_path):
+    import search.engine
+
+    conn = _candidates_db(monkeypatch)
+    original = tmp_path / "Song.flac"
+    original.write_bytes(b"original audio")
+    _add_proposal(conn, 1, "Artist", "Song", path=str(original), duration=200,
+                  codec="flac", album_candidate=1, found_source=None, found_searched=0,
+                  content_sha256=upgrades.content_sha256(original))
+    info = {"codec": "flac", "bitrate_kbps": 800, "duration": 200, "artist": "Artist", "title": "Song"}
+    monkeypatch.setattr(upgrades, "probe_file", lambda path: info)
+    monkeypatch.setattr(upgrades, "_album_original_is_flagged", lambda *_: True)
+    monkeypatch.setattr(upgrades, "_detected_transcodes", lambda _: {str(original): "mp3"})
+    monkeypatch.setattr(upgrades, "_estimate_result_tier", lambda _: (TIER_LOSSLESS, True))
+    monkeypatch.setattr(upgrades, "_fpcalc_raw", lambda _: (200, [0] * 60))
+    monkeypatch.setattr(upgrades, "_quarantine_dir", lambda: tmp_path / "quarantine")
+    monkeypatch.setattr(upgrades.sources, "SOURCES", {})
+    monkeypatch.setattr(search.engine, "search_all", lambda *a, **kw: ([
+        {"source": "a", "title": "Song", "artist": "Artist", "duration": 200, "video_id": "bad", "relevance_score": 2},
+        {"source": "b", "title": "Song", "artist": "Artist", "duration": 200, "video_id": "good", "relevance_score": 1},
+    ], {}))
+    downloads = []
+
+    def download(_user, row, directory):
+        downloads.append(row["found_video_id"])
+        path = directory / f"{row['found_video_id']}.flac"
+        path.write_bytes(b"candidate audio")
+        return path, None
+
+    monkeypatch.setattr(upgrades, "_download_candidate_to_staging", download)
+    monkeypatch.setattr(upgrades.lossless_check, "check_download", lambda path: {
+        "verdict": "genuine" if path.stem == "good" else "transcode",
+    })
+    swapped = []
+
+    def swap(_user, current, staged, *_):
+        swapped.append(staged.name)
+        assert current == original and staged.read_bytes() == b"candidate audio"
+        return {"status": "upgraded", "path": str(current), "quarantined": "old.flac"}
+
+    monkeypatch.setattr(upgrades, "swap_staged_audio", swap)
+
+    assert upgrades.perform_upgrade("alice", 1, force=True)["status"] != "upgraded"
+    proposal = upgrades.search_candidate("alice", 1, force=True)
+    assert proposal["album_verified"] == 1 and proposal["found_source"] == "b"
+    assert downloads == ["bad", "good"] and swapped == []
+    assert upgrades.perform_upgrade("alice", 1)["status"] == "upgraded"
+    assert downloads == ["bad", "good"] and swapped == ["good.flac"]
+
+
+def test_automatic_album_upgrade_requires_the_setting_at_swap_time(monkeypatch, tmp_path):
+    conn = _candidates_db(monkeypatch)
+    original = tmp_path / "Song.flac"
+    original.write_bytes(b"original audio")
+    _add_proposal(conn, 1, "Artist", "Song", path=str(original), album_candidate=1, album_verified=1)
+    monkeypatch.setattr(upgrades, "_album_original_is_flagged", lambda *_: True)
+    monkeypatch.setattr(upgrades, "_auto_upgrade_albums", lambda *_: False)
+    assert upgrades.perform_upgrade("alice", 1, automatic=True)["status"] == "skipped"
+
+
+def test_album_scan_uses_published_verdicts_and_keeps_unchanged_proposals(monkeypatch, tmp_path):
+    from library import health
+
+    conn = _candidates_db(monkeypatch)
+    relative = "Albums/Artist/Album/Song.flac"
+    original = tmp_path / relative
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"original audio")
+    monkeypatch.setattr(health, "music_root", lambda _: tmp_path)
+    monkeypatch.setattr(upgrades.lossless_check, "album_folder", lambda rel: (
+        str(Path(rel).parent) if rel.startswith("Albums/") else None
+    ), raising=False)
+    monkeypatch.setattr(upgrades, "authoritative_audio_file", lambda path, *_a, **_kw: Path(path))
+
+    @contextmanager
+    def hints():
+        yield lambda *_: {"codec": "flac", "bitrate_kbps": 800, "duration": 200}
+
+    monkeypatch.setattr(upgrades.library_index, "probe_hints", hints)
+    verdicts = {relative: {"verdict": "transcode"}, "Singles/Song.flac": {"verdict": "transcode"}}
+    ids = upgrades._sync_album_candidates("alice", verdicts)
+    assert len(ids) == 1
+    conn.execute("UPDATE upgrade_candidates SET album_verified=1, found_source='other'")
+    conn.commit()
+
+    assert upgrades._sync_album_candidates("alice", verdicts) == ids
+    assert tuple(conn.execute("SELECT album_candidate, album_verified FROM upgrade_candidates").fetchone()) == (1, 1)
+    verdicts[relative] = {"verdict": "probably_genuine"}
+    assert upgrades._sync_album_candidates("alice", verdicts) == []
+    assert conn.execute("SELECT * FROM upgrade_candidates").fetchone() is None
+
+
+def test_album_upgrades_ignore_standalone_verdicts(monkeypatch):
+    monkeypatch.setattr(upgrades.lossless_check, "current", lambda _: {
+        "old.flac": {"verdict": "transcode"},
+        "album.flac": {"verdict": "transcode", "album": True},
+    })
+    assert set(upgrades._album_verdicts("/music")) == {"album.flac"}
 
 
 def test_scan_reprobes_a_lossy_row_stored_at_zero_kbps(monkeypatch, tmp_path):

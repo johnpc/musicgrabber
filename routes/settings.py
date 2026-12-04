@@ -21,7 +21,7 @@ from core.settings import (
 from core.utils import iter_library_audio_files, sanitize_filename
 from downloads import name_templates
 from downloads.jobs import new_job_id
-from library import library_index, scrobbles, sound_analysis
+from library import library_index, scrobbles, sound_analysis, upgrades
 from library.health import library_roots, start_lossless_checks, start_sound_analysis
 from toolkit.listenbrainz import check_url as check_listenbrainz_url
 from toolkit.ytdlp import (
@@ -249,6 +249,8 @@ def update_settings(updates: SettingsUpdate, request: Request, scope: str = "min
     # Switched on: start checking now, not at the next hourly look.
     if "lossless_check_enabled" in updated_keys:
         start_lossless_checks()
+    if {"auto_upgrade_album_tracks", "enable_track_upgrades", "lossless_check_enabled"}.intersection(updated_keys):
+        upgrades.wake_album_upgrades()
     if "sound_analysis_enabled" in updated_keys or "sound_analysis_whole_library" in updated_keys:
         start_sound_analysis()
 

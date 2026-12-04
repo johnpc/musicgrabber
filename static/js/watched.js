@@ -1692,7 +1692,7 @@
             const artist = escapeHtml(item.artist || '');
             const current = escapeHtml(upgradeCurrentQuality(item));
             return `
-                <div class="result-item upgrade-row" id="upgrade-row-${item.id}" data-id="${item.id}">
+                <div class="result-item upgrade-row" id="upgrade-row-${item.id}" data-id="${item.id}" data-album-candidate="${item.album_candidate ? 'true' : 'false'}">
                     <div class="upgrade-current">
                         <div class="upgrade-track"><strong>${artist}</strong>${artist ? ' &ndash; ' : ''}${title}</div>
                         <div class="upgrade-meta">Current: <span class="upgrade-quality-now">${current}</span></div>
@@ -1735,7 +1735,9 @@
                 ? `MusicGrabber will convert this candidate and store ${output}. The source-quality label describes the download before conversion.`
                 : 'Conversion is off, so MusicGrabber will keep the downloaded source format.';
             const conf = item.found_confidence != null ? Math.round(item.found_confidence * 100) + '%' : '';
-            const verifiedBadge = item.found_verified
+            const verifiedBadge = item.album_verified
+                ? '<span class="upgrade-verified" title="The downloaded copy passed the Lossless Check">lossless checked</span>'
+                : item.found_verified
                 ? '<span class="upgrade-verified" title="Quality confirmed by the source">verified</span>'
                 : '<span class="upgrade-unverified" title="Estimated; confirmed only after download">needs download to confirm</span>';
             const canPreview = item.found_video_id && sourceHasPreview(item.found_source);
@@ -1755,7 +1757,7 @@
                 ${verifiedBadge}
                 ${previewBtn}
                 ${item.upgrade_state === 'rejected'
-                    ? upgradeForceButton(item.id)
+                    ? (item.album_candidate ? '' : upgradeForceButton(item.id))
                     : `<button class="btn btn-primary btn-sm upgrade-go" ${uiAction('upgradeOne', [item.id])} title="Download, verify, and swap in this copy">Upgrade</button>`}
                 ${upgradeLastTryNote(item.upgrade_state, item.upgrade_reason)}`;
         }
@@ -1844,7 +1846,7 @@
                 fadeOut();
             } else if (data.status === 'rejected') {
                 // Offer a force override; the old file still goes to quarantine, so it's recoverable.
-                if (cell) cell.innerHTML = `<span class="upgrade-none">Rejected: ${escapeHtml(data.reason || 'failed checks')}</span> ${upgradeForceButton(id)}`;
+                if (cell) cell.innerHTML = `<span class="upgrade-none">Rejected: ${escapeHtml(data.reason || 'failed checks')}</span> ${row?.dataset.albumCandidate === 'true' ? '' : upgradeForceButton(id)}`;
             } else if (cell) {
                 cell.innerHTML = `<span class="upgrade-none">Failed: ${escapeHtml(data.reason || 'unknown error')}</span>
                     ${force ? upgradeForceButton(id) : `<button class="btn btn-primary btn-sm upgrade-go" ${uiAction('upgradeOne', [id])} title="Try this copy again">Try again</button>`}`;

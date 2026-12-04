@@ -243,6 +243,7 @@ class SettingsUpdate(BaseModel):
     playlist_comment_tagging: Optional[bool] = None
     redownload_missing_files: Optional[bool] = None
     enable_track_upgrades: Optional[bool] = None
+    auto_upgrade_album_tracks: Optional[bool] = None
     lossless_check_enabled: Optional[bool] = None
     sound_analysis_enabled: Optional[bool] = None
     sound_analysis_whole_library: Optional[bool] = None

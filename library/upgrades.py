@@ -18,7 +18,8 @@ Ground rules (see docs/upgrades-design.md):
   hands off. The tag is written at download time by metadata.apply_metadata_to_file.
 - Target quality is derived from the existing download/convert settings, never a
   separate knob, so there is no contradiction and no re-upgrade loop.
-- Albums are deliberately out of scope; we only walk Singles + playlist folders.
+- For albums, only probable lossy transcodes identified by the Lossless Check
+  qualify. Their replacement must pass the analyser before it can be offered.
 """
 
 import os
@@ -27,6 +28,8 @@ import threading
 import time
 import hashlib
 import re
+import shutil
+import tempfile
 from pathlib import Path
 
 from library import library_index, lossless_check
@@ -59,7 +62,7 @@ from core.settings import (
     get_singles_dir,
     get_playlists_dir,
 )
-from core.utils import iter_library_audio_files
+from core.utils import authoritative_audio_file, iter_library_audio_files, spawn_daemon_thread
 
 _LOSSLESS_CODECS = {"flac", "aiff", "alac", "wav", "wave", "pcm", "ape", "wavpack", "tak"}
 _LOSSLESS_CODECS.update(f"pcm_s{depth}{endian}" for depth in (16, 24, 32) for endian in ("le", "be"))
@@ -290,6 +293,91 @@ def _detected_transcodes(user_id: str | None) -> dict[str, str]:
     return {str(root / rel): codec for rel, codec in lossless_check.transcodes(root).items()}
 
 
+def _album_verdicts(root: Path | str) -> dict:
+    """Only album-context verdicts can nominate a track for album upgrades."""
+    return {rel: check for rel, check in lossless_check.current(root).items() if check.get("album")}
+
+
+def _sync_album_candidates(user_id: str | None, verdicts: dict, folders: set[str] | None = None) -> list[int]:
+    """Rank album transcodes from published verdicts without walking the music folders."""
+    from library.health import music_root
+
+    root = music_root(user_id)
+    uid = _norm_user(user_id)
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        known = {row["path"]: row for row in conn.execute(
+            "SELECT * FROM upgrade_candidates WHERE user_id=? AND album_candidate=1", (uid,)
+        )}
+
+    rows = []
+    flagged = set()
+    with library_index.probe_hints() as indexed:
+        for rel, check in verdicts.items():
+            if not lossless_check.is_transcode(check):
+                continue
+            folder = lossless_check.album_folder(rel)
+            if not folder or (folders is not None and folder not in folders):
+                continue
+            path = authoritative_audio_file(str(root / rel), user_id, extensions={".flac"})
+            if path is None:
+                continue
+            spath = str(path)
+            flagged.add(spath)
+            cached = known.get(spath)
+            try:
+                stat = path.stat()
+                if _looks_unchanged(cached, stat):
+                    continue
+                info = indexed(path, stat)
+                if info is None:
+                    continue
+                sha256 = content_sha256(path)
+                final_stat = path.stat()
+                if (stat.st_size, stat.st_mtime_ns) != (final_stat.st_size, final_stat.st_mtime_ns):
+                    continue
+            except OSError:
+                continue
+            tier = effective_tier(info["codec"], info["bitrate_kbps"], info.get("source_quality"),
+                                  info.get("source_codec"), info.get("source_bitrate_kbps", 0),
+                                  detected_codec=check.get("codec") or "lossy")
+            rows.append((uid, spath, stat.st_mtime, stat.st_size, info["codec"], info["bitrate_kbps"],
+                         info["duration"], tier, TIER_LOSSLESS, info.get("source"), info.get("source_quality"),
+                         info.get("source_codec"), info.get("source_bitrate_kbps", 0), info.get("file_id"),
+                         sha256, info.get("artist"), info.get("title")))
+
+    # A stored verdict can disappear during reanalysis or an index error. Only a
+    # newly published verdict for the same path can take a row off the list here.
+    cleared = {str(root / rel) for rel, check in verdicts.items()
+               if not lossless_check.is_transcode(check)
+               and (folders is None or lossless_check.album_folder(rel) in folders)}
+    with db_conn() as conn:
+        conn.executemany("""INSERT INTO upgrade_candidates
+            (user_id,path,mtime,file_size,codec,bitrate_kbps,duration,file_tier,target_tier,
+             source,source_quality,source_codec,source_bitrate_kbps,file_id,content_sha256,
+             artist,title,below_target,album_candidate)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,1)
+            ON CONFLICT(user_id,path) DO UPDATE SET
+                mtime=excluded.mtime, file_size=excluded.file_size, codec=excluded.codec,
+                bitrate_kbps=excluded.bitrate_kbps, duration=excluded.duration,
+                file_tier=excluded.file_tier, target_tier=excluded.target_tier, below_target=1,
+                source=excluded.source, source_quality=excluded.source_quality,
+                source_codec=excluded.source_codec, source_bitrate_kbps=excluded.source_bitrate_kbps,
+                file_id=excluded.file_id, content_sha256=excluded.content_sha256,
+                artist=excluded.artist, title=excluded.title, album_candidate=1,
+                album_verified=0, found_searched=0, found_at=NULL, found_source=NULL,
+                dismissed=0, dismissed_mtime=NULL, upgrade_state='none', upgrade_reason=NULL,
+                last_scanned=CURRENT_TIMESTAMP""", rows)
+        conn.executemany("DELETE FROM upgrade_candidates WHERE user_id=? AND id=? AND album_candidate=1",
+                         [(uid, known[path]["id"]) for path in cleared & known.keys()])
+        candidate_ids = [row[0] for row in conn.execute(
+            "SELECT id, path FROM upgrade_candidates WHERE user_id=? AND album_candidate=1 "
+            "AND below_target=1 AND dismissed=0", (uid,)
+        ) if row[1] in flagged]
+        conn.commit()
+    return candidate_ids
+
+
 def scan_user_library(user_id: str | None = None) -> dict:
     """Scan one user's eligible library and refresh their upgrade_candidates rows.
 
@@ -298,6 +386,8 @@ def scan_user_library(user_id: str | None = None) -> dict:
     if not get_setting_bool("enable_track_upgrades", False, user_id=user_id):
         return {"scanned": 0, "eligible": 0, "below_target": 0,
                 "skipped_unchanged": 0, "from_index": 0}
+    with _album_copy_lock:
+        _expire_album_copies()
 
     uid = _norm_user(user_id)
     tgt = target_tier(user_id)
@@ -320,6 +410,8 @@ def scan_user_library(user_id: str | None = None) -> dict:
             "SELECT * FROM upgrade_candidates WHERE user_id = ?",
             (uid,),
         ).fetchall()
+    album_paths = {r["path"] for r in rows if r["album_candidate"]}
+    rows = [r for r in rows if not r["album_candidate"]]
     cache = {r["path"]: r for r in rows}
     cache_by_file_id = {r["file_id"]: r for r in rows if r["file_id"]}
     # FLACs the lossless check judged probable transcodes, by path. Only while
@@ -373,8 +465,10 @@ def scan_user_library(user_id: str | None = None) -> dict:
                         "scrubbed": 0,
                         "cancelled": True,
                     }
-                scanned += 1
                 spath = str(path)
+                if spath in album_paths:
+                    continue
+                scanned += 1
                 mtime = st.st_mtime
                 cached = cache.get(spath)
 
@@ -503,6 +597,15 @@ def scan_user_library(user_id: str | None = None) -> dict:
 
     flush_pending()
 
+    if lossless_check.enabled():
+        from library.health import music_root
+        root = str(music_root(user_id))
+        verdicts = _album_verdicts(root)
+        if verdicts:
+            _sync_album_candidates(user_id, verdicts)
+        if _auto_upgrade_albums(user_id):
+            _queue_judged_albums(root, _flagged_album_folders(verdicts))
+
     # Only prune after a scan that actually saw the roots. An offline/empty NAS
     # must never look like the user deleted their entire library.
     stale_ids = [r["id"] for r in rows if r["id"] not in seen_ids]
@@ -517,6 +620,78 @@ def scan_user_library(user_id: str | None = None) -> dict:
     return {"scanned": scanned, "eligible": eligible, "below_target": below,
             "skipped_unchanged": skipped, "from_index": from_index,
             "scrubbed": len(stale_ids) if scanned > 0 else 0}
+
+
+_album_queue: dict[str, set[str]] = {}
+_album_queue_lock = threading.Lock()
+_album_worker_running = False
+
+
+def album_judged(root: str, folder: str) -> None:
+    """Queue an upgrade refresh after the analyser publishes an album's verdicts."""
+    _queue_judged_albums(root, {folder})
+
+
+def _queue_judged_albums(root: str, folders: set[str]) -> None:
+    global _album_worker_running
+    if not folders:
+        return
+    with _album_queue_lock:
+        _album_queue.setdefault(root, set()).update(folders)
+        if _album_worker_running:
+            return
+        _album_worker_running = True
+    spawn_daemon_thread(_process_judged_albums)
+
+
+def _auto_upgrade_albums(user_id: str | None) -> bool:
+    return _upgrades_still_on(user_id) and lossless_check.enabled() and get_setting_bool(
+        "auto_upgrade_album_tracks", False, user_id=user_id,
+    )
+
+
+def _flagged_album_folders(verdicts: dict) -> set[str]:
+    return {folder for rel, check in verdicts.items() if lossless_check.is_transcode(check)
+            and (folder := lossless_check.album_folder(rel))}
+
+
+def wake_album_upgrades() -> None:
+    """Queue already analysed albums when automatic album upgrades are enabled."""
+    from library.health import _eligible_user_ids, music_root
+
+    roots = {str(music_root(user_id)) for user_id in _eligible_user_ids() if _auto_upgrade_albums(user_id)}
+    for root in roots:
+        _queue_judged_albums(root, _flagged_album_folders(_album_verdicts(root)))
+
+
+def _process_judged_albums() -> None:
+    from library.health import _eligible_user_ids, music_root
+
+    global _album_worker_running
+    while True:
+        with _album_queue_lock:
+            if not _album_queue:
+                _album_worker_running = False
+                return
+            pending = dict(_album_queue)
+            _album_queue.clear()
+        for user_id in _eligible_user_ids():
+            root = str(music_root(user_id))
+            if root not in pending or not _upgrades_still_on(user_id) or not lossless_check.enabled():
+                continue
+            try:
+                verdicts = _album_verdicts(root)
+                if not verdicts:
+                    continue
+                ids = _sync_album_candidates(user_id, verdicts, pending[root])
+                for candidate_id in ids:
+                    if not _auto_upgrade_albums(user_id):
+                        break
+                    proposal = search_candidate(user_id, candidate_id)
+                    if proposal and proposal["album_verified"] and _auto_upgrade_albums(user_id):
+                        perform_upgrade(user_id, candidate_id, rescan=False, automatic=True)
+            except Exception as error:
+                print(f"Album upgrades: refresh failed for {root}: {error}")
 
 
 def get_candidates(user_id: str | None = None, below_only: bool = True,
@@ -563,7 +738,17 @@ def _candidate_public(row, user_id: str | None = None) -> dict:
     d = dict(row)
     d["filename"] = Path(d["path"]).name
     d.update(upgrade_output_profile(user_id))
+    if d.get("album_candidate"):
+        d.update(upgrade_conversion_enabled=False, upgrade_output_label="Keep source format")
+        if d.get("found_at") and time.time() - float(d["found_at"]) >= UPGRADE_SEARCH_TTL_SECONDS:
+            d.update(found_searched=0, found_source=None, album_verified=0)
     return d
+
+
+def _album_proposal(row, result: dict) -> dict:
+    return {**dict(row), **{f"found_{key}": result.get(key) for key in (
+        "source", "quality", "video_id", "source_url", "slskd_username", "slskd_filename", "slskd_size",
+    )}}
 
 
 def search_candidate(user_id: str | None, candidate_id: int, force: bool = False) -> dict | None:
@@ -580,6 +765,10 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
         ).fetchone()
     if row is None:
         return None
+
+    album = bool(row["album_candidate"])
+    if album and not _album_original_is_flagged(user_id, Path(row["path"])):
+        return _candidate_public({**dict(row), "found_source": None, "album_verified": 0}, user_id)
 
     # Serve cached result while it's fresh.
     if not force and row["found_searched"] and row["found_at"]:
@@ -602,7 +791,7 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
     file_tier = row["file_tier"] or 0
     expected_dur = row["duration"] or None
 
-    best = None
+    ranked = []
     try:
         from search.engine import search_all
         from toolkit.matching import compute_match_confidence
@@ -617,7 +806,7 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
 
     for r in results:
         tier, verified = _estimate_result_tier(r)
-        if tier <= file_tier:
+        if tier <= file_tier or (album and (tier != TIER_LOSSLESS or r.get("source") == row["source"])):
             continue  # not actually better than what's on disk
         cand_title = r.get("title") or ""
         # The artist a source parsed beats its "channel": for Soulseek that is the
@@ -633,9 +822,18 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
         )
         if conf < UPGRADE_MATCH_FLOOR:
             continue
-        score = r.get("relevance_score", 0) or 0
-        if best is None or (tier, score) > (best["tier"], best["result"].get("relevance_score", 0) or 0):
-            best = {"tier": tier, "verified": verified, "confidence": conf, "result": r}
+        ranked.append({"tier": tier, "verified": verified, "confidence": conf, "result": r})
+
+    ranked.sort(key=lambda c: (c["tier"], c["result"].get("relevance_score", 0) or 0), reverse=True)
+    best = ranked[0] if ranked else None
+    if album:
+        best = None
+        for candidate in ranked[:3]:
+            proposed = _album_proposal(row, candidate["result"])
+            outcome = _perform_upgrade(user_id, candidate_id, row_override=proposed, verify_only=True)
+            if outcome.get("status") == "verified":
+                best = candidate
+                break
 
     with db_conn() as conn:
         if best:
@@ -652,28 +850,28 @@ def search_candidate(user_id: str | None, candidate_id: int, force: bool = False
                 """UPDATE upgrade_candidates SET found_searched=1, found_at=?,
                    found_source=?, found_quality=?, found_tier=?, found_confidence=?, found_verified=?,
                    found_video_id=?, found_source_url=?, found_slskd_username=?,
-                   found_slskd_filename=?, found_slskd_size=?
-                   WHERE user_id=? AND id=?""",
+                   found_slskd_filename=?, found_slskd_size=?, album_verified=?
+                   WHERE user_id=? AND id=? AND content_sha256 IS ?""",
                 (time.time(), r.get("source"), r.get("quality"), best["tier"],
                  round(best["confidence"], 3), 1 if best["verified"] else 0,
                  r.get("video_id"), r.get("source_url"), r.get("slskd_username"),
-                 r.get("slskd_filename"), r.get("slskd_size"), uid, candidate_id),
+                 r.get("slskd_filename"), r.get("slskd_size"), int(album), uid, candidate_id, row["content_sha256"]),
             )
         else:
             conn.execute(
                 """UPDATE upgrade_candidates SET found_searched=1, found_at=?,
                    found_source=NULL, found_quality=NULL, found_tier=NULL, found_confidence=NULL,
                    found_verified=0, found_video_id=NULL, found_source_url=NULL,
-                   found_slskd_username=NULL, found_slskd_filename=NULL, found_slskd_size=NULL
-                   WHERE user_id=? AND id=?""",
-                (time.time(), uid, candidate_id),
+                   found_slskd_username=NULL, found_slskd_filename=NULL, found_slskd_size=NULL, album_verified=0
+                   WHERE user_id=? AND id=? AND content_sha256 IS ?""",
+                (time.time(), uid, candidate_id, row["content_sha256"]),
             )
         conn.commit()
         conn.row_factory = sqlite3.Row
         row = conn.execute(
             "SELECT * FROM upgrade_candidates WHERE user_id=? AND id=?", (uid, candidate_id)
         ).fetchone()
-    return _candidate_public(row, user_id)
+    return _candidate_public(row, user_id) if row is not None else None
 
 
 # What Upgrade All takes on: rows below target with a copy proposed, minus the
@@ -713,8 +911,10 @@ def get_candidates_page(user_id: str | None, page: int = 1, per_page: int = 10,
     # Once we've actually looked and found nothing, there's no path to an upgrade;
     # keep the row out rather than showing a dead end forever. A not-yet-searched
     # row (found_searched=0) still belongs here, we just don't know yet.
-    clauses.append("NOT (found_searched=1 AND found_source IS NULL)")
-    where = " AND ".join(clauses)
+    clauses.append("(NOT (found_searched=1 AND found_source IS NULL) OR (album_candidate=1 AND found_at<?))")
+    params.append(time.time() - UPGRADE_SEARCH_TTL_SECONDS)
+    album_filter = " AND album_candidate=0" if not lossless_check.enabled() else ""
+    where = " AND ".join(clauses) + album_filter
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         total = conn.execute(
@@ -726,7 +926,7 @@ def get_candidates_page(user_id: str | None, page: int = 1, per_page: int = 10,
             params + [per_page, (page - 1) * per_page],
         ).fetchall()
         ready = conn.execute(
-            f"SELECT COUNT(*) AS c FROM upgrade_candidates WHERE {_UPGRADE_ALL_WHERE}", (uid,)
+            f"SELECT COUNT(*) AS c FROM upgrade_candidates WHERE {_UPGRADE_ALL_WHERE}{album_filter}", (uid,)
         ).fetchone()["c"]
     pages = (total + per_page - 1) // per_page if total else 0
     return {"items": [_candidate_public(r, user_id) for r in rows], "total": total,
@@ -846,7 +1046,7 @@ def _download_candidate_to_staging(user_id: str | None, row, staging_dir: Path) 
     source_url = row["found_source_url"]
     artist = row["artist"] or ""
     title = row["title"] or Path(row["path"]).stem
-    convert = get_setting_bool("default_convert_audio", False, user_id=user_id)
+    convert = not dict(row).get("album_candidate") and get_setting_bool("default_convert_audio", False, user_id=user_id)
     job_id = new_job_id()
     staging_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1132,7 +1332,7 @@ def _swap_staged_audio(user_id, current, staged, original_hash, current_info, ar
 
 
 def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False,
-                    rescan: bool = True) -> dict:
+                    rescan: bool = True, automatic: bool = False) -> dict:
     """Download the proposed copy, verify it, and (only if safe) swap it in.
 
     The outcome and its reason are written to the row, so the list can say what
@@ -1141,7 +1341,8 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False,
     to the caller, flagged as "needs_rescan": Upgrade All does one at the end,
     because a rescan part-way through rewrote the rows it had yet to reach.
     """
-    result = _perform_upgrade(user_id, candidate_id, force)
+    result = (_perform_upgrade(user_id, candidate_id, force, automatic=True)
+              if automatic else _perform_upgrade(user_id, candidate_id, force))
     if result.pop("_rescan", False):
         if rescan:
             scan_user_library(user_id)
@@ -1157,7 +1358,62 @@ def perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False,
     return result
 
 
-def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False) -> dict:
+def _album_original_is_flagged(user_id: str | None, path: Path) -> bool:
+    from library.health import music_root
+
+    if not lossless_check.enabled() or not authoritative_audio_file(str(path), user_id, extensions={".flac"}):
+        return False
+    root = music_root(user_id)
+    try:
+        relative = path.relative_to(root).as_posix()
+    except ValueError:
+        return False
+    return lossless_check.is_transcode(_album_verdicts(root).get(relative))
+
+
+_album_copy_lock = threading.Lock()
+_album_copies: dict[tuple, tuple[float, tempfile.TemporaryDirectory, Path]] = {}
+
+
+def _album_copy_key(row) -> tuple:
+    return row["user_id"], row["id"], row["content_sha256"], _proposal_key_of_row(row)
+
+
+def _expire_album_copies() -> None:
+    now = time.monotonic()
+    for key in [key for key, (expires, _, _) in _album_copies.items() if expires <= now]:
+        _album_copies.pop(key)[1].cleanup()
+
+
+def _remember_album_copy(row, staged: Path) -> None:
+    directory = tempfile.TemporaryDirectory(prefix="mg-album-upgrade-")
+    saved = Path(directory.name) / staged.name
+    shutil.move(staged, saved)
+    key = _album_copy_key(row)
+    with _album_copy_lock:
+        _expire_album_copies()
+        for other in [other for other in _album_copies if other[:2] == key[:2]]:
+            _album_copies.pop(other)[1].cleanup()
+        _album_copies[key] = (time.monotonic() + UPGRADE_SEARCH_TTL_SECONDS, directory, saved)
+
+
+def _take_album_copy(row, staging: Path) -> Path | None:
+    with _album_copy_lock:
+        _expire_album_copies()
+        cached = _album_copies.pop(_album_copy_key(row), None)
+        if cached is None:
+            return None
+        _, directory, path = cached
+        try:
+            return Path(shutil.move(path, staging / path.name))
+        except OSError:
+            return None
+        finally:
+            directory.cleanup()
+
+
+def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False, *,
+                     row_override=None, verify_only: bool = False, automatic: bool = False) -> dict:
     """Download the proposed copy, verify it, and (only if safe) swap it in.
 
     Returns {"status": "upgraded"|"rejected"|"error", "reason": ...}. On anything short of
@@ -1169,17 +1425,28 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
     still goes to quarantine, so a forced mistake is always recoverable.
     """
     uid = _norm_user(user_id)
-    with db_conn() as conn:
-        conn.row_factory = sqlite3.Row
-        row = conn.execute(
-            "SELECT * FROM upgrade_candidates WHERE user_id=? AND id=?", (uid, candidate_id)
-        ).fetchone()
+    row = row_override
+    if row is None:
+        with db_conn() as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT * FROM upgrade_candidates WHERE user_id=? AND id=?", (uid, candidate_id)
+            ).fetchone()
     if row is None:
         return {"status": "error", "reason": "Candidate not found"}
     if not row["found_source"]:
         return {"status": "error", "reason": "No proposed upgrade to apply"}
 
     current = Path(row["path"])
+    album = bool(row["album_candidate"])
+    if album:
+        force = False
+        if not (verify_only or row["album_verified"]):
+            return {"status": "rejected", "reason": "Find a verified album replacement first"}
+        if not _album_original_is_flagged(user_id, current):
+            return {"status": "rejected", "at_target": True, "reason": "Album track no longer has a lossy verdict"}
+    if automatic and (not album or row["dismissed"] or not _auto_upgrade_albums(user_id)):
+        return {"status": "skipped", "reason": "Automatic album upgrades are disabled or the track was dismissed"}
     if not current.exists():
         return {"status": "error", "reason": "Original file no longer exists"}
     current_info = probe_file(current)
@@ -1208,16 +1475,18 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
         # The row was ranked from stale facts. Put this file's right, rather than
         # rescanning everything: the scan trusted those same facts and left the
         # row exactly where it was, to be refused again on every Upgrade All.
-        _refresh_row_quality(uid, candidate_id, current_info, current_tier)
+        if not verify_only:
+            _refresh_row_quality(uid, candidate_id, current_info, current_tier)
         return {"status": "rejected", "at_target": True,
                 "reason": "Original file is already at target quality"}
 
-    import tempfile
     staging = Path(tempfile.mkdtemp(prefix=f"upg_{candidate_id}_", dir=str(_quarantine_dir().parent)))
     job_id = None
     upgraded_ok = False
     try:
-        staged, job_id = _download_candidate_to_staging(user_id, row, staging)
+        staged = _take_album_copy(row, staging) if album and not verify_only else None
+        if staged is None:
+            staged, job_id = _download_candidate_to_staging(user_id, row, staging)
         if staged is None:
             return {"status": "rejected", "reason": "Download failed or produced no file"}
 
@@ -1236,6 +1505,10 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
         if not force and staged_tier <= current_tier:
             return {"status": "rejected",
                     "reason": f"Not actually better ({info.get('source_quality') or info['codec']})"}
+        if album:
+            check = lossless_check.check_download(staged)
+            if staged_tier != TIER_LOSSLESS or not check or check.get("verdict") not in {"genuine", "probably_genuine"}:
+                return {"status": "rejected", "reason": "Replacement did not pass the Lossless Check"}
 
         # 2) Same recording: duration, then title/artist confidence, then fingerprint.
         # All of these are skipped on a forced upgrade (the user is overriding identity).
@@ -1261,6 +1534,8 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
 
             fp_cur = _fpcalc_raw(current)
             fp_new = _fpcalc_raw(staged)
+            if album and not (fp_cur and fp_new):
+                return {"status": "rejected", "reason": "Album replacement could not be fingerprinted"}
             if fp_cur and fp_new:
                 sim = _fingerprint_similarity(fp_cur[1], fp_new[1])
                 if sim < UPGRADE_FP_SIMILARITY_FLOOR:
@@ -1268,6 +1543,19 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
                             "reason": f"Fingerprint says different recording ({sim:.0%})"}
             # If fpcalc is unavailable we don't hard-fail; duration + confidence already passed.
 
+        if verify_only:
+            _remember_album_copy(row, staged)
+            return {"status": "verified"}
+        if album and not _album_original_is_flagged(user_id, current):
+            return {"status": "skipped", "reason": "Album track no longer has a lossy verdict"}
+        if automatic:
+            with db_conn() as conn:
+                eligible = conn.execute(
+                    "SELECT 1 FROM upgrade_candidates WHERE user_id=? AND id=? AND dismissed=0 "
+                    "AND album_verified=1 AND content_sha256=?", (uid, candidate_id, original_hash),
+                ).fetchone()
+            if not eligible or not _auto_upgrade_albums(user_id):
+                return {"status": "skipped", "reason": "Automatic upgrades were disabled or the offer changed"}
         swapped = swap_staged_audio(user_id, current, staged, original_hash, current_info, row["artist"], row["title"])
         if swapped["status"] != "upgraded":
             return swapped
@@ -1297,7 +1585,7 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
                        bitrate_kbps=?, duration=?, file_tier=?, below_target=?, source=?,
                        source_quality=?, source_codec=?, source_bitrate_kbps=?,
                        file_id=?, content_sha256=?,
-                       upgrade_state='upgraded', upgrade_reason=NULL,
+                       upgrade_state='upgraded', upgrade_reason=NULL, album_verified=0,
                        found_searched=0, found_source=NULL,
                        found_quality=NULL, found_tier=NULL, found_confidence=NULL,
                        found_verified=0, found_video_id=NULL, found_source_url=NULL,
@@ -1338,7 +1626,6 @@ def _perform_upgrade(user_id: str | None, candidate_id: int, force: bool = False
             except Exception as e:
                 print(f"Upgrade job history update failed (candidate {candidate_id}): {e}")
         try:
-            import shutil
             shutil.rmtree(staging, ignore_errors=True)
         except Exception:
             pass

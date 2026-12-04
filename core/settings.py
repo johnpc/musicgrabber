@@ -280,6 +280,7 @@ SETTINGS_SCHEMA = {
     # files sitting below the quality you already download at, ready for a manual upgrade.
     "enable_track_upgrades": {"type": "bool", "default": False, "env": "ENABLE_TRACK_UPGRADES"},
     "upgrade_scan_interval_hours": {"type": "int", "default": 24, "env": "UPGRADE_SCAN_INTERVAL_HOURS"},
+    "auto_upgrade_album_tracks": {"type": "bool", "default": False, "env": "AUTO_UPGRADE_ALBUM_TRACKS"},
     # Ask the FLAC Verifier whether each FLAC is really lossless (library/lossless_check.py).
     # Off by default: about three seconds of CPU a file, and a big library has thousands.
     "lossless_check_enabled": {"type": "bool", "default": False, "env": "LOSSLESS_CHECK_ENABLED"},

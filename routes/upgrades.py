@@ -63,7 +63,8 @@ def upgrade_candidate(candidate_id: int, http_request: Request, force: bool = Fa
 
     Synchronous: it downloads and fingerprints, so it can take a little while. The old
     file goes to quarantine (manual purge), never deleted. Hidden from peons.
-    force=true skips the same-recording gates (still quarantines the old file).
+    For ordinary track upgrades, force=true skips the same-recording gates.
+    Album upgrades always require a verified lossless copy of the same recording.
     """
     _forbid_peons(http_request)
     if not get_setting_bool("enable_track_upgrades", False):

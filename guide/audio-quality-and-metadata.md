@@ -367,11 +367,10 @@ Opt-in (`ENABLE_TRACK_UPGRADES`). The [library health scan](#library-health-scan
 flags files below your quality tier, follows tagged files moved inside the library,
 and the original is revalidated immediately before any safe, recoverable
 replacement. Only files MusicGrabber downloaded (the ones carrying its `SOURCE`
-tags) in Singles and playlist folders are considered; albums are deliberately out
-of scope. The one exception: with the [lossless check](#lossless-check) on, a FLAC
-in those folders that it judges a probable lossy transcode is a candidate whoever
-put it there, ranked at the lossy tier it really is. With Track Upgrades off the scan skips this step, since ranking reads each
-new download in full once to fingerprint it.
+tags) in Singles and playlist folders are considered for ordinary quality
+upgrades. With the [lossless check](#lossless-check) on, a FLAC it judges a
+probable lossy transcode can also be considered, including tracks in Albums and
+Artists. With Track Upgrades off, the scan skips candidate ranking.
 
 Files whose size and modification time are unchanged since the last pass are
 re-ranked from cached data rather than re-opened and re-hashed, so a settled library
@@ -396,6 +395,14 @@ wrong length, a different recording, a download that never arrived) offers **For
 anyway** and is skipped by Upgrade All until a search turns up a different copy; one
 that failed for another reason is simply tried again next time. A row whose file
 turns out to be at your target already, once looked at afresh, leaves the list.
+
+Album tracks qualify only when the published verdict is **Probable lossy
+transcode**. MusicGrabber downloads a possible replacement separately, checks
+its fingerprint against the original, and verifies it with the same analyser
+before offering it. The replacement stays lossless and the album checks cannot
+be overridden with **Force anyway**. Turn on **Upgrade flagged album tracks
+automatically** (`AUTO_UPGRADE_ALBUM_TRACKS`, off by default) to apply qualifying
+replacements as albums finish being checked.
 
 A replaced original goes into quarantine, where it can be restored
 (which quarantines the replacement instead) or deleted for good. Peons cannot use
@@ -503,9 +510,9 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
 - **Watched → Audit** says how far it has got and what it found, shows each FLAC's
   verdict, and filters by it. A verdict sits beside the file's classification and
   never changes it; **Why this classification?** shows the check's reasons.
-- **Track Upgrades:** a FLAC in Singles or a playlist folder judged a probable
-  transcode becomes an upgrade candidate (see [Track upgrades](#track-upgrades)).
-  Albums stay out, as they always have.
+- **Track Upgrades:** a FLAC judged a probable transcode can become an upgrade
+  candidate. Album candidates require extra verification before an upgrade is
+  offered (see [Track upgrades](#track-upgrades)).
 - **Downloads:** a lossless download is checked as it lands, before conversion. Its
   `SOURCE_QUALITY` tag gains the verdict (for example `FLAC 44.1kHz 16bit, checked:
   genuine lossless`), and a probable transcode has the detected codec written as
