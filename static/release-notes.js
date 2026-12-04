@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "Android knows what is playing",
+            items: ["Leave Lock screen on in Native to see the track and control playback from your Android lock screen or compatible Bluetooth device. Your gapless joins and equaliser still work as before."]
+        }, {
             heading: "Lyrics hiding inside your music",
             items: ["Lyric search now finds words stored inside your music files as well as lyrics saved beside them. Your existing songs are picked up on the next library scan."]
         }, {

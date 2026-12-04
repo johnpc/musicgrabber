@@ -193,10 +193,11 @@ device only. The catch is that the music may then stop when the screen locks.
 The button appears only on touch screens. For diagnosis, `?sink=direct` and
 `?sink=element` in the player's address (`/player2?sink=element`) override the
 button either way, and `element` forces the phone route on a computer.
-For Android Bluetooth testing, `/player2?media-session=companion` adds a silent
-media element alongside the usual playback route. Compare the lock screen and
-notification shade with and without that option, and check that Bluetooth shows
-the track title and can pause, resume, and skip.
+On Android, **Lock screen** also lets Chrome show Native's track title and
+playback controls on the lock screen and compatible Bluetooth devices. Gapless
+playback and the equaliser use the same audio route. For diagnosis,
+`?media-session=off` disables the extra Android media session and
+`?media-session=companion` forces it on.
 
 ### Play history
 

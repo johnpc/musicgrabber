@@ -101,8 +101,9 @@ let sinkAudio = null;
 // Read on arrival: a ?playlist= hand-over clears the address before the first tap builds the audio.
 const playerOptions = new URLSearchParams(location.search);
 const sinkChoice = playerOptions.get('sink');
-const testMediaSession = playerOptions.get('media-session') === 'companion' && 'mediaSession' in navigator;
-let mediaSessionCompanion;
+const mediaSessionMode = playerOptions.get('media-session');
+const androidDevice = navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
+const mediaSessionCompanion = $('nativeMediaSessionCompanion');
 const touchDevice = matchMedia('(pointer: coarse)').matches;
 // At 900px and under the speaker opens a vertical volume slider instead of
 // muting, and the mute button lives inside it. Keep in step with player2.css.
@@ -468,13 +469,14 @@ function clock(seconds) {
 
 function status(message) { $('nativeStatus').textContent = message; }
 
-// On Android, Web Audio and a MediaStream sink can play without giving Chrome
-// a music session. Test a regular media element without rerouting the mix.
+// Chrome on Android needs a regular media element to show the music session
+// when the gapless mix leaves through a MediaStream.
 function playMediaSessionCompanion() {
-    if (!testMediaSession) return;
-    if (!mediaSessionCompanion) {
-        mediaSessionCompanion = new Audio(withRoot('/static/player2-silence.ogg'));
-        mediaSessionCompanion.loop = true;
+    const enabled = 'mediaSession' in navigator && mediaSessionMode !== 'off'
+        && (mediaSessionMode === 'companion' || (androidDevice && sinkElement));
+    if (!enabled) {
+        if (!mediaSessionCompanion.paused) mediaSessionCompanion.pause();
+        return;
     }
     if (mediaSessionCompanion.paused) mediaSessionCompanion.play().catch(() => {});
 }
@@ -1054,7 +1056,7 @@ function updateProgress() {
 function syncTransport() {
     const playing = !audio.paused && !audio.ended;
     if (playing) playMediaSessionCompanion();
-    else if (!loadingTrack) mediaSessionCompanion?.pause();
+    else if (!loadingTrack && !mediaSessionCompanion.paused) mediaSessionCompanion.pause();
     for (const id of ['nativePlay', 'nativeDisplayPlay']) {
         $(id).replaceChildren(icon(playing ? 'fa-pause' : 'fa-play'));
         $(id).setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -1700,6 +1702,7 @@ $('nativeLockScreen').addEventListener('click', () => {
     const on = !wantsSink();
     storageSet(lockScreenKey, on ? '1' : '0');
     routeOutput();
+    if (!audio.paused) playMediaSessionCompanion();
     syncLockScreen();
     toast(on ? 'Playing on when the screen locks.' : 'Straight to the speakers. Music may stop when the screen locks.');
 });

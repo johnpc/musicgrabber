@@ -494,7 +494,7 @@ def test_the_worker_carries_this_builds_shell_and_nothing_missing(client):
     files = {url.split("?")[0] for url in shell}
     for needed in ("/static/js/player2.js", "/static/js/player-store.mjs", "/static/js/player-saved.mjs",
                    "/static/js/player-app.js", "/static/js/player-signin.js", "/static/js/player-saved-view.js",
-                   "/static/style.css", "/static/player2.css", "/static/theme.js",
+                   "/static/style.css", "/static/player2.css", "/static/theme.js", "/static/player2-silence.ogg",
                    "/static/vendor/fontawesome/css/all.min.css", "/static/vendor/fontawesome/webfonts/fa-solid-900.woff2",
                    "/static/icons/apple-touch-icon.png"):
         assert needed in files, f"{needed} is missing from the offline shell"
