@@ -792,6 +792,59 @@ def test_automatic_cycle_falls_through_and_records_each_source(monkeypatch, tmp_
     assert sent == []
 
 
+def test_a_route_the_worker_already_hopped_to_counts_as_tried(monkeypatch, tmp_path):
+    """Zarz fails, the worker tries Amazon itself, Amazon fails: the cycle moves on."""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "hop.db")
+    monkeypatch.setattr(db, "_DB_POOL_SIZE", 4)
+    monkeypatch.setattr(db, "_db_pool", queue.LifoQueue(maxsize=4))
+    monkeypatch.setattr(db, "_db_pool_created", 0)
+    monkeypatch.setattr(db, "_db_pool_lock", threading.Lock())
+    monkeypatch.setattr(acquisition, "db_conn", db.db_conn)
+    monkeypatch.setattr(downloads, "db_conn", db.db_conn)
+    db.init_db()
+
+    target_id = acquisition.ensure_acquisition_target(
+        owner_type="watched_playlist", owner_key="playlist-1:hop", mode="automatic",
+        artist="Artist", title="Track", user_id="user-1",
+    )
+    cycle = acquisition.begin_acquisition_cycle(target_id)
+    with db.db_conn() as conn:
+        conn.execute(
+            """INSERT INTO jobs (id, video_id, artist, title, status, source,
+                                 acquisition_target_id, acquisition_cycle)
+               VALUES ('job-1', 'zarz_1', 'Artist', 'Track', 'queued', 'zarz', ?, ?)""",
+            (target_id, cycle),
+        )
+        conn.commit()
+
+    def fake_provider(job_id, video_id, *args, **kwargs):
+        if video_id == "zarz_1":
+            downloads._update_job(job_id, source="amazon", video_id="amazon_1")
+            _worker_fails(job_id, "Amazon is having a day too")
+        else:
+            downloads._update_job(job_id, status="completed", error=None)
+
+    asked = []
+
+    def find(query, attempted_ids, **kwargs):
+        asked.append((set(attempted_ids), set(kwargs.get("exclude_sources") or ())))
+        return _candidate("youtube", "yt", None) if len(asked) == 1 else None
+
+    monkeypatch.setattr(downloads, "process_download", fake_provider)
+    monkeypatch.setattr(downloads, "get_setting_bool", lambda *args, **kwargs: True)
+    _capture_notifications(monkeypatch)
+    monkeypatch.setattr(downloads, "_find_alternate_search_candidate", find)
+
+    downloads.process_acquisition_cycle(
+        "job-1", _candidate("zarz", "zarz_1", "LOSSLESS"), "Artist", "Track",
+        target_id=target_id, cycle=cycle, automatic=True, convert_audio=False,
+    )
+
+    ids, excluded = asked[0]
+    assert {"zarz_1", "amazon_1"} <= ids
+    assert {"zarz", "amazon"} <= excluded
+
+
 def test_manual_cycle_never_calls_cross_source_selector(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "manual.db")
     monkeypatch.setattr(db, "_DB_POOL_SIZE", 4)

@@ -267,3 +267,38 @@ def _try_alternate_candidate(job: TrackJob, policy: FallbackPolicy, *, artist: s
         error=f"{reason} Trying alternate source: {alt_source} {alt_id}",
     )
     return True
+
+
+def _try_other_route(job: TrackJob, policy: FallbackPolicy, *, source_id: str,
+                     artist: str, title: str, reason: str) -> bool:
+    """Same song, same quality, the source's other road: its alternate_route.
+
+    Zarz's Tidal leg answering 503 says nothing about its Amazon leg, and the two
+    serve the same FLAC, so a click on one need not fail while the other is
+    fine. This runs even for a result somebody picked by hand, which the wider
+    fallback above never touches, because it is not a different choice of
+    track, only a different way to fetch it. The failed source is written off
+    for the rest of the job, so the two cannot bounce a song back and forth.
+    """
+    registered = sources.get(source_id)
+    twin = registered.alternate_route if registered else ""
+    if not twin or twin in policy.exclude_sources:
+        return False
+    if policy.allowed_sources is not None and twin not in policy.allowed_sources:
+        return False
+    excluded = policy.exclude_sources | {source_id}
+    alternate = _find_alternate_search_candidate(
+        f"{artist} - {title}".strip(" -"), policy.attempted_ids,
+        exclude_sources=excluded,
+        expected_artist=artist, expected_title=title,
+        allowed_sources={twin},
+    )
+    if not alternate or not (alternate.get("video_id") or "").strip():
+        return False
+    print(f"{source_id} fallback: {reason}; trying the same song via {twin} {alternate['video_id']}")
+    _continue_with_alternate(
+        job, alternate, replace(policy, exclude_sources=excluded, integrity_attempt=1),
+        artist=artist, title=title,
+        error=f"{reason} Trying the same song via {sources.get(twin).label}.",
+    )
+    return True

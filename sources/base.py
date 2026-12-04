@@ -135,6 +135,11 @@ class Source:
     album_picks: Callable[[str, list[str]], dict] | None = None
     # (isrc, artist, title) -> a result pinned to that exact recording, or None.
     resolve_isrc: Callable | None = None
+    # Another source id reaching the same catalogue at the same quality by a
+    # different road (Zarz's Tidal leg and its Amazon one). A download that
+    # fails before any bytes arrive tries the same song there first, even
+    # for a result somebody picked by hand.
+    alternate_route: str = ""
     # (artist, album_title, titles, *, various, other_titles) -> {index: result} for
     # the tracks it can pin. artist is the album's own; various and other_titles
     # as for fetch_album below.

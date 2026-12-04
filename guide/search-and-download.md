@@ -237,8 +237,10 @@ rate limit.
 The health badge checks the gateway's reported Tidal status, a catalogue
 track lookup, and the same search path used for Tracks. Download verification
 still happens when a download needs it.
-An unavailable recording, rejected verification, or gateway outage uses the
-usual fallback to another enabled source, subject to the job's restrictions.
+An unavailable recording, rejected verification, or gateway outage first tries
+the same song through [Amazon Music](#amazon-music), the gateway's other route,
+then the usual fallback to another enabled source, subject to the job's
+restrictions.
 The gateway's verification and session protocol can change independently of
 MusicGrabber. To switch the source off, use its toggle or
 `SOURCE_ZARZ_ENABLED=false`.
@@ -276,7 +278,13 @@ feature credits are set aside, lengths within two seconds), it shows as one card
 with both badges. Clicking the card downloads through the route shown first, the
 higher-scoring one, or Zarz on a tie; the second badge, such as **+ AMZN**,
 downloads through the other route instead. Both are FLAC, so the choice is about
-which route is working today rather than about quality.
+which route is working today rather than about quality. You rarely need to make
+it: when one route fails before any audio arrives (a rate limit, an outage, a
+verification that will not pass), MusicGrabber searches the other for the same
+song and downloads it from there, even for a result you picked by hand. The
+replacement must pass the usual artist and title check, the route that failed is
+not tried again for that job, and switching **Fallback** off in Settings turns
+this off too.
 
 The download is a single DRM-protected MP4. MusicGrabber transfers it, decrypts
 it to FLAC with the gateway's key, and then holds it to the usual length,

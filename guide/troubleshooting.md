@@ -215,7 +215,9 @@ If a download reports **Zarz's Tidal download service is temporarily
 unavailable** (`PROVIDER_UNAVAILABLE`), Zarz could not serve the audio.
 MusicGrabber retries the same download once after ten seconds if Zarz marks
 it safe to retry within that time. This error can still appear with a verified
-session and a green source badge. Try again later or use another source.
+session and a green source badge. With Amazon Music enabled, the download then
+looks for the same song there and carries on through it; the Queue card's badge
+changes to **AMZN** when it does. Otherwise, try again later or use another source.
 
 Verification runs a real Chrome on a virtual display inside the container. If
 it fails, the log line beginning `Zarz: browser verification failed` says how

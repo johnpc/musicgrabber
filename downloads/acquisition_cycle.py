@@ -260,7 +260,7 @@ def process_acquisition_cycle(
 
         with db_conn() as conn:
             row = conn.execute(
-                "SELECT status, error FROM jobs WHERE id = ?", (job_id,)
+                "SELECT status, error, source, video_id FROM jobs WHERE id = ?", (job_id,)
             ).fetchone()
         status = row[0] if row else "failed"
         last_error = (row[1] if row else None) or "Download failed"
@@ -277,6 +277,12 @@ def process_acquisition_cycle(
         attempted_sources.add(source)
         if candidate_id:
             attempted_ids.add(candidate_id)
+        # The worker may have hopped to the source's other route (Zarz to
+        # Amazon) and failed there too; that one is spent as well.
+        if row and row[2]:
+            attempted_sources.add(str(row[2]).strip().lower())
+        if row and row[3]:
+            attempted_ids.add(str(row[3]).strip())
 
         # Silence that could not be made will not be found by searching for it.
         if not automatic or source == silence.SOURCE or not get_setting_bool(

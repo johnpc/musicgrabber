@@ -24,7 +24,8 @@ const RELEASE_NOTES = {
         }, {
             heading: "The real song, top of the list",
             items: ["Searching for something like Radiohead Weird Fishes no longer buries Radiohead under a pile of other people's covers. And when the same song turns up in lossless and in AAC, the lossless one now comes first.",
-                    "When Zarz and Amazon Music both have a song, you get one card instead of two lookalikes. Click it as usual, or press the second badge to fetch it from the other one. Hovering an Amazon result now plays a preview too."]
+                    "When Zarz and Amazon Music both have a song, you get one card instead of two lookalikes. Click it as usual, or press the second badge to fetch it from the other one. Hovering an Amazon result now plays a preview too.",
+                    "And if one of them is having a bad day, your download quietly tries the other instead of giving up."]
         }, {
             heading: "Zarz, a little more talkative",
             items: ["If Zarz needs you to tick its \"I'm human\" box, a banner now says so, and one click takes you straight to the right spot in Settings. When Zarz itself is having a bad day, downloads say so plainly instead of a mysterious error, and get one more try before giving up."]

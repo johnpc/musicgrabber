@@ -300,6 +300,7 @@ SOURCE = Source(
     estimate_tier=lambda result: (TIER_LOSSLESS, False),
     max_per_search=SEARCH_MAX_PER_SOURCE_AMAZON,
     download=download, download_ext=".flac", preview=preview,
+    alternate_route="zarz",
     resolve_isrc=resolve_isrc, resolve_link=resolve_link, isrc_of=isrc_of,
     expected_hosts="amazon://track/<ASIN>",
     verification=Verification(

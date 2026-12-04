@@ -2,7 +2,7 @@
 MusicGrabber - Direct source worker
 
 For sources that hand over audio bytes themselves (Monochrome, JioSaavn,
-zvu4no): fetch, check, fall back across sources, finish.
+zvu4no, Zarz, Amazon): fetch, check, fall back across sources, finish.
 """
 
 from datetime import datetime, timezone
@@ -14,7 +14,9 @@ from downloads.audio import probe_audio_quality
 from downloads.checks import (
     _AUDIO_RECHECK_MAX_ATTEMPTS, _note_blacklist_entry, _validate_audio_integrity,
 )
-from downloads.fallback import FallbackPolicy, _maybe_mark_source_unhealthy, _try_alternate_candidate
+from downloads.fallback import (
+    FallbackPolicy, _maybe_mark_source_unhealthy, _try_alternate_candidate, _try_other_route,
+)
 from downloads.finish import (
     TrackJob, UnwantedVersion, WrongRecording, _complete_if_already_have, _complete_single_job,
     _destination, _fail_job, _finish_track, _load_track_job,
@@ -138,6 +140,9 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         # setting; off means the job fails loudly on this source.
         if download_failed_reason:
             if get_setting_bool("source_offline_fallback", True, user_id=user_id):
+                if _try_other_route(job, policy, source_id=source_label, artist=artist,
+                                    title=title, reason=download_failed_reason):
+                    return
                 if _try_alternate(download_failed_reason, exclude_source=source_label):
                     return
             raise Exception(download_failed_reason)

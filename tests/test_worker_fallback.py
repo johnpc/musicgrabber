@@ -289,6 +289,79 @@ def test_the_direct_worker_uses_the_shared_helper_and_repoints_the_card(env):
 
 
 # ---------------------------------------------------------------------------
+# Zarz and Amazon: a failed route tries the other one, even for a hand-picked result
+# ---------------------------------------------------------------------------
+
+AMAZON_ALT = {"source": "amazon", "video_id": "amazon_B00980UL1G",
+              "source_url": "amazon://track/B00980UL1G?isrc=&duration=112"}
+
+
+def _dead_route(source, **kwargs):
+    def dead(url, path):
+        raise RuntimeError("Zarz's Tidal download service is temporarily unavailable (/v2/dl/tid, HTTP 503)")
+    worker_direct._process_direct_mp3_download(
+        "job-1", f"{source}://x", "Jerry Lee Lewis", "Great Balls of Fire", convert_audio=False,
+        source_label=source, video_id=f"{source}_1", download_fn=dead,
+        job=TrackJob(job_id="job-1", convert_audio=False, user_id="u1"), user_id="u1", **kwargs,
+    )
+
+
+def test_a_hand_picked_zarz_result_that_503s_tries_the_same_song_on_amazon(env):
+    env.alternate = AMAZON_ALT
+    _dead_route("zarz")  # allow_cross_source_fallback stays False: somebody clicked it
+
+    search, = env.searches
+    assert search["allowed_sources"] == {"amazon"}
+    assert search["exclude_sources"] == {"zarz"}
+    assert search["expected_artist"] == "Jerry Lee Lewis"
+    assert _repointed(env, AMAZON_ALT)
+    assert next(u for u in env.updates if "source" in u)["error"].endswith("Trying the same song via Amazon Music.")
+    (args, kwargs), = env.next_calls
+    assert args == ("job-1", "amazon_B00980UL1G", False)
+    # Zarz is spent, so Amazon failing in turn cannot hop straight back.
+    assert kwargs["fallback_exclude_sources"] == {"zarz"}
+    assert kwargs["allow_cross_source_fallback"] is False
+    assert not any(u.get("status") == "failed" for u in env.updates)
+
+
+def test_the_routes_never_bounce_a_song_back(env):
+    env.alternate = {"source": "zarz", "video_id": "zarz_2", "source_url": "zarz://tidal/2"}
+    _dead_route("amazon", fallback_exclude_sources={"zarz"})
+
+    assert env.searches == []
+    assert env.next_calls == []
+    assert [u for u in env.updates if u.get("status") == "failed"]
+
+
+def test_no_twin_found_means_the_job_fails_as_before(env):
+    env.alternate = None
+    _dead_route("zarz")
+
+    assert len(env.searches) == 1
+    failed = [u for u in env.updates if u.get("status") == "failed"]
+    assert failed and "temporarily unavailable" in failed[-1]["error"]
+
+
+def test_the_other_route_honours_the_fallback_setting_and_an_allow_list(env):
+    env.alternate = AMAZON_ALT
+    env.offline_fallback = False
+    _dead_route("zarz")
+    assert env.searches == []
+
+    env.offline_fallback = True
+    _dead_route("zarz", fallback_allowed_sources={"zarz", "jiosaavn"})
+    assert env.searches == []  # the import's contract says no Amazon
+
+
+def test_a_source_without_another_route_goes_straight_to_the_wider_fallback(env):
+    env.alternate = None
+    _dead_route("monochrome", allow_cross_source_fallback=True)
+
+    search, = env.searches
+    assert search.get("allowed_sources") is None
+
+
+# ---------------------------------------------------------------------------
 # The integrity check hears the album track's MusicBrainz title (#11)
 # ---------------------------------------------------------------------------
 

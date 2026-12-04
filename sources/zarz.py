@@ -463,6 +463,7 @@ SOURCE = Source(
     estimate_tier=lambda result: (TIER_LOSSLESS, False),
     max_per_search=SEARCH_MAX_PER_SOURCE_ZARZ,
     download=download, download_ext=".flac", preview=preview,
+    alternate_route="amazon",
     isrc_of=isrc_of, tags_of=tags_of,
     expected_hosts="zarz://tidal/<track id>",
     verification=Verification(
