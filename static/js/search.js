@@ -261,6 +261,30 @@
                 key.toLowerCase() === 'trackasin' && /^b[a-z0-9]{9}$/i.test(value));
         }
 
+        // The header's logo and name: back to an empty Tracks tab, as if just
+        // arrived. A search still running is abandoned (its token goes stale,
+        // so its results never land), and the button is freed for the next one.
+        function resetSearch() {
+            currentSearchToken++;
+            stopPreview();
+            hideSearchHistory();
+            hideSearchProgress();
+            clearDuplicateNotice();
+            searchInput.value = '';
+            resultsTab.innerHTML = '';
+            lastResults = [];
+            relatedSuggestions.style.display = 'none';
+            exploreBar.style.display = 'none';
+            for (const id of ['qualityFilterRow', 'destinationPickerRow']) {
+                const row = document.getElementById(id);
+                if (row) row.style.display = 'none';
+            }
+            _exploreOriginalResults = null;
+            _exploreResolvedResults = null;
+            searchBtn.disabled = false;
+            searchBtn.textContent = 'Search';
+        }
+
         async function search() {
             if (searchBtn.disabled) return;
             const query = searchInput.value.trim();

@@ -15,7 +15,9 @@ still the heart of MusicGrabber; the rest of this page is what happens in betwee
 5. **Send it somewhere other than Singles:** once results are showing, **+ Add to...** under the search bar picks a destination for the downloads that follow. **Playlist** takes any watched playlist or existing `.m3u` file, or a new one; see [File Organisation](file-organisation.md#playlists-and-m3us). **Album** takes an album folder already in your library: if its `.albuminfo` names a MusicBrainz release, the download gets that album's tags and track number, matched automatically or picked from the tracklist with **Pick track...**; without one it just lands in the folder, untagged by album
 
 The single-song search collapses when you leave Tracks, keeping the other
-workspaces focused on their own jobs.
+workspaces focused on their own jobs. To start over from anywhere, click the
+MusicGrabber logo or name at the top: it opens an empty Tracks tab, clears the
+search box and results, stops any preview, and drops a search still in progress.
 
 ### Finding a song by a line of its lyrics
 

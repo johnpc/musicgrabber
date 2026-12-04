@@ -43,6 +43,9 @@ const RELEASE_NOTES = {
             items: ["Songs you play in Winamp now count, just like in Native: they show up under Played, help pick your Made for you list, and go to ListenBrainz or Last.fm if you have connected them.",
                     "Winamp's Save list button finally does something: give the playlist a name and it is saved with your other playlists."]
         }, {
+            heading: "Click the logo to start again",
+            items: ["Clicking the MusicGrabber logo or name at the top now takes you back to an empty Tracks page, ready for a fresh search."]
+        }, {
             heading: "Suggestions from everything you play",
             items: ["Connected ListenBrainz? Find New Artists and Made for you can now use what you have been listening to this week on any app that scrobbles there, not just in MusicGrabber."]
         }]

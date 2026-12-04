@@ -14,6 +14,12 @@
             doLogout: function(event, args) { doLogout(); },
             openPlayer: function(event, args) { openPlayer(); },
             openTabFromMenu: function(event, args) { document.querySelector(`.tabs .tab[data-tab="${args[0]}"]`)?.click(); },
+            goHome: function(event, args) {
+                event.preventDefault();
+                document.querySelector('.tabs .tab[data-tab="results"]')?.click();
+                resetSearch();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            },
             dismissUpdateBanner: function(event, args) { dismissUpdateBanner(); },
             reloadPage: function(event, args) { location.reload(); },
             dismissReloadBanner: function(event, args) { dismissReloadBanner(); },
