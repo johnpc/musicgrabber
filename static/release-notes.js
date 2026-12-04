@@ -46,6 +46,9 @@ const RELEASE_NOTES = {
             items: ["Songs you play in Winamp now count, just like in Native: they show up under Played, help pick your Made for you list, and go to ListenBrainz or Last.fm if you have connected them.",
                     "Winamp's Save list button finally does something: give the playlist a name and it is saved with your other playlists."]
         }, {
+            heading: "Busy, not broken",
+            items: ["When Zarz asks MusicGrabber to slow down, its dot under the search bar turns amber and tells you how long to wait. Songs that hit the limit say so in plain English, too."]
+        }, {
             heading: "Winamp, dressed your way",
             items: ["Add your own Winamp skins with the palette button at the top of Winamp, and pick the one it opens with. Your skins are yours: nobody else sees them, and everyone picks their own.", "Milkdrop now plays a hand-picked set of its best visuals, rather than everything including the duds."]
         }, {

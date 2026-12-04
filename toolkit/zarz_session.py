@@ -32,9 +32,23 @@ from core.constants import (
 
 _lock = threading.RLock()
 _retry_at = 0.0
+_rate_limited_until = 0.0  # Zarz said 429; nothing is asked of it before then
 _refresh_retry_at = 0.0
 _needs_person = False  # the automatic verification failed; a person must verify
 _HEADERS = {"Accept": "application/json", "User-Agent": f"MusicGrabber/{VERSION}"}
+
+
+class RateLimited(RuntimeError):
+    """Zarz asked us to slow down. The message stays in the log's terms;
+    `plain` says it to a person, which is what the Queue shows (both roads)."""
+
+    def __init__(self, until: float):
+        self.until = until
+        left = max(0, round(until - time.time()))
+        minutes = max(1, -(-left // 60))
+        self.plain = (f"Zarz is rate-limiting MusicGrabber right now. Try again in about "
+                      f"{minutes} minute{'' if minutes == 1 else 's'}; other sources carry on meanwhile.")
+        super().__init__(f"Zarz rate limit; waiting {left} seconds before trying again")
 
 
 def _state_path():
@@ -109,14 +123,14 @@ def _error_code(data):
 
 
 def _response(response, path):
-    global _retry_at
+    global _retry_at, _rate_limited_until
     if response.status_code == 429:
         try:
             wait = max(ZARZ_AUTH_BACKOFF, int(response.headers.get("Retry-After", "300")))
         except ValueError:
             wait = ZARZ_AUTH_BACKOFF
-        _retry_at = time.time() + wait
-        raise RuntimeError(f"Zarz rate limit; waiting {wait} seconds before trying again")
+        _retry_at = _rate_limited_until = time.time() + wait
+        raise RateLimited(_rate_limited_until)
     if response.status_code >= 400:
         # Use only the fixed route and recognised code. Payloads can carry tokens.
         detail = f"/v2{path}, HTTP {response.status_code}"
@@ -212,8 +226,10 @@ def _browser_grant(challenge_id):
 
 def _session():
     global _retry_at, _refresh_retry_at, _needs_person
+    if time.time() < _rate_limited_until:
+        raise RateLimited(_rate_limited_until)
     if time.time() < _retry_at:
-        raise RuntimeError("Zarz is cooling down after a failed verification or rate limit")
+        raise RuntimeError("Zarz is cooling down after a failed verification")
     state = _load()
     if state.get("session_secret") and state.get("session_id") and _expires(state) > time.time():
         if _expires(state) - time.time() < ZARZ_REFRESH_SKEW and time.time() >= _refresh_retry_at:
@@ -289,6 +305,8 @@ def verification_status():
         "verified": live,
         "expires_at": state.get("expires_at") if live else None,
         "cooling_down": time.time() < _retry_at,
+        # When Zarz's own rate limit lifts, or 0: the chip and the Queue say so.
+        "rate_limited_until": _rate_limited_until if time.time() < _rate_limited_until else 0,
         "needs_person": _needs_person and not live,
     }
 

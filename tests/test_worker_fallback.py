@@ -288,6 +288,25 @@ def test_the_direct_worker_uses_the_shared_helper_and_repoints_the_card(env):
     assert kwargs["fallback_exclude_sources"] == {"zvu4no", "monochrome"}
 
 
+def test_a_source_that_can_say_why_in_plain_english_says_it_to_the_queue(env):
+    env.alternate = JIOSAAVN_ALT
+
+    class Limited(RuntimeError):
+        plain = "Zarz is rate-limiting MusicGrabber right now. Try again in about 5 minutes."
+
+    def limited(url, path):
+        raise Limited("Zarz rate limit; waiting 300 seconds before trying again")
+
+    worker_direct._process_direct_mp3_download(
+        "job-1", "test://audio", "Band", "Song", convert_audio=False, source_label="zarz",
+        video_id="zarz_1", download_fn=limited, job=TrackJob(job_id="job-1", convert_audio=False, user_id="u1"),
+        user_id="u1", allow_cross_source_fallback=True,
+    )
+    error = next(u for u in env.updates if "source" in u)["error"]
+    assert error.startswith(Limited.plain)
+    assert "source unavailable" not in error
+
+
 # ---------------------------------------------------------------------------
 # Zarz and Amazon: a failed route tries the other one, even for a hand-picked result
 # ---------------------------------------------------------------------------

@@ -660,6 +660,8 @@ h1 {
 .source-health-summary.healthy .source-health-dot { background: var(--success, #22c55e); }
 .source-health-chip.checking .source-health-dot,
 .source-health-summary.checking .source-health-dot { background: var(--warning, #f59e0b); }
+.source-health-chip.limited .source-health-dot,
+.source-health-summary.limited .source-health-dot { background: var(--warning, #f59e0b); }
 .source-health-chip.unavailable .source-health-dot,
 .source-health-summary.unavailable .source-health-dot { background: var(--error, #ef4444); }
 

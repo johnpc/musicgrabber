@@ -126,6 +126,18 @@ def waiting_for_a_person() -> list[dict]:
     return waiting
 
 
+def rate_limited_until(source_id: str) -> float:
+    """When a source's own rate limit lifts (a unix time), or 0 if it has none.
+    Only sources with a verified session (Zarz's roads) can say."""
+    source = get(source_id)
+    if not (source and source.verification):
+        return 0.0
+    try:
+        return float(source.verification.status().get("rate_limited_until") or 0)
+    except Exception:
+        return 0.0  # A status that cannot be read is no reason to paint anything amber
+
+
 def pipeline_of(source_id: str | None) -> str | None:
     """Which download pipeline a source's jobs travel, or None if it is gone."""
     source = get(source_id)

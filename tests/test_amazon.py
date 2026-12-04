@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import time
+
 import httpx
 import pytest
 
@@ -169,6 +171,7 @@ def test_catalogue_search_retries_an_expired_session_once(monkeypatch):
 def state(monkeypatch, tmp_path):
     monkeypatch.setattr(session, "DB_PATH", tmp_path / "music.db")
     monkeypatch.setattr(session, "_retry_at", 0)
+    monkeypatch.setattr(session, "_rate_limited_until", 0)
     monkeypatch.setattr(session, "_refresh_retry_at", 0)
     return {"install_id": "amz-install", "session_id": "amz-session",
             "session_secret": "amz-secret",
@@ -409,3 +412,11 @@ def test_preview_falls_back_to_a_plain_search_and_forgives_a_few_seconds(monkeyp
                           "Kelis", "Milkshake") == "https://cdn/album.mp3"  # 6 s, but named exactly
     with pytest.raises(LookupError):
         source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=230", "Kelis", "Milkshake")
+
+
+
+def test_the_amazon_road_reports_its_own_rate_limit(state):
+    with pytest.raises(session.RateLimited) as limited:
+        session._response(httpx.Response(429, headers={"Retry-After": "900"}), "/tickets")
+    assert "about 15 minutes" in limited.value.plain
+    assert session.verification_status()["rate_limited_until"] > time.time()

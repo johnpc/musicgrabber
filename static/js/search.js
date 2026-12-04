@@ -92,11 +92,30 @@
             showToast(`${first.label || first.id} unavailable${moreText}${retryText}`);
         }
 
+        // A source's own rate limit (Zarz's roads report one): how long it has
+        // left, and which of the source's routes still delivers meanwhile.
+        function sourceRateLimit(source) {
+            const now = Date.now() / 1000;
+            const limited = Object.entries(source.rate_limited || {}).filter(([, until]) => until > now);
+            if (!limited.length) return null;
+            const until = Math.max(...limited.map(([, at]) => at));
+            const open = (source.routes || [source.id]).filter(id => !limited.some(([road]) => road === id));
+            return { minutes: Math.max(1, Math.ceil((until - now) / 60)), open };
+        }
+
         function sourceHealthTitle(source) {
             const checked = source.checked_at
                 ? new Date(source.checked_at * 1000).toLocaleString()
                 : 'not checked yet';
             if (source.healthy === null) return `${source.label}: checking`;
+            const limit = source.available ? sourceRateLimit(source) : null;
+            if (limit) {
+                const back = `back in about ${limit.minutes} minute${limit.minutes === 1 ? '' : 's'}`;
+                const meanwhile = limit.open.length
+                    ? `Songs come through ${source.label}'s ${GATEWAY_ROUTES[limit.open[0]] || limit.open[0]} route meanwhile.`
+                    : 'Other sources carry on meanwhile.';
+                return `${source.label} is rate-limiting us, ${back}. ${meanwhile}`;
+            }
             if (source.available) return `${source.label}: available, checked ${checked}`;
             const reason = source.reason ? `, ${source.reason}` : '';
             const retry = source.retry_at
@@ -118,7 +137,8 @@
 
         function sourceHealthClass(source) {
             if (source.healthy === null) return 'checking';
-            return source.available ? 'healthy' : 'unavailable';
+            if (!source.available) return 'unavailable';
+            return sourceRateLimit(source) ? 'limited' : 'healthy';
         }
 
         // A phone gets one line instead of three rows of chips; tapping it opens
@@ -126,11 +146,14 @@
         let sourceHealthOpen = false;
 
         function sourceHealthSummary(enabled) {
-            const counts = { healthy: 0, checking: 0, unavailable: 0 };
+            const counts = { healthy: 0, checking: 0, unavailable: 0, limited: 0 };
             enabled.forEach(source => { counts[sourceHealthClass(source)] += 1; });
             const total = enabled.length;
             if (counts.unavailable) {
                 return { state: 'unavailable', text: `${counts.healthy} of ${total}, ${counts.unavailable} parked` };
+            }
+            if (counts.limited) {
+                return { state: 'limited', text: `${counts.healthy} of ${total}, ${counts.limited} rate-limited` };
             }
             if (counts.checking) {
                 return { state: 'checking', text: `${counts.healthy} of ${total}, ${counts.checking} checking` };

@@ -365,7 +365,9 @@ Repeated timeouts automatically bench an unhealthy source until a background pro
 clears it, and a failed download re-checks its source before benching it, so one
 missing track never parks a whole provider. The **Sources** strip under the search
 bar shows every enabled source with a dot for its health, refreshed every 30
-seconds; hover one to see why it is benched and when it is next tried. Admins also
+seconds; hover one to see why it is benched and when it is next tried. An amber
+dot means the source is rate-limiting MusicGrabber for a while (Zarz does this after
+heavy use): hover it for how long, and for which of its roads still delivers. Admins also
 get **Re-check**, which asks them all again there and then. For YouTube and zvu4no, a healthy dot means a small test search actually found
 something, not merely that the website answered: a site can be up while its
 search page has changed shape underneath MusicGrabber, and that now shows as

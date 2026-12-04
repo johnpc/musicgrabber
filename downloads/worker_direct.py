@@ -107,9 +107,12 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 # Don't keep retrying the same dead source; bail out and let the alternate-candidate
                 # path try YouTube / Soulseek / friends. Belt and braces: nuke any partial file too.
                 source_path.unlink(missing_ok=True)
-                download_failed_reason = f"{source_label} source unavailable: {dl_exc}"
+                # A source that can say why in plain English (a rate limit, say)
+                # gets to say it to the Queue as it is.
+                technical = f"{source_label} source unavailable: {dl_exc}"
+                download_failed_reason = getattr(dl_exc, "plain", "") or technical
                 _maybe_mark_source_unhealthy(source_label, dl_exc)
-                print(download_failed_reason)
+                print(technical)
                 break
             valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(
                 source_path, mb_title=job.mb_title,

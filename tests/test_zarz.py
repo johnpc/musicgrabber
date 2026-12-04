@@ -25,6 +25,7 @@ from toolkit import zarz_session as session
 def state(monkeypatch, tmp_path):
     monkeypatch.setattr(session, "DB_PATH", tmp_path / "music.db")
     monkeypatch.setattr(session, "_retry_at", 0)
+    monkeypatch.setattr(session, "_rate_limited_until", 0)
     monkeypatch.setattr(session, "_refresh_retry_at", 0)
     data = {"install_id": "test-install", "session_id": "test-session",
             "session_secret": "test-secret",
@@ -175,6 +176,32 @@ def test_failed_verification_does_not_repeat_for_each_track(state, monkeypatch):
         with pytest.raises((RuntimeError, httpx.ConnectError)):
             session.resolve_tidal("123")
     assert len(calls) == 1
+
+
+def test_a_rate_limit_says_so_in_plain_english(state):
+    with pytest.raises(session.RateLimited) as limited:
+        session._response(httpx.Response(429, headers={"Retry-After": "300"}), "/tickets")
+    # The log keeps its own terms; the Queue gets a sentence.
+    assert "Zarz rate limit" in str(limited.value)
+    assert limited.value.plain.startswith("Zarz is rate-limiting MusicGrabber right now. Try again in about 5 minutes")
+    assert session.verification_status()["rate_limited_until"] >= time.time() + 299
+
+
+def test_while_rate_limited_nothing_is_asked_and_the_reason_holds(state, monkeypatch):
+    monkeypatch.setattr(session, "_rate_limited_until", time.time() + 61)
+    monkeypatch.setattr(session, "_retry_at", time.time() + 61)
+    with pytest.raises(session.RateLimited) as limited:
+        session._session()
+    assert "about 2 minutes" in limited.value.plain
+
+
+def test_a_failed_verification_cool_down_is_not_called_a_rate_limit(state, monkeypatch):
+    monkeypatch.setattr(session, "_retry_at", time.time() + 300)
+    with pytest.raises(RuntimeError) as cooling:
+        session._session()
+    assert not isinstance(cooling.value, session.RateLimited)
+    assert "rate limit" not in str(cooling.value)
+    assert session.verification_status()["rate_limited_until"] == 0
 
 
 def test_rate_limit_respects_gateway_retry_after(state):

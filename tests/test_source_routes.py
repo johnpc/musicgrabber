@@ -1,6 +1,8 @@
 """Amazon Music is a road into Zarz, not a source of its own: one switch, one
 chip, one health light, and picking Zarz anywhere picks both roads."""
 
+import dataclasses
+
 import sources
 from ingest import acquisition
 from search import engine, servicecheck
@@ -73,3 +75,28 @@ def test_both_roads_down_is_down():
     snap = servicecheck._fold_routes([_entry("zarz", False, "HTTP 428"), _entry("amazon", False, "HTTP 503")])
     assert snap[0]["healthy"] is False
     assert "HTTP 428" in snap[0]["reason"] and "HTTP 503" in snap[0]["reason"]
+
+
+def test_a_rate_limited_road_is_folded_into_the_chip_with_both_routes():
+    zarz, amazon = _entry("zarz", True), _entry("amazon", True)
+    zarz["rate_limited"], amazon["rate_limited"] = {"zarz": 1234.0}, {}
+    snap = servicecheck._fold_routes([zarz, amazon])
+    assert snap[0]["rate_limited"] == {"zarz": 1234.0}
+    assert snap[0]["routes"] == ["zarz", "amazon"]
+
+
+def _with_status(monkeypatch, status):
+    zarz = sources.get("zarz")
+    patched = dataclasses.replace(zarz, verification=dataclasses.replace(zarz.verification, status=status))
+    monkeypatch.setitem(sources.SOURCES, "zarz", patched)
+
+
+def test_the_registry_reads_a_rate_limit_from_the_session(monkeypatch):
+    _with_status(monkeypatch, lambda: {"rate_limited_until": 99.0})
+    assert sources.rate_limited_until("zarz") == 99.0
+    assert sources.rate_limited_until("youtube") == 0.0  # no session, nothing to say
+
+
+def test_an_unreadable_status_paints_nothing_amber(monkeypatch):
+    _with_status(monkeypatch, lambda: 1 / 0)
+    assert sources.rate_limited_until("zarz") == 0.0

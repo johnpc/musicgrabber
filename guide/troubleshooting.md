@@ -211,6 +211,13 @@ automatically. If that fails, wait at least five minutes before retrying;
 rate-limit responses can ask for a longer wait. The usual cross-source fallback
 can use another enabled source meanwhile.
 
+If Zarz is **rate-limiting** MusicGrabber (it has been asked for a lot in a short
+time), the **Zarz** chip under the search bar turns amber, and hovering it says how
+long until it lifts and whether songs are coming through the other road meanwhile.
+A song that fails for that reason says so in the Queue, with roughly how long to
+wait. Nothing is broken and nothing needs doing: wait it out, and other sources
+carry on in the meantime.
+
 If a download reports **Zarz's Tidal download service is temporarily
 unavailable** (`PROVIDER_UNAVAILABLE`), Zarz could not serve the audio.
 MusicGrabber retries the same download once after ten seconds if Zarz marks

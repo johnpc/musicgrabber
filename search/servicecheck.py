@@ -371,6 +371,10 @@ def health_snapshot() -> list[dict]:
                 "available": is_source_available(sid),
                 "enabled": enabled.get(sid, True),
             })
+    # Asked outside the lock: it reads each session's own state, not ours.
+    for entry in snap:
+        until = sources.rate_limited_until(entry["id"])
+        entry["rate_limited"] = {entry["id"]: until} if until else {}
     return _fold_routes(snap)
 
 
@@ -392,6 +396,9 @@ def _fold_routes(snap: list[dict]) -> list[dict]:
         if entry["healthy"] and parent["healthy"] is not True:
             parent["healthy"] = True
             parent["available"] = True
+        # The chip says which road is rate-limited, and so which still delivers.
+        parent.setdefault("rate_limited", {}).update(entry.get("rate_limited", {}))
+        parent.setdefault("routes", [parent["id"]]).append(entry["id"])
     return folded
 
 
