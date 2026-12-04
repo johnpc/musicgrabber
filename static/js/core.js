@@ -77,6 +77,10 @@
             clearSelectedQueueHistory: function(event, args) { clearSelectedQueueHistory(); },
             showReleaseNotes: function(event, args) { showReleaseNotes(serverConfig.version); },
             closeReleaseNotes: function(event, args) { closeReleaseNotes(); },
+            closeYearInReview: function(event, args) { closeYearInReview(); },
+            yearReviewNext: function(event, args) { yearReviewNext(); },
+            yearReviewBack: function(event, args) { yearReviewBack(); },
+            yearReviewFooterTap: function(event, args) { yearReviewFooterTap(); },
             showOlderReleaseNotes: function(event, args) { showOlderReleaseNotes(); },
             showNewerReleaseNotes: function(event, args) { showNewerReleaseNotes(); },
             stopPropagation: function(event, args) { event.stopPropagation(); },
@@ -294,6 +298,7 @@
             if (serverConfig.version) {
                 localStorage.setItem('seen_version', serverConfig.version.replace(/[-+].+$/, ''));
             }
+            maybeShowYearInReview();
         }
 
         // Close on backdrop click
@@ -1119,6 +1124,7 @@
                         showReleaseNotes(config.version);
                     }
                 }
+                maybeShowYearInReview();
 
                 // Set convert on/off from server if not saved locally
                 if (localStorage.getItem(userStorageKey('convertAudio')) === null && typeof config.default_convert_audio === 'boolean') {

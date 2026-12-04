@@ -109,3 +109,23 @@ storage used, and search analytics. Admins and standard users see it; peons do n
 
 An admin can reset the statistics, which deletes completed and failed job history
 and the search log.
+
+### Year in review
+
+Once per browser session, from 1 December until Twelfth Night (6 January, when
+the decorations come down), MusicGrabber opens your year in review: a few cards
+of your calendar year with commentary nobody asked for. It covers:
+
+- how much you downloaded, when you started, and your busiest month, day, and hour
+- your favourite artists and the source that brought most of each one in
+- which sources did the work, and what quality actually arrived, fake FLACs included
+- your searches, including the ones that found nothing
+- what you played in Native and Winamp, and, with ListenBrainz connected, what you played everywhere else
+
+It only ever shows the signed-in account's own data, admins included; an admin's
+review also counts the downloads from before accounts existed, as Stats does. Artists,
+sources, and quality count what is still in your library, so anything binned since is
+left out. In January it reviews the year just gone. A year with nothing in it does not
+pop up at all. Close it with **Done**, the cross, or Escape; the arrow keys move between
+cards. The rest of the year there is another way in, for anyone who pokes around
+Settings with enough persistence.

@@ -2152,6 +2152,9 @@
                 <p class="settings-hint settings-hint-full">To change it, set <code>LISTEN_PORT</code> (1 to 65535; default 8080) and optionally <code>LISTEN_ADDR</code> (default 0.0.0.0) in the container environment, then recreate the container. Saving Settings cannot change the running server's port.</p>
                 <p class="settings-hint settings-hint-full">Sharing a VPN container's network? Publish the chosen internal port on the VPN container and allow it through that container's firewall. Remove MusicGrabber's own port mappings and use a port that no other service in that shared network is listening on. See <a href="https://gitlab.com/g33kphr33k/musicgrabber/-/blob/main/guide/networking.md#vpn-container-networking" target="_blank" rel="noopener">VPN-container networking</a> in the guide for Compose and Unraid examples.</p>
             </div>
+
+            <!-- Nothing to see here. Certainly nothing that happens after five clicks. -->
+            <p class="settings-footer" data-ui-click="yearReviewFooterTap">MusicGrabber: lovingly assembled from spare parts, stubbornness, and other people's metadata.</p>
             </div>
 
             <div class="settings-actions-spacer"></div>
@@ -2186,6 +2189,21 @@
     </div>
 
     <!-- Release Notes modal -->
+    <div id="yearReviewOverlay" class="modal-overlay">
+        <div class="modal-card year-review-card" role="dialog" aria-modal="true" aria-labelledby="yearReviewTitle">
+            <div class="modal-header">
+                <h3 id="yearReviewTitle" class="modal-title"></h3>
+                <button data-ui-click="closeYearInReview" class="modal-close-btn" title="Close">&#x2715;</button>
+            </div>
+            <div id="yearReviewBody" class="modal-body year-review-body" aria-live="polite"></div>
+            <div class="modal-footer">
+                <button type="button" id="yearReviewBackBtn" class="btn btn-ghost" data-ui-click="yearReviewBack">Back</button>
+                <div id="yearReviewDots" class="year-review-dots" aria-hidden="true"></div>
+                <button type="button" id="yearReviewNextBtn" class="btn btn-primary" data-ui-click="yearReviewNext">Next</button>
+            </div>
+        </div>
+    </div>
+
     <div id="releaseNotesOverlay" style="display:none;" class="modal-overlay">
         <div class="modal-card">
             <div class="modal-header">
@@ -2440,6 +2458,7 @@
     <script src="__ROOT_PATH__/static/js/watched.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/stats.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/settings.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/year-review.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/boot.js?v=__CACHE_BUST__"></script>
 </body>
 </html>

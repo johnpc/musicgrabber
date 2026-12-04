@@ -58,6 +58,13 @@ REVIEWED = {
     ('library/library_index.py', 'kind'),  # its column type, from the same literal tuple (2026-11-27)
     ('library/lossless_check.py', '_MATCHES'),  # fixed join condition, no input reaches it (2026-11-16)
     ('library/sound_analysis.py', '_ELIGIBLE'),  # fixed "size > 0 AND mtime >= 0" fragment (2026-11-27)
+    # Year in review: fixed FROM/WHERE fragments built from literals; the owner
+    # clause is one of two fixed strings, and the user and the year are bound (2026-12-04)
+    ('library/year_review.py', 'jobs'),
+    ('library/year_review.py', 'done'),
+    ('library/year_review.py', 'kept'),
+    ('library/year_review.py', 'logs'),
+    ('library/year_review.py', '_PLAYS'),
     ('library/sound_analysis.py', '_VALID'),  # fixed join condition; version and mode are bound (2026-11-27)
     ('library/sound_analysis.py', 'columns'),  # a literal column list in reuse_candidate (2026-11-27)
     ('library/sound_analysis.py', 'marks'),  # "?" placeholders, one per bound value (2026-11-27)

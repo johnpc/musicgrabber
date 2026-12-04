@@ -180,6 +180,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/stats` | Get statistics (download counts, daily chart, top artists, search analytics) |
+| `GET` | `/api/year-in-review` | The signed-in account's calendar year, added up: downloads, sources, quality, searches, plays, and ListenBrainz top artists (`?year=2026`; defaults to this year, or last year in January) |
 | `DELETE` | `/api/stats?confirm=true` | Reset stats history (admin only; deletes completed/failed job history and search logs) |
 | `GET` | `/api/mismatches` | Get watched playlist track match mismatches, each with `copy` saying where the held-back copy is now: `trash`, `library`, or `null` once it is gone (admin only) |
 | `DELETE` | `/api/mismatches` | Clear the mismatch log (admin only) |

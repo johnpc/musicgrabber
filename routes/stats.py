@@ -6,6 +6,7 @@ was asked for.
 """
 
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -20,6 +21,7 @@ from core.utils import (
 )
 from downloads.jobs import insert_job, new_job_id
 from downloads.watched import _mark_watched_artist_track_downloaded, _mark_watched_track_downloaded
+from library import year_review
 from library.library_scans import snapshots, scan_storage
 from routes.common import _AUDIO_MIME_TYPES, _forbid_peons, _require_admin
 from routes.jobs import requeue_job
@@ -175,6 +177,22 @@ def get_stats(http_request: Request):
         "file_count": storage["file_count"] if storage is not None else None,
         "storage_scan_state": scan_state,
     }
+
+
+@router.get("/api/year-in-review")
+def get_year_in_review(http_request: Request, year: int | None = None):
+    """The signed-in account's calendar year, added up (library/year_review.py).
+
+    Only ever the caller's own rows, admins included; an admin also gets the
+    legacy rows from before accounts, which Stats already counts as theirs.
+    """
+    this_year = datetime.now(timezone.utc).year
+    year = year_review.default_year() if year is None else year
+    if not 2000 <= year <= this_year:
+        raise HTTPException(status_code=400, detail="That year has not happened, or happened before MusicGrabber")
+    return year_review.build(
+        http_request.state.user_id, year, include_legacy=bool(http_request.state.is_admin),
+    )
 
 
 @router.delete("/api/stats")

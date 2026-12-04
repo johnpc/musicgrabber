@@ -46,6 +46,9 @@ const RELEASE_NOTES = {
             items: ["Songs you play in Winamp now count, just like in Native: they show up under Played, help pick your Made for you list, and go to ListenBrainz or Last.fm if you have connected them.",
                     "Winamp's Save list button finally does something: give the playlist a name and it is saved with your other playlists."]
         }, {
+            heading: "Your year, reviewed",
+            items: ["Throughout December, MusicGrabber looks back at your year: what you grabbed, who you couldn't stop downloading, where it all came from, and how much of it you actually played. It's honest, and only a little bit rude.", "It only ever shows your own account. Nobody else gets to see your 3am habits."]
+        }, {
             heading: "Click the logo to start again",
             items: ["Clicking the MusicGrabber logo or name at the top now takes you back to an empty Tracks page, ready for a fresh search."]
         }, {
