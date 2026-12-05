@@ -619,6 +619,23 @@ def test_a_verdict_from_an_older_engine_is_checked_again_once(library, monkeypat
     assert asked == []  # one new engine, one re-check, not one a pass
 
 
+def test_a_compatible_older_engine_has_only_its_flagged_files_checked_again(library, monkeypatch):
+    # v4.1.4 only fixes false positives, so v4.1.3's clean verdicts stand and
+    # only what it flagged is asked again: a few hundred files, not 9,000.
+    asked = _verdicts(monkeypatch)
+    current_engine = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", lossless_check._STILL_CURRENT[0])
+    _run(library.root)
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", current_engine)
+    asked.clear()
+
+    assert [rel for rel, _size, _mtime in lossless_check.pending(library.root)] == ["Singles/fake.flac"]
+    _run(library.root)
+    assert asked == ["fake.flac"]
+    assert lossless_check.pending(library.root) == []
+    assert lossless_check.status(library.root)["counts"] == {"genuine": 1, "transcode": 1}
+
+
 def test_an_old_verdict_stands_until_the_new_engine_replaces_it(library, monkeypatch):
     _checked_by_an_older_engine(library, monkeypatch)
     assert lossless_check.transcodes(library.root) == {"Singles/fake.flac": "mp3"}

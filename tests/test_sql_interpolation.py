@@ -59,6 +59,7 @@ REVIEWED = {
     ('library/lossless_check.py', '_MATCHES'),  # fixed join condition, no input reaches it (2026-11-16)
     ('library/lossless_check.py', 'name'),  # column name from the fixed _ADDED_COLUMNS tuple (2026-12-04)
     ('library/lossless_check.py', 'kind'),  # column type from the fixed _ADDED_COLUMNS tuple (2026-12-04)
+    ('library/lossless_check.py', '_STILL_CURRENT_SLOTS'),  # one ? per entry of the fixed _STILL_CURRENT tuple (2026-12-05)
     ('library/sound_analysis.py', '_ELIGIBLE'),  # fixed "size > 0 AND mtime >= 0" fragment (2026-11-27)
     # Year in review: fixed FROM/WHERE fragments built from literals; the owner
     # clause is one of two fixed strings, and the user and the year are bound (2026-12-04)

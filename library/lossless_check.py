@@ -112,6 +112,16 @@ _roots_cache: tuple[float, tuple[str, str]] | None = None
 # What the engine appends to a track its album rescued.
 _ALBUM_RESCUE_NOTE = "validated by album-level master consistency"
 
+# Older engines whose clean verdicts the pinned one would only repeat: same
+# protocol, and the newer one changes its mind about flagged files alone. A file
+# one of these called genuine, probably genuine, or uncheckable stays as it is;
+# anything it flagged is asked again. v4.1.4 only adds a false-positive fix for
+# 24-bit 44.1 and 48 kHz analogue tape masters, so 9,000 FLACs need not queue up
+# for the sake of a few hundred.
+_STILL_CURRENT = ("flac-verifier 4.1.3",)
+_CLEAN = ("genuine", "probably_genuine", "unreadable")
+_STILL_CURRENT_SLOTS = ", ".join("?" * len(_STILL_CURRENT))
+
 _table_ready_for: str | None = None
 _table_lock = threading.Lock()
 _pass_lock = threading.Lock()
@@ -351,11 +361,13 @@ def pending(root: Path | str, limit: int = BATCH) -> list[tuple[str, int, int]]:
                     FROM library_files f LEFT JOIN lossless_checks c ON {_MATCHES}
                     WHERE f.root_path = ? AND f.codec = 'flac' AND f.size_bytes > 0
                       AND f.mtime_ns >= 0
-                      AND (c.relative_path IS NULL OR c.engine != ?
+                      AND (c.relative_path IS NULL
+                           OR (c.engine != ? AND NOT (c.engine IN ({_STILL_CURRENT_SLOTS})
+                                                    AND c.verdict IN (?, ?, ?)))
                            OR (c.raw IS NULL AND (substr(f.relative_path, 1, length(?)) = ?
                                                   OR substr(f.relative_path, 1, length(?)) = ?)))
                     ORDER BY f.relative_path LIMIT ?""",
-                (str(root), LOSSLESS_CHECK_ENGINE_VERSION,
+                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, *_STILL_CURRENT, *_CLEAN,
                  *(part for folder in album_roots() for part in (folder, folder)), limit),
             ).fetchall()
     except sqlite3.Error as exc:
@@ -429,7 +441,8 @@ def _album_rows(conn, root: str, folder: str) -> list[tuple] | None:
               AND instr(substr(f.relative_path, ?), '/') = 0""",
         (root, len(folder) + 1, folder + "/", len(folder) + 2),
     ).fetchall()
-    if any(raw is None or engine != LOSSLESS_CHECK_ENGINE_VERSION for _rel, _size, _mtime, raw, engine in rows):
+    known = (LOSSLESS_CHECK_ENGINE_VERSION, *_STILL_CURRENT)
+    if any(raw is None or engine not in known for _rel, _size, _mtime, raw, engine in rows):
         return None
     return [row[:4] for row in rows]
 

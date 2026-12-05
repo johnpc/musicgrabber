@@ -147,25 +147,26 @@ RUN python3 -m venv /opt/soundcloud-drm && \
     rm /tmp/soundcloud-plugin.tar.gz
 
 # The lossless check: the FLAC Verifier by FraysKosher, which reads a FLAC's
-# audio to say whether it was ever lossy. Pinned at v4.1.3 (Engine 17.5), the
+# audio to say whether it was ever lossy. Pinned at v4.1.4 (Engine 17.6), the
 # release's static musl binary for this architecture, about 2 MB with no
 # runtime of its own to drag in. AGPL-3.0-or-later; it runs unmodified, as a
 # separate program, with its LICENSE beside it, and its source is the tagged
-# commit c82068bc5859715c2eb28d77598dc9d2c53a57e3. Upstream ships amd64 and
+# commit 249ab58003819d765359298e67dcfacf2074a568. Upstream ships amd64 and
 # arm64; anything else builds without it and the check reports itself not
 # installed. Moving the pin means the version and both checksums here,
 # LOSSLESS_CHECK_ENGINE_VERSION in core/constants.py to match, the source
 # commit in guide/audio-quality-and-metadata.md, and a look at the licence in
 # case it has moved. Verdicts from the old engine are checked again in the
-# background, once.
+# background, once, unless lossless_check._STILL_CURRENT says the new one only
+# changes its mind about flagged files.
 ARG TARGETARCH
 RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     case "$ARCH" in \
-      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=5c7ab2b0e47228b95ee56a8d3a61be5925ce836c8875bc455700e9ebd3c2979a ;; \
-      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=6100bab1f6463ac6121370924a5c5c7a08ddc44957430c256a094ed1c8ce6c8a ;; \
+      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=74b5fca10d307eab8b8583319c02b78c52c24ce16be0fc6407d11b62e5341c1f ;; \
+      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=8eac35fdfaf0f0c6d7c1084785871ca94594411db0e088f050e80c4f7f6469f7 ;; \
       *) echo "FLAC Verifier: no build for $ARCH, the lossless check will be unavailable"; exit 0 ;; \
     esac && \
-    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.1.3/flac-verifier-cli-4.1.3-${TRIPLE}.tar.gz" \
+    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.1.4/flac-verifier-cli-4.1.4-${TRIPLE}.tar.gz" \
       -o /tmp/flac-verifier.tar.gz && \
     echo "${SUM}  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
     mkdir -p /opt/flac-verifier && \
