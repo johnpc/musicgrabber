@@ -50,7 +50,7 @@ from core.constants import (
     LOSSLESS_TO_FLAC_EXTENSIONS,
     TIMEOUT_FFMPEG_CONVERT,
 )
-from core.settings import get_setting_bool
+from core.settings import get_setting, get_setting_bool
 from core.utils import spawn_daemon_thread
 from library import audio_probe, audio_provenance, library_index
 from toolkit.ffprobe import probe_stream
@@ -103,7 +103,12 @@ BATCH = 50
 # not flagged for being quiet. Singles and playlist folders are mixed bags where
 # the neighbours vouch for nothing. One folder is one album: a multi-disc set's
 # CD 01 and CD 02 are judged apart, as the engine itself groups them.
-ALBUM_ROOTS = ("Albums/", "Artists/")
+# The Albums folder is whatever ALBUMS_SUBDIR says; Artists is the usual home of
+# a Lidarr-style library kept alongside. An Albums folder of "." (albums loose
+# in the music folder, next to Singles and Playlists) gets no album mode of its
+# own, since there is no telling an album folder from a singles artist's.
+_ARTISTS_ROOT = "Artists/"
+_roots_cache: tuple[float, tuple[str, str]] | None = None
 # What the engine appends to a track its album rescued.
 _ALBUM_RESCUE_NOTE = "validated by album-level master consistency"
 
@@ -157,7 +162,16 @@ def interpret(raw: dict) -> dict:
     esp = raw.get("esp") or {}
     families = set(esp.get("familias_evidencia_lossy") or [])
     verdict = _VERDICTS.get(raw["veredicto"], "suspicious")
-    if verdict in ("upscale", "suspicious") and families == {"bit_depth_container"}:
+    # Album coherence can convict a borderline track because the rest of its
+    # album is lossy, without adding a lossy evidence family of its own; left to
+    # the branches below, it would come out as Padded hi-res. (A hi-res upscale
+    # conviction is a lossless master padded up, which Padded already is.)
+    convicted = verdict == "upscale" and (
+        raw.get("album_coherence_action") == "convicted_lossy"
+        or "album_lossy_consistency" in (esp.get("finding_codes") or ()))
+    if convicted:
+        verdict = "transcode"
+    elif verdict in ("upscale", "suspicious") and families == {"bit_depth_container"}:
         verdict = "padded"
     elif verdict == "upscale" and families & LOSSY_FAMILIES == {"spectral_cutoff"} and (
         (esp.get("nyquist") or 0) > _CD_NYQUIST_HZ and (esp.get("techo_hz") or 0) >= _CD_CEILING_HZ
@@ -171,6 +185,8 @@ def interpret(raw: dict) -> dict:
     if any(_ALBUM_RESCUE_NOTE in str(note) for note in raw.get("notes") or []):
         reasons.insert(0, "Quiet or low-treble, but the rest of its album shows it comes from the same "
                           "genuine lossless master")
+    if convicted:
+        reasons.insert(0, "Borderline on its own, but the rest of its album is lossy, so this is too")
     return {
         "verdict": verdict,
         "score": raw.get("score"),
@@ -253,7 +269,7 @@ CREATE TABLE IF NOT EXISTS lossless_checks (
 )
 """
 # Added for album mode. raw is the engine's own result line for a track under
-# ALBUM_ROOTS, zlib-compressed, kept so a new track can be judged alone and its
+# album_roots(), zlib-compressed, kept so a new track can be judged alone and its
 # album re-scored from what is already known; b"" when there was nothing to keep
 # (the file had gone, the check timed out). NULL means not yet checked in album
 # mode, which is how every album track is re-checked once after the upgrade.
@@ -336,10 +352,11 @@ def pending(root: Path | str, limit: int = BATCH) -> list[tuple[str, int, int]]:
                     WHERE f.root_path = ? AND f.codec = 'flac' AND f.size_bytes > 0
                       AND f.mtime_ns >= 0
                       AND (c.relative_path IS NULL OR c.engine != ?
-                           OR (c.raw IS NULL AND (substr(f.relative_path, 1, 7) = ?
-                                                  OR substr(f.relative_path, 1, 8) = ?)))
+                           OR (c.raw IS NULL AND (substr(f.relative_path, 1, length(?)) = ?
+                                                  OR substr(f.relative_path, 1, length(?)) = ?)))
                     ORDER BY f.relative_path LIMIT ?""",
-                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, *ALBUM_ROOTS, limit),
+                (str(root), LOSSLESS_CHECK_ENGINE_VERSION,
+                 *(part for folder in album_roots() for part in (folder, folder)), limit),
             ).fetchall()
     except sqlite3.Error as exc:
         print(f"Lossless check: could not list unchecked FLACs under {root}: {exc}")
@@ -365,14 +382,31 @@ def record(root: Path | str, rel: str, size: int, mtime_ns: int, check: dict,
 # Album mode
 # =============================================================================
 
+def album_roots() -> tuple[str, str]:
+    """The two folders album mode covers, relative and with a trailing slash.
+
+    Always two, so the SQL that uses them stays fixed; with nothing to add
+    beyond Artists, it is simply named twice.
+    """
+    global _roots_cache
+    # Asked once per file when upgrades walks every verdict: a minute's memory
+    # spares the settings table thousands of identical questions.
+    if _roots_cache and time.monotonic() - _roots_cache[0] < 60:
+        return _roots_cache[1]
+    subdir = (get_setting("albums_subdir", "Albums") or "").strip().strip("/")
+    albums = f"{subdir}/" if subdir and subdir != "." else _ARTISTS_ROOT
+    _roots_cache = (time.monotonic(), (albums, _ARTISTS_ROOT))
+    return _roots_cache[1]
+
+
 def in_album_root(rel: str) -> bool:
-    return rel.startswith(ALBUM_ROOTS)
+    return rel.startswith(album_roots())
 
 
 def album_folder(rel: str) -> str | None:
     """The album a FLAC belongs to, as its folder's relative path, or None.
 
-    Only for a FLAC inside an album under ALBUM_ROOTS, never one loose in the
+    Only for a FLAC inside an album under album_roots(), never one loose in the
     root folder itself. One folder, one album.
     """
     folder, _, name = rel.rpartition("/")

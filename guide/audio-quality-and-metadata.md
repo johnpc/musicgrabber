@@ -502,13 +502,18 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
   takes a few hours the first time; a small NAS may want `LOSSLESS_CHECK_WORKERS=1`.
   Turning it off stops a pass within about a minute, and a restart picks up where it
   left off.
-- **Albums are judged as albums:** a FLAC in an album folder under `Albums/` or
-  `Artists/` is checked on its own first, then weighed with the rest of its album.
+- **Albums are judged as albums:** a FLAC in an album folder under your Albums
+  folder (`Albums/` unless `ALBUMS_SUBDIR` says otherwise) or `Artists/` is checked
+  on its own first, then weighed with the rest of its album. An Albums folder of `.`
+  keeps albums loose beside Singles, where there is no telling an album folder from
+  a singles artist's, so only `Artists/` gets album mode then.
   A quiet or low-treble track (a piano ballad, an interlude) can look suspicious on
   its own, but if the rest of its album shows it comes from the same genuine master,
   it is called probably lossless and **Why this classification?** says the album
   vouched for it. A track that looks like a real lossy fake stays flagged whatever
-  its album says. Each folder is one album, so the discs of a multi-disc set
+  its album says, and it works the other way too: a borderline track on an album
+  that is otherwise lossy is called a probable transcode, so Track Upgrades can
+  look for a better copy. Each folder is one album, so the discs of a multi-disc set
   (`CD 01`, `CD 02`) are judged apart, and a track alone in its folder keeps its own
   verdict. Singles and playlist folders are mixed bags where the neighbours vouch
   for nothing, so their tracks are judged alone, as before. A new track joining an

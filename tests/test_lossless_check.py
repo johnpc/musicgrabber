@@ -41,6 +41,30 @@ def _raw(verdict, families=(), lattice=None, problems=(), score=0.5, error=None,
 # Reading a verdict
 # =============================================================================
 
+def _convicted(families=(), action="convicted_lossy", codes=("album_lossy_consistency",)):
+    raw = _raw("PROBABLE UPSCALE", families, codes=codes)
+    if action:
+        raw["album_coherence_action"] = action
+    return raw
+
+
+@pytest.mark.parametrize("raw, verdict", [
+    # The FLAC Verifier's author, reviewing album mode: coherence convicts a
+    # borderline track on a lossy album without adding a lossy family to it,
+    (_convicted(), "transcode"),
+    (_convicted(["bit_depth_container"]), "transcode"),  # a 24-bit file is still convicted,
+    (_convicted(action=None), "transcode"),  # and the finding code alone says so too.
+    # A hi-res upscale conviction is a lossless master padded up: Padded is right.
+    (_convicted(action="convicted_hires_upscale", codes=()), "padded"),
+])
+def test_a_track_its_lossy_album_convicts_is_a_transcode(raw, verdict):
+    check = lossless_check.interpret(raw)
+    assert check["verdict"] == verdict
+    if verdict == "transcode":
+        assert check["codec"] == "lossy"
+        assert check["detail"].startswith("Borderline on its own, but the rest of its album is lossy")
+
+
 @pytest.mark.parametrize("raw, verdict, codec", [
     (_raw("GENUINE LOSSLESS", score=0.92), "genuine", None),
     (_raw("PROBABLY LOSSLESS"), "probably_genuine", None),
@@ -754,6 +778,35 @@ def albums(library, monkeypatch):
 ])
 def test_only_flacs_inside_an_album_folder_have_an_album(rel, folder):
     assert lossless_check.album_folder(rel) == folder
+
+
+@pytest.mark.parametrize("subdir, roots", [
+    ("Albums", ("Albums/", "Artists/")),
+    ("Music/LPs/", ("Music/LPs/", "Artists/")),  # whatever ALBUMS_SUBDIR says, slashes and all
+    (".", ("Artists/", "Artists/")),  # albums loose beside Singles: no telling them apart
+    ("", ("Artists/", "Artists/")),
+])
+def test_album_mode_follows_the_albums_folder_setting(monkeypatch, subdir, roots):
+    monkeypatch.setattr(lossless_check, "_roots_cache", None)
+    monkeypatch.setattr(lossless_check, "get_setting", lambda key, default="": subdir)
+    assert lossless_check.album_roots() == roots
+
+
+def test_a_renamed_albums_folder_gets_album_mode(albums, monkeypatch):
+    monkeypatch.setattr(lossless_check, "_roots_cache", None)
+    monkeypatch.setattr(lossless_check, "get_setting", lambda key, default="": "LPs")
+    for name in ("01 Loud.flac", "02 Quiet.flac"):
+        path = albums.root / "LPs/Artist/Record" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"audio")
+    library_index.reconcile(albums.root, probe=_Probe())
+    assert lossless_check.album_folder("LPs/Artist/Record/01 Loud.flac") == "LPs/Artist/Record"
+    assert lossless_check.album_folder(f"{ALBUM}/01 Loud.flac") is None  # the old name is just a folder now
+
+    _run(albums.root)
+
+    assert ["01 Loud.flac", "02 Quiet.flac"] in albums.weighed
+    assert lossless_check.current(albums.root)["LPs/Artist/Record/02 Quiet.flac"]["verdict"] == "probably_genuine"
 
 
 def test_a_quiet_track_is_cleared_by_the_rest_of_its_album(albums):
