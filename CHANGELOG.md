@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.7.1 (DEV)
+## v4.7.1 (2026-12-05)
 
 ### Added
 - **Lossless check judges albums as albums** (suggested by the FLAC Verifier's author): a FLAC in an album folder under Albums or Artists is checked alone, then weighed with the rest of its album, so a quiet piano ballad on an otherwise genuine record is no longer accused of being a fake for having the decency to be quiet. On 23 of Karl's albums it cleared 7 of 24 wrongly flagged tracks; real lossy fakes stay flagged. A new track is the only one read, the album is re-scored from the stored results in milliseconds, and an album download's last track starts the check straight away. Each verdict says whether its album has weighed it, which Track Upgrades waits for. The first update re-checks every album FLAC once in the background to keep its result.
