@@ -1,9 +1,10 @@
 """Year in review, in a browser with a stubbed server.
 
 It turns up by itself once per session between 1 December and Twelfth Night,
-never on top of the release notes, and never to tell someone they did nothing.
-The rest of the year it waits behind five clicks on the footer in Settings,
-System. The clock is pinned so the season is not whatever day the suite runs.
+from December 2027 on, never on top of the release notes, and never to tell
+someone they did nothing. The rest of the time, this first December included,
+it waits behind five clicks on the footer in Settings, System. The clock is
+pinned so the season is not whatever day the suite runs.
 """
 
 import copy
@@ -80,7 +81,7 @@ def _page(when, review=REVIEW, seen_version=True):
 
 
 def _december():
-    return datetime(2026, 12, 4, 20, tzinfo=timezone.utc)
+    return datetime(2027, 12, 4, 20, tzinfo=timezone.utc)
 
 
 def test_in_december_it_arrives_once_per_session_and_walks_through():
@@ -129,8 +130,22 @@ def test_an_empty_year_does_not_interrupt_anyone():
         expect(page.locator("#yearReviewOverlay")).to_be_hidden()
 
 
-@pytest.mark.parametrize("when", [datetime(2026, 7, 1, 12, tzinfo=timezone.utc),
-                                  datetime(2027, 1, 7, 12, tzinfo=timezone.utc)])
+@pytest.mark.parametrize("when", [datetime(2026, 12, 5, 12, tzinfo=timezone.utc),
+                                  datetime(2027, 1, 2, 12, tzinfo=timezone.utc)])
+def test_before_launch_closing_release_notes_does_not_open_or_fetch_the_review(when):
+    with _page(when, seen_version=False) as (page, expect, asked):
+        expect(page.locator("#releaseNotesOverlay")).to_be_visible()
+        expect(page.locator("#yearReviewOverlay")).to_be_hidden()
+        page.locator("#releaseNotesOverlay .modal-confirm-btn").click()
+        page.wait_for_timeout(500)
+        assert asked == []
+        expect(page.locator("#yearReviewOverlay")).to_be_hidden()
+
+
+@pytest.mark.parametrize("when", [datetime(2026, 12, 5, 20, tzinfo=timezone.utc),
+                                  datetime(2027, 1, 5, 12, tzinfo=timezone.utc),
+                                  datetime(2027, 7, 1, 12, tzinfo=timezone.utc),
+                                  datetime(2028, 1, 7, 12, tzinfo=timezone.utc)])
 def test_out_of_season_it_hides_behind_five_clicks(when):
     with _page(when) as (page, expect, asked):
         page.wait_for_timeout(500)

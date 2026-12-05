@@ -67,9 +67,6 @@ const RELEASE_NOTES = {
             heading: "Winamp, dressed your way",
             items: ["Add your own Winamp skins with the palette button at the top of Winamp, and pick the one it opens with. Your skins are yours: nobody else sees them, and everyone picks their own.", "Milkdrop now plays a hand-picked set of its best visuals, rather than everything including the duds."]
         }, {
-            heading: "Your year, reviewed",
-            items: ["Throughout December, MusicGrabber looks back at your year: what you grabbed, who you couldn't stop downloading, where it all came from, and how much of it you actually played. It's honest, and only a little bit rude.", "It only ever shows your own account. Nobody else gets to see your 3am habits."]
-        }, {
             heading: "Click the logo to start again",
             items: ["Clicking the MusicGrabber logo or name at the top now takes you back to an empty Tracks page, ready for a fresh search."]
         }, {

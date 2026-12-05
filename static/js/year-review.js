@@ -2,9 +2,8 @@
         // with the commentary it deserves. The numbers come from
         // /api/year-in-review (library/year_review.py), only ever your own.
         //
-        // It turns up by itself once per browser session from 1 December until
-        // Twelfth Night, when the decorations come down. The rest of the year it
-        // hides behind five clicks on the footer at the bottom of Settings, System.
+        // Five clicks on the Settings footer open it at any time. The automatic
+        // December-to-Twelfth-Night window starts in December 2027.
 
         const YEAR_REVIEW_SESSION_KEY = 'yearReviewShown';
         const YEAR_REVIEW_TAPS_NEEDED = 5;
@@ -17,7 +16,8 @@
         let yearReviewTaps = [];
 
         function yearReviewInSeason(now = new Date()) {
-            return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6);
+            return now >= new Date(2027, 11, 1)
+                && (now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6));
         }
 
         function yrNumber(n) {
