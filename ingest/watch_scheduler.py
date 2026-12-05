@@ -41,7 +41,7 @@ def _maximum_sleep() -> float:
 # =============================================================================
 
 def due_rows(table: str) -> list[sqlite3.Row]:
-    """Enabled rows whose own refresh interval has run out (``id``, ``name``)."""
+    """Enabled rows due for refresh whose refresh lock can be acquired."""
     table = _checked(table)
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
@@ -50,7 +50,9 @@ def due_rows(table: str) -> list[sqlite3.Row]:
             WHERE enabled = 1
             AND (last_checked IS NULL
                  OR datetime(last_checked, '+' || refresh_interval_hours || ' hours') < datetime('now'))
-        """).fetchall()
+            AND (refresh_state IS NULL OR refresh_state != 'running' OR refresh_started_at IS NULL
+                 OR refresh_started_at < datetime('now', '-' || ? || ' seconds'))
+        """, (WATCHED_REFRESH_STALE_SECONDS,)).fetchall()
 
 
 def refresh_all_due(table: str, refresh: Callable[[str], dict]) -> list[dict]:
@@ -67,26 +69,28 @@ def seconds_until_next_check(table: str) -> float:
 
     ``WATCHED_PLAYLIST_CHECK_HOURS`` remains the maximum sweep interval (and its
     zero value still disables scheduling), but a row with a shorter interval
-    must wake the scheduler sooner. SQLite owns the timestamp arithmetic here so
-    it exactly matches ``due_rows``, including fractional-hour intervals.
+    must wake the scheduler sooner. An in-progress refresh cannot wake the
+    scheduler until its lock goes stale or the refresh signals completion.
     """
     table = _checked(table)
     maximum = _maximum_sleep()
     with db_conn() as conn:
         row = conn.execute(f"""
-            SELECT MIN(
+            SELECT MIN(MAX(
+                0.0,
+                CASE WHEN last_checked IS NULL THEN 0.0 ELSE
+                    (julianday(last_checked, '+' || refresh_interval_hours || ' hours')
+                     - julianday('now')) * 86400.0 END,
                 CASE
-                    WHEN last_checked IS NULL THEN 0.0
-                    ELSE MAX(
-                        0.0,
-                        (julianday(last_checked, '+' || refresh_interval_hours || ' hours')
-                         - julianday('now')) * 86400.0
-                    )
+                    WHEN refresh_state = 'running' AND refresh_started_at IS NOT NULL THEN
+                        COALESCE((julianday(refresh_started_at, '+' || ? || ' seconds')
+                                  - julianday('now')) * 86400.0, 0.0)
+                    ELSE 0.0
                 END
-            ) AS seconds_until_due
+            )) AS seconds_until_due
             FROM {table}
             WHERE enabled = 1
-        """).fetchone()
+        """, (WATCHED_REFRESH_STALE_SECONDS,)).fetchone()
 
     next_due = row[0] if row else None
     if next_due is None:

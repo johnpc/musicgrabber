@@ -239,9 +239,11 @@ def refresh_watched_artist(artist_id: str) -> dict:
 
     def finish_refresh_success(import_id: str | None) -> None:
         finish_success("watched_artists", artist_id, import_id)
+        wake_artist_scheduler()
 
     def finish_refresh_error(error_msg: str) -> None:
         finish_error("watched_artists", artist_id, error_msg)
+        wake_artist_scheduler()
 
     try:
         # Singles and albums are independent follows. An albums-only artist

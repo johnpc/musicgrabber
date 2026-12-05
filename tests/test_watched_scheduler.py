@@ -28,7 +28,9 @@ def _scheduler_db(tmp_path):
                    name TEXT,
                    enabled INTEGER,
                    refresh_interval_hours REAL,
-                   last_checked TEXT
+                   last_checked TEXT,
+                   refresh_state TEXT,
+                   refresh_started_at TEXT
                )"""
         )
     conn.commit()
@@ -57,10 +59,10 @@ def fake_db(tmp_path, monkeypatch):
 def test_next_deadline_honours_fractional_playlist_and_artist_intervals(fake_db):
     with fake_db() as conn:
         conn.execute(
-            "INSERT INTO watched_playlists VALUES ('p1', 'Half hourly', 1, 0.5, datetime('now'))"
+            "INSERT INTO watched_playlists (id, name, enabled, refresh_interval_hours, last_checked) VALUES ('p1', 'Half hourly', 1, 0.5, datetime('now'))"
         )
         conn.execute(
-            "INSERT INTO watched_artists VALUES ('a1', 'Half hourly', 1, 0.5, datetime('now'))"
+            "INSERT INTO watched_artists (id, name, enabled, refresh_interval_hours, last_checked) VALUES ('a1', 'Half hourly', 1, 0.5, datetime('now'))"
         )
 
     assert 1795 <= ws.seconds_until_next_check("watched_playlists") <= 1805
@@ -69,7 +71,7 @@ def test_next_deadline_honours_fractional_playlist_and_artist_intervals(fake_db)
 
 def test_next_deadline_is_immediate_for_never_checked_and_bounded_globally(fake_db):
     with fake_db() as conn:
-        conn.execute("INSERT INTO watched_playlists VALUES ('new', 'New', 1, 0.5, NULL)")
+        conn.execute("INSERT INTO watched_playlists (id, name, enabled, refresh_interval_hours, last_checked) VALUES ('new', 'New', 1, 0.5, NULL)")
     assert ws.seconds_until_next_check("watched_playlists") == 1.0
 
     with fake_db() as conn:
@@ -80,7 +82,7 @@ def test_next_deadline_is_immediate_for_never_checked_and_bounded_globally(fake_
 def test_refresh_all_due_refreshes_only_due_rows_in_turn(fake_db):
     with fake_db() as conn:
         conn.executemany(
-            "INSERT INTO watched_artists VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO watched_artists (id, name, enabled, refresh_interval_hours, last_checked) VALUES (?, ?, ?, ?, ?)",
             [
                 ("never", "Never checked", 1, 24, None),
                 ("overdue", "Overdue", 1, 1, "2000-01-01 00:00:00"),
@@ -101,6 +103,24 @@ def test_refresh_all_due_refreshes_only_due_rows_in_turn(fake_db):
     assert [r["id"] for r in results] == seen, "results come back in refresh order, all of them"
 
 
+@pytest.mark.parametrize("table", ["watched_playlists", "watched_artists"])
+def test_due_refresh_waits_for_a_live_claim_and_recovers_a_stale_one(fake_db, monkeypatch, table):
+    monkeypatch.setattr(ws, "WATCHED_REFRESH_STALE_SECONDS", 300)
+    with fake_db() as conn:
+        conn.execute(
+            f"INSERT INTO {table} VALUES ('active', 'Active', 1, .5, NULL, 'running', datetime('now', '-1 minute'))"
+        )
+
+    assert ws.due_rows(table) == []
+    assert 238 <= ws.seconds_until_next_check(table) <= 242
+
+    with fake_db() as conn:
+        conn.execute(f"UPDATE {table} SET refresh_started_at = datetime('now', '-6 minutes')")
+
+    assert [row['id'] for row in ws.due_rows(table)] == ['active']
+    assert ws.seconds_until_next_check(table) == 1.0
+
+
 @pytest.mark.parametrize(("routes", "kind", "summary"), [
     (playlist_routes, "playlist", {"total_new_tracks": 2, "total_queued": 1}),
     (artist_routes, "artist", {"total_new_tracks": 2}),
@@ -115,7 +135,7 @@ def test_check_all_waits_for_refresh_results(fake_db, monkeypatch, routes, kind,
         return await call_next(request)
 
     with fake_db() as conn:
-        conn.execute(f"INSERT INTO watched_{kind}s VALUES ('fixture', 'Fixture', 1, 24, NULL)")
+        conn.execute(f"INSERT INTO watched_{kind}s (id, name, enabled, refresh_interval_hours, last_checked) VALUES ('fixture', 'Fixture', 1, 24, NULL)")
 
     refreshed = {f"{kind}_id": "fixture", "new_tracks": 2, "queued": 1}
 
@@ -148,7 +168,7 @@ def test_an_unknown_table_never_reaches_the_sql():
 def test_scheduler_runs_two_consecutive_half_hour_deadlines_without_restart(fake_db, monkeypatch):
     with fake_db() as conn:
         conn.execute(
-            """INSERT INTO watched_playlists
+            """INSERT INTO watched_playlists (id, name, enabled, refresh_interval_hours, last_checked)
                VALUES ('probe', '30-minute probe', 1, 0.5, datetime('now', '-31 minutes'))"""
         )
 

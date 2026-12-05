@@ -174,9 +174,9 @@ the earliest enabled item is due, without exceeding the global sweep interval ab
 Adding, resuming, or changing an interval wakes it immediately to recalculate; there
 is no restart ritual and no need to leave a sacrificial playlist by the router.
 
-A refresh stuck in `running` for longer than `WATCHED_REFRESH_STALE_SECONDS`
-(default 1800) is failed automatically, so a crashed refresh cannot block a playlist
-for ever.
+An item already refreshing waits for that run to finish. A refresh claim older
+than `WATCHED_REFRESH_STALE_SECONDS` (default 1800) can be taken over by a new
+check, so a crashed refresh cannot block a playlist for ever.
 
 ### Checking now
 

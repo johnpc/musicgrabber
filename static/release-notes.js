@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.1": {
         title: "What's New in v4.7.1",
         sections: [{
+            heading: "Watched refreshes wait their turn",
+            items: ["If a playlist or artist is already refreshing, MusicGrabber waits for that refresh instead of trying it again every second."]
+        }, {
             heading: "Press play, hear music",
             items: ["Native no longer makes you wait for a whole song to download before it starts. It begins playing straight away, and albums still flow from one track to the next without a gap."]
         }, {

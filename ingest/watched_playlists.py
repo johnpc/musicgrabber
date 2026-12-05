@@ -718,9 +718,11 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
 
     def finish_refresh_success(import_id: str | None) -> None:
         finish_success("watched_playlists", playlist_id, import_id)
+        wake_scheduler()
 
     def finish_refresh_error(error_msg: str) -> None:
         finish_error("watched_playlists", playlist_id, error_msg)
+        wake_scheduler()
 
     try:
         # Fetch current tracks
