@@ -394,6 +394,11 @@
             }
         }
 
+        // A pasted link's own result stays first whatever it scores; the rest by relevance.
+        function byRank(a, b) {
+            return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.relevance_score || 0) - (a.relevance_score || 0);
+        }
+
         // Streaming search: consume the NDJSON event stream and render results
         // progressively as each source lands, ticking off the source status panel.
         async function runSearchStream(query, searchToken) {
@@ -419,12 +424,21 @@
                 switch (ev.type) {
                     case 'start':
                         renderSearchProgressRows(ev.sources || []);
+                        if (ev.pinned && ev.pinned.length) {
+                            // A pasted YouTube link: its video now, the song's search below.
+                            accumulator.push(...ev.pinned);
+                            accumulator.sort(byRank);
+                            renderResults(accumulator);
+                            renderedOnce = true;
+                            const linked = parseArtistTitle(ev.query || '');
+                            if (linked && !artworkParsed) fetchAndApplyArtwork(linked.artist, linked.title, searchToken);
+                        }
                         break;
                     case 'source':
                         updateSourceStatus(ev.source, ev.status, ev.count);
                         if (ev.status === 'done' && ev.results && ev.results.length) {
                             accumulator.push(...ev.results);
-                            accumulator.sort((a, b) => (b.relevance_score || 0) - (a.relevance_score || 0));
+                            accumulator.sort(byRank);
                             renderResults(accumulator);
                             renderedOnce = true;
                             // Re-render wipes thumbnails, so re-apply any fetched artwork.
@@ -443,7 +457,7 @@
                             if (score !== undefined) { r.relevance_score = score; moved = true; }
                         }
                         if (moved) {
-                            accumulator.sort((a, b) => (b.relevance_score || 0) - (a.relevance_score || 0));
+                            accumulator.sort(byRank);
                             renderResults(accumulator);
                             if (currentArtworkUrl && currentArtworkArtist && currentArtworkTitle) {
                                 applyArtworkToResults(currentArtworkArtist, currentArtworkTitle, currentArtworkUrl);
@@ -666,7 +680,7 @@
                         merged.push(result);
                     }
                 }
-                merged.sort((a, b) => (b.relevance_score || 0) - (a.relevance_score || 0));
+                merged.sort(byRank);
                 renderResults(merged);
                 updateSourceStatus(source, 'done', (data.results || []).length);
                 if (currentArtworkUrl && currentArtworkArtist && currentArtworkTitle) {
@@ -1369,6 +1383,7 @@
                         <div class="result-meta">${formatResultMeta(r)}</div>
                         <div class="result-badges">
                             <span class="source-badge ${safeSource}">${getSourceBadge(r.source)}</span>
+                            ${r.pinned ? '<span class="result-detail" title="The link you pasted. Other copies of the same song are below, and may sound better."><i class="fa-solid fa-link" aria-hidden="true"></i> Your link</span>' : ''}
                             ${routeChips(results, routes.primaries.get(index))}
                             ${r.quality ? `<span class="quality-badge ${getQualityBadgeClass(r.quality)}">${formatQualityLabel(r.quality)}</span>` : ''}
                             ${r.duration ? `<span class="result-duration">${r.duration}</span>` : ''}

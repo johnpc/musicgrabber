@@ -144,3 +144,64 @@ def test_the_routes_go_deep_only_without_a_callers_limit(monkeypatch):
     for body in (SearchRequest(query="Sade", timeout_secs=3), SearchRequest(query="Sade")):
         asyncio.run(drain(search_routes.search_stream(body, request).body_iterator))
     assert seen == [False, True, True, False, True]
+
+
+VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+
+def _video_sources(monkeypatch, asked):
+    """A YouTube-ish owner whose link asks for the song to be searched too."""
+    def plain(source_id):
+        def run(query, limit):
+            asked.append((source_id, "search", query))
+            # the owner's own search turns up the very video again
+            tag = "linked" if source_id == "tube" else "plain"
+            return [{"video_id": f"{source_id}-{tag}", "source": source_id, "relevance_score": 300}]
+        return run
+
+    def link(text):
+        if text != VIDEO:
+            return None
+        return [{"video_id": "tube-linked", "source": "tube", "relevance_score": 40,
+                 "search_also": "Rick Astley - Never Gonna Give You Up"}]
+
+    active = {
+        "tube": fake_source("tube", plain("tube"), resolve_link=link),
+        "flac": fake_source("flac", plain("flac")),
+    }
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: active)
+    monkeypatch.setattr(search.servicecheck, "is_source_available", lambda name: True)
+    monkeypatch.setattr(search.sources, "get", lambda name: active.get(name))
+
+
+def test_a_pasted_video_comes_first_and_the_song_is_searched_beneath_it(monkeypatch):
+    asked = []
+    _video_sources(monkeypatch, asked)
+    events = list(search._search_all_events(VIDEO, 10, deep=True))
+    start = events[0]
+    assert start["type"] == "start" and start["query"] == "Rick Astley - Never Gonna Give You Up"
+    assert [r["video_id"] for r in start["pinned"]] == ["tube-linked"]
+    assert start["pinned"][0]["pinned"] is True
+    assert {a[2] for a in asked} == {"Rick Astley - Never Gonna Give You Up"}, "nobody searches for the URL text"
+    batches = {ev["source"]: ev for ev in events if ev["type"] == "source"}
+    assert batches["tube"]["results"] == [] and batches["tube"]["count"] == 0, "the pasted video is not listed twice"
+    assert [r["video_id"] for r in batches["flac"]["results"]] == ["flac-plain"]
+
+
+def test_the_pasted_video_stays_on_top_of_better_scored_copies(monkeypatch):
+    _video_sources(monkeypatch, [])
+    results, _ = search.search_all(VIDEO, 10, deep=True)
+    assert [r["video_id"] for r in results] == ["tube-linked", "flac-plain"]
+    assert search.project_search_result({
+        **results[0], "title": "t", "channel": "c", "duration": "", "thumbnail": "", "quality": None,
+        "slskd_username": None, "slskd_filename": None,
+    })["pinned"] is True
+
+
+def test_a_single_source_pasted_video_searches_that_source_too(monkeypatch):
+    asked = []
+    _video_sources(monkeypatch, asked)
+    results = search.search_source("tube", VIDEO, 10, deep=True)
+    assert [r["video_id"] for r in results] == ["tube-linked"]
+    assert results[0]["pinned"] is True
+    assert ("tube", "search", "Rick Astley - Never Gonna Give You Up") in asked

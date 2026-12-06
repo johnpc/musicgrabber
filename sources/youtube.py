@@ -6,14 +6,15 @@ bot backoff) is the toolkit in ytdlp.py, which plenty besides this source use.
 """
 
 import json
+import re
 
 from core.constants import (
     SEARCH_MAX_PER_SOURCE_YOUTUBE, TIER_LOSSY_192, TIMEOUT_YTDLP_SEARCH,
     YOUTUBE_SEARCH_MULTIPLIER, YOUTUBE_SEARCH_MIN_FETCH,
 )
-from toolkit.scoring import parse_duration, score_search_result_with_breakdown
+from toolkit.scoring import parse_duration, parse_result_artist_title, score_search_result_with_breakdown
 from sources.base import Source, finds_something, hosts, http_alive
-from core.utils import is_valid_youtube_id
+from core.utils import clean_title, is_valid_youtube_id
 from toolkit.ytdlp import _is_ytdlp_403, _ytdlp_base_args, classify_ytdlp_failure, run_ytdlp_with_retries, stream_url
 
 
@@ -124,6 +125,63 @@ def search_youtube(query: str, limit: int) -> list[dict]:
         return []
 
 
+# watch?v=, youtu.be/, shorts/ and live/ on www, m. and music.; IDs are 11 characters.
+_VIDEO_LINK = re.compile(
+    r"https?://(?:(?:www|m|music)\.)?"
+    r"(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|shorts/|live/)|youtu\.be/)"
+    r"([A-Za-z0-9_-]{11})(?:[?&#]\S*)?"
+)
+_CHANNEL_NOISE = re.compile(r"(?:\s*-\s*Topic|VEVO)$", re.I)
+
+
+def _link_search_text(data: dict) -> str:
+    """'Artist - Title' to look for everywhere else, from one video's details.
+
+    YouTube Music's own artist and track tags when it has them, then the title
+    if it splits as "Artist - Title" once the "(Official Video)" is off, then
+    the channel (minus VEVO and " - Topic") for the artist.
+    """
+    artist = (data.get("artist") or "").split(",")[0].strip()
+    track = (data.get("track") or "").strip()
+    if artist and track:
+        return f"{artist} - {track}"
+    title = clean_title(data.get("title") or "")
+    split_artist, split_title = parse_result_artist_title(title)
+    if split_artist and split_title:
+        return f"{split_artist} - {split_title}"
+    channel = _CHANNEL_NOISE.sub("", data.get("channel") or data.get("uploader") or "").strip()
+    return f"{channel} - {title}" if channel and title else title
+
+
+def resolve_link(text):
+    """A pasted YouTube video: that video first, then a search for the song.
+
+    A video is rarely the best copy going, so the result carries search_also
+    and every source is asked for the same song beneath it. Playlist links
+    without a video are Bulk Import's business, so they are not claimed.
+    """
+    match = _VIDEO_LINK.fullmatch((text or "").strip())
+    if not match:
+        return None
+    video_id = match.group(1)
+    cmd = [
+        "yt-dlp", *_ytdlp_base_args(), "--dump-json", "--no-playlist", "--skip-download",
+        "--ignore-no-formats-error", "--no-warnings", f"https://www.youtube.com/watch?v={video_id}",
+    ]
+    result, timed_out = run_ytdlp_with_retries(cmd, TIMEOUT_YTDLP_SEARCH, operation=f"YouTube link {video_id}")
+    if timed_out or result is None or result.returncode != 0:
+        stderr = result.stderr if result is not None else ""
+        print(f"YouTube link {video_id} unreadable ({classify_ytdlp_failure(stderr, timed_out=timed_out)})")
+        return []
+    line = next((ln for ln in result.stdout.splitlines() if ln.strip()), "")
+    parsed = parse_youtube_search_results(line)
+    if not parsed:
+        return []
+    entry = parsed[0]
+    entry["search_also"] = _link_search_text(json.loads(line))
+    return [entry]
+
+
 def _preview(video_id: str, source_url: str, artist: str = "", title: str = "") -> str:
     if not is_valid_youtube_id(video_id):
         raise ValueError("Invalid YouTube video ID")
@@ -151,6 +209,7 @@ SOURCE = Source(
     estimate_tier=lambda result: (TIER_LOSSY_192, False),
     max_per_search=SEARCH_MAX_PER_SOURCE_YOUTUBE,
     preview=_preview,
+    resolve_link=resolve_link,
     normalise_loudness=True,
     identified_by="video_id",
     unknown_quality_rank=50,

@@ -117,7 +117,10 @@ class Source:
     # (text) -> [result] when the text pasted into the search box is a link to
     # one of its tracks, [] when it is its link but there is nothing usable
     # there, None when it is not its link at all. No network before the text
-    # matches. A claimed link is answered by this source alone.
+    # matches. A claimed link is answered by this source alone, unless its
+    # result carries "search_also": "Artist - Title". Then the result is pinned
+    # first and every source is searched for that text beneath it, for a link
+    # to something rarely the best copy going (a YouTube video).
     resolve_link: Callable[[str], list[dict] | None] | None = None
     # (source_url) -> the ISRC baked into it, for exact MusicBrainz lookups.
     isrc_of: Callable[[str], str] | None = None

@@ -19,6 +19,18 @@ workspaces focused on their own jobs. To start over from anywhere, click the
 MusicGrabber logo or name at the top: it opens an empty Tracks tab, clears the
 search box and results, stops any preview, and drops a search still in progress.
 
+### Pasting a YouTube link
+
+Found the song on YouTube but not by name? Paste the video's link (`youtube.com/watch?v=`,
+`youtu.be/`, `music.youtube.com`, or a Short) into the search box. That exact video comes
+back first, marked **Your link**, and it stays at the top whatever it scores. MusicGrabber
+then reads the video's artist and title (YouTube Music's own tags where it has them,
+otherwise the title with the "(Official Video)" taken off) and searches every source for
+the song as if you had typed it. A proper release often turns up underneath, and it
+usually sounds a good deal better than the video. Reading the link takes a few seconds
+before anything appears. A playlist link with no video in it belongs to
+[Bulk Import](bulk-import.md).
+
 ### Finding a song by a line of its lyrics
 
 Remember a line but not the song? Tap the music note inside the search box (it lights

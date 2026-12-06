@@ -376,6 +376,7 @@ class SearchResult(BaseModel):
     source_url: Optional[str] = None  # Full URL for non-YouTube sources
     quality: Optional[str] = None  # e.g., None for YouTube, format string for others
     relevance_score: int = 40  # Artist/title/duration/source rank; higher is better
+    pinned: bool = False  # the pasted link's own result, shown first whatever its score
     # 0 = source declined to say (YouTube/SoundCloud), 1-5 = the shared tier
     # scale in constants.py. Drives the UI's minimum-quality filter.
     quality_tier: int = 0

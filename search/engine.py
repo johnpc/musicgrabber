@@ -256,6 +256,7 @@ def project_search_result(item: dict) -> dict:
         "source_url": item.get("source_url"),
         "quality": item["quality"],
         "relevance_score": item["relevance_score"],
+        "pinned": bool(item.get("pinned")),
         "quality_tier": item.get("quality_tier", quality_tier_of_result(item)),
         "slskd_username": item["slskd_username"],
         "slskd_filename": item["slskd_filename"],
@@ -421,6 +422,18 @@ def _claimed_link(query: str, candidates: dict[str, Source]) -> tuple[str, list[
     return None
 
 
+def _search_also(batch: list[dict], query: str) -> str:
+    """The song a claimed link asks to be searched for as well, or "" for none."""
+    also = next((r.get("search_also") for r in batch if r.get("search_also")), "")
+    also = str(also or "").strip()
+    return "" if also.casefold() == (query or "").strip().casefold() else also
+
+
+def _pinned_first(result: dict) -> tuple:
+    """Sort key: a pasted link's own result first, then by relevance."""
+    return (bool(result.get("pinned")), result.get("relevance_score") or 0)
+
+
 def search_source(source: str, query: str, limit: int,
                   slot_wait: float = SEARCH_SLOT_WAIT_INTERACTIVE,
                   deep: bool = False) -> list[dict]:
@@ -439,7 +452,16 @@ def search_source(source: str, query: str, limit: int,
     if deep:
         claimed = _claimed_link(query, {source: registered})
         if claimed is not None:
-            return claimed[1][:limit]
+            batch = claimed[1][:limit]
+            also = _search_also(batch, query)
+            if not also:
+                return batch
+            for result in batch:
+                result["pinned"] = True
+            pinned = {(r.get("source"), r.get("video_id")) for r in batch}
+            rest = [r for r in search_source(source, also, limit, slot_wait=slot_wait, deep=deep)
+                    if (r.get("source"), r.get("video_id")) not in pinned]
+            return (batch + rest)[:limit]
 
     # Fire MB duration lookup in parallel with the source search so it doesn't
     # add any latency  -  both finish before we sort and return.
@@ -565,6 +587,27 @@ def _search_all_events(
             name, results = claimed
             batch = results[:limit]
             _stamp_quality_tiers(batch)
+            also = _search_also(batch, query)
+            if also:
+                # A link to something that is rarely the best copy (a YouTube
+                # video): pin it first, then search for the song like anyone
+                # typing its name would, so a proper release can turn up below.
+                for result in batch:
+                    result["pinned"] = True
+                pinned = {(r.get("source"), r.get("video_id")) for r in batch}
+                for ev in _search_all_events(
+                    also, limit, sources=sources, include_slow=include_slow,
+                    enforce_availability=enforce_availability, slot_wait=slot_wait,
+                    timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at,
+                    expected_duration_secs=expected_duration_secs,
+                ):
+                    if ev["type"] == "start":
+                        ev = {**ev, "pinned": batch}
+                    elif ev["type"] == "source" and ev.get("results"):
+                        kept = [r for r in ev["results"] if (r.get("source"), r.get("video_id")) not in pinned]
+                        ev = {**ev, "results": kept, "count": len(kept)}
+                    yield ev
+                return
             yield {"type": "start", "query": query, "sources": [name]}
             yield {"type": "source", "source": name, "status": "done",
                    "count": len(batch), "results": batch}
@@ -773,7 +816,9 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
                                  include_slow=include_slow, slot_wait=slot_wait,
                                  timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at,
                                  expected_duration_secs=expected_duration_secs):
-        if ev["type"] == "source" and ev["status"] == "done":
+        if ev["type"] == "start":
+            all_results.extend(ev.get("pinned") or [])
+        elif ev["type"] == "source" and ev["status"] == "done":
             all_results.extend(ev["results"])
         elif ev["type"] == "source" and ev["status"] == "busy":
             busy.append(ev["source"])
@@ -784,7 +829,7 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     if status_out is not None:
         status_out["busy"] = busy
         status_out["timeout"] = timed_out
-    all_results.sort(key=lambda x: x["relevance_score"], reverse=True)
+    all_results.sort(key=_pinned_first, reverse=True)
     return (
         all_results if return_all_source_results else all_results[:limit],
         album_suggestion,

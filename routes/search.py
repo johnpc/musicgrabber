@@ -381,6 +381,8 @@ def search_stream(request: SearchRequest, http_request: Request):
             ):
                 if ev["type"] == "source" and ev["status"] == "done":
                     ev = {**ev, "results": [project_search_result(r) for r in ev["results"]]}
+                elif ev["type"] == "start" and ev.get("pinned"):
+                    ev = {**ev, "pinned": [project_search_result(r) for r in ev["pinned"]]}
                 elif ev["type"] == "done":
                     search_token = None
                     try:

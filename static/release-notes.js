@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Hide the headphones",
             items: ["Not a player person? Turn off Show the player in Settings, System, Player and the headphones button goes away, just for you. Turn it back on whenever you fancy some music."]
         }, {
+            heading: "Paste a YouTube link",
+            items: ["Found it on YouTube? Paste the link into the search box. You get that exact video at the top, and underneath it MusicGrabber looks everywhere else for the same song, often in much better quality."]
+        }, {
             heading: "A new look",
             items: ["MusicGrabber has a new icon: a butterfly net catching music as it flies past, which is more or less what it does all day. If you added Native to your home screen, the new icon turns up once your phone notices."]
         }]
