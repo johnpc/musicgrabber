@@ -18,7 +18,9 @@ smart speaker, Navidrome, Jellyfin and friends are still the people to see.
 The **headphones** button in the header (on a phone, **Player** in the menu at the
 top right) opens Native. If you would rather not see it, turn off **Show the player**
 in **Settings, System, Player** and press **Save Settings**: the button disappears
-for your account only. That hides the button and nothing more; `/player` and
+for your account only, along with the other ways in (**Play** on watched playlists
+and M3U files, and **Play** and **+** on lyric search results). That hides buttons
+and nothing more; `/player` and
 `/player2` still work if you go to them, and other accounts keep theirs.
 `PLAYER_ENABLED` can lock it for everyone. To have it open Winamp instead, turn on **Classic Winamp
 Player** in **Settings, System, Player** and press **Save Settings**; turn it off

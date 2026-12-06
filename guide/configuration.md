@@ -105,7 +105,7 @@ lot.
 
 **System**
 - **Appearance**: the font for the whole app and both players. It applies as soon as you pick it, needs no Save, and is kept per browser. See [Font choice](#font-choice)
-- **Player**: **Show the player** (on by default) controls whether the headphones button appears in your header; off hides it for your account only. The button opens Native unless **Classic Winamp Player** is on. Save, then open the player to switch. Both are per-user choices; [Player](player.md) covers both interfaces
+- **Player**: **Show the player** (on by default) controls whether the headphones button appears in your header; off hides it, and the Play buttons on playlists and lyric results, for your account only. The button opens Native unless **Classic Winamp Player** is on. Save, then open the player to switch. Both are per-user choices; [Player](player.md) covers both interfaces
 - **Updates** (admin only): whether to check GitLab for new releases
 - **User Management** (admin only): create and manage user accounts, reset passwords
 - **Security**: API key for authentication, and changing your own password
@@ -163,7 +163,7 @@ enjoy finding out why they were set that way.
 | `DB_PATH` | `/data/music_grabber.db` | SQLite database path |
 | `ROOT_PATH` | *(empty)* | URL prefix when serving behind a reverse proxy subpath, e.g. `/musicgrabber`. Your proxy should strip this prefix before forwarding to MusicGrabber |
 | `UPDATE_CHECK_ENABLED` | `true` | Check GitLab's public release tags and show a banner when a newer release is out. Successful answers are cached for 12 hours; failures for one hour. `false` means MusicGrabber never asks |
-| `PLAYER_ENABLED` | `true` | Show the headphones button in the header. `false` hides it, and nothing else changes: `/player` and `/player2` still answer. Locks Settings, System, Show the player when set; otherwise each account can choose |
+| `PLAYER_ENABLED` | `true` | Show the headphones button in the header. `false` hides it and the other Play buttons that open the player, and nothing else changes: `/player` and `/player2` still answer. Locks Settings, System, Show the player when set; otherwise each account can choose |
 | `PLAYER_TYPE` | `native` | Player opened by the headphones button: `native` (`/player2`) or `winamp` (`/player`). Locks Settings, System, Player when set; otherwise each account can choose |
 
 ### Audio and conversion

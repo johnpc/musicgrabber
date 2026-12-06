@@ -804,10 +804,15 @@
         // add it to the end of the queue), a fresh window acts on it on arrival
         // and an open one hears about it over the channel.
         // Off hides the headphones button, which is also the menu's Player row on a
-        // phone. Hiding only: the player's own pages and routes are left alone.
+        // phone, and (through body.player-off in style.css) every other button that
+        // opens the player: watched and M3U playlist Play, lyric results' Play and +.
+        // A class rather than per-button work, so cards drawn later hide too.
+        // Hiding only: the player's own pages and routes are left alone.
         function applyPlayerEnabled(enabled) {
+            const off = enabled === false;
             const launch = document.getElementById('playerLaunch');
-            if (launch) launch.hidden = enabled === false;
+            if (launch) launch.hidden = off;
+            document.body.classList.toggle('player-off', off);
         }
 
         function openPlayer(playlistPath = '', track = null) {

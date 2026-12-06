@@ -4430,6 +4430,14 @@ h1 {
     display: none;
 }
 
+/* Show the player off: every way into the player goes, not just the headphones. */
+body.player-off .watched-action-play,
+body.player-off .m3u-file-play,
+body.player-off .lyric-play,
+body.player-off .lyric-queue {
+    display: none;
+}
+
 /* "or" between the single sign-on button and the local password form */
 .auth-divider {
     margin: var(--space-4) 0;
