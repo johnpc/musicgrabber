@@ -2,6 +2,12 @@
 
 ## v4.7.2 (DEV)
 
+### Added
+- **Switch the player off** (GitLab #122): **Show the player** in Settings, System, Player is on by default, and turning it off hides the headphones button (and the phone menu's Player row) for your account only. It hides a button and nothing else: `/player` and `/player2` still answer if you go there, nobody else's header changes, and scrobbling carries on. `PLAYER_ENABLED` can lock it for everyone. For those who find a headphones icon cluttering their headphones-free life.
+
+### Changed
+- **A new icon** (GitLab #122): a butterfly net swooping left to right and nabbing a pair of notes, in the same greens. It replaces the glossy YouTube play button, which had been promising one source since MusicGrabber grew a dozen, and which a user kindly described as looking "AI". Favicon, header logo, the Native app's home-screen icons (with a proper maskable one for Android's circle crop), and Apple's touch icon are all redrawn, and the favicon finally has transparent corners rather than white ones glaring out of the dark theme. The vector source is `static/icons/musicgrabber.svg`.
+
 ## v4.7.1 (2026-12-05)
 
 ### Added

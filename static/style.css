@@ -4421,7 +4421,9 @@ h1 {
 
 /* .auth-submit-btn now driven by .btn .btn-primary .btn-block. */
 
-/* The SSO button is a .btn, which sets its own display; let [hidden] win. */
+/* The SSO button is a .btn, which sets its own display; let [hidden] win. The
+   phone menu's rows set display: flex, so the player button needs the same. */
+#playerLaunch[hidden],
 #oidcLoginBtn[hidden],
 .sso-link-actions .btn[hidden],
 .auth-divider[hidden] {

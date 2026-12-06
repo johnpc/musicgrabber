@@ -108,6 +108,7 @@
 
         // Mapping from setting keys to form element IDs
         const settingsFieldMap = {
+            'player_enabled': 'settingPlayerEnabled',
             'player_type': 'settingPlayerType',
             'skip_dupes': 'settingSkipDupes',
             'enable_musicbrainz': 'settingEnableMusicbrainz',
@@ -1214,6 +1215,10 @@
                         originalValues[key] = value;
 
                         if (key === 'player_type' && serverConfig) serverConfig.player_type = value;
+                        if (key === 'player_enabled' && serverConfig) {
+                            serverConfig.player_enabled = value;
+                            applyPlayerEnabled(value);
+                        }
 
                         // Sync header toggle when default_convert_audio is saved
                         if (key === 'default_convert_audio') {

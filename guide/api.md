@@ -326,9 +326,9 @@ Applying a MusicBrainz release to an album folder already in the library, or to 
 What the [player](player.md) asks for. Paths are relative to the caller's music folder, for example `Albums/Kraftwerk/Computerwelt (1981)/03 - Nummern.opus`, and only files in the library index count. Tracks come back as `{path, artist, title, album, duration, codec, bitrate_kbps, rev}`, where `rev` is a short, opaque fingerprint of the file's size and modification time (empty while the index is due to read the file again), so a client can tell when a file has changed; a folder that is one album in disc and track order and any other in path order. `index_ready` is false while the library index cannot answer, and then `index_state` says why: `building` (a scan is running; `index_files` is the rows so far), `waiting` (never scanned; the request starts a first scan, at most once every ten minutes per folder), `failed` (the last scan did not finish; the log has the reason), or `unavailable` (the index could not be opened or read just then).
 
 Both `/player` (Winamp) and `/player2` (Native) use these endpoints. The authenticated
-`GET /api/config` response includes the caller's `player_type`; `GET /api/settings`
+`GET /api/config` response includes the caller's `player_type` and `player_enabled`; `GET /api/settings`
 and `PUT /api/settings` expose and save that per-user choice (`winamp` or `native`,
-default `native`). An invalid value is rejected with 422. `PLAYER_TYPE` takes
+default `native`). An invalid value is rejected with 422. `player_enabled` (boolean, default `true`) is saved the same way; `false` only hides the header button, and the player routes stay open. `PLAYER_ENABLED` locks it. `PLAYER_TYPE` takes
 precedence and locks the field. An unauthenticated config response on a protected
 installation does not expose this preference.
 

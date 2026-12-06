@@ -803,6 +803,13 @@
         // Given a playlist, or one library track ({ path, add }: play it now, or
         // add it to the end of the queue), a fresh window acts on it on arrival
         // and an open one hears about it over the channel.
+        // Off hides the headphones button, which is also the menu's Player row on a
+        // phone. Hiding only: the player's own pages and routes are left alone.
+        function applyPlayerEnabled(enabled) {
+            const launch = document.getElementById('playerLaunch');
+            if (launch) launch.hidden = enabled === false;
+        }
+
         function openPlayer(playlistPath = '', track = null) {
             const params = new URLSearchParams();
             if (playlistPath) params.set('playlist', playlistPath);
@@ -1106,6 +1113,7 @@
 
             if (config) {
                 serverConfig = config;
+                applyPlayerEnabled(config.player_enabled);
 
                 const bindLabel = document.getElementById('serverBindAddress');
                 if (bindLabel && config.listen_addr && config.listen_port) {

@@ -9,7 +9,13 @@
 const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
-        sections: []
+        sections: [{
+            heading: "Hide the headphones",
+            items: ["Not a player person? Turn off Show the player in Settings, System, Player and the headphones button goes away, just for you. Turn it back on whenever you fancy some music."]
+        }, {
+            heading: "A new look",
+            items: ["MusicGrabber has a new icon: a butterfly net catching music as it flies past, which is more or less what it does all day. If you added Native to your home screen, the new icon turns up once your phone notices."]
+        }]
     },
     "4.7.1": {
         title: "What's New in v4.7.1",

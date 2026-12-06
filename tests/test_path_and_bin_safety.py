@@ -891,6 +891,20 @@ def test_config_uses_the_authenticated_accounts_player_preference(fresh_db, monk
     assert basic.get_config(_config_request({"Authorization": f"Bearer {bob}"}))["player_type"] == "native"
 
 
+def test_config_reports_whether_this_account_shows_the_player(fresh_db, monkeypatch):
+    from core.auth import create_session
+    from core.settings import set_user_setting
+    from routes import basic
+
+    monkeypatch.delenv("PLAYER_ENABLED", raising=False)
+    _two_users(fresh_db)
+    set_user_setting("aaaa1111", "player_enabled", "false")
+    alice = create_session("aaaa1111")
+    bob = create_session("bbbb2222")
+    assert basic.get_config(_config_request({"Authorization": f"Bearer {alice}"}))["player_enabled"] is False
+    assert basic.get_config(_config_request({"Authorization": f"Bearer {bob}"}))["player_enabled"] is True
+
+
 def test_config_with_an_api_key_set_hides_paths_until_the_key_is_shown(fresh_db):
     from core.settings import set_setting
     from routes import basic

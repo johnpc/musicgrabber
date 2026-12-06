@@ -174,7 +174,7 @@ def get_private_account_settings(user_id: str | None, *keys: str) -> tuple[str, 
 
 # Settings that belong to each user (stored in user_settings table)
 USER_SETTINGS_KEYS = {
-    "player_type",
+    "player_type", "player_enabled",
     "singles_subdir", "playlists_subdir", "albums_subdir", "singles_template", "albums_template", "organise_by_artist", "include_track_number_in_filename", "auto_album_singles", "album_folder_year", "playlist_album_as_name",
     "audio_format", "mp3_bitrate", "opus_bitrate", "alac_bitrate", "convert_lossless_only", "normalise_lossy_audio", "auto_import_dir",
     "enable_replaygain", "replaygain_replace_existing",
@@ -216,6 +216,8 @@ USER_EMPTY_MEANS_OFF = {"playlists_subdir", "auto_import_dir"}
 SETTINGS_SCHEMA = {
     # General
     "player_type": {"type": "str", "default": "native", "env": "PLAYER_TYPE"},
+    # Off hides the headphones button for that account (GitLab #122). Hiding only.
+    "player_enabled": {"type": "bool", "default": True, "env": "PLAYER_ENABLED"},
     "music_dir": {"type": "str", "default": "/music", "env": "MUSIC_DIR"},
     "enable_musicbrainz": {"type": "bool", "default": True, "env": "ENABLE_MUSICBRAINZ"},
     # Release details (label, catalogue number, barcode, original date, sort

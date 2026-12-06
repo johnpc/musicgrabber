@@ -487,6 +487,22 @@ def test_player_preference_is_personal_and_environment_can_lock_it(monkeypatch):
     assert get_setting("player_type", "winamp", user_id="u2") == "native"
 
 
+def test_showing_the_player_is_on_by_default_personal_and_lockable(monkeypatch):
+    from core.models import SettingsUpdate
+    from core.settings import USER_SETTINGS_KEYS, get_setting_bool
+
+    assert SETTINGS_SCHEMA["player_enabled"] == {"type": "bool", "default": True, "env": "PLAYER_ENABLED"}
+    assert "player_enabled" in USER_SETTINGS_KEYS
+    assert SettingsUpdate(player_enabled=False).player_enabled is False
+
+    monkeypatch.delenv("PLAYER_ENABLED", raising=False)
+    _settings_db(monkeypatch, [], [("u1", "player_enabled", "false")])
+    assert get_setting_bool("player_enabled", True, user_id="u1") is False
+    assert get_setting_bool("player_enabled", True, user_id="u2") is True
+    monkeypatch.setenv("PLAYER_ENABLED", "false")
+    assert get_setting_bool("player_enabled", True, user_id="u2") is False
+
+
 def test_a_per_user_value_still_beats_the_global_one(monkeypatch):
     from core.settings import get_setting
 
@@ -666,6 +682,25 @@ def test_email_test_endpoint_reports_invalid_form_values(api, base_url):
 
     assert r.status_code == 200
     assert r.json() == {"success": False, "message": "SMTP host is required"}
+
+
+def test_settings_player_enabled_write_and_restore(api, base_url):
+    """Turn the player off, see it in settings and config, then put it back."""
+    before = api.get(f"{base_url}/api/settings", timeout=10).json()
+    if "player_enabled" in before.get("env_overrides", []):
+        pytest.skip("PLAYER_ENABLED is set in the environment, so the field is locked")
+    original = before["settings"]["player_enabled"] in (True, "true")
+
+    try:
+        r = api.put(f"{base_url}/api/settings", json={"player_enabled": not original}, timeout=10)
+        assert r.status_code == 200
+        saved = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
+        assert (saved["player_enabled"] in (True, "true")) is (not original)
+        assert api.get(f"{base_url}/api/config", timeout=10).json()["player_enabled"] is (not original)
+    finally:
+        api.put(f"{base_url}/api/settings", json={"player_enabled": original}, timeout=10)
+    restored = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
+    assert (restored["player_enabled"] in (True, "true")) is original
 
 
 def test_settings_mp3_bitrate_write_and_restore(api, base_url):

@@ -208,6 +208,7 @@ def get_config(request: Request):
         "version": VERSION,
         "listen_addr": os.getenv("LISTEN_ADDR") or "0.0.0.0",  # nosec B104 (reporting the default, not binding it)
         "player_type": get_setting("player_type", "native", user_id=getattr(request.state, "user_id", None)),
+        "player_enabled": get_setting_bool("player_enabled", True, user_id=getattr(request.state, "user_id", None)),
         "listen_port": int(os.getenv("LISTEN_PORT") or "8080"),
         "default_convert_audio": default_convert_audio,
         # Compatibility for pre-v4 browsers and API clients. The stored setting and
