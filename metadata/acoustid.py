@@ -13,7 +13,10 @@ from typing import Optional
 
 import httpx
 
-from core.constants import VERSION, TIMEOUT_HTTP_REQUEST, TIMEOUT_FPCALC, ACOUSTID_MIN_SCORE, MB_DURATION_TOLERANCE
+from core.constants import (
+    VERSION, TIMEOUT_HTTP_REQUEST, TIMEOUT_FPCALC, ACOUSTID_MIN_SCORE, ACOUSTID_STRICT_SCORE,
+    MB_DURATION_TOLERANCE,
+)
 from core.settings import get_setting
 
 
@@ -223,13 +226,20 @@ def _extract_recording_metadata(recording: dict, expected_artist: str = "") -> d
 
 
 def _lookup_acoustid(duration: int, fingerprint: str,
-                     expected_artist: str = "", expected_title: str = "") -> Optional[dict]:
+                     expected_artist: str = "", expected_title: str = "",
+                     contrary: Optional[list] = None) -> Optional[dict]:
     """Ask AcoustID what this audio actually is.
 
     Returns a dict with title, artist, album, and recording_id
     if we get a confident match, or None if AcoustID shrugs.
     Uses the expected artist/title to pick the best recording from
     the (often chaotic) list AcoustID returns.
+
+    *contrary*, when given, is filled in on one particular kind of None: a
+    fingerprint AcoustID is sure of (ACOUSTID_STRICT_SCORE or better) whose
+    recordings did not match what we asked for. Each entry is a dict of
+    fp_score, title, artists and recording_id. Whether that adds up to a
+    different song is for `metadata.versions.acoustid_names_another_song`.
     """
     try:
         headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
@@ -301,6 +311,17 @@ def _lookup_acoustid(duration: int, fingerprint: str,
         # OR (title + release group), i.e. a minimum of 10 to accept.
         if match_score < 10:
             print(f"AcoustID: best recording match score {match_score} is too low, skipping")
+            if contrary is not None:
+                contrary.extend(
+                    {
+                        "fp_score": score,
+                        "title": rec.get("title") or "",
+                        "artists": [a.get("name") or "" for a in rec.get("artists") or []],
+                        "recording_id": rec.get("id"),
+                    }
+                    for score, rec in sorted(all_recordings, key=lambda entry: -entry[0])
+                    if score >= ACOUSTID_STRICT_SCORE
+                )
             return None
 
         metadata = _extract_recording_metadata(recording, expected_artist=expected_artist)

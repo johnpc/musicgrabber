@@ -252,9 +252,13 @@ RUN chmod +x /opt/musicgrabber/entrypoint.sh
 # Expose port (default; override with LISTEN_PORT env var)
 EXPOSE 8080
 
-# Health check - uses LISTEN_PORT if set, falls back to 8080
+# Health check - uses LISTEN_PORT if set, falls back to 8080. Asks wherever the app
+# listens: an app bound to one LAN address does not answer on localhost, and the
+# container would otherwise be declared unhealthy for ever while working perfectly.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:${LISTEN_PORT:-8080}/ || exit 1
+    CMD addr="${LISTEN_ADDR:-0.0.0.0}"; \
+        case "$addr" in 0.0.0.0|::|'[::]') host=localhost ;; *:*) host="[$addr]" ;; *) host="$addr" ;; esac; \
+        curl -f "http://$host:${LISTEN_PORT:-8080}/" || exit 1
 
 # Write print() output as it happens. Without this stdout is a pipe, Python
 # block-buffers it, and app output turns up in docker logs late, out of order

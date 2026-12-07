@@ -253,6 +253,11 @@ SETTINGS_SCHEMA = {
     # list such as "demo, acoustic, radio edit, remix". Only matched inside a version
     # annotation, so "Demolition Man" survives the word "demo" (GitLab #96).
     "reject_version_keywords": {"type": "str", "default": "", "env": "REJECT_VERSION_KEYWORDS"},
+    # Stricter matching: bin a file AcoustID confidently names as somebody else's song
+    # entirely, different artist and different title. Off by default, because a false
+    # reject bins a legitimate obscure track whose fingerprint was filed under the wrong
+    # name by whoever submitted it.
+    "reject_wrong_songs": {"type": "bool", "default": False, "env": "REJECT_WRONG_SONGS"},
     # Bake EBU R128 loudness normalisation into downloads from lossy web sources
     # (YouTube et al are all over the shop volume-wise). Lossless sources are never
     # touched; their masters stay exactly as mastered. Off by default.

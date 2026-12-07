@@ -587,6 +587,9 @@ WATCHED_GONE_STRIKES_BEFORE_PAUSE = int(os.getenv("WATCHED_GONE_STRIKES_BEFORE_P
 # is about as reliable as asking YouTube commenters for facts.
 # API key is now configurable via Settings; this is just the confidence threshold.
 ACOUSTID_MIN_SCORE = 0.8         # Below this, the match is too dodgy to trust
+# Stricter matching bins a file only on a fingerprint at least this sure, and only
+# when every recording at that strength disagrees with what was asked for.
+ACOUSTID_STRICT_SCORE = 0.9
 MIN_SONG_DURATION_SECS = 30      # Files shorter than this are too brief to fingerprint reliably
 MAX_AUDIO_START_OFFSET_SECS = 1.0  # Start offsets above this indicate a preview segment, not a full track
 # Every download is decoded to the end, because a header can say anything: a FLAC

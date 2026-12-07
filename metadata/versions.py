@@ -13,7 +13,10 @@ import httpx
 
 from core.constants import VERSION, TIMEOUT_HTTP_REQUEST
 from core.settings import get_setting_bool
-from toolkit.matching import query_requests_variant, _HEAVY_VERSION_KEYWORDS
+from toolkit.matching import (
+    query_requests_variant, _HEAVY_VERSION_KEYWORDS,
+    clean_artist, clean_title, fold_script, is_junk_artist, normalise_string, similarity,
+)
 
 
 # The "live" family of version keywords, pulled out of matching.py's shared
@@ -225,6 +228,82 @@ def verify_recording(acoustid_result: Optional[dict], *,
         return "reject_live"
 
     return "ok"
+
+
+# Words too common to count as two names agreeing. Everything else does: two
+# different songs that share "love" are let through, which is the safe way round.
+_NAME_FILLER = frozenset({
+    "a", "an", "and", "the", "of", "in", "on", "to", "for", "with", "feat", "ft",
+    "featuring", "vs", "x", "my", "me", "you", "i", "it", "is", "de", "la", "le",
+    "el", "les", "los", "der", "die", "das", "und", "official", "video", "audio",
+    "lyrics", "lyric", "music", "hd", "remastered", "remaster", "version",
+})
+# Names this alike are a spelling away from each other ("Colour" and "Color").
+_NAME_SIMILARITY_FLOOR = 0.6
+
+
+def _name_tokens(text: str) -> set[str]:
+    """The words of a name worth comparing, with Cyrillic folded to Latin."""
+    return {
+        word for word in fold_script(normalise_string(text)).split()
+        if len(word) > 1 and word not in _NAME_FILLER
+    }
+
+
+def _non_latin(text: str) -> bool:
+    """True if a name still holds letters outside ASCII once accents are folded."""
+    return any(ch.isalpha() and not ch.isascii() for ch in fold_script(normalise_string(text)))
+
+
+def _recording_agrees(expected_artist: str, expected_title: str, recording: dict) -> bool:
+    """Could this AcoustID recording be what was asked for? Yes whenever in doubt.
+
+    It agrees if its artist or its title shares a word with anything that was
+    asked for, either field, so an upload that swapped artist and title, or
+    crammed both into the title, is not mistaken for a stranger. It also agrees
+    if either field is a near spelling of the one asked for, and whenever it
+    cannot be judged: a "Various Artists" credit, a name that is all filler, or
+    names in two different scripts ("ロビンソン" against "Robinson" shares nothing
+    and proves nothing).
+    """
+    artists = [name for name in recording.get("artists") or [] if name]
+    title = recording.get("title") or ""
+    if not artists or not title or any(is_junk_artist(name) for name in artists):
+        return True
+    credit = " ".join(artists)
+    if _non_latin(f"{expected_artist} {expected_title}") != _non_latin(f"{credit} {title}"):
+        return True
+    wanted = _name_tokens(f"{expected_artist} {expected_title}")
+    title_words, artist_words = _name_tokens(title), _name_tokens(credit)
+    if not wanted or not title_words or not artist_words:
+        return True
+    if wanted & (title_words | artist_words):
+        return True
+    if similarity(clean_title(expected_title), clean_title(title)) >= _NAME_SIMILARITY_FLOOR:
+        return True
+    return any(
+        similarity(clean_artist(expected_artist), clean_artist(name)) >= _NAME_SIMILARITY_FLOOR
+        for name in artists
+    )
+
+
+def acoustid_names_another_song(expected_artist: str, expected_title: str,
+                                recordings: Optional[list]) -> Optional[dict]:
+    """The recording that proves a file is somebody else's song, or None.
+
+    *recordings* are the sure fingerprint's recordings `_lookup_acoustid` puts
+    in its *contrary* list. A fingerprint is often filed under a dozen
+    recordings by a dozen submitters, and one of them being right is enough
+    to keep the file, so this answers only when every one of them disagrees
+    with what was asked for on artist and title both. Asymmetric on purpose,
+    like the rest of this module: a false reject bins a legitimate obscure
+    track, so anything short of a clean sweep keeps it.
+    """
+    if not (expected_artist or "").strip() or not (expected_title or "").strip() or not recordings:
+        return None
+    if any(_recording_agrees(expected_artist, expected_title, rec) for rec in recordings):
+        return None
+    return recordings[0]
 
 
 def _is_live_recording(acoustid_result: dict) -> bool:

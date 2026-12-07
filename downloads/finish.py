@@ -113,7 +113,7 @@ class WrongRecording(Exception):
 
 class UnwantedVersion(Exception):
     """AcoustID confidently identified a version nobody asked for: a live take,
-    or something on the user's reject list.
+    something on the user's reject list, or (stricter matching) another song.
 
     Already binned and blacklisted when raised. The job fails quietly, without a
     failure notification, because the retry is expected to find the right one.
@@ -571,10 +571,12 @@ def _finish_track(
     # question, rather than AcoustID guessing between remasters and reissues.
     job.stage("Looking up metadata")
     mb_metadata = None
+    # A sure fingerprint that named nobody we asked for, kept for stricter matching.
+    acoustid_contrary: list = []
     if look_up and isrc:
         mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
     if look_up and not mb_metadata:
-        mb_metadata = lookup_metadata(artist, title, audio_file)
+        mb_metadata = lookup_metadata(artist, title, audio_file, acoustid_contrary=acoustid_contrary)
     metadata_source = (mb_metadata or {}).get("metadata_source") or (
         _default_metadata_source(source) if look_up else "musicbrainz_tracklist")
 
@@ -649,7 +651,8 @@ def _finish_track(
         raise WrongRecording(dur_reason)
 
     # Layer 3 backstop: a confident AcoustID fingerprint says this is a live
-    # take, or a version on the reject list, that nobody asked for. It is held
+    # take, a version on the reject list, or (stricter matching) somebody else's
+    # song altogether, that nobody asked for. It is held
     # against what was asked for (artist and title as they came in), not the
     # identified names, which would have it comparing the recording with itself.
     # Early, so a rejected file costs no cover art, tagging, or lyrics.
@@ -658,6 +661,7 @@ def _finish_track(
         artist=artist, title=title,
         video_id=result_id, source=source, user_id=user_id, bin_as=final_path,
         **({"selected_album": selected_album} if selected_album else {}),
+        **({"acoustid_contrary": acoustid_contrary} if acoustid_contrary else {}),
     )
     if rejection:
         raise UnwantedVersion(rejection, final_path)

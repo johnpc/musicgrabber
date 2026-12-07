@@ -1281,6 +1281,14 @@
                         <input type="text" id="settingRejectVersionKeywords" placeholder="demo, acoustic, radio edit, remix" autocomplete="off">
                         <span class="settings-hint-sm">Comma-separated. A downloaded track confidently identified as one of these versions gets binned and retried, same as the live check above. Only matched inside a version annotation such as '(Acoustic)', '[Demo]' or '- Radio Edit', so 'Demolition Man' is safe from the word 'demo'. Anything you explicitly asked for by name is never rejected.</span>
                     </div>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Reject Wrong Songs</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingRejectWrongSongs">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When AcoustID's fingerprint is sure a download is a different song altogether, a different artist and a different title, bin it and try again. Strict on purpose: a rare track whose fingerprint someone filed under the wrong name gets binned too, though the Bin can give it back. Tracks you picked by hand from search are never rejected. Needs MusicBrainz lookups on.</span>
+                    </label>
                 </div>
                 <div class="settings-form settings-form-top">
                     <div class="settings-row admin-only">

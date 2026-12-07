@@ -229,7 +229,11 @@ def invalidate_users_cache():
 
 
 # Pages and app furniture anyone may fetch; see dispatch() for why.
-_PUBLIC_PAGES = ("/", "/player", "/player2", "/player2.webmanifest", "/player2-sw.js", "/docs", "/redoc")
+_PUBLIC_PAGES = (
+    "/", "/player", "/player2", "/player2.webmanifest", "/player2-sw.js", "/docs", "/redoc",
+    # Browsers ask for it unprompted, before anyone has logged in.
+    "/favicon.ico",
+)
 
 # Public paths that never require auth
 _PUBLIC_PATHS = {

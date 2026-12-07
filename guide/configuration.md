@@ -157,7 +157,7 @@ enjoy finding out why they were set that way.
 |----------|---------|-------------|
 | `PUID` | `1000` | User ID for file ownership (like *arr stack); low NAS service IDs such as TrueNAS `568` are supported |
 | `PGID` | `1000` | Group ID for file ownership (like *arr stack); low NAS service IDs such as TrueNAS `568` are supported |
-| `LISTEN_ADDR` | `0.0.0.0` | Bind address for the web service (set `::` for IPv6 environments) |
+| `LISTEN_ADDR` | `0.0.0.0` | Bind address for the web service (set `::` for IPv6 environments). A specific address works too, and the container's health check follows it |
 | `LISTEN_PORT` | `8080` | Internal web bind port, `1` to `65535`; recreate the container after changing it. With shared VPN networking, publish it on the VPN container. See [VPN-container networking](networking.md#vpn-container-networking) |
 | `MUSIC_DIR` | `/music` | Music library root inside container |
 | `DB_PATH` | `/data/music_grabber.db` | SQLite database path |
@@ -179,6 +179,7 @@ enjoy finding out why they were set that way.
 | `MIN_AUDIO_BITRATE` | `0` | Minimum audio bitrate in kbps. Downloads below this are rejected. 0 = disabled. Native lossless audio, including FLAC and AIFF, passes; a converted lossy source is still judged by its original bitrate |
 | `REJECT_LIVE_VERSIONS` | `false` | Reject a confidently identified live recording when the query did not request one |
 | `REJECT_VERSION_KEYWORDS` | - | Comma-separated versions to reject, e.g. `demo, acoustic, radio edit, remix` |
+| `REJECT_WRONG_SONGS` | `false` | Reject a download AcoustID is sure is a different song, different artist and different title |
 | `NORMALISE_LOSSY_AUDIO` | `false` | Apply two-pass EBU R128 loudness normalisation to lossy web sources; lossless sources are untouched |
 | `ENABLE_REPLAYGAIN` | `false` | Write ReplayGain 2.0 track gain/peak tags on new downloads. Tags only, the audio is never re-encoded. Album gain and peak are added once every track of an album has landed |
 | `REPLAYGAIN_REPLACE_EXISTING` | `false` | Overwrite ReplayGain tags a file already carries. Off by default; existing tags are assumed to be deliberate |

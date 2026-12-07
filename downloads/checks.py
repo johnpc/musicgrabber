@@ -26,7 +26,9 @@ from core.db import db_conn
 from core.settings import get_setting, get_setting_bool
 from core.utils import duplicate_album_key, move_to_trash
 from downloads.audio import probe_audio_quality
-from metadata.versions import verify_recording, parse_reject_keywords, title_has_version_annotation
+from metadata.versions import (
+    acoustid_names_another_song, verify_recording, parse_reject_keywords, title_has_version_annotation,
+)
 from toolkit.audio_length import verify_length
 from toolkit.ffprobe import ProbeError, ffprobe_json
 from toolkit.matching import words_only
@@ -435,6 +437,7 @@ def _reject_if_unwanted_version(
     user_id: str | None,
     bin_as: Path | None = None,
     selected_album: str = "",
+    acoustid_contrary: list | None = None,
 ) -> str | None:
     """Layer 3 single-flow backstop for unwanted versions.
 
@@ -446,11 +449,36 @@ def _reject_if_unwanted_version(
     Part 1.5, Layer 3.
 
     Two opt-in flavours share that gate: the original live-version check, and
-    the user's own keyword list (GitLab #96).
+    the user's own keyword list (GitLab #96). A third, stricter matching, works
+    from the other side of it: *acoustid_contrary*, the recordings of a sure
+    fingerprint that matched nothing asked for (see `lookup_metadata`).
 
     *bin_as* is where a rejected file would have lived, for a file still in
     staging: it is binned there, so Restore returns it to its library path.
     """
+    stranger = None
+    if (
+        acoustid_contrary
+        and get_setting_bool("reject_wrong_songs", False, user_id=user_id)
+        # Chosen from search by hand: the user looked at it and said "that one".
+        and not _picked_by_hand(job_id)
+    ):
+        stranger = acoustid_names_another_song(artist, title, acoustid_contrary)
+    if stranger:
+        identified = (stranger.get("title") or "").strip() or "unknown"
+        credit = ", ".join(name for name in stranger.get("artists") or [] if name) or "unknown"
+        note = (
+            f"AcoustID identified this as '{identified}' by {credit} "
+            f"(fingerprint {stranger.get('fp_score', 0):.2f}); we wanted '{title}' by {artist}"
+        )
+        if video_id:
+            _note_blacklist_entry(
+                source=source, reason="wrong_recording", note=note, job_id=job_id, video_id=video_id,
+            )
+        move_to_trash(audio_file, user_id=user_id, as_path=bin_as)
+        print(f"Rejected {source} download for {artist} - {title}: {note}; file binned")
+        return f"Rejected as a different song: AcoustID says '{identified}' by {credit}"
+
     # Only act when AcoustID actually fingerprinted the file. Text-search or
     # Deezer metadata is not a reliable identification, so we do not gamble.
     if not (mb_metadata and mb_metadata.get("metadata_source") == "acoustid_fingerprint"):

@@ -306,3 +306,22 @@ def test_a_wav_download_is_lossless_checked_before_it_becomes_opus(stages, monke
     assert events == [("check", audio), ("convert", audio)]
     assert tagged["source_quality"] == "OPUS 256kbps (from WAV), checked: probable mp3 transcode"
     assert tagged["source_codec"] == "mp3"
+
+
+def test_what_acoustid_contradicted_reaches_the_backstop(stages, monkeypatch):
+    """Stricter matching: the lookup's contrary recordings travel to the
+    rejection check, which is what bins the file."""
+    _calls, _mb, audio = stages
+    rick = {"artists": ["Rick Astley"], "title": "Never Gonna Give You Up", "fp_score": 0.97}
+    seen = {}
+
+    def _lookup(artist, title, path, acoustid_contrary=None):
+        acoustid_contrary.append(rick)
+        return None
+
+    monkeypatch.setattr(downloads, "lookup_metadata", _lookup)
+    monkeypatch.setattr(downloads, "_reject_if_unwanted_version",
+                        lambda *a, **k: seen.update(k) or "Rejected as a different song")
+    with pytest.raises(UnwantedVersion):
+        _finish(audio)
+    assert seen["acoustid_contrary"] == [rick]

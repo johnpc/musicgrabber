@@ -249,7 +249,7 @@ Lossy responses and short clips are refused. See
 
 - Report it from its Queue card. A blacklisted video or uploader stays out of future searches
 - **Choose version** on the card lists the other candidates found, or searches again; see [Manage and Stats](queue.md#when-a-download-goes-wrong)
-- To turn away live recordings or named versions automatically, see `REJECT_LIVE_VERSIONS` and `REJECT_VERSION_KEYWORDS` in [Audio Quality and Metadata](audio-quality-and-metadata.md#checks-every-download-passes)
+- To turn away live recordings or named versions automatically, see `REJECT_LIVE_VERSIONS` and `REJECT_VERSION_KEYWORDS`, and for somebody else's song entirely `REJECT_WRONG_SONGS`, in [Audio Quality and Metadata](audio-quality-and-metadata.md#checks-every-download-passes)
 - If it was on an album, use [Search replacement](albums.md#repairing-an-album-track) so the album keeps its folder and numbering
 
 ### A track went straight to the bin after downloading

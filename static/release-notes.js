@@ -31,6 +31,9 @@ const RELEASE_NOTES = {
             heading: "Tidy up your library",
             items: ["Manage has a new Library page. Find an artist, open them, and play or bin songs one at a time, a few at a time, or an album at a time. Binned songs go to the Bin, never further, and Restore all puts a whole album back. Grabbed a live version by mistake? Wrong version? finds a better copy and swaps it in, playlists and all, with undo."]
         }, {
+            heading: "No more mystery songs",
+            items: ["Turn on Reject Wrong Songs in Settings and MusicGrabber listens to each download's fingerprint. If it is sure you got a completely different song, it bins it and tries again. Off unless you want it, because a rare track can occasionally be mistaken for something else."]
+        }, {
             heading: "A new look",
             items: ["MusicGrabber has a new icon: a butterfly net catching music as it flies past, which is more or less what it does all day. If you added Native to your home screen, the new icon turns up once your phone notices."]
         }]

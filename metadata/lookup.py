@@ -133,7 +133,8 @@ def lookup_deezer_album(artist: str, title: str) -> Optional[dict]:
         return None
 
 
-def lookup_metadata(artist: str, title: str, file_path: Path = None) -> Optional[dict]:
+def lookup_metadata(artist: str, title: str, file_path: Path = None,
+                    acoustid_contrary: Optional[list] = None) -> Optional[dict]:
     """Look up track metadata, trying audio fingerprinting first.
 
     The hierarchy of increasingly desperate measures:
@@ -143,8 +144,12 @@ def lookup_metadata(artist: str, title: str, file_path: Path = None) -> Optional
     4. If MusicBrainz still gave us no album, ask Deezer to fill that one field
 
     Returns a dict with 'title', 'artist', 'album', 'year' or None.
+
+    *acoustid_contrary* collects the recordings of a sure fingerprint that
+    named something other than what was asked for (see `_lookup_acoustid`), so
+    stricter matching can judge the file without a second lookup.
     """
-    result = _lookup_metadata_musicbrainz(artist, title, file_path)
+    result = _lookup_metadata_musicbrainz(artist, title, file_path, acoustid_contrary)
 
     # Step 4: MusicBrainz couldn't pin down an album (common for brand-new
     # releases it hasn't ingested yet). Deezer usually can, so let it fill the
@@ -163,7 +168,8 @@ def lookup_metadata(artist: str, title: str, file_path: Path = None) -> Optional
     return result
 
 
-def _lookup_metadata_musicbrainz(artist: str, title: str, file_path: Path = None) -> Optional[dict]:
+def _lookup_metadata_musicbrainz(artist: str, title: str, file_path: Path = None,
+                                 acoustid_contrary: Optional[list] = None) -> Optional[dict]:
     """AcoustID + MusicBrainz half of lookup_metadata (steps 1-3)."""
     if not get_setting_bool("enable_musicbrainz", True):
         return None
@@ -184,7 +190,12 @@ def _lookup_metadata_musicbrainz(artist: str, title: str, file_path: Path = None
                 fp_result = None
         if fp_result:
             duration, fingerprint = fp_result
-            acoustid_meta = _lookup_acoustid(duration, fingerprint, artist, title)
+            if acoustid_contrary is None:
+                acoustid_meta = _lookup_acoustid(duration, fingerprint, artist, title)
+            else:
+                acoustid_meta = _lookup_acoustid(
+                    duration, fingerprint, artist, title, contrary=acoustid_contrary,
+                )
 
             if acoustid_meta:
                 acoustid_meta["metadata_source"] = "acoustid_fingerprint"

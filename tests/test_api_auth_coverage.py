@@ -27,6 +27,8 @@ PUBLIC_API = {
     ("GET", "/"), ("GET", "/player"), ("GET", "/player2"), ("GET", "/docs"), ("GET", "/redoc"),
     # The native player as an installable app: fetched by the browser, which sends no login.
     ("GET", "/player2.webmanifest"), ("GET", "/player2-sw.js"),
+    # Browsers probe for it before the login screen has even loaded.
+    ("GET", "/favicon.ico"),
     ("POST", "/api/auth/login"), ("GET", "/api/config"),
     # Single sign-on: the browser has no session yet; /session only redeems the callback's handoff.
     ("GET", "/api/auth/oidc/login"), ("GET", "/api/auth/oidc/callback"), ("POST", "/api/auth/oidc/session"),
