@@ -79,7 +79,7 @@ def test_amazon_track_links_stay_in_tracks():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js is required for the browser link check")
-    classifier = JS[JS.index("function isSearchableTrackLink"):JS.index("async function search()")]
+    classifier = JS[JS.index("const YOUTUBE_VIDEO_LINK"):JS.index("async function search()")]
     checks = """
         const assert = require('node:assert/strict');
         assert.equal(isSearchableTrackLink('https://music.amazon.co.uk/tracks/B0TRACK00Y'), true);

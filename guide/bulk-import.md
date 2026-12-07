@@ -202,8 +202,10 @@ from the results. Browsing and downloading from there is covered in
 
 ## Splitting long DJ mixes and compilation uploads
 
-Paste a single YouTube video into the Bulk Import Fetch box and, if it runs over 12
-minutes, MusicGrabber offers to cut it up rather than download it as one blob. It
+Paste a single YouTube video (a `youtube.com/watch`, `youtu.be`, or `music.youtube.com`
+link) into the Bulk Import Fetch box and, if it runs over 12 minutes, MusicGrabber offers
+to cut it up rather than download it as one blob. Pasting it into the Tracks search box
+gets you here too. A shorter video goes to Tracks, which finds it and the song. It
 never guesses a boundary: it prefers YouTube's own chapters, then a cue sheet hunted
 out of the description or comments, and otherwise hands you an empty table (or a box
 to paste your own cue sheet into) to fill in by hand. Either way you get an editable

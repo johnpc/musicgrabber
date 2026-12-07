@@ -273,9 +273,21 @@
         // the player's queue; a search typed here ends it.
         let searchCameFromPlayer = false;
 
+        // A single YouTube video (GitLab #120). Mirrors _VIDEO_LINK in
+        // sources/youtube.py. One carrying a list= is a playlist share, so not this.
+        const YOUTUBE_VIDEO_LINK = /^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/)|youtu\.be\/)[A-Za-z0-9_-]{11}(?:[?&#]\S*)?$/i;
+        function isYoutubeVideoLink(url) {
+            return YOUTUBE_VIDEO_LINK.test(url) && !/[?&]list=/i.test(url);
+        }
+
+        // Bulk Import splits a video at least this long into tracks rather than
+        // grabbing it whole. Mirrors LONGFORM_SPLIT_THRESHOLD_SECONDS.
+        const LONGFORM_SPLIT_THRESHOLD_SECONDS = 720;
+
         // Track links stay in Tracks. The source resolver checks them again.
         function isSearchableTrackLink(text) {
             const url = String(text || '').trim();
+            if (isYoutubeVideoLink(url)) return true;
             if (/^https?:\/\/(?:www\.|listen\.)?tidal\.com\/(?:browse\/)?track\/\d+/i.test(url)) return true;
             const amazon = /^https?:\/\/music\.amazon\.(?:com|co\.uk|de|fr|it|es|nl|se|pl|ie|ca|com\.mx|com\.br|in|co\.jp|com\.au|ae|sa|sg|com\.tr|eg|co\.za)\/(tracks?|albums)\/([a-z0-9]+)(?=[/?#]|$)/i.exec(url);
             if (!amazon) return false;
@@ -319,11 +331,7 @@
             // we support - send it there instead of searching Tracks for a URL.
             const isTrackLink = isSearchableTrackLink(query);
             if (/^https?:\/\//i.test(query) && !isTrackLink) {
-                searchInput.value = '';
-                hideSearchHistory();
-                document.querySelector('.tab[data-tab="bulk"]')?.click();
-                spotifyUrlInput.value = query;
-                await fetchSpotifyPlaylist();
+                await sendLinkToBulk(query);
                 return;
             }
 
@@ -394,6 +402,16 @@
             }
         }
 
+        // Never offerLongformSplit or anything else that can route a link back here:
+        // Bulk Import hands single-track links to Tracks.
+        function sendLinkToBulk(url) {
+            searchInput.value = '';
+            hideSearchHistory();
+            document.querySelector('.tab[data-tab="bulk"]')?.click();
+            spotifyUrlInput.value = url;
+            return fetchSpotifyPlaylist();
+        }
+
         // A pasted link's own result stays first whatever it scores; the rest by relevance.
         function byRank(a, b) {
             return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.relevance_score || 0) - (a.relevance_score || 0);
@@ -425,13 +443,29 @@
                     case 'start':
                         renderSearchProgressRows(ev.sources || []);
                         if (ev.pinned && ev.pinned.length) {
+                            // A pasted YouTube link that turns out to be a long mix or a
+                            // whole album: Bulk Import splits those. The search carries on
+                            // while it looks; only if it can split does it take over.
+                            const linked = ev.pinned[0];
+                            if (linked.source === 'youtube' && isYoutubeVideoLink(query)
+                                && (resultDurationSeconds(linked.duration) || 0) >= LONGFORM_SPLIT_THRESHOLD_SECONDS) {
+                                offerLongformSplit(query).then(tookOver => {
+                                    if (!tookOver || searchToken !== currentSearchToken) return;
+                                    currentSearchToken++; // drops this stream
+                                    hideSearchProgress();
+                                    resultsTab.innerHTML = '';
+                                    searchInput.value = '';
+                                    searchBtn.disabled = false;
+                                    searchBtn.textContent = 'Search';
+                                });
+                            }
                             // A pasted YouTube link: its video now, the song's search below.
                             accumulator.push(...ev.pinned);
                             accumulator.sort(byRank);
                             renderResults(accumulator);
                             renderedOnce = true;
-                            const linked = parseArtistTitle(ev.query || '');
-                            if (linked && !artworkParsed) fetchAndApplyArtwork(linked.artist, linked.title, searchToken);
+                            const song = parseArtistTitle(ev.query || '');
+                            if (song && !artworkParsed) fetchAndApplyArtwork(song.artist, song.title, searchToken);
                         }
                         break;
                     case 'source':

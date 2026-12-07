@@ -775,7 +775,8 @@
         }
 
         // =============================================================
-        // Long-form YouTube splitting (Bulk Import Fetch box only). A single
+        // Long-form YouTube splitting (the Fetch box, or a long video pasted into
+        // Tracks). A single
         // video over the length threshold gets cut into tagged tracks via
         // ffmpeg instead of downloaded whole. Detection never guesses blind:
         // it prefers YouTube's own chapters, falls back to a cue sheet hunted
@@ -1127,8 +1128,9 @@
             }
         }
 
-        // Only the Bulk Import Fetch box triggers long-form detection - never
-        // Search, never bulk-textarea lines. Returns true when the panel took
+        // The Bulk Import Fetch box triggers long-form detection, and so does a
+        // long video pasted into Tracks (offerLongformSplit); bulk-textarea lines
+        // never do. Returns true when the panel took
         // over (caller should stop), false when the caller should fall through
         // to its normal handling for this URL.
         async function tryLongformDetect(url) {
@@ -1157,6 +1159,17 @@
                 fetchSpotifyBtn.disabled = false;
                 fetchSpotifyBtn.textContent = 'Fetch';
             }
+        }
+
+        // Tracks found a long video (GitLab #120). If it can be split, the split
+        // panel takes over here; if not, Tracks keeps its results. It never routes
+        // the link, so it cannot bounce back to Tracks, which hands long ones here.
+        async function offerLongformSplit(url) {
+            hideLongformPanel();
+            if (!await tryLongformDetect(url)) return false;
+            spotifyUrlInput.value = url;
+            document.querySelector('.tabs .tab[data-tab="bulk"]')?.click();
+            return true;
         }
 
         function playlistDurationsByLine(tracks, items) {
@@ -1306,7 +1319,7 @@
             // falls straight through to the unchanged behaviour below: a bare
             // watch URL hits "Unsupported URL", an RD-list URL goes through the
             // ordinary playlist-import path.
-            if (/^https?:\/\/(?:www\.|music\.)?youtube\.com\/watch\?/i.test(url)) {
+            if (isYoutubeVideoLink(url) || /^https?:\/\/(?:www\.|music\.)?youtube\.com\/watch\?/i.test(url)) {
                 let listParam = null;
                 try {
                     listParam = new URL(url).searchParams.get('list');

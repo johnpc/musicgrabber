@@ -28,8 +28,13 @@ then reads the video's artist and title (YouTube Music's own tags where it has t
 otherwise the title with the "(Official Video)" taken off) and searches every source for
 the song as if you had typed it. A proper release often turns up underneath, and it
 usually sounds a good deal better than the video. Reading the link takes a few seconds
-before anything appears. A playlist link with no video in it belongs to
-[Bulk Import](bulk-import.md).
+before anything appears.
+
+A link carrying a playlist (`list=` in it) still goes to [Bulk Import](bulk-import.md),
+as before. So does a video over 12 minutes, but only if it can be split: Tracks searches
+as usual while it checks, and if a split is possible it opens Bulk Import with the
+[split table](bulk-import.md#splitting-long-dj-mixes-and-compilation-uploads) ready.
+If not, you keep your search results.
 
 ### Finding a song by a line of its lyrics
 
