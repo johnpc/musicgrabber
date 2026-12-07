@@ -63,7 +63,7 @@ def _title_has_live_annotation(title: str) -> bool:
 
     # 2. Trailing dash annotation: " - Live", " - Live at the Apollo".
     #    Reuse matching.py's discipline of looking only at the trailing segment.
-    dash_split = re.split(r'\s[-–]\s', t)
+    dash_split = re.split(r'\s+[-–\u2014|]\s+', t)
     if len(dash_split) > 1 and _segment_is_live(dash_split[-1]):
         return True
 

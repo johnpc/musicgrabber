@@ -162,6 +162,7 @@ def _get_job_album_context(job_id: str) -> dict:
             "release_mbid": release_mbid,
             "album_artist": album_artist,
             "album_name": album_name or album_name_from_dir or None,
+            "selected_album": (row["selected_album"] or "").strip() if "selected_album" in row.keys() else "",
             "track_title": track_title,
             "track_number": track_number,
             "track_total": track_total,

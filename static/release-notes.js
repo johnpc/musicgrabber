@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Live and studio can share a library",
+            items: ["Pick a track from a different album and MusicGrabber checks that album before calling it a duplicate. Both copies keep their place when the filenames would collide."]
+        }, {
             heading: "Your YouTube Music library in Bulk Import",
             items: ["With your YouTube cookies in Settings, browse your saved playlists, Liked Music, songs, and albums in Bulk Import. Pick what you want without hunting down each link."]
         }, {

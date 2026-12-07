@@ -19,6 +19,12 @@ workspaces focused on their own jobs. To start over from anywhere, click the
 MusicGrabber logo or name at the top: it opens an empty Tracks tab, clears the
 search box and results, stops any preview, and drops a search still in progress.
 
+When a result names its album, duplicate skipping looks for that album in your
+library. This lets the live “Fuel” from *S&M* sit alongside the studio recording
+from *Reload*. A live annotation in the track title also distinguishes the
+recordings. An ordinary request without an album still checks by artist and
+title.
+
 ### Pasting a YouTube link
 
 Found the song on YouTube but not by name? Paste the video's link (`youtube.com/watch?v=`,

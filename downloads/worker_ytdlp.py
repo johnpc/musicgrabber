@@ -19,7 +19,7 @@ from core.settings import get_setting_bool
 from core.utils import extract_artist_title, is_valid_youtube_id
 from downloads.checks import (
     _AUDIO_RECHECK_MAX_ATTEMPTS, _find_downloaded_audio_or_raise, _note_blacklist_entry,
-    _validate_audio_integrity,
+    _picked_by_hand, _validate_audio_integrity,
 )
 from downloads.fallback import FallbackPolicy, _try_alternate_candidate
 from downloads.finish import (
@@ -194,6 +194,9 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
             raise Exception(reason_msg)
 
         info = json.loads(info_result.stdout)
+        if (info.get("album") and not job.override_dir
+                and not job.album.get("selected_album") and _picked_by_hand(job_id)):
+            job.album["selected_album"] = info["album"]
 
         # Capture source audio format before yt-dlp converts it
         source_format_info = _extract_source_format_from_info(info) if convert_audio else None

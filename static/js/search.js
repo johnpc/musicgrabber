@@ -1557,6 +1557,9 @@
                 if (selectedDurationSecs) {
                     payload.selected_duration_secs = selectedDurationSecs;
                 }
+                if (result.album) {
+                    payload.selected_album = result.album.slice(0, 500);
+                }
                 if (result.artist || result.channel) {
                     payload.artist = result.artist || result.channel;
                 }

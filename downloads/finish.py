@@ -29,7 +29,7 @@ from core.settings import (
     get_setting, get_setting_bool, get_setting_int, get_download_dir, get_playlists_dir,
     resolve_custom_subdir,
 )
-from core.utils import sanitize_playlist_name, check_duplicate, move_to_trash
+from core.utils import sanitize_playlist_name, check_duplicate, duplicate_album_key, move_to_trash
 from metadata.coverart import (
     fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art,
     _fetch_caa_cover,
@@ -66,6 +66,7 @@ from metadata.lyrics import fetch_lyrics, save_lyrics_file
 from metadata.musicbrainz import lookup_musicbrainz_by_isrc
 from metadata import mbtags
 from metadata.tags import MB_ALL_TAGS, MB_ID_TAGS, apply_metadata_to_file, write_genre_tag, write_musicbrainz_tags
+from metadata.versions import _title_has_live_annotation
 
 _destination_lock = threading.Lock()
 _active_destinations: Counter[Path] = Counter()
@@ -252,6 +253,7 @@ def find_owned_copy(
     *,
     for_playlist: bool = False,
     lidarr_cache: dict | None = None,
+    album: str = "",
 ) -> Path | None:
     """Where the library already has this track: local files, Navidrome, then Lidarr.
 
@@ -261,12 +263,13 @@ def find_owned_copy(
     M3U, so a track bound for a playlist folder downloads its own copy rather
     than claiming one it cannot list.
     """
-    existing = check_duplicate(artist, title, user_id=user_id)
+    album_filter = {"album": album} if album else {}
+    existing = check_duplicate(artist, title, user_id=user_id, **album_filter)
     if not existing:
-        existing = check_navidrome_duplicate(artist, title, user_id=user_id)
+        existing = check_navidrome_duplicate(artist, title, user_id=user_id, **album_filter)
     if not existing:
         cached = {"cache": lidarr_cache} if lidarr_cache is not None else {}
-        existing = check_lidarr_duplicate(artist, title, user_id=user_id, **cached)
+        existing = check_lidarr_duplicate(artist, title, user_id=user_id, **cached, **album_filter)
     if for_playlist and existing and not (existing.is_absolute() or existing.exists()):
         return None
     return existing
@@ -293,7 +296,9 @@ def _complete_if_already_have(job: TrackJob, artist: str, title: str) -> bool:
         if lock and lock["status"] != "completed":
             return False
 
-    existing = find_owned_copy(artist, title, user_id, for_playlist=bool(job.playlist_name))
+    selected_album = job.album.get("selected_album") or ""
+    album_filter = {"album": selected_album} if selected_album else {}
+    existing = find_owned_copy(artist, title, user_id, for_playlist=bool(job.playlist_name), **album_filter)
     if not existing:
         return False
 
@@ -594,13 +599,25 @@ def _finish_track(
     if not tag_album_artist and known.get("album") and tag_album == known.get("album"):
         tag_album_artist = known.get("album_artist")
 
+    selected_album = "" if job.override_dir else (job.album.get("selected_album") or "")
+    lookup_album_key = duplicate_album_key((mb_metadata or {}).get("album") or "")
+    different_album = selected_album and duplicate_album_key(selected_album) != lookup_album_key
+    if different_album:
+        tag_album = selected_album
+        tag_album_artist = known.get("album_artist")
+        year = known.get("year")
+    if not forced_title and (
+        selected_album or (_title_has_live_annotation(title) and not _title_has_live_annotation(tag_title))
+    ):
+        tag_title = title
+
     tag_track_num, tag_track_total = _resolve_track_number(
         audio_file, job.track_number, job.track_total, mb_metadata, compilation=job.pl_compilation
     )
     final_path, album_dir, routed_album_artist = plan_final_path(
         job, audio_file,
         artist=artist, tag_artist=tag_artist, tag_title=tag_title,
-        tag_album_artist=tag_album_artist, mb_metadata=mb_metadata,
+        tag_album_artist=tag_album_artist, mb_metadata=None if different_album else mb_metadata,
         track_number=tag_track_num, track_total=tag_track_total,
         stem_fallback=stem_fallback, tag_album=tag_album, year=year,
     )
@@ -640,6 +657,7 @@ def _finish_track(
         job_id, audio_file, mb_metadata,
         artist=artist, title=title,
         video_id=result_id, source=source, user_id=user_id, bin_as=final_path,
+        **({"selected_album": selected_album} if selected_album else {}),
     )
     if rejection:
         raise UnwantedVersion(rejection, final_path)
@@ -691,7 +709,8 @@ def _finish_track(
 
         # The one move into the library, and the first time anything is written there.
         job.stage("Saving to library")
-        audio_file = place_in_library(audio_file, final_path, user_id=user_id)
+        placement = {"selected_album": selected_album} if selected_album else {}
+        audio_file = place_in_library(audio_file, final_path, user_id=user_id, **placement)
     ensure_album_cover_files(job.override_dir, job.art_bytes, job.art_mime)
     if album_dir:
         _update_job(job_id, override_dir=str(album_dir))

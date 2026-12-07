@@ -24,7 +24,7 @@ from core.constants import (
 )
 from core.db import db_conn
 from core.settings import get_setting, get_setting_bool
-from core.utils import move_to_trash
+from core.utils import duplicate_album_key, move_to_trash
 from downloads.audio import probe_audio_quality
 from metadata.versions import verify_recording, parse_reject_keywords, title_has_version_annotation
 from toolkit.audio_length import verify_length
@@ -434,6 +434,7 @@ def _reject_if_unwanted_version(
     source: str,
     user_id: str | None,
     bin_as: Path | None = None,
+    selected_album: str = "",
 ) -> str | None:
     """Layer 3 single-flow backstop for unwanted versions.
 
@@ -456,7 +457,9 @@ def _reject_if_unwanted_version(
         return None
 
     verdict = None
-    if get_setting_bool("reject_live_versions", False, user_id=user_id):
+    selected_album_key = duplicate_album_key(selected_album)
+    picked_album = selected_album_key and selected_album_key == duplicate_album_key(mb_metadata.get("album") or "")
+    if not picked_album and get_setting_bool("reject_live_versions", False, user_id=user_id):
         # Single-flow: no expected recording MBID, so verify_recording only ever
         # returns 'reject_live' or 'ok'/'uncertain'. 'uncertain' means keep.
         recording_verdict = verify_recording(

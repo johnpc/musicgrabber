@@ -173,6 +173,7 @@ def download(body: DownloadRequest, http_request: Request):
                 slskd_size=body.slskd_size, convert_audio=int(body.convert_audio),
                 source_url=source_url, search_token=valid_search_token,
                 selected_duration_secs=selected_duration_secs,
+                selected_album=(body.selected_album or "").strip() or None,
                 override_dir=override_dir, album_release_mbid=album_release_mbid,
                 album_name=album_name, album_track_title=album_track_title,
                 album_track_number=album_track_number, album_track_total=album_track_total,

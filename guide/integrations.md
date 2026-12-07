@@ -26,6 +26,9 @@ If running on the same Docker network as Navidrome, use the container name as th
 hostname. `NAVIDROME_DUPE_CHECK=false` keeps the rescans but leaves Navidrome out of
 duplicate detection.
 
+When you choose a track result with an album, Navidrome and Lidarr must also
+match the album before they can skip the download.
+
 ### Real paths, for accurate M3U entries
 
 Also add this to your **Navidrome** docker-compose:

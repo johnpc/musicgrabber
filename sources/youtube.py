@@ -42,6 +42,7 @@ def parse_youtube_search_results(stdout: str, query: str | None = None) -> list[
                 "video_id": data.get("id", ""),
                 "title": title,
                 "channel": channel,
+                **({"album": data["album"]} if data.get("album") else {}),
                 "duration": parse_duration(data.get("duration", 0) or 0) if not is_playlist else "",
                 "thumbnail": data.get("thumbnail", f"https://i.ytimg.com/vi/{data.get('id')}/mqdefault.jpg"),
                 "is_playlist": is_playlist,

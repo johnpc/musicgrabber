@@ -274,6 +274,53 @@ def test_lidarr_duplicate_matches_primary_credited_artist(monkeypatch):
     assert found == pathlib.Path("/music/The Chemical Brothers/Go.flac")
 
 
+def test_media_server_duplicate_checks_honour_selected_album(monkeypatch):
+    downloads = _import_downloads_or_skip()
+    albums = [
+        {"id": 1, "title": "Reload"},
+        {"id": 2, "title": "S&M"},
+    ]
+    paths = ["/music/Metallica/Reload/Fuel.flac", "/music/Metallica/S&M/Fuel.flac"]
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kwargs):
+            endpoint = url.rsplit("/", 1)[-1]
+            return _FakeResponse({
+                "artist": [{"id": 42, "artistName": "Metallica"}],
+                "album": albums,
+                "track": [
+                    {"title": "Fuel", "hasFile": True, "albumId": album["id"], "trackFileId": album["id"]}
+                    for album in albums
+                ],
+                "trackfile": [{"id": album["id"], "path": path} for album, path in zip(albums, paths)],
+                "search2": {"subsonic-response": {"status": "ok", "searchResult2": {"song": [
+                    {"title": "Fuel", "album": album["title"], "artist": "Metallica", "path": path}
+                    for album, path in zip(albums, paths)
+                ]}}},
+            }[endpoint])
+
+    monkeypatch.setattr(downloads, "get_setting", lambda key, **kw: {
+        "navidrome_url": "http://navidrome", "navidrome_user": "user", "navidrome_pass": "pass",
+        "lidarr_url": "http://lidarr", "lidarr_api_key": "key",
+    }.get(key, ""))
+    monkeypatch.setattr(downloads, "get_setting_bool", lambda *a, **kw: True)
+    monkeypatch.setattr(downloads.httpx, "Client", FakeClient)
+
+    for check in (downloads.check_navidrome_duplicate, downloads.check_lidarr_duplicate):
+        assert check("Metallica", "Fuel") == pathlib.Path(paths[0])
+        assert check("Metallica", "Fuel", album="S&M") == pathlib.Path(paths[1])
+        assert check("Metallica", "Fuel", album="S&M2") is None
+
+
 def test_trigger_plex_scan_refreshes_only_music_sections(monkeypatch):
     downloads = _import_downloads_or_skip()
     refreshed = []

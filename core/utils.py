@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 from collections import deque
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import NamedTuple, Optional
 from urllib.parse import parse_qs, unquote, urlparse
@@ -141,7 +141,7 @@ def clean_title(title: str) -> str:
     # Remove common bracketed annotations (lyrics, remaster, official, etc.)
     title = re.sub(
         r'\s*[\(\[][^\)\]]*(?:official|lyrics?|lyric|audio|h[dq]|remaster|music\s*video)[^\)\]]*[\)\]]',
-        '',
+        lambda match: match.group() if _VERSION_BRACKET_RE.search(match.group()) else '',
         title,
         flags=re.IGNORECASE
     )
@@ -161,7 +161,7 @@ def clean_title(title: str) -> str:
     title = re.sub(
         r'\s*\|\s*(?:a\s+colors?\s+show|colors?\s+show|'
         r'(?:official\s+)?(?:music\s+)?(?:audio|video)|'
-        r'lyric(?:\s+video|s)?|visuali[sz]er|live\s+session|session)\s*$',
+        r'lyric(?:\s+video|s)?|visuali[sz]er|session)\s*$',
         '',
         title,
         flags=re.IGNORECASE,
@@ -551,7 +551,9 @@ def iter_library_audio_files(root: Path, extensions=None, *, strict=False, skip_
             prune_empty_parents(current, root)
 
 
-def _find_audio_match_in_dir(directory: Path, stems: list[str]) -> Optional[Path]:
+def _find_audio_match_in_dir(
+    directory: Path, stems: list[str], accepts: Callable[[Path], bool] | None = None,
+) -> Optional[Path]:
     """List the directory once, then match by exact, case-insensitive, or normalised stem."""
     by_ext: dict[str, list[os.DirEntry]] = {ext: [] for ext in AUDIO_EXTENSIONS}
     try:
@@ -566,7 +568,7 @@ def _find_audio_match_in_dir(directory: Path, stems: list[str]) -> Optional[Path
 
     def is_file(entry: os.DirEntry) -> bool:
         try:
-            return entry.is_file()
+            return entry.is_file() and (accepts is None or accepts(directory / entry.name))
         except OSError:
             return False
 
@@ -636,7 +638,23 @@ def _tag_identity(artist: str, title: str) -> tuple[str, str]:
     return (_normalise_duplicate_stem(artist), _normalise_duplicate_stem(title))
 
 
-def _tagged_duplicate(artist: str, title: str, user_id: str | None = None) -> Optional[Path]:
+def duplicate_album_key(album: str) -> str:
+    """Comparable album name, ignoring punctuation, spacing, and case."""
+    return words_only((album or "").casefold()).strip()
+
+
+def album_variant_stem(stem: str, album: str) -> str:
+    """Keep an album label visible even when the original filename is long."""
+    label = truncate_to_bytes(sanitize_filename(album), 60) or "Album"
+    suffix = f" ({label})"
+    budget = MAX_FILENAME_BYTES - FILENAME_STEM_RESERVE_BYTES - len(suffix.encode())
+    return truncate_to_bytes(stem, budget) + suffix
+
+
+def _tagged_duplicate(
+    artist: str, title: str, user_id: str | None = None,
+    accepts: Callable[[Path], bool] | None = None,
+) -> Optional[Path]:
     """A library file carrying these Artist and Title tags, wherever it is filed.
 
     This is what recognises a track after MusicBee, beets or another organiser
@@ -652,12 +670,14 @@ def _tagged_duplicate(artist: str, title: str, user_id: str | None = None) -> Op
         if path_has_excluded_scan_dir(candidate, root=root):
             continue
         safe_hit = authoritative_audio_file(str(candidate), user_id=user_id)
-        if safe_hit:
+        if safe_hit and (accepts is None or accepts(safe_hit)):
             return safe_hit
     return None
 
 
-def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Optional[Path]:
+def check_duplicate(
+    artist: str, title: str, user_id: str | None = None, *, album: str = "",
+) -> Optional[Path]:
     """Check if a track already exists anywhere in the local library.
 
     Searches Singles in both flat and artist-subfolder layouts, then scans
@@ -665,6 +685,14 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
     reused by another without being treated as missing.
     """
     try:
+        album_key = duplicate_album_key(album)
+
+        def same_album(path: Path) -> bool:
+            from metadata.tags import read_basic_tags
+
+            return duplicate_album_key(read_basic_tags(path)["album"]) == album_key
+
+        accepts = same_album if album_key else None
         sanitized_title = sanitize_filename(title)
         artist_variants = artist_credit_lookup_variants(artist) or [artist or ""]
         stems = [sanitized_title] if sanitized_title else []
@@ -675,6 +703,8 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
                 stems.append(
                     cap_filename_stem(f"{sanitized_artist} - {sanitized_title}")
                 )
+        if album_key:
+            stems += [album_variant_stem(stem, album) for stem in stems]
 
         checks = []
         for artist_variant in artist_variants:
@@ -690,7 +720,7 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
             if d_str in seen:
                 continue
             seen.add(d_str)
-            match = _find_audio_match_in_dir(directory, stems)
+            match = _find_audio_match_in_dir(directory, stems, accepts)
             if match:
                 return match
 
@@ -714,7 +744,7 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
                     if d_str in seen:
                         continue
                     seen.add(d_str)
-                    match = _find_audio_match_in_dir(subdir, stems)
+                    match = _find_audio_match_in_dir(subdir, stems, accepts)
                     if match:
                         return match
             except OSError:
@@ -729,12 +759,12 @@ def check_duplicate(artist: str, title: str, user_id: str | None = None) -> Opti
                 if d_str in seen:
                     continue
                 seen.add(d_str)
-                match = _find_audio_match_in_dir(playlist_dir, stems)
+                match = _find_audio_match_in_dir(playlist_dir, stems, accepts)
                 if match:
                     return match
 
         # Last resort: query Artist/Title identity, which survives external renames.
-        return _tagged_duplicate(artist, title, user_id=user_id)
+        return _tagged_duplicate(artist, title, user_id=user_id, accepts=accepts)
     except Exception:
         return None
 

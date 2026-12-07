@@ -117,6 +117,7 @@ class DownloadRequest(BaseModel):
     selected_duration_secs: Optional[float] = Field(
         default=None, gt=0, le=86400, allow_inf_nan=False,
     )
+    selected_album: Optional[str] = Field(default=None, max_length=500)
     download_type: str = "single"  # "single" or "playlist"
     convert_audio: bool = _convert_audio_field()
     # Source routing

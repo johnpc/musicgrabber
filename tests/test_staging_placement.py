@@ -124,6 +124,38 @@ def test_an_existing_file_is_binned_with_its_lyrics_not_overwritten(lib):
     assert (lib.bin / "Track.lrc").read_text() == "old words"
 
 
+@needs_ffmpeg
+def test_selected_live_album_keeps_studio_file_and_is_found_on_repeat(lib, monkeypatch):
+    from core import utils
+    from downloads.finish import find_owned_copy
+
+    monkeypatch.setattr(utils, "get_download_dir", lambda artist, **kw: lib.music / "Singles" / artist)
+    monkeypatch.setattr(utils, "get_singles_dir", lambda **kw: lib.music / "Singles")
+    monkeypatch.setattr(utils, "get_albums_dir", lambda **kw: lib.music / "Albums")
+    monkeypatch.setattr(utils, "get_playlists_dir", lambda **kw: None)
+    monkeypatch.setattr(utils, "_tagged_duplicate", lambda *a, **kw: None)
+    monkeypatch.setattr(downloads, "check_navidrome_duplicate", lambda *a, **kw: None)
+    monkeypatch.setattr(downloads, "check_lidarr_duplicate", lambda *a, **kw: None)
+
+    final = lib.music / "Singles" / "Metallica" / "Fuel.flac"
+    final.parent.mkdir(parents=True)
+    _tagged_flac(final, artist="Metallica", title="Fuel", album="Reload")
+    final.with_suffix(".lrc").write_text("studio lyrics")
+    studio = final.read_bytes()
+
+    assert find_owned_copy("Metallica", "Fuel") == final
+    assert find_owned_copy("Metallica", "Fuel", album="S&M") is None
+    staged = _tagged_flac(lib.staging / "Fuel.flac", artist="Metallica", title="Fuel", album="S&M")
+    placed = downloads.place_in_library(staged, final, selected_album="S&M")
+
+    assert placed.name == "Fuel (S&M).flac"
+    assert final.read_bytes() == studio
+    assert final.with_suffix(".lrc").read_text() == "studio lyrics"
+    assert lib.binned == []
+    assert find_owned_copy("Metallica", "Fuel", album="S&M") == placed
+    assert find_owned_copy("Metallica", "Fuel", album="Reload") == final
+
+
 def test_a_stale_lyrics_file_is_binned_when_the_new_track_brings_its_own(lib):
     final = lib.music / "Singles" / "Artist" / "Track.flac"
     final.parent.mkdir(parents=True)

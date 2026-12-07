@@ -16,9 +16,9 @@ import tempfile
 import threading
 from pathlib import Path
 
-from core.constants import MUSIC_DIR, STAGING_DIR_NAME
+from core.constants import AUDIO_EXTENSIONS, MUSIC_DIR, STAGING_DIR_NAME
 from core.settings import get_setting, get_setting_bool, get_download_dir, get_albums_dir, get_singles_dir
-from core.utils import sanitize_filename, set_file_permissions, move_to_trash
+from core.utils import album_variant_stem, duplicate_album_key, sanitize_filename, set_file_permissions, move_to_trash
 from downloads import name_templates
 from downloads.m3u import _watched_playlist_m3u_disabled
 from downloads.naming import (
@@ -26,6 +26,7 @@ from downloads.naming import (
     is_other_album,
 )
 from library.library_mount import library_problem
+from metadata.tags import read_basic_tags
 
 
 # One placement at a time: "is something already there?" and "put this there"
@@ -75,12 +76,39 @@ def _bin_what_is_there(path: Path, user_id: str | None) -> bool:
     return True
 
 
-def place_in_library(staged: Path, final_path: Path, user_id: str | None = None) -> Path:
+def _keep_other_album(path: Path, album: str) -> Path:
+    """Choose a filename without displacing another album's audio or lyrics."""
+    album_key = duplicate_album_key(album)
+
+    def occupied_by_other(candidate: Path) -> bool:
+        for ext in AUDIO_EXTENSIONS:
+            sibling = candidate.with_name(candidate.stem + ext)
+            if sibling.is_symlink():
+                return True
+            if sibling.exists() and duplicate_album_key(read_basic_tags(sibling)["album"]) != album_key:
+                return True
+        return False
+
+    if not occupied_by_other(path):
+        return path
+    stem = album_variant_stem(path.stem, album)
+    candidate = path.with_name(stem + path.suffix)
+    number = 2
+    while occupied_by_other(candidate):
+        candidate = path.with_name(f"{stem} ({number}){path.suffix}")
+        number += 1
+    return candidate
+
+
+def place_in_library(
+    staged: Path, final_path: Path, user_id: str | None = None, *, selected_album: str = "",
+) -> Path:
     """The last step of every download: staging to the library, in one move.
 
     If final_path is already taken, the file that is there goes to the bin (with
     its .lrc) rather than being overwritten, so a re-download costs a Restore,
     never a library. The exception is the very same file, which is left be.
+    A picked album gets another filename if the existing file belongs elsewhere.
     Creates the folders, carries the staged .lrc along, and applies the usual
     permissions.
 
@@ -90,10 +118,11 @@ def place_in_library(staged: Path, final_path: Path, user_id: str | None = None)
     track, with the staged file back in staging.
     """
     staged_lrc = staged.with_suffix(".lrc")
-    final_lrc = final_path.with_suffix(".lrc")
-
     final_path.parent.mkdir(parents=True, exist_ok=True)
     with _placement_lock:
+        if duplicate_album_key(selected_album):
+            final_path = _keep_other_album(final_path, selected_album)
+        final_lrc = final_path.with_suffix(".lrc")
         if not (final_path.exists() and os.path.samefile(staged, final_path)):
             scratch = _stage_beside(staged, final_path)
             try:

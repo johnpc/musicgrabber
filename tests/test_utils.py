@@ -176,6 +176,14 @@ def test_live_needs_to_be_a_whole_word():
     assert utils._normalise_duplicate_stem("Deliver Us (Deliverance)") == "deliver us"
 
 
+@pytest.mark.parametrize("title", ["Fuel (Live at S&M, Official Audio)", "Fuel | Live Session"])
+def test_live_annotation_survives_video_title_cleanup(title):
+    from core.utils import _normalise_duplicate_stem, extract_artist_title
+
+    _, extracted = extract_artist_title(f"Metallica - {title}", "Metallica")
+    assert _normalise_duplicate_stem(extracted) != _normalise_duplicate_stem("Fuel")
+
+
 def test_cyrillic_titles_are_not_all_the_same_song():
     """An ASCII-only squash turned every Cyrillic stem into "", so "Судно" and
     "Фильмы" compared equal and the second was refused as a duplicate of the

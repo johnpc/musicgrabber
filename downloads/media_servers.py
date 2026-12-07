@@ -17,7 +17,7 @@ from core.constants import TIMEOUT_HTTP_REQUEST
 from core.settings import get_setting
 from core.utils import (
     subsonic_auth_params, artist_credit_lookup_variants, artist_credit_match_score,
-    artist_credits_match,
+    artist_credits_match, duplicate_album_key,
 )
 
 
@@ -42,7 +42,9 @@ def trigger_navidrome_scan(user_id: str | None = None):
         pass  # Non-critical, scan will happen on schedule anyway
 
 
-def check_navidrome_duplicate(artist: str, title: str, user_id: str | None = None) -> Optional[Path]:
+def check_navidrome_duplicate(
+    artist: str, title: str, user_id: str | None = None, *, album: str = "",
+) -> Optional[Path]:
     """Check if a track already exists in Navidrome via the Subsonic search2 API.
 
     Only runs when Navidrome is configured and navidrome_dupe_check is enabled.
@@ -114,7 +116,7 @@ def check_navidrome_duplicate(artist: str, title: str, user_id: str | None = Non
             t = re.sub(
                 r'(?:\s*\|\s*|\s+)(?:a\s+colors?\s+show|colors?\s+show|'
                 r'(?:official\s+)?(?:music\s+)?(?:video|audio)|'
-                r'lyric(?:\s+video|s)?|visuali[sz]er|live\s+session|session)\s*$',
+                r'lyric(?:\s+video|s)?|visuali[sz]er|(?<!live\s)session)\s*$',
                 '',
                 t,
                 flags=re.IGNORECASE,
@@ -122,6 +124,7 @@ def check_navidrome_duplicate(artist: str, title: str, user_id: str | None = Non
             return t.strip().casefold()
 
         title_base = _base_title(title)
+        album_key = duplicate_album_key(album)
 
         # Albums whose names contain these keywords are covers/tributes/karaoke  - 
         # definitely not the same recording even if artist and title match.
@@ -136,6 +139,8 @@ def check_navidrome_duplicate(artist: str, title: str, user_id: str | None = Non
             song_title_norm = _norm(song_raw_title)
             song_title_base = _base_title(song_raw_title)
             song_album = (song.get("album") or "")
+            if album_key and duplicate_album_key(song_album) != album_key:
+                continue
 
             # Reject covers/tribute/karaoke albums outright
             if _covers_re.search(song_album):
@@ -178,6 +183,8 @@ def check_lidarr_duplicate(
     title: str,
     user_id: str | None = None,
     cache: dict | None = None,
+    *,
+    album: str = "",
 ) -> Optional[Path]:
     """Check if a track already exists in Lidarr via its REST API.
 
@@ -302,14 +309,28 @@ def check_lidarr_duplicate(
                 if cache is not None:
                     cache[payload_cache_key] = (tracks, trackfile_map)
 
-        title_norm = _norm(title)
-        title_base = _base_title(title)
+            title_norm = _norm(title)
+            title_base = _base_title(title)
+            matches = []
+            for track in tracks:
+                raw = (track.get("title") or "").strip()
+                if track.get("hasFile") and (
+                    _norm(raw) == title_norm or (_base_title(raw) == title_base and title_base == title_norm)
+                ):
+                    matches.append(track)
 
-        for track in tracks:
-            if not track.get("hasFile"):
-                continue
-            raw = (track.get("title") or "").strip()
-            if _norm(raw) == title_norm or (_base_title(raw) == title_base and title_base == title_norm):
+            album_key = duplicate_album_key(album)
+            if album_key and matches:
+                albums_resp = client.get(f"{base}/api/v1/album", headers=headers, params={"artistId": artist_id})
+                if albums_resp.status_code != 200:
+                    return None
+                album_ids = {
+                    entry["id"] for entry in albums_resp.json()
+                    if duplicate_album_key(entry.get("title") or "") == album_key
+                }
+                matches = [track for track in matches if track.get("albumId") in album_ids]
+
+            for track in matches:
                 raw_path = trackfile_map.get(track.get("trackFileId", -1), "")
                 if raw_path.startswith("/"):
                     return Path(raw_path)

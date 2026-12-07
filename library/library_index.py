@@ -72,12 +72,13 @@ from toolkit.matching import sequence_clash
 # 8: duplicate keys keep numbered instalments too ("(Vol. 6)", "(Part 2)"), so
 # volume 10 of a mix series is no longer "already in the library" because
 # volume 6 is. Same shape, new key formula: re-keyed in place, like 3.
-SCHEMA_VERSION = 8
+# 9: keep live annotations that share a bracket with uploader wording.
+SCHEMA_VERSION = 9
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
 # Every version since 2 keyed rows with an older formula than the current one.
-_REKEYABLE_VERSIONS = {2, 3, 4, 5, 6, 7}
+_REKEYABLE_VERSIONS = {2, 3, 4, 5, 6, 7, 8}
 # Versions that predate some tag columns but are otherwise the right shape.
 # _add_sound_tags adds whichever columns are missing.
 # Version 4 marked a row "read me again" with an mtime of 0, which a file whose
