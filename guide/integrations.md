@@ -361,7 +361,9 @@ than an error.
 
 Cookies expire now and then; re-export them if downloads start failing again. The
 contents can also go in `YOUTUBE_COOKIES` (the file's text, not a path), which
-overrides account-specific cookies. Spotify has its own cookies; see
+overrides account-specific cookies for yt-dlp. The [YouTube Music library picker](bulk-import.md#browse-your-youtube-music-library)
+uses your own upload in multi-user mode, or accepts `YOUTUBE_COOKIES` in
+single-user mode. Spotify has its own cookies; see
 [Bulk Import](bulk-import.md#spotify-private-playlists-and-personal-library).
 
 ## SoundCloud protected downloads

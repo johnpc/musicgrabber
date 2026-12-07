@@ -107,6 +107,10 @@ class Platform:
     # picked one: a SoundCloud set is best fetched from SoundCloud.
     preferred_source: str | None = None
 
+    # Optional, account-scoped browsing for Bulk Import.
+    read_library: Callable[[str | None], dict] | None = None
+    read_library_tracks: Callable[[str, str | None], PlaylistRead] | None = None
+
 
 def split_tracks(track_strings: list[str]) -> list[tuple[str, str]]:
     """The scrapers' "Artist - Title" strings back into (artist, title) pairs."""

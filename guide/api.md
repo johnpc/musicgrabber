@@ -158,6 +158,8 @@ A list with every track dismissed stays empty for the rest of its week unless it
 | `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress. `stage` says what an album import is busy with before its tracks have jobs (a Usenet download, say), and is `null` otherwise. `skipped` counts tracks the library already had, which never get a job; `unsure` counts those waiting in the Queue for an answer |
 | `POST` | `/api/bulk-import/{id}/cancel` | Cancel untouched work; up to two active files may finish and completed files/Queue rows are retained |
 | `GET` | `/api/bulk-imports` | List recent bulk imports |
+| `GET` | `/api/bulk-import/youtube-music-library` | List the authenticated YouTube Music `account` (name and handle), saved `playlists` (ID and title), and saved `albums` (browse ID, title, and artist). The playlists include `LM` for Liked Music and `saved-songs` for the Songs shelf. Requires the account's YouTube cookies. Returns 422 if the cookies are missing or the YouTube Music account cannot be verified |
+| `GET` | `/api/bulk-import/youtube-music-library/{playlist_id}` | Preview tracks from a selected YouTube Music playlist, `LM`, or `saved-songs`, using the same track, duration, and original video ID fields as `/api/fetch-playlist`. These library routes do not queue downloads |
 
 ## Playlist Fetching
 

@@ -1,17 +1,21 @@
 """
-MusicGrabber - YouTube and YouTube Music playlists
+MusicGrabber - YouTube playlists and YouTube Music library browsing
 
 Read with yt-dlp's flat-playlist listing, which also hands back each track's
-original video id, aligned with the tracks. YouTube Music albums are the auto-generated OLAK5uy_ playlists, read with the
-same yt-dlp call.
+original video ID, aligned with the tracks. Pasted YouTube Music album links use
+the same yt-dlp call. The Bulk Import library picker reads the signed-in YouTube
+Music library and its track previews with ytmusicapi.
 """
 
 import json
 import re
+import time
+from contextlib import contextmanager
 
 from fastapi import HTTPException
 
 from core.constants import TIMEOUT_YTDLP_PLAYLIST
+from core.settings import get_setting, get_user_settings
 from core.utils import extract_artist_title
 from platforms.base import Platform, PlaylistRead, length_item, with_details
 from toolkit.scoring import positive_seconds
@@ -34,6 +38,11 @@ _ALBUM_RE = re.compile(
     r'^https?://(?:music|www)\.youtube\.com/(?:playlist|watch)\?'
     r'(?:[^#]*&)?list=(OLAK5uy_[A-Za-z0-9_-]+)(?:[&#].*)?$',
     re.IGNORECASE,
+)
+_LIBRARY_PLAYLIST_ID = re.compile(r"[A-Za-z0-9_-]{2,128}")
+_LIBRARY_AUTH_ERROR = (
+    "YouTube Music could not verify your account. Export fresh cookies from "
+    "music.youtube.com while signed into the account you want, then upload them in Settings."
 )
 
 
@@ -201,6 +210,145 @@ def _parse_album(url: str) -> dict | None:
     return _name_album(found.group(1)) if found else None
 
 
+def _library_cookie_header(user_id: str | None) -> str:
+    # YOUTUBE_COOKIES can override every user's yt-dlp cookies. A private
+    # library must only use the current account's own upload in multi-user mode.
+    if user_id is None:
+        saved = get_setting("youtube_cookies", "")
+    else:
+        saved = get_user_settings(user_id).get("youtube_cookies") or ""
+    if not saved.strip():
+        raise HTTPException(422, "Upload your own YouTube cookies in Settings to browse your library.")
+
+    now = time.time()
+    cookies = {}
+    for line in saved.splitlines():
+        fields = line.removeprefix("#HttpOnly_").split("\t")
+        if len(fields) != 7:
+            continue
+        domain, subdomains, path, _, expires, name, value = fields
+        if path != "/" or not (
+            domain.lstrip(".").lower() == "music.youtube.com"
+            or (domain.lower() == ".youtube.com" and subdomains.upper() == "TRUE")
+        ):
+            continue
+        if not expires.isascii() or not expires.isdecimal() or len(expires) > 15:
+            continue
+        if int(expires) and int(expires) <= now:
+            continue
+        if re.fullmatch(r"[A-Za-z0-9_!#$%&'*+.^`|~-]+", name) and re.fullmatch(r"[!-~]*", value) and ";" not in value:
+            # Prefer host-specific cookies when both domains have the same name.
+            if domain.lower() != ".youtube.com" or name not in cookies:
+                cookies[name] = value
+    if not cookies.get("__Secure-3PAPISID"):
+        raise HTTPException(422, _LIBRARY_AUTH_ERROR)
+    return "; ".join(f"{name}={value}" for name, value in cookies.items())
+
+
+@contextmanager
+def _library_client(user_id: str | None):
+    cookie_header = _library_cookie_header(user_id)
+    try:
+        from requests import Session, Timeout
+        from ytmusicapi import YTMusic
+        from ytmusicapi.exceptions import YTMusicServerError, YTMusicUserError
+    except ImportError:
+        raise HTTPException(503, "YouTube Music library browsing is unavailable in this build.") from None
+
+    with Session() as session:
+        send_request = session.request
+        deadline = time.monotonic() + TIMEOUT_YTDLP_PLAYLIST
+
+        def request(*args, **kwargs):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise Timeout()
+            kwargs.update(timeout=min(15, remaining), allow_redirects=False)
+            return send_request(*args, **kwargs)
+
+        # ytmusicapi's browser client derives fresh authorisation from the cookie.
+        session.request = request
+        try:
+            client = YTMusic(auth={
+                "accept": "*/*",
+                "authorization": "SAPISIDHASH",
+                "content-type": "application/json",
+                "cookie": cookie_header,
+                "origin": "https://music.youtube.com",
+                "x-origin": "https://music.youtube.com",
+            }, requests_session=session)
+            try:
+                account = client.get_account_info()
+            except (KeyError, IndexError):
+                raise HTTPException(422, _LIBRARY_AUTH_ERROR) from None
+            if not account.get("accountName"):
+                raise HTTPException(422, _LIBRARY_AUTH_ERROR)
+            yield client, account
+        except HTTPException:
+            raise
+        except Timeout:
+            raise HTTPException(504, "YouTube Music took too long to respond. Try again.") from None
+        except (YTMusicUserError, YTMusicServerError) as exc:
+            if isinstance(exc, YTMusicUserError) or re.match(r"Server returned HTTP (401|403)\b", str(exc)):
+                raise HTTPException(422, _LIBRARY_AUTH_ERROR) from None
+            raise HTTPException(502, "YouTube Music could not read this library item. Try again.") from None
+        except (OSError, ValueError, TypeError, KeyError, IndexError):
+            raise HTTPException(502, "YouTube Music returned an unreadable response. Try again.") from None
+
+
+def _read_library(user_id: str | None) -> dict:
+    with _library_client(user_id) as (client, account):
+        playlists = {"LM": "Liked Music", "saved-songs": "Saved songs"}
+        for item in client.get_library_playlists(limit=None):
+            playlist_id = item.get("playlistId") or ""
+            if item.get("title") and _LIBRARY_PLAYLIST_ID.fullmatch(playlist_id) and playlist_id != "SE":
+                playlists.setdefault(playlist_id, item["title"])
+        albums = [
+            {
+                "id": item["browseId"],
+                "title": item["title"],
+                "artist": next((artist["name"] for artist in item.get("artists") or [] if artist.get("name")), ""),
+            }
+            for item in client.get_library_albums(limit=None)
+            if item.get("browseId") and item.get("title")
+        ]
+    return {
+        "account": {"name": account["accountName"], "handle": account.get("channelHandle")},
+        "playlists": [{"id": playlist_id, "title": title} for playlist_id, title in playlists.items()],
+        "albums": albums,
+    }
+
+
+def _read_library_tracks(playlist_id: str, user_id: str | None) -> PlaylistRead:
+    if not _LIBRARY_PLAYLIST_ID.fullmatch(playlist_id):
+        raise HTTPException(400, "Invalid YouTube Music playlist ID.")
+    with _library_client(user_id) as (client, _):
+        if playlist_id == "saved-songs":
+            playlist = {"title": "Saved songs", "tracks": client.get_library_songs(limit=None)}
+        else:
+            playlist = client.get_playlist(playlist_id, limit=None)
+
+    tracks, items, video_ids = [], [], []
+    for entry in playlist["tracks"]:
+        video_id = entry.get("videoId")
+        title = " ".join((entry.get("title") or "").split())
+        if not video_id or not title or entry.get("isAvailable") is False:
+            continue
+        artists = ", ".join(" ".join(artist["name"].split()) for artist in entry.get("artists") or [] if artist.get("name"))
+        tracks.append((artists or "Unknown", title))
+        items.append(length_item(artists or "Unknown", title, positive_seconds(entry.get("duration_seconds"))))
+        video_ids.append(video_id)
+    if not tracks:
+        raise HTTPException(422, "No available tracks were found in this YouTube Music list.")
+    name = "Liked Music" if playlist_id == "LM" else playlist.get("title") or "YouTube Music"
+    skipped = len(playlist["tracks"]) - len(tracks)
+    warning = f"Skipped {skipped} unavailable or unidentified tracks." if skipped else None
+    return with_details(PlaylistRead(tracks, name, warning, video_ids), items)
+
+
 PLATFORMS = (
-    Platform("youtube", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album),
+    Platform(
+        "youtube", match_playlist=_match_playlist, read_playlist=_read_playlist, parse_album=_parse_album,
+        read_library=_read_library, read_library_tracks=_read_library_tracks,
+    ),
 )

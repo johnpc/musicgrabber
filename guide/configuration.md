@@ -272,7 +272,7 @@ See [Monochrome](search-and-download.md#monochrome).
 |----------|---------|-------------|
 | `YTDLP_PLAYER_CLIENT` | *(empty)* | Override yt-dlp YouTube player client (expert-only, e.g. `android`, `web,android`) |
 | `YTDLP_AUTO_UPDATE` | `true` | Update yt-dlp when the container starts. Bounded to 45s and never fatal; set `false` to pin whatever the image shipped |
-| `YOUTUBE_COOKIES` | *(empty)* | Netscape-format cookie file contents, not a file path. Uploading `cookies.txt` in Settings is usually easier; an environment value overrides account-specific cookies |
+| `YOUTUBE_COOKIES` | *(empty)* | Netscape-format cookie file contents, not a file path. Overrides account-specific cookies for yt-dlp. Bulk Import's YouTube Music library picker uses uploaded account cookies in multi-user mode and accepts this setting in single-user mode |
 | `YOUTUBE_BOT_BACKOFF_MIN` | `5` | Minimum backoff in seconds before retrying after YouTube bot-detection style failures |
 | `YOUTUBE_BOT_BACKOFF_MAX` | `20` | Maximum backoff in seconds before retrying after YouTube bot-detection style failures |
 | `YOUTUBE_REQUESTED_VIDEO_FALLBACK` | `false` | After confident alternatives fail for a YouTube playlist track, permit the exact upstream video as the final fallback |

@@ -78,6 +78,9 @@ fi
 if ! "$VENV/bin/python" -c "import jwt, cryptography" >/dev/null 2>&1; then
     "$VENV/bin/pip" install -q 'PyJWT[crypto]~=2.15.1'
 fi
+if ! "$VENV/bin/python" -c "import ytmusicapi" >/dev/null 2>&1; then
+    "$VENV/bin/pip" install -q 'ytmusicapi==1.12.4'
+fi
 
 # test_album_browser.py uses Playwright's bundled Chromium in headless mode. A cached
 # copy is enough, and the browser tests skip themselves when Playwright is absent.

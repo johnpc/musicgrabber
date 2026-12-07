@@ -60,6 +60,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     httpx~=0.29.0 \
     pydantic~=2.14.4 \
     mutagen~=1.48.1 \
+    ytmusicapi==1.12.4 \
     playwright~=1.65.2 \
     "apprise>=2.3,<3" \
     bcrypt~=4.3.0 \

@@ -325,6 +325,16 @@
                     <div class="bulk-services-note">
                         Large Spotify playlists may take a few seconds to load. YouTube playlists are unlimited.
                     </div>
+                    <div class="section-with-top-margin peon-hide">
+                        <button type="button" id="youtubeMusicLibraryBtn" class="btn btn-ghost">Browse YouTube Music library</button>
+                        <div id="youtubeMusicLibraryStatus" role="status"></div>
+                        <div id="youtubeMusicLibraryPicker" hidden>
+                            <div class="bulk-url-flex input-action">
+                                <select id="youtubeMusicLibraryItem" class="form-select bulk-url-input" aria-label="YouTube Music library item"></select>
+                                <button type="button" id="youtubeMusicLibraryLoadBtn" class="btn btn-primary input-action-btn" disabled>Load tracks</button>
+                            </div>
+                        </div>
+                    </div>
                     <!-- The old Albums tab's artist browsing, rehoused. Same
                          component the Artists tab uses, tucked away until asked
                          for so the paste-a-list crowd never has to look at it. -->

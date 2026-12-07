@@ -683,7 +683,10 @@
                 artist = dashMatch[1].trim();
                 album = dashMatch[2].trim();
             }
+            await searchReleaseCandidates(album, artist, query, ' Paste it into the song list below to search it as a track instead.');
+        }
 
+        async function searchReleaseCandidates(album, artist, label, emptyHint = '') {
             spotifyError.style.display = 'none';
             spotifyError.style.color = '';
             hideAlbumMatchPanel();
@@ -703,11 +706,11 @@
 
                 const releases = data.releases || [];
                 if (!releases.length) {
-                    spotifyError.textContent = `No albums found matching "${query}". Paste it into the song list below to search it as a track instead.`;
+                    spotifyError.textContent = `No albums found matching "${label}".${emptyHint}`;
                     spotifyError.style.display = 'block';
                     return;
                 }
-                renderAlbumCandidates(releases, `Found ${releases.length} album${releases.length === 1 ? '' : 's'} matching "${query}":`);
+                renderAlbumCandidates(releases, `Found ${releases.length} album${releases.length === 1 ? '' : 's'} matching "${label}":`);
             } catch (e) {
                 spotifyError.textContent = e.message;
                 spotifyError.style.display = 'block';
@@ -1190,7 +1193,7 @@
         // fetchSpotifyPlaylist so both the normal routing path and the "turned
         // out not to be an album after all" fallback from fetchAlbumUrl can
         // call it without duplicating the button-state dance.
-        async function doPlaylistFetch(url, isAmazon) {
+        async function doPlaylistFetch(url, isAmazon, libraryEndpoint) {
             spotifyError.style.display = 'none';
             fetchSpotifyBtn.disabled = true;
             fetchSpotifyBtn.textContent = isAmazon ? 'Scraping...' : 'Fetching...';
@@ -1211,7 +1214,7 @@
             }
 
             try {
-                const response = await apiFetch('/api/fetch-playlist', {
+                const response = libraryEndpoint ? await apiFetch(libraryEndpoint) : await apiFetch('/api/fetch-playlist', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ url })
@@ -1256,7 +1259,7 @@
                     updateLineCounter();
 
                     // Auto-fill playlist name if checkbox is checked
-                    if (createPlaylistCheckbox.checked && data.playlist_name) {
+                    if ((createPlaylistCheckbox.checked || libraryEndpoint) && data.playlist_name) {
                         playlistNameInput.value = data.playlist_name;
                         playlistNameInput.dataset.sourceUrl = url;
                         updatePlaylistNameHint();
@@ -1273,7 +1276,7 @@
                         spotifyError.textContent = `Warning: ${data.warning}`;
                         spotifyError.style.color = 'var(--warning, #f59e0b)';
                         spotifyError.style.display = 'block';
-                        showToast(`Loaded ${data.tracks.length} tracks (truncated) - ${data.warning}`, true);
+                        showToast(`Loaded ${data.tracks.length} tracks - ${data.warning}`, true);
                     } else {
                         showToast(`Loaded ${data.tracks.length} tracks from "${data.playlist_name}"`);
                     }
@@ -1302,6 +1305,7 @@
         // Import; nobody should have to pick from a dropdown before they've
         // even typed anything.
         async function fetchSpotifyPlaylist() {
+            if (fetchSpotifyBtn.disabled) return;
             const url = spotifyUrlInput.value.trim();
             if (!url) {
                 spotifyError.textContent = 'Please enter a URL, or an album name to search';
@@ -1411,6 +1415,87 @@
                 await searchReleaseByName(url);
             }
         }
+
+        const youtubeMusicLibraryUrl = '/api/bulk-import/youtube-music-library';
+        const youtubeMusicLibraryBtn = document.getElementById('youtubeMusicLibraryBtn');
+        const youtubeMusicLibraryStatus = document.getElementById('youtubeMusicLibraryStatus');
+        const youtubeMusicLibraryPicker = document.getElementById('youtubeMusicLibraryPicker');
+        const youtubeMusicLibraryItem = document.getElementById('youtubeMusicLibraryItem');
+        const youtubeMusicLibraryLoadBtn = document.getElementById('youtubeMusicLibraryLoadBtn');
+        let youtubeMusicLibraryItems = [];
+
+        function updateYoutubeMusicLibraryAction() {
+            const item = youtubeMusicLibraryItems[youtubeMusicLibraryItem.value];
+            youtubeMusicLibraryLoadBtn.disabled = !item;
+            youtubeMusicLibraryLoadBtn.textContent = item?.artist !== undefined ? 'Find album' : 'Load tracks';
+        }
+
+        youtubeMusicLibraryBtn.addEventListener('click', async () => {
+            youtubeMusicLibraryBtn.disabled = true;
+            youtubeMusicLibraryPicker.hidden = true;
+            youtubeMusicLibraryStatus.textContent = 'Reading your YouTube Music library…';
+            try {
+                const response = await apiFetch(youtubeMusicLibraryUrl);
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.detail || 'Could not read your YouTube Music library.');
+
+                youtubeMusicLibraryItems = [];
+                youtubeMusicLibraryItem.replaceChildren(new Option('Choose a playlist or saved item', ''));
+                const groups = [['Playlists and songs', data.playlists]];
+                if (!serverConfig?.singles_only_mode && data.albums.length) {
+                    groups.push(['Saved albums', data.albums]);
+                }
+                for (const [label, items] of groups) {
+                    const group = document.createElement('optgroup');
+                    group.label = label;
+                    for (const item of items) {
+                        const title = item.artist ? `${item.artist} - ${item.title}` : item.title;
+                        group.append(new Option(title, youtubeMusicLibraryItems.length));
+                        youtubeMusicLibraryItems.push(item);
+                    }
+                    youtubeMusicLibraryItem.append(group);
+                }
+                youtubeMusicLibraryStatus.textContent = data.account.handle
+                    ? `Signed in to YouTube Music as ${data.account.name} (${data.account.handle})`
+                    : `Signed in to YouTube Music as ${data.account.name}`;
+                youtubeMusicLibraryPicker.hidden = false;
+                updateYoutubeMusicLibraryAction();
+                youtubeMusicLibraryBtn.textContent = 'Refresh YouTube Music library';
+            } catch (error) {
+                youtubeMusicLibraryStatus.textContent = error.message;
+            } finally {
+                youtubeMusicLibraryBtn.disabled = false;
+            }
+        });
+
+        youtubeMusicLibraryItem.addEventListener('change', updateYoutubeMusicLibraryAction);
+        youtubeMusicLibraryLoadBtn.addEventListener('click', async () => {
+            const item = youtubeMusicLibraryItems[youtubeMusicLibraryItem.value];
+            if (!item || fetchSpotifyBtn.disabled) return;
+            const isAlbum = item.artist !== undefined;
+            youtubeMusicLibraryBtn.disabled = true;
+            youtubeMusicLibraryItem.disabled = true;
+            youtubeMusicLibraryLoadBtn.disabled = true;
+            youtubeMusicLibraryLoadBtn.textContent = isAlbum ? 'Searching…' : 'Loading…';
+            try {
+                hideAlbumMatchPanel();
+                document.getElementById('longformSplitPanel').style.display = 'none';
+                if (isAlbum) {
+                    const label = item.artist ? `${item.artist} - ${item.title}` : item.title;
+                    await searchReleaseCandidates(item.title, item.artist, label);
+                } else {
+                    const id = encodeURIComponent(item.id);
+                    const source = item.id === 'saved-songs'
+                        ? 'https://music.youtube.com/library/songs'
+                        : `https://music.youtube.com/playlist?list=${id}`;
+                    await doPlaylistFetch(source, false, `${youtubeMusicLibraryUrl}/${id}`);
+                }
+            } finally {
+                youtubeMusicLibraryBtn.disabled = false;
+                youtubeMusicLibraryItem.disabled = false;
+                updateYoutubeMusicLibraryAction();
+            }
+        });
 
         fetchSpotifyBtn.addEventListener('click', fetchSpotifyPlaylist);
         spotifyUrlInput.addEventListener('keypress', (e) => {

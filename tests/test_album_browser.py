@@ -240,6 +240,53 @@ def open_album_browser(page):
     return mount
 
 
+def test_youtube_music_library_previews_tracks_and_searches_saved_albums(page):
+    library_url = ORIGIN + "/api/bulk-import/youtube-music-library"
+    track = "Test Pilots - Runway"
+    queued = []
+
+    page.route(library_url, lambda route: route.fulfill(json={
+        "account": {"name": "Alice", "handle": "@alice"},
+        "playlists": [{"id": "PL_private", "title": "Private mix"}],
+        "albums": [{"id": "MPREb_fake", "title": "First Light", "artist": "Test Pilots"}],
+    }))
+    page.route(library_url + "/PL_private", lambda route: route.fulfill(json={
+        "tracks": [track], "platform": "youtube", "playlist_name": "Private mix",
+        "original_youtube_video_ids": ["testvideo01"],
+        "items": [{"duration_seconds": 201}],
+    }))
+
+    def record_import(route):
+        queued.append(route.request.post_data_json)
+        route.fulfill(status=400, json={"detail": "Test captured the import"})
+
+    page.route("**/api/bulk-import-async", record_import)
+    page.route("**/api/albums/search-release?*", lambda route: route.fulfill(json={
+        "releases": [dict(ALBUMS[0], artist="Test Pilots")],
+    }))
+
+    page.locator('.tab[data-tab="bulk"]').click()
+    page.get_by_role("button", name="Browse YouTube Music library").click()
+    expect(page.get_by_role("status").filter(has_text="@alice")).to_be_visible()
+    picker = page.get_by_role("combobox", name="YouTube Music library item")
+    picker.select_option(label="Private mix")
+    page.get_by_role("button", name="Load tracks").click()
+    expect(page.locator("#bulkInput")).to_have_value(track)
+    assert not queued
+
+    with page.expect_response("**/api/bulk-import-async"):
+        page.locator("#bulkImportBtn").click()
+    assert queued[0]["playlist_durations"] == {track: 201}
+    assert queued[0]["original_youtube_video_ids"] == {track: "testvideo01"}
+
+    picker.select_option(label="Test Pilots - First Light")
+    with page.expect_request("**/api/albums/search-release?*") as search:
+        page.get_by_role("button", name="Find album").click()
+    assert urlsplit(search.value.url).query == "q=First+Light&artist=Test+Pilots"
+    expect(page.locator("#albumMatchPanel")).to_contain_text("First Light")
+    assert len(queued) == 1
+
+
 def test_an_album_goes_from_artist_search_to_a_queued_download(page, services):
     mount = open_album_browser(page)
 

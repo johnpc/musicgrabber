@@ -9,8 +9,9 @@ import re
 import sqlite3
 import uuid
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
+import platforms
 from core.db import db_conn
 from core.models import PlaylistFetchRequest, AsyncBulkImportRequest
 from core.utils import sanitize_playlist_name, spawn_daemon_thread
@@ -19,7 +20,7 @@ from ingest.bulk_import import (
     clean_bulk_import_line, process_bulk_import_worker, request_bulk_import_cancellation,
 )
 from ingest.watched_playlists import detect_playlist_platform, fetch_playlist_tracks
-from routes.common import _enforce_peon_format, _expose_conversion_intent, _user_scope
+from routes.common import _enforce_peon_format, _expose_conversion_intent, _forbid_peons, _user_scope
 from toolkit.scoring import positive_seconds
 
 
@@ -281,9 +282,36 @@ def fetch_playlist(request: Request, body: PlaylistFetchRequest):
     # "Artist - Title" strings the bulk import UI expects, plus a playlist name.
     user_id = request.state.user_id
     fetched = fetch_playlist_tracks(url, platform, user_id=user_id, quick=body.quick)
+    return _playlist_preview(fetched, platform, url)
+
+
+@router.get("/api/bulk-import/youtube-music-library")
+def youtube_music_library(request: Request, response: Response):
+    """List the current account's saved YouTube Music items without queuing anything."""
+    _forbid_peons(request)
+    read_library = platforms.require("youtube").read_library
+    if not read_library:
+        raise HTTPException(503, "YouTube Music library browsing is unavailable in this build.")
+    response.headers["Cache-Control"] = "no-store"
+    return read_library(request.state.user_id)
+
+
+@router.get("/api/bulk-import/youtube-music-library/{playlist_id}")
+def youtube_music_library_tracks(playlist_id: str, request: Request, response: Response):
+    """Preview tracks for a playlist or the Saved songs shelf."""
+    _forbid_peons(request)
+    platform = platforms.require("youtube")
+    if not platform.read_library_tracks:
+        raise HTTPException(503, "YouTube Music library browsing is unavailable in this build.")
+    response.headers["Cache-Control"] = "no-store"
+    fetched = platform.read_library_tracks(playlist_id, request.state.user_id)
+    return _playlist_preview(fetched, platform.id, playlist_id)
+
+
+def _playlist_preview(fetched, platform: str, source: str) -> dict:
     tracks_tuples, playlist_name, warning = fetched[:3]
     original_video_ids = fetched[3] if len(fetched) > 3 else [None] * len(tracks_tuples)
-    playlist_name = sanitize_playlist_name(playlist_name, url)
+    playlist_name = sanitize_playlist_name(playlist_name, source)
     tracks = [f"{artist} - {title}" for artist, title in tracks_tuples]
     resp = {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks), "platform": platform}
     # What the source also knew about each track (length, Spotify id), where it

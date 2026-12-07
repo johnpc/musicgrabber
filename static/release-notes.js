@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Your YouTube Music library in Bulk Import",
+            items: ["With your YouTube cookies in Settings, browse your saved playlists, Liked Music, songs, and albums in Bulk Import. Pick what you want without hunting down each link."]
+        }, {
             heading: "Hide the headphones",
             items: ["Not a player person? Turn off Show the player in Settings, System, Player and the headphones button and the playlist Play buttons go away, just for you. Turn it back on whenever you fancy some music."]
         }, {

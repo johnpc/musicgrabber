@@ -120,6 +120,19 @@ and friends) need your own YouTube cookies, and will not be read without them,
 because YouTube answers a logged-out request with somebody else's recommendations
 rather than an error. See [YouTube cookies](integrations.md#youtube-cookies).
 
+### Browse your YouTube Music library
+
+1. Export a Netscape-format `cookies.txt` from [YouTube Music](https://music.youtube.com) while signed into the account you want. Upload it in **Settings, Connections, YouTube**.
+2. In **Bulk Import**, click **Browse YouTube Music library**. Check the account name shown above the picker.
+3. Choose a saved playlist, **Liked Music**, or **Saved songs**, then click **Load tracks**. Review the list in the editor and start the import when ready. **Saved songs** is the Songs shelf in YouTube Music, which is separate from **Liked Music**.
+4. For a saved album, choose **Find album**, then review the MusicBrainz matches before queuing it. Saved albums appear when album browsing is enabled.
+
+Each selection is a one-off import. You can return to the picker after each
+import without copying another URL. If YouTube Music cannot verify the account
+or shows a different account, re-export from a browser session signed into the
+intended YouTube Music account. In multi-user mode, the picker uses the cookies
+uploaded for your own MusicGrabber account.
+
 ### Large Spotify playlists
 
 Spotify's embed API only returns approximately 100 tracks. For larger playlists,
