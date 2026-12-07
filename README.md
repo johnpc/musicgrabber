@@ -166,7 +166,7 @@ Everything else lives in [the guide](guide/README.md), one page per area:
 | | |
 |---|---|
 | **Setting up** | [Installation](guide/installation.md) · [Configuration](guide/configuration.md) · [Networking](guide/networking.md) |
-| **Using it** | [Search and Download](guide/search-and-download.md) · [Bulk Import](guide/bulk-import.md) · [Albums](guide/albums.md) · [Usenet and Torrents](guide/usenet-and-torrents.md) · [Watched Playlists](guide/watched-playlists.md) · [Watched Artists](guide/watched-artists.md) · [Queue and Stats](guide/queue.md) |
+| **Using it** | [Search and Download](guide/search-and-download.md) · [Bulk Import](guide/bulk-import.md) · [Albums](guide/albums.md) · [Usenet and Torrents](guide/usenet-and-torrents.md) · [Watched Playlists](guide/watched-playlists.md) · [Watched Artists](guide/watched-artists.md) · [Manage and Stats](guide/queue.md) |
 | **Your library** | [File Organisation](guide/file-organisation.md) · [Audio Quality and Metadata](guide/audio-quality-and-metadata.md) · [Library Index and Scans](guide/library-index.md) · [Player](guide/player.md) |
 | **Connecting things** | [Integrations](guide/integrations.md) · [Notifications](guide/notifications.md) · [Multi-User and Security](guide/security.md) |
 | **Reference** | [API Reference](guide/api.md) · [Troubleshooting](guide/troubleshooting.md) · [Changelog](CHANGELOG.md) |

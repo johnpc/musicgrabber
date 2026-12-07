@@ -55,8 +55,12 @@ class Repair:
 
 
 def _signature(path):
+    # Not st_ctime: on an SMB share the server moves it when the file is merely
+    # read, so hashing the original "changed" it and every first repair failed.
+    # A swapped or edited file still shows in the inode, size or mtime, and the
+    # content hash is checked again before anything is replaced.
     info = path.stat()
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def _cleanup(task, replacement=None):

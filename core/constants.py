@@ -429,6 +429,9 @@ PLAYER_TRANSCODE_CACHE_FILES = 24
 PLAYER_TRANSCODE_TIMEOUT_SECONDS = 300
 # Maximum number of paths per Native player's saved-check request.
 SAVED_CHECK_LIMIT = 5000
+# Most tracks one "bin from the library" request may name (library/library_bin.py).
+# An album is a dozen or two; this is a ceiling for the odd box set, not a target.
+MANAGE_BIN_MAX_TRACKS = 200
 
 # The lossless check (library/lossless_check.py): the FLAC Verifier by
 # FraysKosher, AGPL-3.0-or-later, installed unmodified by the Dockerfile as the

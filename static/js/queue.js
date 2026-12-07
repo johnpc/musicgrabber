@@ -96,6 +96,8 @@
                 loadDownloadable();
             } else if (queueMode === 'trash') {
                 loadTrash();
+            } else if (queueMode === 'library') {
+                loadLibraryManager();
             } else if (queueMode === 'm3u') {
                 loadM3uFiles();
             } else if (queueMode === 'retag') {
@@ -1146,12 +1148,16 @@
                 }
 
                 const sizeLabel = formatFileSize(data.total_size);
-
-                list.innerHTML = `
-                    <div class="trash-summary">
-                        ${data.files.length} file(s), ${sizeLabel} total
-                    </div>
-                    ${data.files.map(f => `
+                // Grouped by folder, so an album binned from Manage, Library comes
+                // back with one Restore all rather than a click per track.
+                trashFiles = data.files;
+                const folders = new Map();
+                for (const f of data.files) {
+                    const folder = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+                    if (!folders.has(folder)) folders.set(folder, []);
+                    folders.get(folder).push(f);
+                }
+                const fileRow = f => `
                         <div class="job-item is-static">
                             <div class="job-status completed"></div>
                             <div class="job-info">
@@ -1163,8 +1169,23 @@
                                 <button class="row-action-btn is-accent" ${uiAction('restoreTrashFile', [f.path])}>Restore</button>
                                 <button class="row-action-btn is-danger" ${uiAction('deleteTrashFile', [f.path, f.name])}>Delete</button>
                             </div>
+                        </div>`;
+
+                list.innerHTML = `
+                    <div class="trash-summary">
+                        ${data.files.length} file(s), ${sizeLabel} total
+                    </div>
+                    ${[...folders].map(([folder, files]) => files.length < 2 ? files.map(fileRow).join('') : `
+                        <div class="library-manage-album-head trash-folder-head">
+                            <div class="job-info">
+                                <div class="job-title">${escapeHtml(folder.split('/').pop() || 'Top of your library')}</div>
+                                <div class="job-meta">${escapeHtml(folder)} &middot; ${files.length} files</div>
+                            </div>
+                            <div class="trash-actions">
+                                <button class="row-action-btn is-accent" ${uiAction('restoreTrashFolder', [folder])}>Restore all</button>
+                            </div>
                         </div>
-                    `).join('')}
+                        ${files.map(fileRow).join('')}`).join('')}
                 `;
             } catch (e) {
                 console.error('Failed to load the bin', e);
@@ -1177,6 +1198,23 @@
                     </div>
                 `;
             }
+        }
+
+        let trashFiles = [];
+
+        // Everything the bin holds from one folder, one restore at a time. A file
+        // whose spot is taken again stays in the bin and is counted, not forced.
+        async function restoreTrashFolder(folder) {
+            const files = trashFiles.filter(f => (f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '') === folder);
+            let restored = 0, refused = 0;
+            for (const f of files) {
+                try {
+                    const response = await apiFetch(`/api/trash/restore?path=${encodeURIComponent(f.path)}`, { method: 'POST' });
+                    if (response.ok) restored++; else refused++;
+                } catch { refused++; }
+            }
+            showToast(refused ? `Restored ${restored}; ${refused} stayed in the bin (something is already in its place)` : `Restored ${restored} file${restored === 1 ? '' : 's'}`, !!refused);
+            loadTrash();
         }
 
         async function restoreTrashFile(path) {

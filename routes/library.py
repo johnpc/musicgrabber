@@ -14,10 +14,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.constants import MUSIC_DIR
 from core.db import db_conn
-from core.models import M3uSaveRequest, M3uCreateRequest
+from core.models import LibraryBinRequest, M3uSaveRequest, M3uCreateRequest
 from core.paths import clean_relative, resolve_inside
 from core.settings import get_setting, get_playlists_dir
-from library import library_mount, playlist_files
+from library import library_bin, library_mount, playlist_files
 from library.library_scans import snapshots, scan_playlists
 from routes.common import _forbid_peons, _user_scope, _require_admin
 
@@ -224,3 +224,19 @@ def accept_library_mount(http_request: Request):
 def search_library_files(http_request: Request, q: str = "", limit: int = 50):
     """The library-file picker: indexed files whose tags or path contain every word."""
     return playlist_files.search_library(http_request.state.user_id, q, limit=max(1, min(limit, 100)))
+
+
+@router.post("/api/library/bin")
+def bin_library_tracks(body: LibraryBinRequest, http_request: Request):
+    """Move tracks of one album (or one artist's loose tracks) to the bin; never a delete.
+
+    Paths are relative to the music root. 409 `mixed` when they span more than one
+    album, 409 `watched` (with the owners) when a watched playlist or artist keeps
+    them up and `watched` is not "ignore" or "refetch". Nothing moves unless every
+    check passes; leftovers (cover art, album M3U) follow once the folder has no music left.
+    """
+    _forbid_peons(http_request, "Managing the library is not available to this account")
+    try:
+        return library_bin.bin_tracks(http_request.state.user_id, body.paths, body.watched)
+    except library_bin.BinError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error

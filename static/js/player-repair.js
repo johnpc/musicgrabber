@@ -1,5 +1,3 @@
-import { $, api, el, storageGet, withRoot } from './player-library.js';
-
 const route = '/api/player/track-repairs';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const post = data => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -16,7 +14,14 @@ function level(buffer) {
     return { rms: Math.sqrt(sum / (buffer.length * buffer.numberOfChannels)), peak };
 }
 
-export function initTrackRepair({ pauseOriginal, applyReplacement }) {
+// Fix this track: search, prepare one candidate away from the library, A/B it
+// at matched volume, then replace with undo. Native and the main app (Manage,
+// Library's "Wrong version?") share it, so each page hands over its own helpers:
+// $(id), api(path, options) resolving to JSON or throwing the server's detail,
+// el(tag, props), storageGet(key), and withRoot(path). Both pages carry the
+// same dialog markup, ids and all.
+export function initTrackRepair({ pauseOriginal, applyReplacement, helpers }) {
+    const { $, api, el, storageGet, withRoot } = helpers;
     const dialog = $('nativeRepair');
     const status = $('nativeRepairStatus');
     const choices = $('nativeRepairChoice');

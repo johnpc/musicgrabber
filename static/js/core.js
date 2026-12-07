@@ -131,6 +131,7 @@
             redownloadJobStopped: function(event, args) { event.stopPropagation(); redownloadJob(args[0]); },
             saveJobToDeviceStopped: function(event, args) { event.stopPropagation(); saveJobToDevice(args[0]); },
             playTrashAudio: function(event, args) { playTrashAudio(args[0], this); },
+            restoreTrashFolder: function(event, args) { restoreTrashFolder(args[0]); },
             restoreTrashFile: function(event, args) { restoreTrashFile(args[0]); },
             deleteTrashFile: function(event, args) { deleteTrashFile(args[0], args[1]); },
             removeBlacklistEntry: function(event, args) { removeBlacklistEntry(args[0]); },

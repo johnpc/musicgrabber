@@ -726,6 +726,17 @@ class PlaylistAddRequest(BaseModel):
     track: str
 
 
+class LibraryBinRequest(BaseModel):
+    """Library-relative paths from one album (or one artist's loose tracks) for the bin.
+
+    `watched` answers the 409 that names a watched playlist or artist as owner:
+    "ignore" never fetches the tracks again, "refetch" lets the next refresh do so.
+    The list is not length-capped here so the cap is the route's 400, not a 422.
+    """
+    paths: list[str]
+    watched: Optional[str] = None
+
+
 class LibraryMatchRequest(BaseModel):
     """Absolute path of a library file chosen to stand in for a missing watched track."""
     path: str

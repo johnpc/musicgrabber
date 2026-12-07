@@ -2166,6 +2166,46 @@ h1 {
     flex-shrink: 0;
 }
 
+/* Manage, Library (GitLab #122): the bin's rows, plus an artist row that is a
+   button, a tick box per track, and an album heading with its two bin buttons. */
+#libraryManageSearch { width: 100%; box-sizing: border-box; }
+.library-manage-list .related-title { margin-top: var(--space-3); }
+.library-manage-row {
+    width: 100%;
+    align-items: center;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.library-manage-row:hover { border-color: var(--accent); }
+.library-manage-chevron { color: var(--text-muted); flex-shrink: 0; }
+.library-manage-track { align-items: center; }
+.library-manage-track .job-info { min-width: 0; flex: 1; }
+.library-manage-tick { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.library-manage-path { color: var(--text-muted); overflow-wrap: anywhere; }
+.library-manage-crumb {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+.library-manage-crumb-name { font-weight: 600; color: var(--text-primary); }
+.library-manage-album {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+}
+.library-manage-album-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-1);
+}
+.library-manage-album-head .job-info { flex: 1; min-width: 0; }
+.trash-folder-head { margin-top: var(--space-3); }
+
 .saved-job-row {
     display: flex;
     align-items: center;
@@ -6668,7 +6708,8 @@ body.player-off .lyric-queue {
     gap: var(--space-3);
 }
 
-.watched-name-dialog {
+.watched-name-dialog,
+.library-bin-dialog {
     width: 100%;
     height: 100%;
     max-width: none;
@@ -6679,6 +6720,22 @@ body.player-off .lyric-queue {
 
 .watched-name-dialog[open] { display: flex; }
 .watched-name-dialog::backdrop { background: transparent; }
+.library-bin-choices { display: flex; flex-direction: column; gap: var(--space-2); }
+.library-bin-dialog .modal-body p + p { margin-top: var(--space-2); }
+
+/* Fix this track: the same dialog in Native and in Manage, Library. */
+/* Its sections show and hide with [hidden], which a display rule would otherwise beat. */
+.np-repair [hidden] { display: none !important; }
+.np-repair .modal-card { width: min(560px, 100%); }
+.np-repair-body, .np-repair-audition { display: grid; gap: var(--space-2); }
+.np-repair-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.np-repair-tools .form-input { flex: 1 1 220px; width: auto; }
+.np-repair-choice { display: grid; gap: var(--space-1); }
+.np-repair-choice select { width: 100%; }
+.np-repair-audition .form-input { width: 88px; }
+.np-repair-audition p { font-size: 12px; color: var(--text-secondary); }
+#nativeRepairPlaylists { max-height: 100px; overflow: auto; padding-left: var(--space-5); }
+.np-repair-tools [aria-pressed="true"] { border-color: var(--accent); }
 
 .watched-name-body {
     display: flex;

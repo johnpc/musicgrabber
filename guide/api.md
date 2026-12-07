@@ -231,6 +231,7 @@ Paths are relative to the music folder, for example `Playlists/Road Trip.m3u`. N
 | `DELETE` | `/api/m3u/file?path=...` | Move the M3U to the bin; the audio stays put |
 | `POST` | `/api/library/mount/accept` | Admin only. The library moved on purpose: forget what used to be behind the music folder and remember what is there now, which lets paused downloads carry on. Returns `library` as `/api/sources/health` does |
 | `GET` | `/api/library/search?q=...` | Library files whose artist, title, album or path contain every word (`limit` up to 100); `index_ready` is false until the library index has finished its first scan |
+| `POST` | `/api/library/bin` | Move tracks of one album (or one artist's loose tracks) to the bin; nothing is ever deleted. Body `{paths, watched}`: `paths` are relative to the music folder (1 to 200), `watched` is `null`, `"ignore"` (never fetch them again) or `"refetch"` (let the next refresh fetch them again). Returns `binned`, `swept` (cover art, `.cue` and album `.m3u` that followed once the folder had no music left) and `failed` (`{path, reason}`). 400 for a bad list, duplicate or bad `watched`, 403 for peons, 404 for a path the library index or disk does not hold, 409 `mixed` when the paths span more than one album, 409 `watched` (with `owners`) when a watched playlist or artist keeps them up and `watched` is `null`. Nothing moves unless every check passes |
 
 ## Watched Artists
 

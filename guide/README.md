@@ -25,7 +25,7 @@ development build, unreleased features and all.
 | [Usenet and Torrents](usenet-and-torrents.md) | Whole albums through Prowlarr, with SABnzbd or qBittorrent doing the downloading |
 | [Watched Playlists](watched-playlists.md) | Playlists that keep themselves current, and the M3U editor |
 | [Watched Artists](watched-artists.md) | The Artists tab: following artists for new singles and albums, and Find New Artists |
-| [Manage and Stats](queue.md) | The download queue, retries, tag editing, playlist files, the bin, and the Stats tab |
+| [Manage and Stats](queue.md) | The download queue, retries, tag editing, binning or replacing songs in your library, playlist files, the bin, and the Stats tab |
 
 ## Your library
 

@@ -124,3 +124,21 @@ def test_stale_original_and_wrong_account_cannot_apply(repair):
     staging = task.directory
     player.discard_track_repair(key, account())
     assert not staging.exists()
+
+
+def test_a_change_time_bump_alone_is_not_a_changed_original(tmp_path):
+    """On an SMB share reading a file moves its ctime, and the repair hashes the
+    original before staging, so a ctime in the signature failed every first try
+    with "The original changed". chmod bumps ctime the same way here."""
+    import os
+    import time
+    from library.track_repair import _signature
+
+    track = tmp_path / "song.flac"
+    track.write_bytes(b"fLaC" + b"\0" * 64)
+    before = _signature(track)
+    time.sleep(0.01)
+    os.chmod(track, 0o600)
+    assert _signature(track) == before
+    track.write_bytes(b"fLaC" + b"\1" * 64)
+    assert _signature(track) != before

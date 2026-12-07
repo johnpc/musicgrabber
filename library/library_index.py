@@ -1060,6 +1060,31 @@ def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
     return _tracks_by_path(root, relative_paths, published_only=False) or {}
 
 
+def groups_by_path(root: Path | str, relative_paths) -> dict[str, tuple[str, str]]:
+    """(artist_key, album) of the indexed files among these paths, keyed by path.
+
+    What "which album is this in" is judged on: the tags the index holds, not
+    the folder names. Paths the index does not hold are absent; an unavailable
+    index is an empty dict. Missing tags come back as "".
+    """
+    found: dict[str, tuple[str, str]] = {}
+    try:
+        if not init_index():
+            return found
+        target = str(root)
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            for rel in relative_paths:
+                row = conn.execute(
+                    "SELECT artist_key, album FROM library_files WHERE root_path = ? AND relative_path = ?",
+                    (target, rel),
+                ).fetchone()
+                if row:
+                    found[rel] = (row[0] or "", row[1] or "")
+    except Exception as exc:
+        print(f"Library index group lookup failed: {exc}")
+    return found
+
+
 def published_tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict] | None:
     """As tracks_by_path(), but None unless the answer can be trusted for absence.
 

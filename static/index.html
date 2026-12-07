@@ -867,6 +867,7 @@
             <div class="queue-header">
                 <div class="pill-group" id="queueModePills">
                     <button type="button" class="pill active" data-value="queue">Download Queue</button>
+                    <button type="button" class="pill peon-hide" data-value="library">Library</button>
                     <button type="button" class="pill peon-hide" data-value="m3u">Playlists</button>
                     <button type="button" class="pill peon-hide" data-value="retag">Retag</button>
                     <button type="button" class="pill" data-value="downloadable">Save to Device</button>
@@ -917,6 +918,17 @@
                     <span id="queuePagerInfo" class="pager-info"></span>
                     <button class="btn btn-ghost" id="queueNextBtn" data-ui-click="changeQueuePageNext">Next &#8594;</button>
                 </div>
+            </div>
+
+            <!-- Library: browse by artist and album, listen, and move tracks or one album to the bin (GitLab #122) -->
+            <div id="libraryManagePanel" class="mode-panel mode-hidden peon-hide" data-mode="library">
+                <div class="watched-add-panel">
+                    <p class="watched-panel-text">
+                        Everything in your library, by artist. Open one to listen, then move tracks, or a whole album, to the bin. Nothing is deleted: the bin keeps it until you empty it, and Restore puts it back where it was. One album at a time, on purpose.
+                    </p>
+                    <input type="search" id="libraryManageSearch" class="panel-text-input" placeholder="Find an artist or a song" aria-label="Find an artist or a song in your library" autocomplete="off" spellcheck="false">
+                </div>
+                <div id="libraryManageList" class="results library-manage-list"></div>
             </div>
 
             <!-- Playlists (M3U files): the playlist files on disk, and the editor for them -->
@@ -2427,6 +2439,53 @@
         </form>
     </dialog>
 
+    <!-- Binning a track a watched playlist or artist looks after: ask what should happen next (GitLab #122) -->
+    <dialog id="libraryBinDialog" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="libraryBinTitle" aria-describedby="libraryBinBody">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="libraryBinTitle" class="modal-title">A watched track</h3>
+                <button type="button" class="modal-close-btn" data-bin-choice="" aria-label="Close">&#x2715;</button>
+            </div>
+            <div id="libraryBinBody" class="modal-body"></div>
+            <div class="library-bin-choices">
+                <button type="button" class="btn btn-primary" data-bin-choice="ignore">Bin it, and don't fetch it again</button>
+                <button type="button" class="btn btn-ghost" data-bin-choice="refetch">Bin it, fetch it again next time</button>
+                <button type="button" class="btn btn-ghost" data-bin-choice="repair" id="libraryBinRepair">Wrong version? Find another instead</button>
+                <button type="button" class="btn btn-ghost" data-bin-choice="">Cancel</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Fix this track, shared with Native (static/js/player-repair.js): the same ids, so the same code drives both -->
+    <dialog class="modal-overlay watched-name-dialog np-repair" id="nativeRepair" aria-labelledby="nativeRepairTitle">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeRepairTitle">Wrong version? Find another</h3><span class="tag-editor-meta" id="nativeRepairOriginal"></span></div><button type="button" class="modal-close-btn" id="nativeRepairClose" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-repair-body">
+                <p>Search your sources, listen to a candidate against your copy, and swap it in. The old copy waits in Watched, Upgrades, Quarantine in case you change your mind, and playlists that list it follow the new file.</p>
+                <form class="np-repair-tools" id="nativeRepairSearch">
+                    <input class="form-input" id="nativeRepairQuery" aria-label="Find a replacement" maxlength="250" required>
+                    <button class="btn btn-primary" type="submit">Find copies</button>
+                </form>
+                <label class="np-repair-choice" id="nativeRepairOptions" hidden>Candidate <select id="nativeRepairChoice"></select></label>
+                <button type="button" class="btn" id="nativeRepairPrepare" hidden>Prepare comparison</button>
+                <p role="status" id="nativeRepairStatus"></p>
+                <section class="np-repair-audition" id="nativeRepairCompare" aria-label="Compare copies" hidden>
+                    <label>Start at <input id="nativeRepairAt" class="form-input" type="number" min="0" step="1" value="0"> seconds</label>
+                    <button type="button" class="btn" id="nativeRepairLoad">Load clips</button>
+                    <div class="np-repair-tools">
+                        <button type="button" class="btn" id="nativeRepairA" aria-pressed="true">A · Yours</button>
+                        <button type="button" class="btn" id="nativeRepairB" aria-pressed="false">B · Candidate</button>
+                        <button type="button" class="btn" id="nativeRepairPlay" disabled>Play clips</button>
+                    </div>
+                    <p>Clips play at matched volume from the same time in each copy.</p>
+                    <p id="nativeRepairImpact"></p>
+                    <ul id="nativeRepairPlaylists"></ul>
+                </section>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeRepairCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativeRepairApply" disabled>Replace and keep undo</button></div>
+        </div>
+    </dialog>
+
     <!-- Library picker: find a file you already own. Used by the M3U editor and missing-track matching. -->
     <div id="libraryPickerOverlay" style="display:none;" class="modal-overlay" data-ui-click="closeLibraryPicker">
         <div class="library-picker-card" data-ui-click="stopPropagation">
@@ -2480,6 +2539,8 @@
     <script src="__ROOT_PATH__/static/js/album-browser.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/search.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/queue.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/library-manager.js?v=__CACHE_BUST__"></script>
+    <script type="module" src="__ROOT_PATH__/static/js/library-repair.mjs?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/bulk.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/artists.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/watched.js?v=__CACHE_BUST__"></script>

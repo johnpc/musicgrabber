@@ -1506,6 +1506,7 @@ function mixReason(track) {
 
 trackMenu.addEventListener('toggle', event => { if (event.newState === 'closed') closeTrackActions(); });
 const openRepair = initTrackRepair({
+    helpers: { $, api, el, storageGet, withRoot },
     pauseOriginal: () => {
         if (audio.paused) return null;
         const playing = queue.current;

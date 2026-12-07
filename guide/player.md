@@ -287,6 +287,9 @@ updates matching playlist entries. Closing the dialog before applying leaves
 the library alone. This action requires a connection and is available to
 standard users and admins.
 
+The same dialog opens from **Wrong version?** beside any song in
+[Manage, Library](queue.md#wrong-version), with no need to play it first.
+
 ## Songs like this one
 
 Open a track’s menu in Native and choose **Songs like this one**. The selected

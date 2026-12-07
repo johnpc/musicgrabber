@@ -23,7 +23,7 @@ from core.utils import (
     authoritative_audio_file, sanitize_filename, set_file_permissions, spawn_daemon_thread,
 )
 from downloads.jobs import get_job_source_allowlist
-from downloads.m3u import rebuild_watched_playlist_m3u
+from downloads.m3u import rebuild_playlist_m3u_from_row
 from downloads.media_servers import trigger_navidrome_scan, trigger_jellyfin_scan, trigger_plex_scan
 from downloads.worker_playlist import process_playlist_download
 from downloads.worker_slskd import process_slskd_download
@@ -959,16 +959,7 @@ def delete_job_file(job_id: str, http_request: Request):
 
     # Rebuild M3U to remove this track from the playlist file
     if playlist_row:
-        # custom_subdir and user_id matter: without them a playlist routed to its
-        # own folder gets rebuilt against the default Playlists dir instead, which
-        # writes the M3U somewhere nobody is looking. Every other caller passes both.
-        rebuild_watched_playlist_m3u(
-            playlist_row["id"], playlist_row["name"],
-            use_playlists_dir=bool(playlist_row["use_playlists_dir"]),
-            sync_mode=playlist_row["sync_mode"] or "append",
-            user_id=playlist_row["user_id"],
-            custom_subdir=playlist_row["custom_subdir"] or None,
-        )
+        rebuild_playlist_m3u_from_row(playlist_row)
 
     return {"deleted": trashed_files, "job_id": job_id, "trashed": bool(trashed_files)}
 

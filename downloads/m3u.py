@@ -734,6 +734,24 @@ def rebuild_watched_playlist_m3u(playlist_id: str, playlist_name: str, use_playl
     return m3u_path
 
 
+def rebuild_playlist_m3u_from_row(playlist_row) -> Path | None:
+    """rebuild_watched_playlist_m3u for a watched_playlists row with id, name,
+    use_playlists_dir, sync_mode, custom_subdir and user_id.
+
+    custom_subdir and user_id matter: without them a playlist routed to its
+    own folder gets rebuilt against the default Playlists dir instead, which
+    writes the M3U somewhere nobody is looking. Every other caller passes both,
+    and this is how the ones that hold a row do it.
+    """
+    return rebuild_watched_playlist_m3u(
+        playlist_row["id"], playlist_row["name"],
+        use_playlists_dir=bool(playlist_row["use_playlists_dir"]),
+        sync_mode=playlist_row["sync_mode"] or "append",
+        user_id=playlist_row["user_id"],
+        custom_subdir=playlist_row["custom_subdir"] or None,
+    )
+
+
 # Playlists with a background rebuild under way, mapped to the arguments for one
 # more pass if somebody asked again meanwhile (None if nobody has).
 _SOON_REBUILDS: dict[str, tuple | None] = {}

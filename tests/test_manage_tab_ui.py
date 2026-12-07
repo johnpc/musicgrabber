@@ -36,11 +36,11 @@ def test_manage_pills_in_order_with_the_file_tools_kept_from_peons():
     pills = re.findall(r'<button type="button" class="pill([^"]*)" data-value="([^"]+)">([^<]+)</button>',
                        _between(MANAGE, 'id="queueModePills"', "pill-indicator"))
     assert [(value, label) for _, value, label in pills] == [
-        ("queue", "Download Queue"), ("m3u", "Playlists"), ("retag", "Retag"),
+        ("queue", "Download Queue"), ("library", "Library"), ("m3u", "Playlists"), ("retag", "Retag"),
         ("downloadable", "Save to Device"), ("trash", "Bin"),
     ]
     for classes, value, _ in pills:
-        assert ("peon-hide" in classes) == (value in ("m3u", "retag")), value
+        assert ("peon-hide" in classes) == (value in ("library", "m3u", "retag")), value
 
 
 def test_playlists_and_retag_moved_house_whole():

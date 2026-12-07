@@ -120,16 +120,6 @@
 .np-queue-save-body { display: flex; flex-direction: column; gap: var(--space-2); }
 .np-queue-save-body .form-input { width: 100%; }
 .np-queue-save-error { margin: 0; font-size: 12px; color: var(--error); }
-.np-repair .modal-card { width: min(560px, 100%); }
-.np-repair-body, .np-repair-audition { display: grid; gap: var(--space-2); }
-.np-repair-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.np-repair-tools .form-input { flex: 1 1 220px; width: auto; }
-.np-repair-choice { display: grid; gap: var(--space-1); }
-.np-repair-choice select { width: 100%; }
-.np-repair-audition .form-input { width: 88px; }
-.np-repair-audition p { font-size: 12px; color: var(--text-secondary); }
-#nativeRepairPlaylists { max-height: 100px; overflow: auto; padding-left: var(--space-5); }
-.np-repair-tools [aria-pressed="true"] { border-color: var(--accent); }
 .np-queue-room-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 .np-queue, .np-equaliser { flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); overflow: hidden; }
 /* Underneath, the queue and the display share whatever height is spare. */

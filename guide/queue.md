@@ -3,7 +3,8 @@
 The **Manage** tab (called Queue until 4.7.2) looks after what is already on its way
 or on disk. Every download is a job in its Download Queue, from the moment it is asked
 for until long after it lands. This page covers following jobs, rescuing the ones that
-failed, correcting what arrived, your playlist files, the bin, and the **Stats** tab.
+failed, correcting what arrived, tidying the library itself, your playlist files, the
+bin, and the **Stats** tab.
 
 <img src="../assets/Queue.png" alt="The Download Queue, with work in progress on top and the history below" width="560">
 
@@ -58,6 +59,43 @@ the watched list marks it **gave up**, and Retry by hand still has another go.
 A wrong track on an album has a better route, which keeps its folder, numbering and
 M3Us; see [Repairing an album track](albums.md#repairing-an-album-track).
 
+## Library
+
+**Manage, Library** is your music folder by artist, for tidying up what is already
+there: the live version that slipped through, the album you grabbed twice, the
+single you would rather not admit to. Admins and normal users only; peons do not
+see it.
+
+Type in the box to find an artist or a song, or open an artist from the list. Their
+songs are grouped by album, with loose tracks (no album tag) under **Singles**. Every
+song has **Play**, **Wrong version?**, and **Bin**; tick several and use **Bin
+selected**, or **Bin album** for the whole album.
+
+- **Nothing is ever deleted.** Binned songs go to [the bin](#the-bin), and **Restore all** brings an album back in one go
+- **One album at a time, at most.** There is no "bin this artist" button, and the server refuses a request that spans two albums, so a slip of the mouse cannot take out a discography. Singles cannot be binned wholesale either; tick the ones you mean
+- **The rest of the album follows the music.** Once a folder has no audio left, its cover art, `.cue`, and album M3U go to the bin with it, so Restore puts the folder back as it was and no empty husk is left behind. Your artist folder and the top-level folders are never swept
+- **Playlists are rewritten, never binned.** A watched playlist's M3U drops the binned song at once; an M3U you made yourself keeps the entry, which then shows as missing in [Playlists](#playlists-m3u-files) until you restore the song or press **Remove Missing**
+- **Media servers are told**, if you have Navidrome, Jellyfin, or Plex connected, so the song does not linger there
+
+### A song that a watched playlist or artist fetched
+
+Bin one of those and the next refresh would only fetch it again, so MusicGrabber
+asks first:
+
+- **Bin it, and don't fetch it again** marks the track ignored on the watch, the same as **Ignore** in [Watched Playlists](watched-playlists.md); **Unignore** there changes your mind
+- **Bin it, fetch it again next time** lets the next refresh have another go, which is what you want for a bad rip
+- **Wrong version? Find another instead** (one song only) skips the bin and opens the replacement search below
+
+### Wrong version?
+
+Grabbed the live recording, a remix, or something that sounds like it was taped
+off a radio in a tunnel? **Wrong version?** is a better fix than binning, because
+the replacement takes the old file's place: same name, same playlists, nothing to
+re-tag. It is [Fix this track](player.md#fix-this-track) from Native: search your
+sources, prepare a candidate, compare clips of both at matched volume, then
+**Replace and keep undo**. The old copy goes to **Watched, Upgrades, Quarantine**,
+where you can restore it. Close the dialog before replacing and nothing changes.
+
 ## The bin
 
 Deleting a file moves it to the bin rather than removing it, so a mistake costs a
@@ -69,6 +107,7 @@ your own bin in one go. MusicGrabber itself never empties it; only you can.
 - Restoring a rejected download also marks its failed Queue row completed, because you have chosen that version after all
 - Nothing in the bin is ever overwritten: a second copy of the same name becomes `Title (2)`, and Restore refuses rather than replace a file that is back in its old spot
 - Lyrics files travel with their audio
+- Files are grouped by the folder they came from, and a folder with two or more has **Restore all**, which restores them one by one and says if any could not go back
 - On a multi-user install each account has its own bin, and nobody can browse, restore or empty anyone else's
 
 The bin lives beside the database, at `/data/.trash/` by default, outside your
