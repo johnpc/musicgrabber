@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Prefer explicit or clean lyrics",
+            items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
+        }, {
             heading: "Live and studio can share a library",
             items: ["Pick a track from a different album and MusicGrabber checks that album before calling it a duplicate. Both copies keep their place when the filenames would collide."]
         }, {

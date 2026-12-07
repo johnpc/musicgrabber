@@ -12,6 +12,14 @@ which release you meant instead of guessing.
 
 ## Track lists
 
+With **Lyrics preference (Best effort)** enabled, automatic downloads favour
+the preferred lyrics rating amongst plausible matches, then compare audio
+quality. When a fetched playlist supplies a rating for a track, MusicGrabber
+prefers the playlist's edition. A label you type into a line, such as
+`Artist - Song (Clean)`, takes precedence. Existing library copies can still
+satisfy an import, and other editions can be downloaded if the preferred one
+cannot be found.
+
 Upload a text file or paste a list of songs in the format:
 
 ```
@@ -25,8 +33,8 @@ Various dash formats are accepted: `-`, `–`, `--`.
 The app will:
 - Ask the library about every song before searching for any: one you already have is marked **Already in your library**, with where, and never takes a download slot; one it only nearly has ("Song (Live)" for "Song") waits in the Queue as [Unsure](queue.md#unsure-might-already-be-in-your-library) for you to say same or different
 - Search enabled sources for each song automatically
-- Reject uncertain recording matches, then queue candidates from the best known quality downwards
-- Keep the selected preferred source as a same-tier tie-breaker rather than treating it as a hidden one-source allowlist; an allowed lossless result still comes first
+- Reject uncertain recording matches, then queue candidates by lyrics preference, if set, and audio quality
+- Use the preferred source to break ties within the same lyrics rating group and quality tier
 - Download up to two tracks from one import concurrently, subject to the global `MAX_CONCURRENT_DOWNLOADS` worker limit
 - Show a success/failure summary
 - Offer **Cancel**, which lets up to two active files finish and cancels everything untouched without deleting Queue rows

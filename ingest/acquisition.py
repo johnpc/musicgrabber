@@ -20,8 +20,9 @@ from core.constants import (
     PLAYLIST_LENGTH_PLAUSIBLE_SECS,
 )
 from core.db import db_conn
+from core.settings import get_setting
 from toolkit.matching import compute_match_confidence
-from toolkit.scoring import parse_duration_string, within_length
+from toolkit.scoring import lyrics_preference_rank, lyrics_search_query, parse_duration_string, within_length
 from search.engine import quality_tier_of_result
 
 
@@ -30,6 +31,7 @@ _RESCUE_CANDIDATE_FIELDS = (
     "source", "source_url", "quality", "quality_tier", "relevance_score",
     "score_breakdown", "slskd_username", "slskd_filename", "slskd_size",
     "size", "album", "year", "bitrate", "size_bytes", "match_confidence",
+    "explicit",
 )
 
 
@@ -346,8 +348,9 @@ def automatic_candidate_sort_key(
     candidate: dict,
     priority_source: str | None = None,
     expected_seconds: float | None = None,
+    lyrics_preference: str = "none",
 ) -> tuple:
-    """Sort an eligible result from best known quality towards worst lossy.
+    """Order plausible lengths, preferred lyrics ratings, and then audio quality.
 
     With the playlist's own length known, a candidate clearly the wrong length
     sorts after every plausible one whatever its quality: a lossless live
@@ -364,6 +367,7 @@ def automatic_candidate_sort_key(
     preferred = int(bool(priority_source) and chip == priority_source.strip().lower())
     return (
         int(plausible_length(candidate, expected_seconds)),
+        lyrics_preference_rank(candidate, lyrics_preference),
         quality_rank,
         preferred,
         float(candidate.get("_acquisition_confidence") or 0),
@@ -377,8 +381,10 @@ def rank_automatic_candidates(
     expected_title: str,
     priority_source: str | None = None,
     expected_seconds: float | None = None,
+    *,
+    lyrics_preference: str | None = None,
 ) -> tuple[list[dict], list[dict]]:
-    """Gate identity first, then order eligible candidates by quality tier.
+    """Gate identity first, then order eligible candidates by rating and quality.
 
     The preferred source only breaks ties inside a quality tier. It cannot make
     a lossy candidate jump ahead of an allowed, confident lossless result.
@@ -388,6 +394,9 @@ def rank_automatic_candidates(
     eligible: list[dict] = []
     rejected: list[dict] = []
     query = f"{expected_artist} - {expected_title}".strip(" -")
+    if lyrics_preference is None:
+        lyrics_preference = get_setting("lyrics_preference", "none")
+    query, lyrics_preference = lyrics_search_query(query, lyrics_preference)
     for original in candidates:
         candidate = dict(original)
         confidence, breakdown = compute_match_confidence(
@@ -406,7 +415,7 @@ def rank_automatic_candidates(
         else:
             eligible.append(candidate)
     eligible.sort(
-        key=lambda result: automatic_candidate_sort_key(result, priority_source, expected_seconds),
+        key=lambda result: automatic_candidate_sort_key(result, priority_source, expected_seconds, lyrics_preference),
         reverse=True,
     )
     return eligible, rejected

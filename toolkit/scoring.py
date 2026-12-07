@@ -12,7 +12,7 @@ up being load-bearing for Monochrome.
 import re
 
 from core.constants import MIN_SONG_DURATION_SECS, QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY, SEQUENCE_CLASH_PENALTY
-from toolkit.matching import compute_match_confidence, sequence_clash, words_only
+from toolkit.matching import compute_match_confidence, sequence_clash, split_lyrics_rating, words_only
 
 
 def parse_duration(seconds: float) -> str:
@@ -229,6 +229,32 @@ def parse_result_artist_title(text: str) -> tuple[str | None, str]:
     return _parse_result_artist_title(text)
 
 
+def lyrics_search_query(query: str, preference: str = "none") -> tuple[str, str]:
+    """A rating written in the query takes precedence over the saved preference."""
+    artist, title = _parse_query_artist_title(query)
+    base, rating = split_lyrics_rating(title if title is not None else query)
+    if rating is None:
+        return query, preference
+    return (f"{artist} - {base}" if artist else base), ("explicit" if rating else "clean")
+
+
+def result_explicit(result: dict) -> bool | None:
+    declared = result.get("explicit")
+    if isinstance(declared, bool):
+        return declared
+    return split_lyrics_rating(result.get("title") or "")[1]
+
+
+def lyrics_preference_rank(result: dict, preference: str) -> int:
+    """Rank the preferred rating above unknown, then the opposite rating."""
+    if preference not in ("explicit", "clean"):
+        return 0
+    rating = result_explicit(result)
+    if rating is None:
+        return 0
+    return 1 if rating == (preference == "explicit") else -1
+
+
 def _score_search_result_with_breakdown(
     title: str,
     channel: str,
@@ -244,6 +270,9 @@ def _score_search_result_with_breakdown(
     Higher score = better match
     Lower score = worse match (live, cover, remix, etc.)
     """
+    title, _ = split_lyrics_rating(title)
+    if query:
+        query, _ = lyrics_search_query(query)
     title_lower = title.lower()
     channel_lower = channel.lower()
     album_lower = (album or "").lower()

@@ -246,6 +246,7 @@ SETTINGS_SCHEMA = {
     # "Convert to" has always meant "convert everything" until now (GitLab #92).
     "convert_lossless_only": {"type": "bool", "default": False, "env": "CONVERT_LOSSLESS_ONLY"},
     "min_audio_bitrate": {"type": "int", "default": 0, "env": "MIN_AUDIO_BITRATE"},
+    "lyrics_preference": {"type": "str", "default": "none", "env": "LYRICS_PREFERENCE"},
     # Reject live versions. Off by default; opt-in, and deliberately so since it's
     # destructive (bins a confidently-identified live recording and tries again).
     "reject_live_versions": {"type": "bool", "default": False, "env": "REJECT_LIVE_VERSIONS"},

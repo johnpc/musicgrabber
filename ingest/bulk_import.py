@@ -40,7 +40,7 @@ from ingest.acquisition import (
 from core.notifications import send_notification
 import sources
 from search.engine import search_all_cached, log_ranked_results, quality_tier_of_result
-from core.settings import get_setting_bool, get_setting_int
+from core.settings import get_setting, get_setting_bool, get_setting_int
 from core.utils import check_duplicate, check_near_miss, hash_track, spawn_daemon_thread
 from library.library_mount import wait_for_library
 from toolkit.matching import clean_artist, fold_script, normalise_string
@@ -930,6 +930,7 @@ def process_bulk_import_worker(import_id: str):
         override_dir = import_row["override_dir"]  # absolute path string or None
         custom_subdir = (import_row["custom_subdir"] or "").strip() or None
         album_release_mbid = (import_row["album_release_mbid"] or "").strip() or None
+        lyrics_preference = "none" if override_dir else get_setting("lyrics_preference", "none")
         _preferred_sources_raw = import_row["preferred_sources"] or "all"
         # Parse "youtube,soundcloud" into ["youtube", "soundcloud"], or None for "all"
         preferred_sources_list = (
@@ -1107,6 +1108,10 @@ def process_bulk_import_worker(import_id: str):
             # Search, ranking and the post-download check all prefer it to a
             # MusicBrainz guess.
             playlist_seconds = positive_seconds(track.get("playlist_seconds"))
+            playlist_rating = track.get("playlist_explicit")
+            track_preference = lyrics_preference
+            if lyrics_preference in ("explicit", "clean") and playlist_rating is not None:
+                track_preference = "explicit" if playlist_rating else "clean"
             # A track MusicBrainz says is pure silence is made, not searched for.
             # Never asked of the library either: Broken's 91 share one title, and
             # the first one made would answer for all the rest.
@@ -1269,16 +1274,16 @@ def process_bulk_import_worker(import_id: str):
                     ):
                         search_results.append(pinned_candidate)
 
-                    # Automatic acquisition is quality-led. Identity is gated
-                    # first; only then do lossless candidates lead progressively
-                    # worse lossy tiers. A preferred source breaks ties inside a
-                    # tier instead of vaulting a lossy result over lossless.
+                    # Within plausible matches and the same lyrics rating
+                    # group, lossless leads and the source preference breaks
+                    # ties inside each quality tier.
                     search_results, rejected_results = rank_automatic_candidates(
                         search_results,
                         artist or "",
                         song or "",
                         priority_source=priority_source,
                         expected_seconds=playlist_seconds,
+                        lyrics_preference=track_preference,
                     )
 
                     log_ranked_results(f"Bulk import {import_id}", search_query, search_results)

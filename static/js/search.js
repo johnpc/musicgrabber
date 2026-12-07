@@ -1349,7 +1349,11 @@
                 const key = _routeKey(r);
                 if (!secs || !key) return;
                 const group = (groups.get(key) || []).find(g =>
-                    Math.abs(g.secs - secs) <= ROUTE_TWIN_SLACK_SECS && !g.members.some(m => results[m].source === r.source));
+                    Math.abs(g.secs - secs) <= ROUTE_TWIN_SLACK_SECS && !g.members.some(m => {
+                        const other = results[m];
+                        return other.source === r.source || (typeof other.explicit === 'boolean'
+                            && typeof r.explicit === 'boolean' && other.explicit !== r.explicit);
+                    }));
                 if (group) group.members.push(index);
                 else groups.set(key, [...(groups.get(key) || []), { secs, members: [index] }]);
             });
@@ -1418,6 +1422,7 @@
                         <div class="result-badges">
                             <span class="source-badge ${safeSource}">${getSourceBadge(r.source)}</span>
                             ${r.pinned ? '<span class="result-detail" title="The link you pasted. Other copies of the same song are below, and may sound better."><i class="fa-solid fa-link" aria-hidden="true"></i> Your link</span>' : ''}
+                            ${r.explicit === true ? '<span class="result-detail">Explicit</span>' : r.explicit === false ? '<span class="result-detail">Non-explicit</span>' : ''}
                             ${routeChips(results, routes.primaries.get(index))}
                             ${r.quality ? `<span class="quality-badge ${getQualityBadgeClass(r.quality)}">${formatQualityLabel(r.quality)}</span>` : ''}
                             ${r.duration ? `<span class="result-duration">${r.duration}</span>` : ''}

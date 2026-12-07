@@ -129,6 +129,7 @@
             'replaygain_replace_existing': 'settingReplaygainReplaceExisting',
             'min_audio_bitrate': 'settingMinBitrate',
             'reject_live_versions': 'settingRejectLiveVersions',
+            'lyrics_preference': 'settingLyricsPreference',
             'reject_version_keywords': 'settingRejectVersionKeywords',
             'reject_wrong_songs': 'settingRejectWrongSongs',
             'playlist_comment_tagging': 'settingPlaylistCommentTagging',

@@ -25,6 +25,13 @@ from *Reload*. A live annotation in the track title also distinguishes the
 recordings. An ordinary request without an album still checks by artist and
 title.
 
+**Lyrics preference (Best effort)** in **Settings → Matching and Metadata** can
+favour explicit or clean editions. Search gives credible matches a nudge based
+on source ratings or clear labels such as `(Explicit)` and `[Clean Edit]`.
+Add one of those labels to a query to override the setting for that search.
+Unknown ratings stay in the results, and a download can still use another
+edition if the preferred one is unavailable.
+
 ### Pasting a YouTube link
 
 Found the song on YouTube but not by name? Paste the video's link (`youtube.com/watch?v=`,

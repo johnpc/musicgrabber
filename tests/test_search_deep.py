@@ -77,6 +77,36 @@ def test_a_person_at_the_search_box_gets_the_deep_search(monkeypatch):
     assert ("tidal", "search", "Sade - Is It A Crime") not in asked
 
 
+def test_lyrics_preference_is_shared_by_stream_and_blocking_search(monkeypatch):
+    asked = []
+
+    def search_editions(query, _limit):
+        asked.append(query)
+        return [
+            _result("catalogue", "explicit") | {"title": "Track", "channel": "Artist", "explicit": True},
+            _result("catalogue", "clean") | {"title": "Track", "channel": "Artist", "explicit": False},
+        ]
+
+    active = {"catalogue": fake_source("catalogue", search_editions)}
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: active)
+    monkeypatch.setattr(search.servicecheck, "is_source_available", lambda name: True)
+
+    query = "Artist - Track [Clean Edit]"
+    results, _ = search.search_all(query, 10, lyrics_preference="explicit")
+    events = list(search._search_all_events(query, 10, lyrics_preference="explicit"))
+    assert asked == ["Artist - Track", "Artist - Track"]
+    assert [item["video_id"] for item in results] == ["catalogue-clean", "catalogue-explicit"]
+    assert next(event["results"] for event in events if event["type"] == "source") == results
+
+
+def test_lyrics_rating_does_not_guess_from_a_real_song_title():
+    from toolkit.scoring import lyrics_search_query, result_explicit
+
+    assert lyrics_search_query("Taylor Swift - Clean", "explicit") == ("Taylor Swift - Clean", "explicit")
+    assert result_explicit({"title": "Taylor Swift - Clean"}) is None
+    assert result_explicit({"title": "Track (Explicit)", "explicit": False}) is False
+
+
 def test_a_pasted_link_is_answered_by_its_owner_alone(monkeypatch):
     asked = []
     _sources(monkeypatch, asked)

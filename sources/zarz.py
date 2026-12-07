@@ -218,6 +218,7 @@ def _result(track, query):
     return {
         "video_id": f"zarz_{track['id']}", "title": title, "channel": artist,
         "album": album.get("title", ""), "duration": parse_duration(duration),
+        "explicit": track.get("explicit") if isinstance(track.get("explicit"), bool) else None,
         "thumbnail": album.get("thumbnail") or (f"https://resources.tidal.com/images/{cover}/320x320.jpg" if cover else ""),
         "is_playlist": False, "video_count": None, "source": "zarz",
         "source_url": f"zarz://tidal/{track['id']}", "quality": "FLAC",

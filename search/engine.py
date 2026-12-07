@@ -29,6 +29,7 @@ from core.constants import (
     PLAYLIST_LENGTH_PLAUSIBLE_SECS, PLAYLIST_LENGTH_PLAUSIBLE_RATIO,
     PLAYLIST_LENGTH_WAY_OFF_RATIO,
     TIER_UNKNOWN, TIER_LOSSY_320, TIER_LOSSLESS, kbps_to_tier,
+    FALLBACK_MATCH_CONFIDENCE_FLOOR,
 )
 from core.db import get_blacklisted_video_ids, get_blacklisted_uploaders
 from metadata.artists import search_artist_mbid
@@ -36,7 +37,9 @@ from metadata.musicbrainz import fetch_mb_expected_duration, lookup_musicbrainz
 from toolkit.scoring import (
     format_score_breakdown, parse_duration_string, positive_seconds, within_length,
     _parse_query_artist_title, _query_has_variation,
+    lyrics_preference_rank, lyrics_search_query, result_explicit,
 )
+from toolkit.matching import compute_match_confidence
 from core.settings import get_setting_int
 from sources.base import Source
 
@@ -273,6 +276,7 @@ def project_search_result(item: dict) -> dict:
         "bitrate": item.get("bitrate"),
         "match_confidence": item.get("match_confidence"),
         "queue_length": item.get("queue_length"),
+        "explicit": result_explicit(item),
     }
 
 
@@ -434,9 +438,31 @@ def _pinned_first(result: dict) -> tuple:
     return (bool(result.get("pinned")), result.get("relevance_score") or 0)
 
 
+def apply_lyrics_preference(results: list[dict], query: str, preference: str) -> None:
+    """Nudge search relevance for a rated result that plausibly matches."""
+    if preference not in ("explicit", "clean"):
+        return
+    artist, title = _parse_query_artist_title(query)
+    for result in results:
+        rank = lyrics_preference_rank(result, preference)
+        if not rank or result.get("pinned") or result.get("is_playlist"):
+            continue
+        if artist and title:
+            confidence, _ = compute_match_confidence(
+                artist, title, result.get("title") or "",
+                candidate_artist=result.get("artist") or result.get("channel"),
+                query=query,
+            )
+            if confidence < FALLBACK_MATCH_CONFIDENCE_FLOOR:
+                continue
+        delta = rank * 50
+        result["relevance_score"] += delta
+        result.setdefault("score_breakdown", []).append(f"lyrics_preference={delta:+d}")
+
+
 def search_source(source: str, query: str, limit: int,
                   slot_wait: float = SEARCH_SLOT_WAIT_INTERACTIVE,
-                  deep: bool = False) -> list[dict]:
+                  deep: bool = False, *, lyrics_preference: str = "none") -> list[dict]:
     """Search a single registered source.
 
     Unlike the multi-source fan-out there is nothing to fall back on here, so a
@@ -459,10 +485,13 @@ def search_source(source: str, query: str, limit: int,
             for result in batch:
                 result["pinned"] = True
             pinned = {(r.get("source"), r.get("video_id")) for r in batch}
-            rest = [r for r in search_source(source, also, limit, slot_wait=slot_wait, deep=deep)
+            rest = [r for r in search_source(
+                        source, also, limit, slot_wait=slot_wait, deep=deep, lyrics_preference=lyrics_preference,
+                    )
                     if (r.get("source"), r.get("video_id")) not in pinned]
             return (batch + rest)[:limit]
 
+    query, lyrics_preference = lyrics_search_query(query, lyrics_preference)
     # Fire MB duration lookup in parallel with the source search so it doesn't
     # add any latency  -  both finish before we sort and return.
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -474,6 +503,7 @@ def search_source(source: str, query: str, limit: int,
         expected_dur = mb_future.result()
 
     results = _apply_blacklist_filter(results, source=source)
+    apply_lyrics_preference(results, query, lyrics_preference)
     if expected_dur:
         _apply_mb_duration_scores(results, expected_dur)
     results.sort(key=lambda x: x["relevance_score"], reverse=True)
@@ -508,6 +538,7 @@ def _search_all_events(
     *,
     deadline_at: float | None = None,
     expected_duration_secs: float | None = None,
+    lyrics_preference: str = "none",
 ):
     """Run the multi-source fan-out, yielding progress events as sources land.
 
@@ -600,6 +631,7 @@ def _search_all_events(
                     enforce_availability=enforce_availability, slot_wait=slot_wait,
                     timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at,
                     expected_duration_secs=expected_duration_secs,
+                    lyrics_preference=lyrics_preference,
                 ):
                     if ev["type"] == "start":
                         ev = {**ev, "pinned": batch}
@@ -614,6 +646,7 @@ def _search_all_events(
             yield {"type": "done"}
             return
 
+    query, lyrics_preference = lyrics_search_query(query, lyrics_preference)
     parked: list[str] = []
     if enforce_availability:
         # Park the sources last seen unhealthy so their results don't show up
@@ -713,7 +746,13 @@ def _search_all_events(
                 # Keep the normal per-source flood protection, but let a small
                 # enabled/healthy source set collectively fill the requested page.
                 per_source_cap = _per_source_result_cap(active[source_name], limit, len(active))
-                batch = _apply_blacklist_filter(source_results[:per_source_cap], source=source_name)
+                if lyrics_preference in ("explicit", "clean"):
+                    batch = _apply_blacklist_filter(source_results, source=source_name)
+                    apply_lyrics_preference(batch, query, lyrics_preference)
+                    batch.sort(key=_pinned_first, reverse=True)
+                    batch = batch[:per_source_cap]
+                else:
+                    batch = _apply_blacklist_filter(source_results[:per_source_cap], source=source_name)
                 _stamp_quality_tiers(batch)
                 if playlist_secs:
                     _apply_playlist_duration_scores(batch, playlist_secs)
@@ -787,7 +826,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
                deep: bool = False,
                *,
                deadline_at: float | None = None,
-               expected_duration_secs: float | None = None) -> tuple[list[dict], dict | None]:
+               expected_duration_secs: float | None = None,
+               lyrics_preference: str = "none") -> tuple[list[dict], dict | None]:
     """Search enabled sources in parallel, merge by relevance score.
 
     Thin blocking consumer of _search_all_events: it drains the progress events
@@ -815,7 +855,8 @@ def search_all(query: str, limit: int, sources: list[str] | None = None,
     for ev in _search_all_events(query, limit, sources=sources,
                                  include_slow=include_slow, slot_wait=slot_wait,
                                  timeout_secs=timeout_secs, deep=deep, deadline_at=deadline_at,
-                                 expected_duration_secs=expected_duration_secs):
+                                 expected_duration_secs=expected_duration_secs,
+                                 lyrics_preference=lyrics_preference):
         if ev["type"] == "start":
             all_results.extend(ev.get("pinned") or [])
         elif ev["type"] == "source" and ev["status"] == "done":

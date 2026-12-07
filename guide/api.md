@@ -94,6 +94,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:38274/openapi.json
 
 ## Search and Preview
 
+Track results expose `explicit` as `true`, `false`, or `null` for an unknown rating. A lyrics preference can adjust `relevance_score` for plausible matches.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/sources` | List available search sources for the source selector, with each one's badge, colour, whether it can preview, which download pipeline (`direct`, `ytdlp` or `slskd`) carries it, and whether it fetches whole releases (`fetches_releases`: Usenet and torrents) |
@@ -154,7 +156,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately). The optional `playlist_durations` object maps each trimmed line of `songs` to its expected length in seconds, including fractional seconds. Omit unknown lengths or send `null`. The optional `original_youtube_video_ids` object likewise maps each trimmed line to the YouTube video id it came from |
+| `POST` | `/api/bulk-import-async` | Bulk import songs (async, returns immediately). The optional `playlist_durations` object maps each trimmed line of `songs` to its expected length in seconds, including fractional seconds. Omit unknown lengths or send `null`. The optional `playlist_explicit` object maps those lines to `true` for explicit, `false` for non-explicit, or `null` for unknown. The optional `original_youtube_video_ids` object likewise maps each trimmed line to the YouTube video id it came from |
 | `GET` | `/api/bulk-import/{id}/status` | Get async bulk import progress. `stage` says what an album import is busy with before its tracks have jobs (a Usenet download, say), and is `null` otherwise. `skipped` counts tracks the library already had, which never get a job; `unsure` counts those waiting in the Queue for an answer |
 | `POST` | `/api/bulk-import/{id}/cancel` | Cancel untouched work; up to two active files may finish and completed files/Queue rows are retained |
 | `GET` | `/api/bulk-imports` | List recent bulk imports |
@@ -165,7 +167,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets and public profile Likes, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, and UK Official Charts song charts). Spotify, YouTube, Apple Music, SoundCloud, Tidal, Monochrome, and ListenBrainz reads can include `items` aligned with `tracks`, with `artist`, `title`, and `duration_seconds` (possibly fractional or `null`). Spotify items also carry `spotify_id` and `explicit`. `{"quick": true}` asks for a fast read that may be short (Spotify returns the first 100 tracks from the embed when available). `partial: true` marks an incomplete tracklist. An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets and public profile Likes, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz, and UK Official Charts song charts). Spotify, YouTube, Apple Music, SoundCloud, Tidal, Monochrome, and ListenBrainz reads can include `items` aligned with `tracks`, with `artist`, `title`, and `duration_seconds` (possibly fractional or `null`). Spotify items also carry `spotify_id`. Spotify, Apple Music, and Tidal can report an `explicit` rating per item. `{"quick": true}` asks for a fast read that may be short (Spotify returns the first 100 tracks from the embed when available). `partial: true` marks an incomplete tracklist. An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting

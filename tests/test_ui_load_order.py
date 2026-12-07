@@ -49,15 +49,28 @@ def test_the_check_notices_a_file_that_never_arrived():
 def test_bulk_import_omits_ambiguous_playlist_lengths(tmp_path):
     check = tmp_path / "check-playlist-durations.js"
     check.write_text("""
-        const lengths = playlistDurationsByLine(
+        const seconds = item => item?.duration_seconds > 0 ? item.duration_seconds : null;
+        const rating = item => typeof item?.explicit === 'boolean' ? item.explicit : null;
+        const lengths = playlistValuesByLine(
             ['Artist - Track', 'Artist - Other', 'Artist - Track', 'Artist - Track', 'Artist - Other'],
-            [200, 180.5, 270, 200, 180.5].map(duration_seconds => ({ duration_seconds }))
+            [200, 180.5, 270, 200, 180.5].map(duration_seconds => ({ duration_seconds })),
+            seconds
         );
         if (JSON.stringify(lengths) !== '{"Artist - Other":180.5}') {
             throw new Error('Conflicting durations must not be attached to an editable line');
         }
-        if (Object.keys(playlistDurationsByLine(['Artist - Other'], [])).length) {
+        if (Object.keys(playlistValuesByLine(['Artist - Other'], [], seconds)).length) {
             throw new Error('Misaligned items must not supply durations');
+        }
+        // Lyrics ratings ride the same rule: a clean and an explicit copy of
+        // one line cannot say which is which, and false is a rating, not a gap.
+        const ratings = playlistValuesByLine(
+            ['Artist - Track', 'Artist - Clean', 'Artist - Track', 'Artist - Unrated'],
+            [{ explicit: true }, { explicit: false }, { explicit: false }, {}],
+            rating
+        );
+        if (JSON.stringify(ratings) !== '{"Artist - Clean":false}') {
+            throw new Error('Ratings must keep false and drop conflicting or missing ones');
         }
     """, encoding="utf-8")
 

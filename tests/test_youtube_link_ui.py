@@ -81,7 +81,7 @@ def test_the_offer_cannot_bounce_the_link_back_to_tracks():
     for ever. The offer only detects and shows the panel; it routes nothing."""
     start = JS[JS.index("case 'start':"):JS.index("case 'source':")]
     assert "sendLinkToBulk" not in start and "fetchSpotifyPlaylist" not in start
-    offer = BULK[BULK.index("async function offerLongformSplit"):BULK.index("function playlistDurationsByLine")]
+    offer = BULK[BULK.index("async function offerLongformSplit"):BULK.index("function playlistValuesByLine")]
     assert "tryLongformDetect(url)" in offer
     for router in ("fetchSpotifyPlaylist", "search(", "setSearchValue", "isSearchableTrackLink"):
         assert router not in offer, router

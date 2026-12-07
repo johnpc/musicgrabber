@@ -178,6 +178,7 @@ enjoy finding out why they were set that way.
 | `CONVERT_LOSSLESS_ONLY` | `false` | When conversion is enabled and the target format is lossy (Opus, MP3, or AAC-in-M4A ALAC), only re-encode lossless sources (FLAC, ALAC, WAV, AIFF, APE, or WavPack). A source that's already lossy is kept as delivered instead of being re-encoded into a different lossy format |
 | `MIN_AUDIO_BITRATE` | `0` | Minimum audio bitrate in kbps. Downloads below this are rejected. 0 = disabled. Native lossless audio, including FLAC and AIFF, passes; a converted lossy source is still judged by its original bitrate |
 | `REJECT_LIVE_VERSIONS` | `false` | Reject a confidently identified live recording when the query did not request one |
+| `LYRICS_PREFERENCE` | `none` | Best-effort lyrics preference for search and automatic downloads. Set to `explicit`, `clean`, or `none`. Other editions can still be downloaded |
 | `REJECT_VERSION_KEYWORDS` | - | Comma-separated versions to reject, e.g. `demo, acoustic, radio edit, remix` |
 | `REJECT_WRONG_SONGS` | `false` | Reject a download AcoustID is sure is a different song, different artist and different title |
 | `NORMALISE_LOSSY_AUDIO` | `false` | Apply two-pass EBU R128 loudness normalisation to lossy web sources; lossless sources are untouched |

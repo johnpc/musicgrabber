@@ -246,6 +246,26 @@ def _symbol_form(text: str) -> str:
     return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', text or '')).strip().casefold()
 
 
+_LYRICS_LABEL = r"explicit(?: lyrics)?|uncensored|clean(?: lyrics)?|censored"
+_LYRICS_EDIT = r"(?:\s+(?:edit|version))?"
+_LYRICS_RATING_RE = re.compile(
+    rf"\s*(?:\((?P<round>{_LYRICS_LABEL}){_LYRICS_EDIT}\)"
+    rf"|\[(?P<square>{_LYRICS_LABEL}){_LYRICS_EDIT}\]"
+    rf"|\s+[-\u2013|]\s+(?P<suffix>{_LYRICS_LABEL})\s+(?:edit|version))"
+    r"(?=\s*(?:$|[\[(]))",
+    re.IGNORECASE,
+)
+
+
+def split_lyrics_rating(title: str) -> tuple[str, bool | None]:
+    """Remove clear edition labels, preserving ordinary title words."""
+    match = _LYRICS_RATING_RE.search(title or "")
+    if not match or not title[:match.start()].strip():
+        return title, None
+    label = next(group for group in match.groups() if group is not None).casefold()
+    return (title[:match.start()] + title[match.end():]).strip(), label.startswith(("explicit", "uncensored"))
+
+
 def clean_title(title: str) -> str:
     """Remove feat./ft. clauses and explicit/clean tags, then normalise.
 
@@ -255,7 +275,7 @@ def clean_title(title: str) -> str:
     """
     if not title:
         return ""
-    cleaned = title
+    cleaned, _ = split_lyrics_rating(title)
     for pat in _FEAT_PATTERNS:
         cleaned = pat.sub('', cleaned)
     for pat in _TITLE_NOISE:
@@ -375,7 +395,7 @@ def query_requests_variant(query: str) -> bool:
     """
     if not query:
         return False
-    q = query.lower()
+    q = split_lyrics_rating(query)[0].lower()
     return any(kw in q for kw in _HEAVY_VERSION_KEYWORDS)
 
 
@@ -566,6 +586,7 @@ def score_track_against_filename(
     # leading "Artist - " naming the expected artist stripped.
     artist_norm = clean_artist(expected_artist or "")
     basename = _strip_artist_prefix(_strip_track_number(_basename_no_ext(filename)), artist_norm)
+    basename, _ = split_lyrics_rating(basename)
     candidate_title_norm = normalise_string(basename)
     candidate_title_clean = clean_title(basename)
     expected_title_clean = clean_title(expected_title or "")
@@ -681,8 +702,10 @@ def compute_match_confidence(
         breakdown.append("junk_artist")
         return 0.0, breakdown
 
-    expected_title_clean = clean_title(expected_title or "")
-    candidate_title_clean = clean_title(candidate_title or "")
+    expected_title, _ = split_lyrics_rating(expected_title or "")
+    candidate_title, _ = split_lyrics_rating(candidate_title or "")
+    expected_title_clean = clean_title(expected_title)
+    candidate_title_clean = clean_title(candidate_title)
     expected_artist_norm = clean_artist(expected_artist or "")
 
     # Every form of the candidate worth comparing against the expected title.

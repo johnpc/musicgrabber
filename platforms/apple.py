@@ -375,7 +375,11 @@ def _fetch_all_tracks(
 
 def _length_item(artist: str, title: str, attrs: dict) -> dict:
     """One amp-api song's details: Apple counts its length in milliseconds."""
-    return length_item(artist, title, positive_seconds(attrs.get("durationInMillis"), scale=1000))
+    item = length_item(artist, title, positive_seconds(attrs.get("durationInMillis"), scale=1000))
+    rating = attrs.get("contentRating")
+    if rating in ("explicit", "clean"):
+        item["explicit"] = rating == "explicit"
+    return item
 
 
 # ---------------------------------------------------------------------------

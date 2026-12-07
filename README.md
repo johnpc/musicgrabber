@@ -183,9 +183,10 @@ demo; it is personally used and maintained.
 
 ## Contributors
 
-- **Geekphreek:** Creator, Programmer and Maintainer
-- **Claude Opus 4.7 (Anthropic):** AI Pair Programmer
-- **Codex 5.5 (OpenAI):** AI Support Programmer
+- **Geekphreek:** Creator, Programmer, Prompter and Maintainer
+- **Claude:** AI Grump with too many ethics
+- **Codex:** AI Agreeable, who's learning to be ethical
+- **Neon:** AI API hunter who cares less.
 
 ## Licence
 

@@ -165,7 +165,8 @@ def _search_rescue_candidates(job: dict, slot_wait: float) -> list[dict]:
         not in seen
     )
     ranked, _rejected = rank_automatic_candidates(
-        raw, artist, title, priority_source=job.get("priority_source")
+        raw, artist, title, priority_source=job.get("priority_source"),
+        lyrics_preference="none" if isrc or job.get("override_dir") else None,
     )
     return ranked
 
@@ -290,7 +291,8 @@ def _run_rescue_cycle(
                 failure = f"Rescue search failed: {exc}"
         else:
             candidate_pool, _rejected = rank_automatic_candidates(
-                candidate_pool, artist, title, priority_source=priority_source
+                candidate_pool, artist, title, priority_source=priority_source,
+                lyrics_preference="none" if job.get("target_isrc") or job.get("override_dir") else None,
             )
         if not candidate_pool:
             failure = locals().get("failure", "No suitable rescue candidates found")

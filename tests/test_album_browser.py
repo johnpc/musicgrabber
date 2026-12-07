@@ -253,7 +253,7 @@ def test_youtube_music_library_previews_tracks_and_searches_saved_albums(page):
     page.route(library_url + "/PL_private", lambda route: route.fulfill(json={
         "tracks": [track], "platform": "youtube", "playlist_name": "Private mix",
         "original_youtube_video_ids": ["testvideo01"],
-        "items": [{"duration_seconds": 201}],
+        "items": [{"duration_seconds": 201, "explicit": False}],
     }))
 
     def record_import(route):
@@ -277,6 +277,7 @@ def test_youtube_music_library_previews_tracks_and_searches_saved_albums(page):
     with page.expect_response("**/api/bulk-import-async"):
         page.locator("#bulkImportBtn").click()
     assert queued[0]["playlist_durations"] == {track: 201}
+    assert queued[0]["playlist_explicit"] == {track: False}
     assert queued[0]["original_youtube_video_ids"] == {track: "testvideo01"}
 
     picker.select_option(label="Test Pilots - First Light")

@@ -68,6 +68,7 @@ def _find_alternate_search_candidate(
     expected_title: str | None = None,
     allowed_sources: set[str] | None = None,
     priority_source: str | None = None,
+    lyrics_preference: str | None = None,
 ) -> dict | None:
     """Search across sources and return the best untried candidate.
 
@@ -113,6 +114,7 @@ def _find_alternate_search_candidate(
             expected_artist or "",
             expected_title or "",
             priority_source=priority_source,
+            lyrics_preference=lyrics_preference,
         )
         for cand in ranked:
             cand_id = (cand.get("video_id") or "").strip()
@@ -250,6 +252,7 @@ def _try_alternate_candidate(job: TrackJob, policy: FallbackPolicy, *, artist: s
         exclude_sources=excluded or None,
         expected_artist=artist, expected_title=title,
         allowed_sources=policy.allowed_sources,
+        lyrics_preference="none" if job.override_dir else None,
     )
     if not alternate:
         return False
@@ -292,6 +295,7 @@ def _try_other_route(job: TrackJob, policy: FallbackPolicy, *, source_id: str,
         exclude_sources=excluded,
         expected_artist=artist, expected_title=title,
         allowed_sources={twin},
+        lyrics_preference="none",
     )
     if not alternate or not (alternate.get("video_id") or "").strip():
         return False

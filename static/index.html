@@ -1268,6 +1268,15 @@
                         </div>
                         <span class="settings-hint settings-hint-full">Writes the watched-playlist name(s) a track belongs to into its Comment tag, so macOS Music can build smart playlists from them. A track on several playlists gets all their names. Off by default; use the one-shot backfill to tag your existing library.</span>
                     </label>
+                    <div class="settings-row admin-only">
+                        <label for="settingLyricsPreference">Lyrics preference (Best effort)</label>
+                        <select id="settingLyricsPreference" aria-describedby="lyricsPreferenceHint">
+                            <option value="none">No preference</option>
+                            <option value="explicit">Prefer explicit</option>
+                            <option value="clean">Prefer clean</option>
+                        </select>
+                        <span class="settings-hint-sm" id="lyricsPreferenceHint">Uses source ratings and clear title labels when available. Other versions may still be downloaded if the preferred one cannot be found.</span>
+                    </div>
                     <label class="settings-label settings-label-wrap admin-only">
                         <span>Reject Live Versions</span>
                         <div class="toggle-switch">

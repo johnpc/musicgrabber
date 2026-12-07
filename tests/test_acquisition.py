@@ -66,6 +66,36 @@ def test_automatic_ladder_keeps_lossless_ahead_of_lossy_preference():
     assert [candidate["video_id"] for candidate in ranked] == ["flac", "mp3"]
 
 
+@pytest.mark.parametrize(("preference", "ids"), [
+    ("explicit", ["explicit", "unknown", "clean"]),
+    ("clean", ["clean", "unknown", "explicit"]),
+    ("none", ["clean", "explicit", "unknown"]),
+])
+def test_lyrics_preference_orders_only_matching_candidates(preference, ids):
+    candidates = [
+        _candidate("monochrome", "clean", "LOSSLESS") | {"explicit": False},
+        _candidate("zvu4no", "explicit", "MP3", title="Track (Explicit)"),
+        _candidate("youtube", "unknown", None),
+        _candidate("monochrome", "wrong", "LOSSLESS", title="Another Song", artist="Other") | {"explicit": True},
+    ]
+    ranked, rejected = acquisition.rank_automatic_candidates(
+        candidates, "Artist", "Track", lyrics_preference=preference,
+    )
+    assert [candidate["video_id"] for candidate in ranked] == ids
+    assert [candidate["video_id"] for candidate in rejected] == ["wrong"]
+
+
+def test_a_title_label_overrides_the_saved_lyrics_preference():
+    candidates = [
+        _candidate("monochrome", "explicit", "LOSSLESS") | {"explicit": True},
+        _candidate("zvu4no", "clean", "MP3", title="Track [Clean Edit]"),
+    ]
+    ranked, _ = acquisition.rank_automatic_candidates(
+        candidates, "Artist", "Track (Clean)", lyrics_preference="explicit",
+    )
+    assert [candidate["video_id"] for candidate in ranked] == ["clean", "explicit"]
+
+
 def test_preferred_source_breaks_tie_inside_quality_tier():
     candidates = [
         _candidate("soulseek", "peer-a", "FLAC", score=95),

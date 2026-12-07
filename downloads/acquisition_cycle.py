@@ -309,6 +309,7 @@ def process_acquisition_cycle(
                 expected_title=expected_title,
                 allowed_sources=allowed_sources,
                 priority_source=priority_source,
+                lyrics_preference="none" if override_dir else None,
             )
         if candidate is None and not requested_video_tried:
             requested_video_tried = True

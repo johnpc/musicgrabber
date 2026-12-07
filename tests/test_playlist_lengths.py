@@ -291,7 +291,7 @@ def test_start_bulk_import_stores_each_track_s_length(fresh_db, monkeypatch):
     assert [tuple(r) for r in rows] == [("Song 2", 121.5), ("Common People", None), ("Live Forever", None)]
 
 
-def test_the_manual_import_route_matches_lengths_by_line_text(fresh_db, monkeypatch):
+def test_the_manual_import_route_matches_lengths_and_lyrics_ratings_by_line_text(fresh_db, monkeypatch):
     """A line the server drops must not shift every later length onto the wrong song."""
     from core.models import AsyncBulkImportRequest
     from routes import bulk
@@ -301,6 +301,7 @@ def test_the_manual_import_route_matches_lengths_by_line_text(fresh_db, monkeypa
     body = AsyncBulkImportRequest(
         songs="Blur - Song 2\nthis line has no separator\nPulp - Common People\nOasis - Live Forever",
         playlist_durations={"Blur - Song 2": 121.0, "Pulp - Common People": 251.5, "Oasis - Live Forever": None},
+        playlist_explicit={"Blur - Song 2": False, "Pulp - Common People": True},
     )
     request = SimpleNamespace(state=SimpleNamespace(user_id=None, is_admin=True))
 
@@ -308,10 +309,10 @@ def test_the_manual_import_route_matches_lengths_by_line_text(fresh_db, monkeypa
 
     with fresh_db() as conn:
         rows = conn.execute(
-            "SELECT song, playlist_seconds FROM bulk_import_tracks WHERE import_id = ? ORDER BY line_num",
+            "SELECT song, playlist_seconds, playlist_explicit FROM bulk_import_tracks WHERE import_id = ? ORDER BY line_num",
             (response["import_id"],),
         ).fetchall()
-    assert [tuple(r) for r in rows] == [("Song 2", 121.0), ("Common People", 251.5), ("Live Forever", None)]
+    assert [tuple(r) for r in rows] == [("Song 2", 121.0, 0), ("Common People", 251.5, 1), ("Live Forever", None, None)]
 
 
 def test_the_manual_import_route_matches_youtube_ids_by_line_text(fresh_db, monkeypatch):

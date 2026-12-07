@@ -141,6 +141,7 @@ def _normalise(track: dict, url: str, fmt: str = "mp3") -> dict:
     return {
         "id": str(track.get("id") or ""), "isrc": track["isrc"].strip().upper(),
         "title": track["title"], "artistNames": [track["artist"]["name"]],
+        "explicit": track.get("explicit_lyrics"),
         "artwork": album.get("cover_big") or album.get("cover") or "",
         "duration": track["duration"] * 1000, "playable": True, "_stream_url": url, "_quality": f"{fmt.upper()} 320kbps", "_provider": "indiachrome", "_format": fmt,
     }

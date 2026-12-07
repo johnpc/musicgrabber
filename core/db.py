@@ -440,6 +440,7 @@ def init_db():
         # fractional) seconds. Search and the post-download check trust it over
         # a MusicBrainz guess. NULL for anything that did not come with one.
         _add_columns(conn, "bulk_import_tracks", "playlist_seconds REAL")
+        _add_columns(conn, "bulk_import_tracks", "playlist_explicit INTEGER")
         _add_columns(conn, "bulk_import_tracks", "resolved_path TEXT", "resolved_at TIMESTAMP")
 
         # Long-form YouTube splitting: one master video cut into many tracks via

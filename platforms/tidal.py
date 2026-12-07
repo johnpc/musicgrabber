@@ -171,7 +171,10 @@ def _fetch_playlist_via_api(uuid: str, items: list | None = None) -> tuple[list[
             if artist and title:
                 tracks.append(f"{artist} - {title}")
                 if items is not None:
-                    items.append(length_item(artist, title, positive_seconds(item.get("duration"))))
+                    detail = length_item(artist, title, positive_seconds(item.get("duration")))
+                    if isinstance(item.get("explicit"), bool):
+                        detail["explicit"] = item["explicit"]
+                    items.append(detail)
 
         offset += len(page_items)
         if offset >= (page.get("totalNumberOfItems") or 0):

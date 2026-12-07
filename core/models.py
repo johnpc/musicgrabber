@@ -187,6 +187,7 @@ class AsyncBulkImportRequest(BaseModel):
     # line as the read gave it. Keyed by text rather than position so a line the
     # user edits or deletes, or the server skips, cannot shift every length after it.
     playlist_durations: Optional[dict[str, Optional[float]]] = None
+    playlist_explicit: Optional[dict[str, bool | None]] = None
 
 class WatchedPlaylistRequest(BaseModel):
     url: str  # Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, etc. playlist URL
@@ -241,6 +242,7 @@ class SettingsUpdate(BaseModel):
     replaygain_replace_existing: Optional[bool] = None
     auto_import_dir: Optional[str] = None
     reject_live_versions: Optional[bool] = None
+    lyrics_preference: Optional[Literal["none", "explicit", "clean"]] = None
     reject_version_keywords: Optional[str] = None
     reject_wrong_songs: Optional[bool] = None
     playlist_comment_tagging: Optional[bool] = None
@@ -392,6 +394,7 @@ class SearchResult(BaseModel):
     bitrate: Optional[int] = None     # kbps, declared or worked out from size/duration
     match_confidence: Optional[float] = None  # 0.0-1.0, Soulseek path scoring only
     queue_length: Optional[int] = None  # Soulseek peer queue depth at search time
+    explicit: Optional[bool] = None
 
 class BlacklistRequest(BaseModel):
     """Report a bad track / block an uploader."""

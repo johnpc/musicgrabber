@@ -213,7 +213,7 @@ def _deezer_rank_bonus(rank: int | None) -> tuple[int, str | None]:
 def _build_monochrome_result(track_id, isrc: str, quality: str, src: str,
                              title: str, artist: str, duration,
                              cover: str, relevance_score: int,
-                             score_breakdown: list[str]) -> dict:
+                             score_breakdown: list[str], explicit: bool | None = None) -> dict:
     """Stamp out the normalised result dict every Monochrome leg emits.
 
     The download path keys off the ISRC baked into the monochrome:// URL, so the
@@ -236,6 +236,7 @@ def _build_monochrome_result(track_id, isrc: str, quality: str, src: str,
         "quality": _QUALITY_LABEL.get(quality, quality),
         "relevance_score": relevance_score,
         "score_breakdown": score_breakdown,
+        "explicit": explicit if isinstance(explicit, bool) else None,
         "slskd_username": None,
         "slskd_filename": None,
         "slskd_size": None,
@@ -560,6 +561,7 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
             "duration": duration,
             "relevance_score": relevance_score,
             "score_breakdown": score_breakdown,
+            "explicit": item.get("explicit_lyrics"),
         })
 
     if not candidates:
@@ -601,6 +603,7 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
             cover=cand["cover"],
             relevance_score=relevance_score,
             score_breakdown=breakdown,
+            explicit=cand["explicit"],
         ))
 
     results.sort(key=lambda x: x["relevance_score"], reverse=True)
@@ -702,6 +705,7 @@ def _tracks_search_leg(query: str, limit: int) -> list[dict]:
             cover=fields["cover"],
             relevance_score=relevance_score,
             score_breakdown=score_breakdown,
+            explicit=item.get("explicit"),
         ))
 
     results.sort(key=lambda x: x["relevance_score"], reverse=True)

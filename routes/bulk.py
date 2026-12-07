@@ -38,6 +38,7 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
     # Parse and validate all lines first
     tracks_to_import = []
     durations = body.playlist_durations or {}
+    ratings = body.playlist_explicit or {}
     video_ids = body.original_youtube_video_ids or {}
     for line_num, line in enumerate(lines, 1):
         raw_line = line.strip()
@@ -68,6 +69,7 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
             "artist": artist,
             "song": song,
             "playlist_seconds": positive_seconds(durations.get(raw_line)),
+            "playlist_explicit": ratings.get(raw_line),
             "original_youtube_video_id": video_ids.get(raw_line) or None,
         })
 
@@ -117,14 +119,15 @@ def bulk_import_async(body: AsyncBulkImportRequest, http_request: Request):
             conn.execute(
                 """INSERT INTO bulk_import_tracks
                    (import_id, line_num, artist, song, status,
-                    original_youtube_video_id, acquisition_target_id, playlist_seconds)
-                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)""",
+                    original_youtube_video_id, acquisition_target_id, playlist_seconds, playlist_explicit)
+                   VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)""",
                 (
                     import_id, track["line_num"], track["artist"],
                     track["song"],
                     track["original_youtube_video_id"],
                     target_id,
                     track["playlist_seconds"],
+                    track["playlist_explicit"],
                 )
             )
 

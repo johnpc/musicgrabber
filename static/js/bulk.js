@@ -65,6 +65,12 @@
                     }
                     if (Object.keys(kept).length) requestBody.playlist_durations = kept;
                 }
+                if (bulkInput.dataset.playlistExplicitMap) {
+                    const ratings = JSON.parse(bulkInput.dataset.playlistExplicitMap);
+                    const kept = Object.fromEntries(songs.split('\n').map(line => line.trim())
+                        .filter(line => Object.hasOwn(ratings, line)).map(line => [line, ratings[line]]));
+                    if (Object.keys(kept).length) requestBody.playlist_explicit = kept;
+                }
                 const bulkPriority = document.getElementById('bulkPrioritySource');
                 if (bulkPriority && bulkPriority.value) {
                     requestBody.priority_source = bulkPriority.value;
@@ -92,6 +98,7 @@
                 delete playlistNameInput.dataset.sourceUrl;
                 delete bulkInput.dataset.originalYoutubeVideoMap;
                 delete bulkInput.dataset.playlistDurationMap;
+                delete bulkInput.dataset.playlistExplicitMap;
                 createPlaylistCheckbox.checked = false;
                 playlistNameInput.style.display = 'none';
                 const usePlaylistsDirCheckboxCleared = document.getElementById('usePlaylistsDirCheckbox');
@@ -426,6 +433,7 @@
             reader.onload = (event) => {
                 bulkInput.value = event.target.result;
                 delete bulkInput.dataset.playlistDurationMap;
+                delete bulkInput.dataset.playlistExplicitMap;
                 updateLineCounter();
             };
             reader.readAsText(file);
@@ -1175,18 +1183,17 @@
             return true;
         }
 
-        function playlistDurationsByLine(tracks, items) {
+        function playlistValuesByLine(tracks, items, readValue) {
             if (!Array.isArray(items) || items.length !== tracks.length) return {};
 
-            const lengths = new Map();
+            const values = new Map();
             tracks.forEach((track, index) => {
                 const key = track.trim();
-                const duration = items[index]?.duration_seconds;
-                const seconds = Number.isFinite(duration) && duration > 0 ? duration : null;
+                const value = readValue(items[index]);
                 // Once edited, identical lines cannot identify two different versions.
-                lengths.set(key, lengths.has(key) && lengths.get(key) !== seconds ? null : seconds);
+                values.set(key, values.has(key) && values.get(key) !== value ? null : value);
             });
-            return Object.fromEntries([...lengths].filter(([, seconds]) => seconds !== null));
+            return Object.fromEntries([...values].filter(([, value]) => value !== null));
         }
 
         // The ordinary playlist scrape (/api/fetch-playlist), factored out of
@@ -1250,11 +1257,21 @@
                     }
                     // The playlist's own track lengths, so the import can tell the
                     // studio cut from the live one. items lines up with tracks.
-                    const lengths = playlistDurationsByLine(data.tracks, data.items);
+                    const lengths = playlistValuesByLine(data.tracks, data.items, item => {
+                        const seconds = item?.duration_seconds;
+                        return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+                    });
                     if (Object.keys(lengths).length) {
                         bulkInput.dataset.playlistDurationMap = JSON.stringify(lengths);
                     } else {
                         delete bulkInput.dataset.playlistDurationMap;
+                    }
+                    const ratings = playlistValuesByLine(data.tracks, data.items, item =>
+                        typeof item?.explicit === 'boolean' ? item.explicit : null);
+                    if (Object.keys(ratings).length) {
+                        bulkInput.dataset.playlistExplicitMap = JSON.stringify(ratings);
+                    } else {
+                        delete bulkInput.dataset.playlistExplicitMap;
                     }
                     updateLineCounter();
 

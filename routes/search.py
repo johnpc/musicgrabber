@@ -25,6 +25,7 @@ from core.constants import (
 )
 from core.db import db_conn
 from core.models import SearchRequest, SearchResult
+from core.settings import get_setting
 from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
 from library import lyrics_index
 from library.health import music_root
@@ -34,9 +35,10 @@ from routes.sources import _parked_enabled_sources
 from search import lyric_suggestions
 from search.engine import (
     search_source, search_all, _search_all_events, project_search_result, SourceSearchBusy,
+    apply_lyrics_preference,
 )
 import sources
-from toolkit.scoring import parse_duration, _parse_query_artist_title
+from toolkit.scoring import parse_duration, _parse_query_artist_title, lyrics_search_query, result_explicit
 from toolkit.slskd import slskd_enabled, search_slskd
 
 
@@ -264,6 +266,7 @@ def search(request: SearchRequest, http_request: Request):
     started = time.monotonic()
     try:
         source = request.source
+        lyrics_preference = get_setting("lyrics_preference", "none")
         album_suggestion = None
         # A caller searching as its user types (Plunderfin) sets timeout_secs;
         # the extra requests of a deep search would go out on every keystroke.
@@ -282,9 +285,12 @@ def search(request: SearchRequest, http_request: Request):
                 request.query, request.limit, include_slow=False,
                 slot_wait=SEARCH_SLOT_WAIT_INTERACTIVE,
                 timeout_secs=request.timeout_secs, deep=deep, deadline_at=deadline_at,
+                lyrics_preference=lyrics_preference,
             )
         elif sources.get(source) is not None:
-            raw_results = search_source(source, request.query, request.limit, deep=deep)
+            raw_results = search_source(
+                source, request.query, request.limit, deep=deep, lyrics_preference=lyrics_preference,
+            )
             duplicate_notice = _start_duplicate_notice(request.query, http_request.state.user_id, None)
         else:
             raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
@@ -378,6 +384,7 @@ def search_stream(request: SearchRequest, http_request: Request):
                 timeout_secs=request.timeout_secs,
                 deep=request.timeout_secs is None,
                 deadline_at=deadline_at,
+                lyrics_preference=get_setting("lyrics_preference", "none"),
             ):
                 if ev["type"] == "source" and ev["status"] == "done":
                     ev = {**ev, "results": [project_search_result(r) for r in ev["results"]]}
@@ -419,7 +426,11 @@ def search_slskd_endpoint(request: SearchRequest):
 
     try:
         print(f"Searching slskd for: {request.query}")
-        slskd_results = search_slskd(request.query, timeout_secs=TIMEOUT_SLSKD_SEARCH)
+        query, preference = lyrics_search_query(request.query, get_setting("lyrics_preference", "none"))
+        slskd_results = search_slskd(query, timeout_secs=TIMEOUT_SLSKD_SEARCH)
+        apply_lyrics_preference(slskd_results, query, preference)
+        if preference in ("explicit", "clean"):
+            slskd_results.sort(key=lambda result: result["relevance_score"], reverse=True)
         print(f"slskd returned {len(slskd_results)} results")
 
         final_results = []
@@ -445,6 +456,7 @@ def search_slskd_endpoint(request: SearchRequest):
                 bitrate=r.get("bitrate"),
                 match_confidence=r.get("match_confidence"),
                 queue_length=r.get("queue_length"),
+                explicit=result_explicit(r),
             ))
 
         return {"results": final_results, "slskd_enabled": True}
