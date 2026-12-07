@@ -19,6 +19,9 @@ const RELEASE_NOTES = {
             heading: "Paste a YouTube link",
             items: ["Found it on YouTube? Paste the link into the search box. You get that exact video at the top, and underneath it MusicGrabber looks everywhere else for the same song, often in much better quality."]
         }, {
+            heading: "Queue is now Manage",
+            items: ["The Queue tab is called Manage, and it now holds your playlist files and Retag as well as the download queue. They used to hide under Watched. The Trash is called the Bin, because that's what it is."]
+        }, {
             heading: "A new look",
             items: ["MusicGrabber has a new icon: a butterfly net catching music as it flies past, which is more or less what it does all day. If you added Native to your home screen, the new icon turns up once your phone notices."]
         }]

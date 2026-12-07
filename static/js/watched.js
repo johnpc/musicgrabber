@@ -958,7 +958,7 @@
         document.getElementById('cancelAlbumRepairBtn')?.addEventListener('click', _resetDestination);
 
         async function startAlbumTrackRepair(selection, track, button) {
-            if (track.exists && !confirm(`Move the current copy of "${track.title}" to Trash and search for a replacement? You can restore it through Queue if you change your mind.`)) return;
+            if (track.exists && !confirm(`Move the current copy of "${track.title}" to the bin and search for a replacement? You can restore it from Manage, Bin if you change your mind.`)) return;
             button.disabled = true;
             button.textContent = 'Preparing…';
             try {
@@ -977,7 +977,7 @@
                 button.closest('li')?.classList.replace('album-track-existing', 'album-track-missing');
                 setSearchValue(`${context.track_artist} - ${context.track_title}`);
                 document.querySelector('.tab[data-tab="results"]')?.click();
-                showToast(data.trashed ? 'Current copy moved to Trash. Choose the replacement below.' : 'Searching for this album track.');
+                showToast(data.trashed ? 'Current copy moved to the bin. Choose the replacement below.' : 'Searching for this album track.');
                 // An album rescue supersedes any Tracks search still in flight.
                 ++currentSearchToken;
                 searchBtn.disabled = false;
@@ -1178,7 +1178,7 @@
         async function replaceTrack(playlistId, playlistName, artist, title, trackHash, rowId) {
             const row = document.getElementById(rowId);
             const btn = row?.querySelector('.track-replace-btn');
-            if (btn) { btn.disabled = true; btn.textContent = 'Trashing...'; }
+            if (btn) { btn.disabled = true; btn.textContent = 'Binning...'; }
 
             try {
                 // Trash (or unlink from playlist) the bad file and clear downloaded_at
@@ -1198,7 +1198,7 @@
                 // than claim a trashing that never happened.
                 showToast(!data.trashed && data.message
                     ? data.message
-                    : `Trashed ${artist} - ${title}. Pick the correct version below.`);
+                    : `Binned ${artist} - ${title}. Pick the correct version below.`);
 
                 // Update the row to show missing state with retry/search options
                 if (row) {
@@ -2546,10 +2546,6 @@
                 pollLibraryScan();
             } else if (mode === 'audit') {
                 loadAudioAudit();
-            } else if (mode === 'm3u') {
-                loadM3uFiles();
-            } else if (mode === 'retag') {
-                loadRetagMode();
             }
         }
 

@@ -125,8 +125,8 @@ the music folder are written as given. Watched playlists with M3U enabled keep t
 
 **Playlist compilation tagging** (`PLAYLIST_ALBUM_AS_NAME`) tags playlist-routed
 tracks as one compilation, with the playlist's name as the album. M3Us can be edited
-by hand in **Watched, M3U Files**; see
-[Editing M3U files](watched-playlists.md#editing-m3u-files).
+by hand in **Manage, Playlists**; see
+[Playlists (M3U files)](queue.md#playlists-m3u-files).
 
 ## Duplicate detection
 
@@ -152,12 +152,12 @@ Optionally copy each completed download into a mounted macOS Music "Automaticall
 Add to Music" folder (`AUTO_IMPORT_DIR`, or **Settings, Library, Folders**). On a
 multi-user install only an admin can set it, since it writes outside the library.
 
-## Trash and quarantine
+## The bin and quarantine
 
-The Trash lives beside the database, at `/data/.trash/` by default: it follows
+The bin lives beside the database, at `/data/.trash/` by default: it follows
 `DB_PATH`, not `MUSIC_DIR`, so it is outside your library and Navidrome never indexes
 it. A single-user install has one bin; a multi-user install gives each account its
-own. Using it is covered in [Queue and Stats](queue.md#trash).
+own. Using it is covered in [Manage and Stats](queue.md#the-bin).
 
 [Track upgrades](audio-quality-and-metadata.md#track-upgrades) keep each replaced
 original in a separate quarantine, recoverable until you explicitly delete it.

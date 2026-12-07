@@ -248,15 +248,15 @@ Lossy responses and short clips are refused. See
 ### The wrong version arrived (a remix, a live take, and so on)
 
 - Report it from its Queue card. A blacklisted video or uploader stays out of future searches
-- **Choose version** on the card lists the other candidates found, or searches again; see [Queue and Stats](queue.md#when-a-download-goes-wrong)
+- **Choose version** on the card lists the other candidates found, or searches again; see [Manage and Stats](queue.md#when-a-download-goes-wrong)
 - To turn away live recordings or named versions automatically, see `REJECT_LIVE_VERSIONS` and `REJECT_VERSION_KEYWORDS` in [Audio Quality and Metadata](audio-quality-and-metadata.md#checks-every-download-passes)
 - If it was on an album, use [Search replacement](albums.md#repairing-an-album-track) so the album keeps its folder and numbering
 
-### A track went straight to the Trash after downloading
+### A track went straight to the bin after downloading
 
 It was turned away as the wrong recording. It may be the wrong length for the
 playlist or MusicBrainz, a version you asked to reject, or a watched-playlist track
-whose artist or title did not match. Play it from **Queue, Trash**. If it is right
+whose artist or title did not match. Play it from **Manage, Bin**. If it is right
 after all, **Restore** keeps it and marks the job completed; if not, delete it and retry. See
 [Checks every download passes](audio-quality-and-metadata.md#checks-every-download-passes).
 

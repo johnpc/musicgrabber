@@ -413,7 +413,7 @@ substantially shorter. A valid 30-second CDN preview can no longer dress up as t
 four-minute track you clicked.
 
 If a download fails, the Queue offers retries and other candidates; see
-[Queue and Stats](queue.md). Replacing one wrong track on an album has its own
+[Manage and Stats](queue.md). Replacing one wrong track on an album has its own
 route that keeps the album intact; see
 [Repairing an album track](albums.md#repairing-an-album-track).
 

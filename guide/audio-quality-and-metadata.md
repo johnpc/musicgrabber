@@ -77,7 +77,7 @@ is checked for the tricks a bad upload plays:
 - **Really lossless?** (opt-in): with the [lossless check](#lossless-check) on, a lossless download (FLAC, WAV, AIFF, APE, WavPack, or ALAC) is read for the marks a lossy encoder leaves, before it is converted to anything. Nothing is rejected on the answer; a probable transcode is recorded as lossy, so the Audit and Track Upgrades treat it as what it is
 
 A file turned away as the wrong recording (the wrong length, an unwanted version, or
-a watched-playlist mismatch) is moved to the [Trash](queue.md#trash) rather than
+a watched-playlist mismatch) is moved to the [bin](queue.md#the-bin) rather than
 deleted, so you can listen and restore it if the check was wrong. One that fails the
 basic integrity checks is discarded with its staging folder, and the job moves on to
 the next candidate or fails.
@@ -147,7 +147,7 @@ ID3v2.3, join them with `/`).
 ### Apply a release to an album folder
 
 Albums from before MusicBrainz IDs arrived, or ones Lidarr or you filed by hand,
-can be tagged in one go from **Watched, Retag** (not available to peon accounts):
+can be tagged in one go from **Manage, Retag** (not available to peon accounts):
 
 1. **Pick the folder.** Type its path inside your music folder (for example
    `Albums/Radiohead/OK Computer`), or use **Find it in your library** and pick
@@ -329,7 +329,7 @@ One scan looks after the library as a whole. For each account (peons excepted) i
 1. Brings the [library index](library-index.md) up to date. When nothing has changed
    that is a quick look at every file's size and date, not a read of it.
 2. Re-ranks [Track upgrades](#track-upgrades) candidates, if Track Upgrades is on.
-3. Moves empty (0 byte) audio files to Trash, within strict limits (below).
+3. Moves empty (0 byte) audio files to the bin, within strict limits (below).
 4. Rebuilds the [Audio Provenance Audit](#audio-provenance-audit) report from the
    index, opening nothing the index has already read.
 5. Starts the [lossless check](#lossless-check) on any FLACs it has not checked yet,
@@ -345,7 +345,7 @@ waits for the index's first build, which reads every file once.
 ### Empty files
 
 An empty audio file is never music, just a download or copy that died before its
-first byte. The scan moves them to Trash, where **Queue → Trash** can restore them,
+first byte. The scan moves them to the bin, where **Manage, Bin** can restore them,
 but only when it is safe to assume that is what they are:
 
 - **At most 10 at once, and under 1% of the library.** A mount having a bad day can
@@ -450,7 +450,7 @@ Each file is placed in one of these classes:
 | Recorded lossless acquisition | Both stored and acquisition codecs were recorded as lossless |
 | Historical or unknown provenance | The available history is missing or too ambiguous for a firmer conclusion |
 | Unreadable audio file | The extension is supported but Mutagen could not inspect the file |
-| Empty file (0 bytes) | Nothing in it to judge; the evidence says whether the scan moved it to Trash, and if not, why |
+| Empty file (0 bytes) | Nothing in it to judge; the evidence says whether the scan moved it to the bin, and if not, why |
 
 "Recorded lossless" is intentionally not called "genuine lossless." Container,
 bitrate, metadata, and spectral analysis cannot prove that a file has never passed

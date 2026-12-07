@@ -337,9 +337,10 @@
             return APP_ROOT_PATH ? `${APP_ROOT_PATH}/${value.replace(/^\/+/, '')}` : `/${value.replace(/^\/+/, '')}`;
         }
 
-        // Which Watched tab pill is showing (playlists, upgrades, audit or m3u).
+        // Which Watched tab pill is showing (playlists, upgrades or audit).
         let watchedMode = 'playlists';
-        // And the Queue tab's (queue, downloadable or trash).
+        // And the Manage tab's (queue, m3u, retag, downloadable or trash). The tab
+        // is still data-tab="queue" inside, so old links and callers keep working.
         let queueMode = 'queue';
 
         const missingTrackVersionsState = {
@@ -1613,6 +1614,9 @@
                 }
                 if (document.querySelector(`#watchedModePills .pill.peon-hide[data-value="${watchedMode}"]`)) {
                     document.querySelector('#watchedModePills .pill[data-value="playlists"]')?.click();
+                }
+                if (document.querySelector(`#queueModePills .pill.peon-hide[data-value="${queueMode}"]`)) {
+                    document.querySelector('#queueModePills .pill[data-value="queue"]')?.click();
                 }
                 // Pin the convert-to-format checkboxes to whatever the admin set
                 // globally. The server overrides these on submit either way, but

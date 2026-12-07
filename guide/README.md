@@ -25,13 +25,13 @@ development build, unreleased features and all.
 | [Usenet and Torrents](usenet-and-torrents.md) | Whole albums through Prowlarr, with SABnzbd or qBittorrent doing the downloading |
 | [Watched Playlists](watched-playlists.md) | Playlists that keep themselves current, and the M3U editor |
 | [Watched Artists](watched-artists.md) | The Artists tab: following artists for new singles and albums, and Find New Artists |
-| [Queue and Stats](queue.md) | Jobs, retries, tag editing, Trash, and the Stats tab |
+| [Manage and Stats](queue.md) | The download queue, retries, tag editing, playlist files, the bin, and the Stats tab |
 
 ## Your library
 
 | Page | What's in it |
 |------|--------------|
-| [File Organisation](file-organisation.md) | Where files land, M3Us, duplicate detection, and Trash |
+| [File Organisation](file-organisation.md) | Where files land, M3Us, duplicate detection, and the bin |
 | [Audio Quality and Metadata](audio-quality-and-metadata.md) | Formats and conversion, download checks, tagging, ReplayGain, the library health scan, track upgrades, and the provenance audit |
 | [Library Index and Scans](library-index.md) | How MusicGrabber keeps up with a large library without reading all of it every day |
 | [Player](player.md) | The spacious native player or Winamp, with equalisers, Milkdrop, folders, search, and your M3U playlists |

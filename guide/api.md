@@ -218,7 +218,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 | `POST` | `/api/watched-playlists/check-all` | Check enabled playlists whose refresh is due and return their results once finished (admin) |
 | `POST` | `/api/watched-playlists/tag-all-playlists-comment` | Backfill watched-playlist Comment tags across existing files |
 
-## M3U Files
+## Playlists (M3U files)
 
 Paths are relative to the music folder, for example `Playlists/Road Trip.m3u`. Not available to peons.
 
@@ -228,7 +228,7 @@ Paths are relative to the music folder, for example `Playlists/Road Trip.m3u`. N
 | `POST` | `/api/m3u` | Create an empty playlist (`{name}`), or copy one (`{name, copy_from, mtime_ns?, entries?}`) |
 | `GET` | `/api/m3u/file?path=...` | One playlist's entries: `index`, resolved `path`, `state` (`ok`, `missing`, `external`), and tags from the library index |
 | `PUT` | `/api/m3u/file` | Save (`{path, mtime_ns, entries}`), where each entry is `{index}` to keep an existing line or `{file}` to add a library file. 409 if the file changed since `mtime_ns`, 403 for a watched playlist's M3U |
-| `DELETE` | `/api/m3u/file?path=...` | Move the M3U to Trash; the audio stays put |
+| `DELETE` | `/api/m3u/file?path=...` | Move the M3U to the bin; the audio stays put |
 | `POST` | `/api/library/mount/accept` | Admin only. The library moved on purpose: forget what used to be behind the music folder and remember what is there now, which lets paused downloads carry on. Returns `library` as `/api/sources/health` does |
 | `GET` | `/api/library/search?q=...` | Library files whose artist, title, album or path contain every word (`limit` up to 100); `index_ready` is false until the library index has finished its first scan |
 

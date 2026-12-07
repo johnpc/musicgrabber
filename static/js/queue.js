@@ -1,4 +1,4 @@
-        // Queue tab: the download queue, Save to Device, Trash, and the per-job
+        // Manage tab (data-tab="queue"): the download queue, Save to Device, the bin, and the per-job
         // actions and score rationale on queue cards.
 
         const expandedJobIds = new Set();
@@ -84,8 +84,9 @@
             loadQueueMode();
         }
 
-        // Loads whichever Queue pill is showing. Only the Download Queue polls;
-        // the other two hold still until you come back to them.
+        // Loads whichever Manage pill is showing. Only the Download Queue polls;
+        // the rest hold still until you come back to them. Playlists and Retag
+        // moved here from Watched (GitLab #122); their code still lives in watched.js.
         function loadQueueMode() {
             stopQueuePolling();
             if (queueMode === 'queue') {
@@ -95,6 +96,10 @@
                 loadDownloadable();
             } else if (queueMode === 'trash') {
                 loadTrash();
+            } else if (queueMode === 'm3u') {
+                loadM3uFiles();
+            } else if (queueMode === 'retag') {
+                loadRetagMode();
             }
         }
 
@@ -626,7 +631,7 @@
                                 <button class="report-btn row-action-btn is-warning" data-job-id="${escapeHtml(job.id || '')}" data-video-id="${escapeHtml(job.video_id || '')}" data-uploader="${escapeHtml(job.uploader || '')}" data-source="${escapeHtml(job.source || 'youtube')}" data-ui-click="stopPropagation">Report</button>
                                 ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn row-action-btn is-accent" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" data-ui-click="stopPropagation">Edit Tags</button>` : ''}
                                 ${!noFile ? (fileDeleted
-                                    ? `<button class="row-action-btn" disabled>Trashed</button>`
+                                    ? `<button class="row-action-btn" disabled>Binned</button>`
                                     : `<button class="delete-file-btn row-action-btn is-danger" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation"><i class="fa-solid fa-trash-can"></i> Trash</button>
                                       <button class="row-action-btn" ${uiAction('saveJobToDeviceStopped', [job.id || ''])}><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
                             </div>
@@ -1094,7 +1099,7 @@
         }
 
         async function deleteJobFile(jobId, trackName) {
-            if (!confirm(`Move "${trackName}" to trash?`)) return;
+            if (!confirm(`Move "${trackName}" to the bin?`)) return;
 
             try {
                 const response = await apiFetch(`/api/jobs/${jobId}/file`, { method: 'DELETE' });
@@ -1106,7 +1111,7 @@
                 }
                 const data = await response.json();
                 if (data.trashed) {
-                    showToast(`Moved to trash (${data.deleted.length} file(s))`);
+                    showToast(`Moved to the bin (${data.deleted.length} file(s))`);
                 } else if (data.deleted.length > 0) {
                     showToast(`Deleted ${data.deleted.length} file(s)`);
                 } else {
@@ -1131,7 +1136,7 @@
                 const response = await apiFetch('/api/trash');
                 const data = await response.json();
                 if (!response.ok) {
-                    throw new Error(data.detail || 'Failed to load trash');
+                    throw new Error(data.detail || 'Failed to load the bin');
                 }
 
                 emptyBtn.disabled = !data.files.length;
@@ -1162,12 +1167,12 @@
                     `).join('')}
                 `;
             } catch (e) {
-                console.error('Failed to load trash', e);
+                console.error('Failed to load the bin', e);
                 list.innerHTML = `
                     <div class="job-item is-static">
                         <div class="job-info">
-                            <div class="job-title">Trash unavailable</div>
-                            <div class="job-meta">${escapeHtml(e?.message || 'Failed to load trash')}</div>
+                            <div class="job-title">Bin unavailable</div>
+                            <div class="job-meta">${escapeHtml(e?.message || 'Failed to load the bin')}</div>
                         </div>
                     </div>
                 `;
@@ -1206,18 +1211,18 @@
         }
 
         async function emptyTrash() {
-            if (!confirm('Permanently delete everything in the trash? This cannot be undone.')) return;
+            if (!confirm('Permanently delete everything in the bin? This cannot be undone.')) return;
             try {
                 const response = await apiFetch('/api/trash', { method: 'DELETE' });
                 if (!response.ok) {
                     const data = await response.json();
-                    throw new Error(data.detail || 'Failed to empty trash');
+                    throw new Error(data.detail || 'Failed to empty the bin');
                 }
                 const data = await response.json();
-                showToast(`Trash emptied (${data.deleted} file(s) removed)`);
+                showToast(`Bin emptied (${data.deleted} file(s) removed)`);
                 loadTrash();
             } catch (error) {
-                showToast(error.message || 'Failed to empty trash', true);
+                showToast(error.message || 'Failed to empty the bin', true);
             }
         }
 

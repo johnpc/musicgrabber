@@ -1,14 +1,15 @@
-# Queue and Stats
+# Manage and Stats
 
-Every download is a job in the **Queue** tab, from the moment it is asked for until
-long after it lands. This page covers following jobs, rescuing the ones that failed,
-correcting what arrived, the Trash, and the **Stats** tab.
+The **Manage** tab (called Queue until 4.7.2) looks after what is already on its way
+or on disk. Every download is a job in its Download Queue, from the moment it is asked
+for until long after it lands. This page covers following jobs, rescuing the ones that
+failed, correcting what arrived, your playlist files, the bin, and the **Stats** tab.
 
-<img src="../assets/Queue.png" alt="The Queue, with work in progress on top and the history below" width="560">
+<img src="../assets/Queue.png" alt="The Download Queue, with work in progress on top and the history below" width="560">
 
 ## The Queue
 
-- **Three pills:** the Queue tab is split into **Download Queue**, **Save to Device**, and **Trash**. Only the Download Queue refreshes itself while you watch; the other two load when you open them
+- **Five pills:** Manage is split into **Download Queue**, **Playlists** (your M3U files, see [below](#playlists-m3u-files)), **Retag** (see [Apply a release to an album folder](audio-quality-and-metadata.md#apply-a-release-to-an-album-folder)), **Save to Device**, and **Bin**. Only the Download Queue refreshes itself while you watch; the rest load when you open them. Peons see the Download Queue, Save to Device, and Bin
 - **View progress:** see queued, in-progress, completed, and failed jobs. A line at the top says what is happening right now (how many are on the workbench and how many are waiting, or all caught up) and how many seconds ago it last checked
 - **The whole history, a page at a time:** pages come from the server, so every job is reachable by paging, not only the newest 250. Ten to a page on phones, 25 on a computer, where the cards take one line each. The sort (newest first, or a status first) applies to the whole history, with work in progress always on top. A "later succeeded on retry" link finds its job on whichever page it is on
 - **Search:** a search box narrows the queue by artist, title, album or playlist name, and searches the whole job history rather than only the page on screen, so fixing one wrong track out of a 900-track import does not mean paging through the other 899
@@ -57,12 +58,12 @@ the watched list marks it **gave up**, and Retry by hand still has another go.
 A wrong track on an album has a better route, which keeps its folder, numbering and
 M3Us; see [Repairing an album track](albums.md#repairing-an-album-track).
 
-## Trash
+## The bin
 
-Deleting a file moves it to the Trash rather than removing it, so a mistake costs a
-click rather than a re-download. The **Trash** pill lists everything in your bin,
-with per-file Play, Restore, and permanent Delete buttons, and **Empty Trash** clears
-your own bin in one go.
+Deleting a file moves it to the bin rather than removing it, so a mistake costs a
+click rather than a re-download. The **Bin** pill lists everything in your bin,
+with per-file Play, Restore, and permanent Delete buttons, and **Empty Bin** clears
+your own bin in one go. MusicGrabber itself never empties it; only you can.
 
 - Files that fail mismatch or duration checks during download land here automatically, under the path they would have had in the library, so Restore puts them in the right place and you can listen before they vanish. So does a file that a new download replaces (an album retry, say)
 - Restoring a rejected download also marks its failed Queue row completed, because you have chosen that version after all
@@ -70,19 +71,46 @@ your own bin in one go.
 - Lyrics files travel with their audio
 - On a multi-user install each account has its own bin, and nobody can browse, restore or empty anyone else's
 
-The Trash lives beside the database, at `/data/.trash/` by default, outside your
-music folder; see [File Organisation](file-organisation.md#trash-and-quarantine).
+The bin lives beside the database, at `/data/.trash/` by default, outside your
+music folder; see [File Organisation](file-organisation.md#the-bin-and-quarantine).
 Permanent deletion cannot be undone.
+
+## Playlists (M3U files)
+
+**Manage, Playlists** (it lived under Watched until 4.7.2) lists every `.m3u` in your Playlists folder (any depth), or
+at the top of Singles if no Playlists folder is set, which is where MusicGrabber
+files playlists itself. Each shows its track count and how many entries point at a
+file that is not there. Admins and normal users only; peons do not see it.
+
+Open one to:
+
+- **Reorder** by dragging the handle (touch works), or with the up and down buttons
+- **Remove** tracks, or **Remove Missing** to drop every entry whose file has gone. Entries pointing outside your music folder, which is how Navidrome and Lidarr write paths, are marked "not checked" and left alone, since MusicGrabber cannot see them to judge
+- **Add Tracks** from your library, searched by artist, title, album or folder through the [library index](library-index.md). New entries are written relative to the M3U, the same way downloads write them
+- **Delete Playlist**, which moves the M3U file to the bin (restorable from **Manage, Bin**) and never touches the songs it lists
+
+**New Playlist** creates an empty one in the Playlists folder (or Singles). Saving
+writes a temporary file and renames it over the original, and entries you did not
+touch go back exactly as they were, `#EXTINF` lines and odd character sets included.
+If something else changed the file while you were editing, usually a download
+appending a track, the save is refused; reopen it and redo the edit.
+
+M3Us that a watched playlist with **Generate M3U** switched on writes are rebuilt
+from the database on every refresh, so they open **read-only**. **Save as Copy**
+makes an editable copy beside the original. Edit the suggested name in the
+dialog and choose **Save**. To stop MusicGrabber writing the
+original at all, switch off Generate M3U on the watched playlist. Album-local M3Us
+and `.m3u8` files are not listed.
 
 ## Watch Mismatches
 
 A watched-playlist download whose artist or title disagrees with what the playlist
-asked for goes to the Trash rather than into the playlist. Admins see them all on the
+asked for goes to the bin rather than into the playlist. Admins see them all on the
 Stats tab's **Watch Mismatches** pill, with a count whenever there is something in
 it: play the copy, then **Restore** to keep it (it goes into the playlist and the
 track is done) or **Retry** to fetch another, with the name check still on. Everyone
-can do the same with their own: the copy is in the Queue's Trash pill, and Retry is
-on its Queue card.
+can do the same with their own: the copy is in **Manage, Bin**, and Retry is
+on its Download Queue card.
 
 ## Clearing history
 

@@ -213,7 +213,7 @@ like. Clearing the Queue does not reset the count; the track's history lives wit
 the track, not the Queue row.
 
 A download whose artist or title disagrees with what the playlist asked for goes to
-the Trash rather than into the playlist, so you can listen before deciding; see
+the bin rather than into the playlist, so you can listen before deciding; see
 [Watch Mismatches](queue.md#watch-mismatches).
 
 <a id="listenbrainz-weekly-playlists"></a>
@@ -244,34 +244,12 @@ Navidrome's real-path mode helps MusicGrabber find a file Navidrome already has;
 [Navidrome](integrations.md#navidrome).
 
 Once the file exists, **Play** on the playlist's card opens it in the
-[player](player.md); every row under **Watched → M3U Files** has a play button too.
+[player](player.md); every row under **Manage, Playlists** has a play button too.
 
 ### Editing M3U files
 
-**Watched → M3U Files** lists every `.m3u` in your Playlists folder (any depth), or
-at the top of Singles if no Playlists folder is set, which is where MusicGrabber
-files playlists itself. Each shows its track count and how many entries point at a
-file that is not there. Admins and normal users only; peons do not see it.
-
-Open one to:
-
-- **Reorder** by dragging the handle (touch works), or with the up and down buttons
-- **Remove** tracks, or **Remove Missing** to drop every entry whose file has gone. Entries pointing outside your music folder, which is how Navidrome and Lidarr write paths, are marked "not checked" and left alone, since MusicGrabber cannot see them to judge
-- **Add Tracks** from your library, searched by artist, title, album or folder through the [library index](library-index.md). New entries are written relative to the M3U, the same way downloads write them
-- **Delete Playlist**, which moves the M3U to Trash (restorable from Queue) and never touches the audio
-
-**New Playlist** creates an empty one in the Playlists folder (or Singles). Saving
-writes a temporary file and renames it over the original, and entries you did not
-touch go back exactly as they were, `#EXTINF` lines and odd character sets included.
-If something else changed the file while you were editing, usually a download
-appending a track, the save is refused; reopen it and redo the edit.
-
-M3Us that a watched playlist with **Generate M3U** switched on writes are rebuilt
-from the database on every refresh, so they open **read-only**. **Save as Copy**
-makes an editable copy beside the original. Edit the suggested name in the
-dialog and choose **Save**. To stop MusicGrabber writing the
-original at all, switch off Generate M3U on the watched playlist. Album-local M3Us
-and `.m3u8` files are not listed.
+Playlist files are edited under **Manage, Playlists**: reorder, prune, add tracks you
+already own, or bin the file. See [Playlists (M3U files)](queue.md#playlists-m3u-files).
 
 ## Playlist housekeeping
 

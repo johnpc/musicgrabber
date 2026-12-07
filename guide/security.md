@@ -22,7 +22,7 @@ key, single-user mode is open to anyone who can reach it.
 |------|----------------|
 | `admin` | Full access, global settings, users, stats reset, and blacklist management |
 | `user` | Own queue, watched playlists/artists, album workflows, personal credentials, notifications, and password |
-| `peon` | Search, Bulk Import, Artists, Queue, and Watched, plus the player with its playlists (read only). No Settings or Stats, and conversion/source settings are inherited from admin |
+| `peon` | Search, Bulk Import, Artists, Manage (the Download Queue, Save to Device, and Bin), and Watched, plus the player with its playlists (read only). No Settings or Stats, and conversion/source settings are inherited from admin |
 
 Peons get the stripped-back tabs and inherit global conversion and source settings,
 for when you want "download this song", not "reconfigure the mothership". They
@@ -33,7 +33,7 @@ them, since a Playlists folder is often shared with everyone else. Single-user i
 Standard users and peons see their own queue and watch lists, not anyone else's.
 The library on disk is still one shared library, not a copy per account. Every
 account can browse, play, restore, permanently delete files from, and empty its own
-Trash. Admin status does not make the normal Trash endpoints a view into other
+bin. Admin status does not make the normal bin endpoints a view into other
 accounts' bins; the admin Watch Mismatches panel separately provides actions on
 rejected watched-playlist copies as their owner. Which settings each user can set
 for themselves is in [Configuration](configuration.md#per-user-settings).

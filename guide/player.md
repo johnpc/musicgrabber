@@ -48,7 +48,7 @@ If nothing appears, your browser has probably blocked the pop-up: allow pop-ups 
 MusicGrabber and press the button again.
 
 A **Play** button also sits on each watched playlist that writes an M3U (on the
-[Watched](watched-playlists.md) tab) and on every row under **Watched, M3U Files**.
+[Watched](watched-playlists.md) tab) and on every row under **Manage, Playlists**.
 It opens the player on that playlist; if the player is already open, the playlist
 is handed over without reloading the window. An admin viewing another account's
 playlist gets no button, because the player only reaches your own library.

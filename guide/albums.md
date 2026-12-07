@@ -158,7 +158,7 @@ hand) can be tagged from a chosen release afterwards, with a preview first; see
 
 Open the album track list in **Artists** or **Bulk Import**, then choose **Search
 replacement** beside the wrong or missing track. If a copy is present, confirm
-moving it to **Trash** first. MusicGrabber searches using that track's credited
+moving it to the **bin** first. MusicGrabber searches using that track's credited
 performer and title, then shows an album repair banner in **Tracks**. Preview the
 results and download the correct recording there.
 
@@ -173,11 +173,11 @@ track; restoring the old copy refreshes them too. No new M3U is created just bec
 you repaired a track.
 
 **Cancel** clears the repair destination for subsequent downloads. It does not
-restore the old copy: use **Queue, Trash** to restore it if you abandon the repair.
-A failed search or download leaves that copy in Trash. Repair refuses ambiguous
+restore the old copy: use **Manage, Bin** to restore it if you abandon the repair.
+A failed search or download leaves that copy in the bin. Repair refuses ambiguous
 local matches, an album with active downloads, a stale track selection, and paths
 outside the configured Albums tree. It also refuses to overwrite an earlier copy
-already in Trash. MusicBrainz must be reachable to validate the selected pressing.
+already in the bin. MusicBrainz must be reachable to validate the selected pressing.
 
 ## Singles that belong on an album
 
