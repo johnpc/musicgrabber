@@ -307,6 +307,8 @@ FALLBACK_MATCH_CONFIDENCE_FLOOR = float(os.getenv("FALLBACK_MATCH_CONFIDENCE_FLO
 # artist, when a cover answers a free-text search) costs this much, up to the cap.
 QUERY_MISSING_WORD_PENALTY = 20
 QUERY_MISSING_WORD_CAP = 60
+# A result numbered as a different instalment (Vol. 6 for Vol. 4, Part 1 for Part 2).
+SEQUENCE_CLASH_PENALTY = 60
 # A source that hands over genuine lossless (Zarz, Amazon) earns this on top of
 # its label-release bonus, so it outranks the same song in AAC or MP3 320 (+30).
 LOSSLESS_SOURCE_BONUS = 40

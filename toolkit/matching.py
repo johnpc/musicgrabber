@@ -182,6 +182,45 @@ def core_string(text: str) -> str:
     return re.sub(r'[^\w]', '', normalise_string(text))
 
 
+# Numbered instalments: "Vol. 6", "Volume 6", "Part 2", "Pt. II", "Episode 12".
+# Vol. 6 and Vol. 10 of a mix series are different recordings, but strip the
+# bracket and they are the same words, so every volume after the first used to
+# count as already owned. Roman numerals only after the words that use them, so
+# "(No I Won't)" is not mistaken for number one. A bare "(2)" is not a sequence:
+# that is how a second copy of a filename is spelt.
+_SEQUENCE_RE = re.compile(
+    r"\b(?:(vol(?:ume)?|part|pt|book|act|chapter)\.?\s*(\d+|[ivxlc]+)"
+    r"|(no|ep(?:isode)?|ch|mvt|movement)\.?\s*(\d+))\b",
+    re.IGNORECASE,
+)
+_SEQUENCE_KIND = {"volume": "vol", "pt": "part", "episode": "ep", "movement": "mvt"}
+_ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
+
+
+def _roman_value(numeral: str) -> int | None:
+    values = [_ROMAN[ch] for ch in numeral.lower()]
+    total = sum(-v if i + 1 < len(values) and v < values[i + 1] else v for i, v in enumerate(values))
+    return total or None
+
+
+def sequence_numbers(text: str) -> frozenset[tuple[str, int]]:
+    """The instalment numbers a title carries, as ("vol", 6) pairs; empty if none."""
+    found = set()
+    for match in _SEQUENCE_RE.finditer(text or ""):
+        kind, number = (match.group(1), match.group(2)) if match.group(1) else (match.group(3), match.group(4))
+        kind = kind.lower()
+        value = int(number) if number.isdigit() else _roman_value(number)
+        if value is not None:
+            found.add((_SEQUENCE_KIND.get(kind, kind), value))
+    return frozenset(found)
+
+
+def sequence_clash(wanted: str, offered: str) -> bool:
+    """True when both titles number their instalment and the numbers disagree."""
+    want, have = sequence_numbers(wanted), sequence_numbers(offered)
+    return bool(want and have and not want & have)
+
+
 def words_only(text: str) -> str:
     """Collapse everything that is not a letter or digit into single spaces.
 

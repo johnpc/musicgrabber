@@ -137,6 +137,7 @@ Before downloading, MusicGrabber checks whether the track already exists:
 - One-level-deep artist/album folders created by auto-album routing
 - The persistent library index, by Artist and Title tags, including featured-artist credit variants; see [Library Index and Scans](library-index.md)
 - Optional Navidrome/Subsonic lookup, if configured, and Lidarr lookups; see [Integrations](integrations.md)
+- Titles are compared without their presentation brackets, so "Song (feat. Someone)", "Song [Explicit]", and "Song (Single Version)" all count as "Song". A bracket naming a different recording stays part of the title: "(Instrumental)", "(Live at Wembley)", a named remix, and a numbered instalment such as "(Vol. 6)", "(Part 2)", or "Pt. II", so owning volume 6 of a mix series never makes volume 10 look owned
 - Skips download and reports as duplicate, while still using the existing path for playlist M3U routing when possible
 - Imports and watched playlists ask all of this for every track before they search for any, so a track you have never takes a download slot. A near-miss by the same artist (the same title once brackets and " - " suffixes are ignored) is not skipped but asked about, as [Unsure](queue.md#unsure-might-already-be-in-your-library)
 - Album acquisitions, including albums discovered through Watched Artists, bypass the ordinary Singles/Navidrome/Lidarr duplicate gate and finish in their selected `Albums/Artist/Album/` folder. Album planning still leaves tracks already present in that exact album folder alone

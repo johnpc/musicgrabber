@@ -11,8 +11,8 @@ up being load-bearing for Monochrome.
 
 import re
 
-from core.constants import MIN_SONG_DURATION_SECS, QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY
-from toolkit.matching import compute_match_confidence, words_only
+from core.constants import MIN_SONG_DURATION_SECS, QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY, SEQUENCE_CLASH_PENALTY
+from toolkit.matching import compute_match_confidence, sequence_clash, words_only
 
 
 def parse_duration(seconds: float) -> str:
@@ -368,6 +368,11 @@ def _score_search_result_with_breakdown(
             else:
                 _bump(-min(QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY * missing),
                       f"query_missing_words({missing})")
+
+        # "Vol. 4" asked, "Vol. 6" offered: every word matches, the number is the
+        # one that counts. Only when both sides number their instalment.
+        if sequence_clash(query, title):
+            _bump(-SEQUENCE_CLASH_PENALTY, "sequence_mismatch")
 
         # Confidence-based title/artist matching (replaces the old token-overlap
         # logic). Uses SequenceMatcher fuzzy similarity, version-aware penalty,

@@ -22,6 +22,9 @@ const RELEASE_NOTES = {
             heading: "Queue is now Manage",
             items: ["The Queue tab is called Manage, and it now holds your playlist files and Retag as well as the download queue. They used to hide under Watched. The Trash is called the Bin, because that's what it is."]
         }, {
+            heading: "Mix series, sorted",
+            items: ["Grabbing a numbered series, like Vol. 1 to Vol. 10 of a DJ's mixes? MusicGrabber used to think that once you had one volume you had them all. Now each volume is its own thing, and searches pick the volume you asked for."]
+        }, {
             heading: "Tidy up your library",
             items: ["Manage has a new Library page. Find an artist, open them, and play or bin songs one at a time, a few at a time, or an album at a time. Binned songs go to the Bin, never further, and Restore all puts a whole album back. Grabbed a live version by mistake? Wrong version? finds a better copy and swaps it in, playlists and all, with undo."]
         }, {

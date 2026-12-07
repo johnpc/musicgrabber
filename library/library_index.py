@@ -55,6 +55,7 @@ from core.constants import (
 )
 from core.settings import get_setting
 from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
+from toolkit.matching import sequence_clash
 
 # 3: duplicate keys now keep version brackets ("(Instrumental)", "(Live at
 # Wembley)") and drop the rest. Same table shape, new key formula, so version 2
@@ -68,11 +69,15 @@ from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
 # Three more columns, added in place and every row marked stale again, the same
 # trick as 4 (see _add_sound_tags).
 # 7: embedded lyrics, collected on the same pass as the other audio tags.
-SCHEMA_VERSION = 7
+# 8: duplicate keys keep numbered instalments too ("(Vol. 6)", "(Part 2)"), so
+# volume 10 of a mix series is no longer "already in the library" because
+# volume 6 is. Same shape, new key formula: re-keyed in place, like 3.
+SCHEMA_VERSION = 8
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
-_REKEYABLE_VERSIONS = {2}
+# Every version since 2 keyed rows with an older formula than the current one.
+_REKEYABLE_VERSIONS = {2, 3, 4, 5, 6, 7}
 # Versions that predate some tag columns but are otherwise the right shape.
 # _add_sound_tags adds whichever columns are missing.
 # Version 4 marked a row "read me again" with an mtime of 0, which a file whose
@@ -225,7 +230,7 @@ def init_index() -> bool:
                         f"Library index schema {found} gained tag columns; "
                         f"{stale} files will have their tags read again on the next scan"
                     )
-                elif found and found != SCHEMA_VERSION:
+                elif found and found != SCHEMA_VERSION and found not in _REKEYABLE_VERSIONS:
                     # A disposable cache does not get migration scripts. If the
                     # shape has moved on, throw the contents away and let the
                     # next reconciliation rebuild them from the disk, which is
@@ -540,7 +545,9 @@ def find_near_misses(root: Path | str, artist: str | list[str], title: str) -> l
                 (str(root), *keys),
             ).fetchall()
         priority = {key: rank for rank, key in enumerate(keys)}
-        hits = [row for row in rows if bare_title_key(row[3]) == wanted]
+        # Vol. 6 when Vol. 4 was asked for is not "nearly" the same; it is the
+        # next one along, and asking a human about every volume is a chore.
+        hits = [row for row in rows if bare_title_key(row[3]) == wanted and not sequence_clash(title, row[3] or "")]
         hits.sort(key=lambda row: (priority[row[0]], row[1]))
         return [
             {"path": Path(root) / row[1], "artist": row[2] or "", "title": row[3] or "", "album": row[4] or ""}

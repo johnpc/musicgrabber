@@ -24,7 +24,7 @@ from core.constants import (
     EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES, EXCLUDED_SCAN_DIR_ROOT_ONLY,
 )
 from core.settings import get_singles_dir, get_albums_dir, get_download_dir, get_playlists_dir, get_trash_dir, get_setting
-from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, words_only
+from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, sequence_numbers, words_only
 
 
 def truncate_to_bytes(name: str, max_bytes: int) -> str:
@@ -185,6 +185,8 @@ def _keep_version_bracket(match: re.Match) -> str:
     bracket = match.group(0)
     if _VERSION_BRACKET_RE.search(bracket):
         return bracket
+    if sequence_numbers(bracket):
+        return bracket
     if _NAMED_MIX_RE.search(bracket) and not _CANONICAL_MIX_RE.search(bracket):
         return bracket
     return ""
@@ -196,7 +198,9 @@ def _normalise_duplicate_stem(stem: str) -> str:
     A bracket that names a different recording is part of its identity, so
     ``Thriller (Instrumental)``, ``(Live at Wembley)`` or ``(Devonshire Mix)``
     stays put; treating the instrumental as ``Thriller`` let it block the
-    actual song. Every other bracket is presentation and goes, so
+    actual song. So does a numbered instalment, ``(Vol. 6)`` or ``(Part 2)``:
+    volume 10 of a mix series is not volume 6. Every other bracket is
+    presentation and goes, so
     ``(feat. Someone)``, ``[Explicit]``, ``(Single Version)`` and
     ``(Original Mix)`` still match the plain title and do not earn you a
     second copy of something you already own.
