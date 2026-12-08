@@ -33,6 +33,7 @@ _MODULES = (
     "beatport",
     "officialcharts",
     "qobuz",
+    "deezer",
 )
 
 PLATFORMS: dict[str, Platform] = {}

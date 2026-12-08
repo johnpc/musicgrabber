@@ -28,7 +28,14 @@ _HEADERS = {
 
 
 class DeezerError(RuntimeError):
-    """Deezer could not be asked, or answered with an error payload."""
+    """Deezer could not be asked, or answered with an error payload.
+
+    `code` is Deezer's own error code when it sent one (800 is "no data").
+    """
+
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 def get(path: str, params: dict | None = None, timeout: float = TIMEOUT_DEEZER) -> dict:
@@ -48,7 +55,9 @@ def get(path: str, params: dict | None = None, timeout: float = TIMEOUT_DEEZER) 
         raise DeezerError(f"Deezer HTTP {resp.status_code} for {path}")
     body = resp.json()
     if isinstance(body, dict) and body.get("error"):
-        raise DeezerError(f"Deezer API error: {body['error']}")
+        error = body["error"]
+        code = error.get("code") if isinstance(error, dict) else None
+        raise DeezerError(f"Deezer API error: {error}", code if isinstance(code, int) else None)
     return body if isinstance(body, dict) else {}
 
 

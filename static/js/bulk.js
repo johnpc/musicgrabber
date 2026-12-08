@@ -1352,7 +1352,7 @@
                 }
             }
 
-            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport, Official Charts, Qobuz
+            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport, Official Charts, Qobuz, Deezer
             const isSpotifyAlbum = url.match(/^https?:\/\/open\.spotify\.com\/album\//);
             const isSpotify = isSpotifyAlbum || url.match(/^https?:\/\/open\.spotify\.com\/playlist\//);
             const isAmazon = url.match(/^https?:\/\/music\.amazon\.[a-z.]+\/(user-playlists|playlists)\//);
@@ -1380,6 +1380,8 @@
             // Qobuz store pages carry a store (gb-en) and a slug; open. and play. share links only the id.
             const isQobuzAlbum = url.match(/^https?:\/\/(?:(?:www\.)?qobuz\.com\/[a-z]{2}-[a-z]{2}\/album\/[^/?#]+|(?:open|play)\.qobuz\.com\/album)\/[a-z0-9]+/i);
             const isQobuz = isQobuzAlbum || url.match(/^https?:\/\/(?:(?:www\.)?qobuz\.com\/[a-z]{2}-[a-z]{2}\/playlists\/(?:[^/?#]+\/)?|(?:open|play)\.qobuz\.com\/playlist\/)\d+/i);
+            // Deezer playlists, locale or not, and the app's share links (followed by the server).
+            const isDeezer = url.match(/^https?:\/\/(?:(?:www\.)?deezer\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?playlist\/\d+|link\.deezer\.com\/s\/|deezer\.page\.link\/)/i);
             // YouTube's auto-generated album playlists are the OLAK5uy_ ones. An
             // ordinary PL... playlist or an RD... mix is not an album.
             const isYouTubeAlbum = url.match(/^https?:\/\/(?:www\.|music\.)?youtube\.com\/(?:playlist|watch)\?[^"]*list=OLAK5uy_/i);
@@ -1410,14 +1412,14 @@
                 await fetchAlbumUrl(url);
                 return;
             }
-            if (!isSpotify && !isAmazon && !isApple && !isYouTube && !isSoundCloud && !isListenBrainz && !isTidal && !isMonochrome && !isBeatport && !isOfficialCharts && !isQobuz) {
+            if (!isSpotify && !isAmazon && !isApple && !isYouTube && !isSoundCloud && !isListenBrainz && !isTidal && !isMonochrome && !isBeatport && !isOfficialCharts && !isQobuz && !isDeezer) {
                 if (!looksLikeUrl) {
                     // No scheme at all, and not a bare ListenBrainz-shaped word:
                     // this is somebody typing an album (or "Artist - Album") name.
                     await searchReleaseByName(url);
                     return;
                 }
-                spotifyError.textContent = 'Unsupported URL. Paste a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets/likes, ListenBrainz, Tidal, Monochrome, Qobuz, MusicBrainz release, Beatport, or UK Official Charts link, or type an artist/album name to search.';
+                spotifyError.textContent = 'Unsupported URL. Paste a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets/likes, ListenBrainz, Tidal, Monochrome, Qobuz, Deezer playlist, MusicBrainz release, Beatport, or UK Official Charts link, or type an artist/album name to search.';
                 spotifyError.style.display = 'block';
                 return;
             }

@@ -82,6 +82,11 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
     """Add a new playlist to watch for new tracks"""
     _enforce_peon_format(http_request, body)
     platform, platform_id = detect_playlist_platform(body.url)
+    if not getattr(platforms.get(platform), "watchable", True):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{platform.title()} playlists can be imported once in Bulk Import, but not watched yet.",
+        )
     user_id = http_request.state.user_id
 
     # ListenBrainz username: fan out into one watched playlist per "Created for You" playlist

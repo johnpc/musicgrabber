@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Deezer playlists",
+            items: ["Paste a public Deezer playlist into Bulk Import and every track comes in, in order, however long it is. Your usual sources find the audio. Watching Deezer playlists isn't supported yet."]
+        }, {
             heading: "Prefer explicit or clean lyrics",
             items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
         }, {

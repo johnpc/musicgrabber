@@ -60,7 +60,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Find New Artists:** suggestions drawn from what you actually play, each with a thirty-second taster
 
 **Grab a lot at once**
-- **Bulk Import** a pasted list, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, ListenBrainz or the UK Official Charts
+- **Bulk Import** a pasted list, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, Deezer, ListenBrainz or the UK Official Charts
 - **Browse your YouTube Music library** to import saved playlists, Liked Music, saved songs, and albums
 - **Whole albums** from MusicBrainz, numbered and tagged properly, taken from Usenet, a single Soulseek peer, or a torrent where possible, track by track where not
 - **Long DJ mixes** on YouTube cut into proper tracks, by chapters or cue sheet

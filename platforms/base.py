@@ -107,6 +107,10 @@ class Platform:
     # picked one: a SoundCloud set is best fetched from SoundCloud.
     preferred_source: str | None = None
 
+    # False for an importer that only does one-off imports so far: its links
+    # are turned away from Watched Playlists with a reason, not half-watched.
+    watchable: bool = True
+
     # Optional, account-scoped browsing for Bulk Import.
     read_library: Callable[[str | None], dict] | None = None
     read_library_tracks: Callable[[str, str | None], PlaylistRead] | None = None
