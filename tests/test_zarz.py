@@ -18,6 +18,8 @@ import pytest
 from sources import zarz as source
 from toolkit import tidal_search
 from toolkit import zarz as audio
+from toolkit import zarz_amazon as amazon_audio
+from toolkit import zarz_amazon_session as amazon_session
 from toolkit import zarz_session as session
 
 
@@ -270,6 +272,28 @@ def test_revoked_gateway_session_is_cleared_but_provider_auth_failure_is_not(sta
         session._post(state, "/tickets", {})
     assert session._load() == {"install_id": state["install_id"]}
     assert session._retry_at > time.time()
+
+
+@pytest.mark.parametrize("gateway", [session, amazon_session])
+def test_gateway_errors_show_the_step_and_only_recognised_codes(gateway, state, monkeypatch):
+    response = httpx.Response(400, json={"code": "INVALID_CODEC", "message": "PRIVATE_DETAIL"})
+    monkeypatch.setattr(gateway.httpx, "post", lambda *args, **kwargs: response)
+    with pytest.raises(RuntimeError, match=r"Zarz stream lookup.*HTTP 400, INVALID_CODEC") as failure:
+        gateway._post(state, "/dl/test", {})
+    assert "PRIVATE_DETAIL" not in str(failure.value)
+
+    response = httpx.Response(400, json={"code": "PRIVATE_DETAIL"})
+    with pytest.raises(RuntimeError, match=r"Zarz download ticket.*HTTP 400\)") as failure:
+        gateway._post(state, "/tickets", {})
+    assert "PRIVATE_DETAIL" not in str(failure.value)
+
+    def time_out(*args, **kwargs):
+        raise httpx.ReadTimeout("PRIVATE_DETAIL")
+
+    monkeypatch.setattr(gateway.httpx, "post", time_out)
+    with pytest.raises(RuntimeError, match="Zarz verification timed out") as failure:
+        gateway._exchange("install", "grant")
+    assert "PRIVATE_DETAIL" not in str(failure.value)
 
 
 def test_a_session_revoked_at_the_gateway_reverifies_and_saves_the_download(state, monkeypatch):
@@ -754,6 +778,30 @@ def test_dash_download_is_local_to_ffmpeg_and_rejects_short_audio(monkeypatch, t
         audio.download_tidal("123", path, 248)
     assert not path.exists()
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("provider", ["Tidal", "Amazon"])
+def test_media_http_error_keeps_status_and_drops_signed_url(monkeypatch, tmp_path, provider):
+    if provider == "Tidal":
+        url = "https://a.audio.tidal.com/track.flac?token=private"
+        manifest = base64.b64encode(json.dumps({"codecs": "flac", "urls": [url]}).encode()).decode()
+        monkeypatch.setattr(audio, "resolve_tidal", lambda track_id: {"data": {
+            "assetPresentation": "FULL", "audioQuality": "LOSSLESS", "manifest": manifest,
+        }})
+        download = audio.download_tidal
+    else:
+        url = "https://a.audio.amazon.com/track.mp4?token=private"
+        monkeypatch.setattr(amazon_audio, "_media", lambda asin, codec: (url, "unused", {}))
+        download = amazon_audio.download_amazon
+
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: client)
+    path = tmp_path / "track.flac"
+    with pytest.raises(RuntimeError, match=rf"Zarz {provider} audio transfer failed \(HTTP 503\)") as failure:
+        download("123", path, 120)
+    assert "token=private" not in str(failure.value)
+    assert failure.value.__suppress_context__
+    assert not path.exists()
 
 
 @pytest.mark.slow

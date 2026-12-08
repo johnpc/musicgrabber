@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Prefer explicit or clean lyrics",
             items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
         }, {
+            heading: "Clearer Zarz download errors",
+            items: ["The Download Queue shows where a Zarz Tidal or Amazon download failed, from verification to audio checks, with the HTTP status or a recognised gateway code when available."]
+        }, {
             heading: "Live and studio can share a library",
             items: ["Pick a track from a different album and MusicGrabber checks that album before calling it a duplicate. Both copies keep their place when the filenames would collide."]
         }, {

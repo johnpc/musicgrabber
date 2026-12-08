@@ -29,6 +29,9 @@ from core.constants import (
     DB_PATH, VERSION, ZARZ_API_URL, ZARZ_SESSION_SCOPE, ZARZ_AUTH_BACKOFF, ZARZ_PROVIDER_RETRY_DELAY,
     ZARZ_REFRESH_SKEW, TIMEOUT_ZARZ_AUTH, TIMEOUT_ZARZ_HTTP,
 )
+from toolkit.zarz_diagnostics import (
+    VERIFICATION_CODES, gateway_detail, gateway_request, gateway_stage,
+)
 
 _lock = threading.RLock()
 _retry_at = 0.0
@@ -133,10 +136,11 @@ def _response(response, path):
         raise RateLimited(_rate_limited_until)
     if response.status_code >= 400:
         # Use only the fixed route and recognised code. Payloads can carry tokens.
-        detail = f"/v2{path}, HTTP {response.status_code}"
+        data = _error_data(response)
+        code = _error_code(data)
+        detail = gateway_detail(path, response.status_code)
         if path == "/dl/tid" and response.status_code == 503:
-            data = _error_data(response)
-            if _error_code(data) == "PROVIDER_UNAVAILABLE":
+            if code == "PROVIDER_UNAVAILABLE":
                 wait = response.headers.get("Retry-After", data.get("retry_after_seconds", ZARZ_PROVIDER_RETRY_DELAY))
                 try:
                     within_backoff = 0 <= int(wait) <= ZARZ_PROVIDER_RETRY_DELAY
@@ -145,10 +149,14 @@ def _response(response, path):
                 retry = (data.get("retryable") is True and data.get("retry_mode") == "same_operation"
                          and within_backoff)
                 raise _ProviderUnavailable(detail, retry)
-        raise RuntimeError(f"Zarz refused the request ({detail})")
-    data = response.json()
+        detail = gateway_detail(path, response.status_code, code)
+        raise RuntimeError(f"{gateway_stage(path)} failed. Zarz refused the request ({detail})")
+    try:
+        data = response.json()
+    except ValueError:
+        raise RuntimeError(f"{gateway_stage(path)} returned invalid JSON") from None
     if not isinstance(data, dict):
-        raise RuntimeError("Zarz returned an invalid response")
+        raise RuntimeError(f"{gateway_stage(path)} returned an invalid response")
     return data
 
 
@@ -161,17 +169,15 @@ def _post(state, path, data, extra_headers=None):
     body = json.dumps(data, separators=(",", ":")).encode()
     headers = {**_HEADERS, **_sign(state, path, body),
                "Content-Type": "application/json", **(extra_headers or {})}
-    response = httpx.post(ZARZ_API_URL + path, content=body, headers=headers,
-                          timeout=TIMEOUT_ZARZ_HTTP)
+    response = gateway_request(httpx.post, path, content=body, headers=headers,
+                               timeout=TIMEOUT_ZARZ_HTTP)
     if response.status_code in (401, 428):
         code = _error_code(_error_data(response))
-        if response.status_code == 428 or code in {
-            "SESSION_EXPIRED", "SESSION_REVOKED", "INVALID_SESSION", "SESSION_INVALID",
-            "SESSION_NOT_FOUND", "VERIFICATION_REQUIRED", "VERIFY_REQUIRED",
-        }:
+        if response.status_code == 428 or code in VERIFICATION_CODES:
             _save({"install_id": state["install_id"]})
             _retry_at = max(_retry_at, time.time() + ZARZ_AUTH_BACKOFF)
-            raise _SessionRevoked(f"Zarz needs browser verification (/v2{path}, HTTP {response.status_code})")
+            detail = gateway_detail(path, response.status_code, code)
+            raise _SessionRevoked(f"Zarz needs browser verification ({detail})")
     return _response(response, path)
 
 
@@ -262,14 +268,14 @@ def _session():
 
 def _bootstrap(install_id):
     path = "/bootstrap"
-    return _response(httpx.get(ZARZ_API_URL + path,
+    return _response(gateway_request(httpx.get, path,
         params={"install_id": install_id, "app_version": ZARZ_SESSION_SCOPE},
         headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP), path)
 
 
 def _exchange(install_id, grant):
     path = "/session/exchange"
-    return _response(httpx.post(ZARZ_API_URL + path, json={
+    return _response(gateway_request(httpx.post, path, json={
         "grant": grant, "install_id": install_id,
         "app_version": ZARZ_SESSION_SCOPE, "platform": "extension",
     }, headers=_HEADERS, timeout=TIMEOUT_ZARZ_HTTP), path)

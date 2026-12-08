@@ -18,6 +18,7 @@ from core.constants import (
     ZARZ_SEGMENT_CONCURRENCY,
 )
 from toolkit.audio_length import verify_length
+from toolkit.zarz_diagnostics import transport_failure
 from toolkit.zarz_session import resolve_tidal
 
 
@@ -86,10 +87,10 @@ def download_tidal(track_id, output_path, expected_duration):
     try:
         data = resolve_tidal(track_id).get("data") or {}
         if data.get("assetPresentation") != "FULL" or data.get("audioQuality") != "LOSSLESS":
-            raise RuntimeError("Zarz did not supply full lossless audio")
+            raise RuntimeError("Zarz Tidal stream lookup did not supply full lossless audio")
         encoded = data.get("manifest", "")
         if not isinstance(encoded, str) or len(encoded) > 1024 * 1024:
-            raise ValueError("Zarz returned an invalid audio manifest")
+            raise ValueError("Zarz Tidal stream lookup returned an invalid audio manifest")
         raw = base64.b64decode(encoded, validate=True)
         deadline = time.monotonic() + TIMEOUT_ZARZ_DOWNLOAD
         with httpx.Client(timeout=TIMEOUT_ZARZ_HTTP, follow_redirects=False) as client:
@@ -109,13 +110,13 @@ def download_tidal(track_id, output_path, expected_duration):
                         capture_output=True, timeout=max(1, deadline - time.monotonic()),
                     )
                     if result.returncode:
-                        raise RuntimeError("Zarz lossless audio could not be assembled")
+                        raise RuntimeError("Zarz Tidal audio assembly failed")
             else:
                 manifest = json.loads(raw)
                 if (manifest.get("encryptionType", "NONE") != "NONE"
                         or manifest.get("codecs", "").lower() != "flac"
                         or len(manifest.get("urls") or []) != 1):
-                    raise ValueError("Zarz returned an unsupported lossless stream")
+                    raise ValueError("Zarz Tidal stream lookup returned an unsupported lossless stream")
                 with client.stream("GET", _cdn_url(manifest["urls"][0])) as response:
                     response.raise_for_status()
                     with path.open("wb") as file:
@@ -129,14 +130,16 @@ def download_tidal(track_id, output_path, expected_duration):
         # check that runs next, which knows whether the tracklist calls for it.
         whole, reason, seconds = verify_length(path, silent_ok=True)
         if not whole:
-            raise RuntimeError(f"Zarz audio failed its length check: {reason}")
+            raise RuntimeError(f"Zarz Tidal audio validation failed its length check ({reason})")
         info = FLAC(path).info
         if info.bits_per_sample < 16 or info.sample_rate < 44100:
-            raise RuntimeError("Zarz supplied audio below CD quality")
+            raise RuntimeError("Zarz Tidal audio validation found audio below CD quality")
         if not expected_duration or abs(seconds - expected_duration) > max(5, expected_duration * 0.02):
-            raise RuntimeError("Zarz audio duration does not match the requested recording")
+            raise RuntimeError("Zarz Tidal audio validation found a duration mismatch for the requested recording")
     except Exception as error:
         path.unlink(missing_ok=True)
         if isinstance(error, httpx.HTTPError):
-            raise RuntimeError("Zarz audio transfer failed") from None
+            raise transport_failure("Zarz Tidal audio transfer", error) from None
+        if isinstance(error, subprocess.TimeoutExpired):
+            raise RuntimeError("Zarz Tidal audio assembly timed out") from None
         raise

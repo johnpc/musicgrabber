@@ -21,6 +21,7 @@ from core.constants import (
     AMAZON_AUDIO_HOSTS, AMAZON_KEY_RE, TIMEOUT_ZARZ_DOWNLOAD, TIMEOUT_ZARZ_HTTP,
 )
 from toolkit.audio_length import verify_length
+from toolkit.zarz_diagnostics import transport_failure
 from toolkit.zarz_amazon_session import resolve_amazon
 
 _KEY_RE = re.compile(AMAZON_KEY_RE)
@@ -53,11 +54,11 @@ def _media(asin, codec):
     key = (audio.get("key") or "").strip().lower()
     reported = _normalise_codec(audio.get("codec")) or codec
     if reported != "flac":
-        raise RuntimeError(f"Zarz offered Amazon {reported or 'unknown'} audio, not the lossless FLAC requested")
+        raise RuntimeError("Zarz Amazon stream lookup returned audio that is not the lossless FLAC requested")
     if not _KEY_RE.fullmatch(key):
         # Amazon's catalogue is DRM-protected; a FLAC stream without a usable
         # content key is not something we can turn into audio.
-        raise RuntimeError("Zarz returned no usable Amazon decryption key")
+        raise RuntimeError("Zarz Amazon stream lookup returned no usable Amazon decryption key")
     return _cdn_url(url), key, audio
 
 
@@ -90,20 +91,22 @@ def download_amazon(asin, output_path, expected_duration, codec="flac"):
                 capture_output=True, timeout=max(1, deadline - time.monotonic()),
             )
             if result.returncode or not path.exists():
-                raise RuntimeError("Zarz Amazon audio could not be decrypted")
+                raise RuntimeError("Zarz Amazon audio decryption failed")
         whole, reason, seconds = verify_length(path, silent_ok=True)
         if not whole:
-            raise RuntimeError(f"Zarz Amazon audio failed its length check: {reason}")
+            raise RuntimeError(f"Zarz Amazon audio validation failed its length check ({reason})")
         info = FLAC(path).info
         if info.bits_per_sample < 16 or info.sample_rate < 44100:
-            raise RuntimeError("Zarz supplied Amazon audio below CD quality")
+            raise RuntimeError("Zarz Amazon audio validation found audio below CD quality")
         # A known duration (from the ISRC that pinned the track) gets an early
         # check; a bare ASIN carries none, and downloads/checks.py still holds
         # the bytes to MusicBrainz and the chosen result afterwards.
         if expected_duration and abs(seconds - expected_duration) > max(5, expected_duration * 0.02):
-            raise RuntimeError("Zarz Amazon audio duration does not match the requested recording")
+            raise RuntimeError("Zarz Amazon audio validation found a duration mismatch for the requested recording")
     except Exception as error:
         path.unlink(missing_ok=True)
         if isinstance(error, httpx.HTTPError):
-            raise RuntimeError("Zarz Amazon audio transfer failed") from None
+            raise transport_failure("Zarz Amazon audio transfer", error) from None
+        if isinstance(error, subprocess.TimeoutExpired):
+            raise RuntimeError("Zarz Amazon audio decryption timed out") from None
         raise
