@@ -112,15 +112,24 @@ _roots_cache: tuple[float, tuple[str, str]] | None = None
 # What the engine appends to a track its album rescued.
 _ALBUM_RESCUE_NOTE = "validated by album-level master consistency"
 
-# Older engines whose clean verdicts the pinned one would only repeat: same
-# protocol, and the newer one changes its mind about flagged files alone. A file
-# one of these called genuine, probably genuine, or uncheckable stays as it is;
-# anything it flagged is asked again. v4.1.4 only adds a false-positive fix for
-# 24-bit 44.1 and 48 kHz analogue tape masters, so 9,000 FLACs need not queue up
-# for the sake of a few hundred.
-_STILL_CURRENT = ("flac-verifier 4.1.3",)
-_CLEAN = ("genuine", "probably_genuine", "unreadable")
-_STILL_CURRENT_SLOTS = ", ".join("?" * len(_STILL_CURRENT))
+# Older engines that speak the same protocol, and the verdicts of theirs the
+# pinned one would only repeat. Those stand; anything else they said is asked
+# again, so 9,000 FLACs need not queue up for the sake of a few. v4.1.4 only
+# added a false-positive fix for 24-bit 44.1 and 48 kHz analogue tape masters,
+# so v4.1.3's flagged files were asked again. v4.2.2 keeps Engine 17.6 and every
+# verdict, but now reads FLACs that v4.1.x could not (a stray ID3 tag, a Rice
+# escape), so only what those called Could not check is asked again.
+_STILL_CURRENT = {
+    "flac-verifier 4.1.3": ("genuine", "probably_genuine"),
+    "flac-verifier 4.1.4": ("genuine", "probably_genuine", "suspicious", "transcode", "padded"),
+}
+# "(c.engine = ? AND c.verdict IN (?, ...)) OR ...": one bracket per entry of
+# the fixed table above, with its values bound from _STANDS_ARGS.
+_STANDS = " OR ".join(
+    f"(c.engine = ? AND c.verdict IN ({', '.join('?' * len(verdicts))}))"
+    for verdicts in _STILL_CURRENT.values()
+)
+_STANDS_ARGS = tuple(arg for engine, verdicts in _STILL_CURRENT.items() for arg in (engine, *verdicts))
 
 _table_ready_for: str | None = None
 _table_lock = threading.Lock()
@@ -362,12 +371,11 @@ def pending(root: Path | str, limit: int = BATCH) -> list[tuple[str, int, int]]:
                     WHERE f.root_path = ? AND f.codec = 'flac' AND f.size_bytes > 0
                       AND f.mtime_ns >= 0
                       AND (c.relative_path IS NULL
-                           OR (c.engine != ? AND NOT (c.engine IN ({_STILL_CURRENT_SLOTS})
-                                                    AND c.verdict IN (?, ?, ?)))
+                           OR (c.engine != ? AND NOT ({_STANDS}))
                            OR (c.raw IS NULL AND (substr(f.relative_path, 1, length(?)) = ?
                                                   OR substr(f.relative_path, 1, length(?)) = ?)))
                     ORDER BY f.relative_path LIMIT ?""",
-                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, *_STILL_CURRENT, *_CLEAN,
+                (str(root), LOSSLESS_CHECK_ENGINE_VERSION, *_STANDS_ARGS,
                  *(part for folder in album_roots() for part in (folder, folder)), limit),
             ).fetchall()
     except sqlite3.Error as exc:

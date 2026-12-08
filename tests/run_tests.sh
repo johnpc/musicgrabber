@@ -51,42 +51,27 @@ fi
 if [ ! -d "$VENV" ]; then
     echo "Creating venv..."
     python3 -m venv "$VENV"
-    "$VENV/bin/pip" install -q pytest requests
-    # Project deps needed for unit tests that import the downloads / db / settings
-    # modules directly (otherwise those tests silently skip).
-    # Pinned to the Dockerfile's versions so the tests see what ships.
-    "$VENV/bin/pip" install -q 'httpx~=0.29.0' 'mutagen~=1.48.1' 'bcrypt~=4.3.0' 'fastapi~=0.165.0' 'pydantic~=2.14.4' 'apprise>=2.3,<3' pyflakes
 fi
 
-if [ ! -x "$VENV/bin/pyflakes" ]; then
-    "$VENV/bin/pip" install -q pyflakes
-fi
-
-if [ ! -x "$VENV/bin/bandit" ]; then
-    "$VENV/bin/pip" install -q 'bandit~=1.9'
-fi
-
-if ! "$VENV/bin/python" -c "import Crypto" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'pycryptodome~=4.6.0'
-fi
-# test_sound_engine.py runs the sound analyser under this venv's Python when the
-# image's own is not about. numpy is all it needs; without it those tests skip.
-if ! "$VENV/bin/python" -c "import numpy" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'numpy==2.5.5'
-fi
-# Single sign-on verifies id_tokens with PyJWT, and its tests sign them with cryptography.
-if ! "$VENV/bin/python" -c "import jwt, cryptography" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'PyJWT[crypto]~=2.15.1'
-fi
-if ! "$VENV/bin/python" -c "import ytmusicapi" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'ytmusicapi==1.12.4'
+# The venv carries the app's dependencies from requirements.txt, the file the
+# image installs, plus the test tools. It remembers which requirements.txt it
+# was built from, so a bumped pin reaches it on the next run instead of the
+# suite quietly testing last month's versions until someone deletes .venv.
+# numpy matches the sound analyser's pin in the Dockerfile: test_sound_engine.py
+# runs the analyser under this venv's Python when the image's own is not about.
+# SeleniumBase stays out: no test imports it, and it brings an exact pytest pin
+# and five pytest plugins of its own that would load into every run.
+REQS="$SCRIPT_DIR/../requirements.txt"
+REQS_HASH="$(sha256sum "$REQS" | cut -d' ' -f1)"
+if [ "$(cat "$VENV/.requirements.sha256" 2>/dev/null)" != "$REQS_HASH" ]; then
+    echo "requirements.txt has changed since the test venv last saw it; updating..."
+    "$VENV/bin/pip" install -q --upgrade -r <(grep -v '^seleniumbase' "$REQS") \
+        pytest requests pyflakes 'bandit~=1.9' 'numpy==2.5.5'
+    echo "$REQS_HASH" > "$VENV/.requirements.sha256"
 fi
 
 # test_album_browser.py uses Playwright's bundled Chromium in headless mode. A cached
-# copy is enough, and the browser tests skip themselves when Playwright is absent.
-if ! "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1; then
-    "$VENV/bin/pip" install -q 'playwright~=1.65.2' || echo "Could not install Playwright; the album browser test will skip."
-fi
+# copy is enough, and the browser tests skip themselves when it cannot be fetched.
 if "$VENV/bin/python" -c "import playwright" >/dev/null 2>&1 \
    && ! "$VENV/bin/python" -c "
 import os, sys

@@ -486,10 +486,10 @@ MP3, AAC and Opus stamp on what they touch, and the like.
 
 It is the [FLAC Verifier](https://github.com/FraysKosher/flac-verifier) by
 FraysKosher, bundled in the image as the release's static Linux program for amd64
-or arm64, pinned to one version (currently v4.1.4, Engine 17.6), and run
+or arm64, pinned to one version (currently v4.2.2, Engine 17.6), and run
 unmodified as a separate program. It is licensed AGPL-3.0-or-later. The image
 keeps the program and its licence in `/opt/flac-verifier/`. The
-[pinned source archive](https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/249ab58003819d765359298e67dcfacf2074a568)
+[pinned source archive](https://codeload.github.com/FraysKosher/flac-verifier/tar.gz/4f02ae7c3edf46db8dbcaa7d2d0aaf338a5f4745)
 contains the exact version used by the image. An image built for any other
 architecture goes without, and the Audit says the check is not installed.
 Many thanks to its author for writing it and for sharing it.
@@ -528,8 +528,10 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
   have. Until a file's turn comes, the Audit and Track Upgrades keep using its old
   verdict. Files with a previous verdict still count as checked in the Audit
   whilst the pass runs. The re-check takes about as long as the first pass. When a
-  newer version only fixes false alarms (v4.1.4 after v4.1.3, for instance), only
-  the files the old one flagged are checked again, which is much quicker.
+  newer version only changes its mind about some files, only those are checked
+  again, which is much quicker: v4.1.4 only fixed false alarms, so only what v4.1.3
+  flagged was checked again, and v4.2.2 only reads files the earlier ones could not,
+  so only what they called Could not check is.
 - **Watched → Audit** says how far it has got and what it found, shows each FLAC's
   verdict, and filters by it. A verdict sits beside the file's classification and
   never changes it; **Why this classification?** shows the check's reasons.

@@ -624,7 +624,7 @@ def test_a_compatible_older_engine_has_only_its_flagged_files_checked_again(libr
     # only what it flagged is asked again: a few hundred files, not 9,000.
     asked = _verdicts(monkeypatch)
     current_engine = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION
-    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", lossless_check._STILL_CURRENT[0])
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", "flac-verifier 4.1.3")
     _run(library.root)
     monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", current_engine)
     asked.clear()
@@ -632,6 +632,31 @@ def test_a_compatible_older_engine_has_only_its_flagged_files_checked_again(libr
     assert [rel for rel, _size, _mtime in lossless_check.pending(library.root)] == ["Singles/fake.flac"]
     _run(library.root)
     assert asked == ["fake.flac"]
+    assert lossless_check.pending(library.root) == []
+    assert lossless_check.status(library.root)["counts"] == {"genuine": 1, "transcode": 1}
+
+
+def test_an_engine_that_reads_more_files_has_only_the_unreadable_ones_checked_again(library, monkeypatch):
+    # v4.2.2 changes no verdict but decodes FLACs v4.1.4 could not: its
+    # transcode stands, its Could not check is asked again.
+    asked = []
+
+    def old_engine(path):
+        asked.append(path.name)
+        if path.name == "fake.flac":
+            return {"verdict": "transcode", "score": 0.0, "codec": "mp3", "detail": "MP3 lattice"}
+        return {"verdict": "unreadable", "score": None, "codec": None, "detail": "Rice escape not implemented"}
+
+    monkeypatch.setattr(lossless_check, "check_file", old_engine)
+    current_engine = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", "flac-verifier 4.1.4")
+    _run(library.root)
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", current_engine)
+
+    assert [rel for rel, _size, _mtime in lossless_check.pending(library.root)] == ["Singles/real.flac"]
+    asked = _verdicts(monkeypatch)
+    _run(library.root)
+    assert asked == ["real.flac"]
     assert lossless_check.pending(library.root) == []
     assert lossless_check.status(library.root)["counts"] == {"genuine": 1, "transcode": 1}
 

@@ -4,8 +4,8 @@
 FROM python:3.15-slim AS bento4-build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl cmake g++ make && rm -rf /var/lib/apt/lists/*
-RUN curl -fSL https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/2e9fd276c20b37a403ce0752d9f4205dc5bc588f -o /tmp/bento4.tar.gz && \
-    echo "2b5066e8ebd108744ebf9ce8fb8416f24e4be1d27d702257822ed78261d0e6f9  /tmp/bento4.tar.gz" | sha256sum -c - && \
+RUN curl -fSL https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/0543d7fb27e29481fb0bab7bdba7fec6697ca077 -o /tmp/bento4.tar.gz && \
+    echo "49be39f87c9c0873ef71a799f2cf1e512a98cbb3d2233534ad6a3a21f0031aaf  /tmp/bento4.tar.gz" | sha256sum -c - && \
     mkdir /tmp/bento4 && tar -xzf /tmp/bento4.tar.gz -C /tmp/bento4 --strip-components=1 && \
     cmake -S /tmp/bento4 -B /tmp/bento4-build -DCMAKE_BUILD_TYPE=Release && \
     cmake --build /tmp/bento4-build --target mp4decrypt --parallel 2 && \
@@ -46,36 +46,15 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # arch. 92MB on a 2.2GB image, and yt-dlp has deprecated going without.
 COPY --from=denoland/deno:bin-2.9.8 /deno /usr/local/bin/deno
 
-# Install Python dependencies
+# Install Python dependencies, from requirements.txt (the test venv reads the
+# same file, and the why behind each pin lives there).
 # pip first: the image's own pip, setuptools and wheel carry vendored copies of
 # urllib3, msgpack and certifi that scanners read as ours, and only a newer pip
-# replaces them. certifi has a floor because a CA bundle that still trusts
-# revoked roots is the one thing here worth refusing to cache.
-# bcrypt stays on 4.x on purpose: 5.x refuses passwords over 72 bytes, which
-# would lock out anyone who set a long one.
+# replaces them.
+COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir \
-    fastapi~=0.165.0 \
-    uvicorn[standard]~=0.54.0 \
-    httpx~=0.29.0 \
-    pydantic~=2.14.4 \
-    mutagen~=1.48.1 \
-    ytmusicapi==1.12.4 \
-    playwright~=1.65.2 \
-    "apprise>=2.3,<3" \
-    bcrypt~=4.3.0 \
-    pycryptodome~=4.6.0 \
-    "PyJWT[crypto]~=2.15.1" \
-    "certifi>=2026.11.20"
-
-# SeleniumBase is kept beside Playwright rather than replacing the working
-# Spotify/Amazon playlist scrapers. Its undetected mode is what gets an Amazon
-# Music album page to name itself (amazonalbum.py); Playwright cannot.
-# It floats within 4.x on purpose: Chrome below is whatever is current at build
-# time, and SeleniumBase is where the fixes for Chrome's changes arrive. A pin
-# only froze the half that does not break. test_amazon_album_names_itself (slow)
-# is the safety net; <5 keeps out a major rewrite.
-RUN pip install --no-cache-dir "seleniumbase>=4.59,<5"
+    pip install --no-cache-dir -r /tmp/requirements.txt && \
+    rm /tmp/requirements.txt
 
 # Install Playwright browsers into a fixed path so unprivileged users can find them.
 # Without this, Playwright falls back to ~/.cache/ms-playwright which resolves differently per user.
@@ -143,16 +122,16 @@ RUN python3 -m venv /opt/soundcloud-drm && \
     curl -fSL https://codeload.github.com/arabikCC/yt-dlp-soundcloud-drm/tar.gz/7441f905b3b39d3314b3fc7d49cb29fd34e74095 -o /tmp/soundcloud-plugin.tar.gz && \
     echo "9ac2bdf4a586f2729eaee159f3273c21ab444c92a5632a1e4097e7f87155a2cf  /tmp/soundcloud-plugin.tar.gz" | sha256sum -c - && \
     /opt/soundcloud-drm/bin/pip install --no-cache-dir \
-      'yt-dlp==2026.11.23' 'pywidevine==1.9.0' 'curl-cffi==0.17.0' /tmp/soundcloud-plugin.tar.gz && \
+      'yt-dlp==2026.12.6' 'pywidevine==1.9.0' 'curl-cffi==0.17.0' /tmp/soundcloud-plugin.tar.gz && \
     /opt/soundcloud-drm/bin/pip uninstall -y pip && \
     rm /tmp/soundcloud-plugin.tar.gz
 
 # The lossless check: the FLAC Verifier by FraysKosher, which reads a FLAC's
-# audio to say whether it was ever lossy. Pinned at v4.1.4 (Engine 17.6), the
+# audio to say whether it was ever lossy. Pinned at v4.2.2 (Engine 17.6), the
 # release's static musl binary for this architecture, about 2 MB with no
 # runtime of its own to drag in. AGPL-3.0-or-later; it runs unmodified, as a
 # separate program, with its LICENSE beside it, and its source is the tagged
-# commit 249ab58003819d765359298e67dcfacf2074a568. Upstream ships amd64 and
+# commit 4f02ae7c3edf46db8dbcaa7d2d0aaf338a5f4745. Upstream ships amd64 and
 # arm64; anything else builds without it and the check reports itself not
 # installed. Moving the pin means the version and both checksums here,
 # LOSSLESS_CHECK_ENGINE_VERSION in core/constants.py to match, the source
@@ -163,11 +142,11 @@ RUN python3 -m venv /opt/soundcloud-drm && \
 ARG TARGETARCH
 RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     case "$ARCH" in \
-      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=74b5fca10d307eab8b8583319c02b78c52c24ce16be0fc6407d11b62e5341c1f ;; \
-      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=8eac35fdfaf0f0c6d7c1084785871ca94594411db0e088f050e80c4f7f6469f7 ;; \
+      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=2305430aaba393766e844a31a49129ad3110c0f08030a41ae87310da4321b2a8 ;; \
+      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=f69e23b2716b7536b76763880fdce34addc6fbedc7757804bf0d649f95eca6df ;; \
       *) echo "FLAC Verifier: no build for $ARCH, the lossless check will be unavailable"; exit 0 ;; \
     esac && \
-    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.1.4/flac-verifier-cli-4.1.4-${TRIPLE}.tar.gz" \
+    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.2.2/flac-verifier-cli-4.2.2-${TRIPLE}.tar.gz" \
       -o /tmp/flac-verifier.tar.gz && \
     echo "${SUM}  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
     mkdir -p /opt/flac-verifier && \
@@ -196,7 +175,7 @@ RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     echo 'numpy==2.5.5 --hash=sha256:9c3e1ac3cd5d3329f4d38709ff4c21f0621bbe8779c094d6de8ec8347246fcdc --hash=sha256:a207eb88a18e30add597c366c1db7e79f48fc94084b8e7dbd0eefb95a645db12' \
       > /tmp/sound-analyser.txt && \
     if [ "$ARCH" = "amd64" ]; then \
-      echo 'tract==0.23.10 --hash=sha256:772c74537d143e70c225734f9d856990e35a48ca940ece981e0d6f1db8fcbae5' \
+      echo 'tract==0.23.11 --hash=sha256:298bd0c306ecea9c546b0da612602fa777f49efd472a610fde03bba059f89300' \
         >> /tmp/sound-analyser.txt; \
     fi && \
     /opt/sound-analyser/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes \

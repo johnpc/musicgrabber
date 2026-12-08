@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Fresh parts all round",
+            items: ["Everything MusicGrabber is built on has been brought up to date. The Lossless Check can now read some FLACs it used to give up on, so if you have it on, the ones marked Could not check get another go in the background."]
+        }, {
             heading: "Deezer playlists",
             items: ["Paste a public Deezer playlist into Bulk Import and every track comes in, in order, however long it is. Your usual sources find the audio. Watching Deezer playlists isn't supported yet."]
         }, {

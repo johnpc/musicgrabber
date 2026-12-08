@@ -30,8 +30,16 @@ _login_last_cleanup = 0.0
 _LOGIN_CLEANUP_INTERVAL = 60.0
 
 
+def _bcrypt_input(plaintext: str) -> bytes:
+    """bcrypt only ever reads 72 bytes. 4.x dropped the rest without a word;
+    5.x raises instead, which would turn every long password set under 4.x
+    into a failed login. Cutting it here keeps both hashes and logins exactly
+    as they were."""
+    return plaintext.encode()[:72]
+
+
 def hash_password(plaintext: str) -> str:
-    return bcrypt.hashpw(plaintext.encode(), bcrypt.gensalt()).decode()
+    return bcrypt.hashpw(_bcrypt_input(plaintext), bcrypt.gensalt()).decode()
 
 
 _DUMMY_PASSWORD_HASH = hash_password("musicgrabber-invalid-password")
@@ -39,7 +47,7 @@ _DUMMY_PASSWORD_HASH = hash_password("musicgrabber-invalid-password")
 
 def verify_password(plaintext: str, hashed: str) -> bool:
     try:
-        return bcrypt.checkpw(plaintext.encode(), hashed.encode())
+        return bcrypt.checkpw(_bcrypt_input(plaintext), hashed.encode())
     except Exception:
         return False
 
