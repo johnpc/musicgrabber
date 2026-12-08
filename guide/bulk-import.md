@@ -68,6 +68,10 @@ Bulk Import keeps the lengths for unchanged lines after you edit or reorder the
 list. If two identical lines have conflicting lengths, those lines use the
 usual matching rules.
 
+YouTube, SoundCloud, Tidal, Apple Music, and ListenBrainz can supply lengths in
+the preview. If a track has no length, or Apple Music or Tidal falls back to
+reading the playlist page, matching continues with the details available.
+
 **How it works by source:**
 
 - **Spotify small playlists (under ~100 tracks)**: Uses Spotify's embed endpoint to quickly fetch track data
@@ -257,4 +261,5 @@ curl -X POST http://localhost:38274/api/bulk-import/{import_id}/cancel
 To carry lengths over from a playlist read, include a `playlist_durations`
 object with each trimmed `Artist - Title` line as a key and its length in
 seconds as the value. Use the order of `tracks` and `items` from
-`/api/fetch-playlist` to pair each line with its length.
+`/api/fetch-playlist` to pair each line with its `duration_seconds`. This value
+can include a fractional second, or be `null` when the length is unknown.
