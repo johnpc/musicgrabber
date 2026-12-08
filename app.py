@@ -7,12 +7,14 @@ Searches music sources, downloads best quality audio with optional conversion to
 import importlib
 import os
 from contextlib import asynccontextmanager
+from threading import Event
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from core.constants import VERSION, DB_PATH, ROOT_PATH, SEARCH_LOG_RETENTION_DAYS
 from core.db import init_db, start_stale_job_monitor, cleanup_old_search_logs
+from core.db_backup import run_nightly_backups
 from core.middleware import AuthMiddleware
 from core.settings import get_singles_dir, migrate_trash_to_per_user
 from core.utils import spawn_daemon_thread
@@ -81,7 +83,12 @@ async def _lifespan(_app: FastAPI):
 
     # Sync cookies file from settings at startup
     _sync_cookies_file()
-    yield
+    backup_stop = Event()
+    spawn_daemon_thread(run_nightly_backups, backup_stop)
+    try:
+        yield
+    finally:
+        backup_stop.set()
 
 
 app = FastAPI(

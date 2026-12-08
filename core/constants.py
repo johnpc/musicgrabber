@@ -484,6 +484,9 @@ SOUNDCLOUD_DEVICE_CHECK_TIMEOUT = 10
 # A copy of the database is put aside beside it before a new version changes it,
 # named for the version that wrote it. This many of the newest are kept.
 DB_UPGRADE_BACKUPS_KEPT = 3
+DB_NIGHTLY_BACKUPS_KEPT = 7
+DB_NIGHTLY_BACKUP_HOUR_UTC = 3
+DB_NIGHTLY_BACKUP_CHECK_INTERVAL = 15 * 60
 
 # Persistent library index. A disposable, rebuildable cache of facts about every
 # audio file under a library root, living in its own database file so that a

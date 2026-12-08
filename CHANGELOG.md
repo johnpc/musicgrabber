@@ -3,6 +3,7 @@
 ## v4.7.2 (DEV)
 
 ### Added
+- **Nightly database backups**: the main SQLite database gets an online snapshot from 03:00 UTC, with the seven newest daily copies kept under `/data/backups`. The rebuildable library index stays out of the copies. The installation guide covers restoring a snapshot with MusicGrabber stopped.
 - **Deezer playlists in Bulk Import**: paste any public Deezer playlist (a `deezer.com/playlist/...` link, locale or not, or a share link from the app) and its tracks come in, in Deezer's order, with lengths and explicit ratings for the matching. They're read from Deezer's public API 500 at a time, so a long playlist arrives whole, rather than stopping at the 400 tracks Deezer's playlist page admits to. If Deezer stops answering partway, the tracks read so far still come in and the import says it is partial. Deezer only supplies the list; your enabled sources find the audio, as ever. One-off imports for now: Watched Playlists turns a Deezer link away with a reason rather than half-watching it.
 - **Lyrics preference, best effort** (#53) lets you prefer explicit or clean editions when searching and downloading automatically. Source ratings and clear title labels give it something to go on, and another edition can still be fetched if the preferred one is unavailable.
 - **Browse your YouTube Music library** (#57): Bulk Import can list your saved playlists, Liked Music, saved songs, and saved albums from your YouTube cookies. Load a list into the editor or pick an album to match on MusicBrainz, then confirm your import.

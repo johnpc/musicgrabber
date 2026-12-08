@@ -320,13 +320,41 @@ Wait for `docker compose ps` to report `healthy`.
 
 ### Your database is backed up for you
 
-The first time a new version starts, before it changes anything, it copies the
-database aside in `/data`, named for the version that was running before:
-`music_grabber-v4.4.3.db`, say. The three newest copies are kept. To go back, stop
-MusicGrabber, run the older image, and if it complains, replace `music_grabber.db`
-with the copy (deleting `music_grabber.db-wal` and `music_grabber.db-shm` beside it
-first). Your own backup of `/data` before a big upgrade is still a fine idea: the
-copy lives on the same disk as the original.
+MusicGrabber makes an online copy of the main database from **03:00 UTC** each
+day. If it was stopped at that time, it makes the copy when it starts again
+later that day. Backups go into `/data/backups` by default, or into `backups` beside a
+custom `DB_PATH`. The seven newest daily copies are kept. Each copy includes
+the main database's settings, accounts, watched items, and playlist
+snapshots. Keep the backup files private alongside the rest of `/data`.
+
+Before a new version updates the database, MusicGrabber also makes a separate
+copy named for the previous version, such as `/data/music_grabber-v4.4.3.db`.
+It keeps the three newest pre-upgrade copies. Both kinds of copy live on the
+same storage as the original. A separate backup of `/data` and your music
+covers storage loss and includes files kept outside the database.
+
+#### Restore a database backup
+
+1. Stop MusicGrabber with `docker compose stop music-grabber`. Stop any other
+   process that has the database open as well.
+2. On the host, open the folder mounted as `/data` (usually `./data`), or the
+   folder containing your custom `DB_PATH`. Move the current `music_grabber.db`
+   and any matching `music_grabber.db-wal` and `music_grabber.db-shm` files
+   together to a safe location.
+3. Copy the chosen backup into the database folder under the original database
+   filename. For example, from inside the default data folder:
+
+   ```bash
+   cp -p backups/music_grabber-nightly-2026-12-08.db music_grabber.db
+   ```
+
+   Ensure the restored file is writable by the user MusicGrabber runs as.
+4. Start the service and check its health. When rolling back an upgrade, use the
+   matching older image and its pre-upgrade database copy.
+
+Restoring rolls database changes back to the time of the copy. Music files stay
+on disk, and the separate [library index](library-index.md) can rebuild from
+them.
 
 ### Updating yt-dlp
 

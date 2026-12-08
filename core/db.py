@@ -30,6 +30,7 @@ from core.constants import (
     WATCHED_REFRESH_STALE_SECONDS,
 )
 from core.migrations import RELEASE_AT_DB_VERSION, run_migrations
+from core.db_backup import write_database_backup
 
 def _is_lock_error(exc: sqlite3.Error) -> bool:
     """True for the two flavours of "someone else is writing, go away"."""
@@ -227,12 +228,7 @@ def backup_before_upgrade() -> Path | None:
             previous = RELEASE_AT_DB_VERSION.get(int(stamps.get("db_version") or 0))
         name = f"v{previous}" if previous else f"before-v{VERSION}"
         target = DB_PATH.with_name(f"{DB_PATH.stem}-{name}{DB_PATH.suffix}")
-        # SQLite's own backup, so a WAL database is copied whole and consistent.
-        dst = sqlite3.connect(str(target))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
+        write_database_backup(src, target)
     finally:
         src.close()
 
