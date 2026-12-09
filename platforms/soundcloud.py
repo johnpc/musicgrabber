@@ -14,7 +14,7 @@ from core.constants import TIMEOUT_YTDLP_PLAYLIST
 from core.utils import extract_artist_title
 from platforms.base import Platform, PlaylistRead, length_item, with_details
 from toolkit.scoring import positive_seconds
-from toolkit.ytdlp import run_ytdlp_with_retries
+from toolkit.ytdlp import _is_ytdlp_403, run_ytdlp_with_retries
 
 _SETS_RE = re.compile(r'https?://soundcloud\.com/[^/]+/sets/[^/?]+', re.IGNORECASE)
 _LIKES_RE = re.compile(
@@ -27,6 +27,8 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
 
     Flat results omit the uploader. Full metadata gives us the artist and
     recording length, and can contain a null for a track that could not be read.
+    Only the metadata is wanted, so a DRM-protected track (no playable formats)
+    still counts; another source can supply the audio.
     """
     likes = _LIKES_RE.fullmatch(url)
     if likes and likes["profile"].casefold() == "you":
@@ -39,6 +41,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
         "yt-dlp",
         "--dump-single-json",
         "--no-warnings",
+        "--ignore-no-formats-error",
     ]
     if likes:
         cmd.append("--ignore-errors")
@@ -48,9 +51,17 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
         TIMEOUT_YTDLP_PLAYLIST,
         allow_cookie_fallback=False,
         operation="SoundCloud playlist metadata lookup",
+        retry_forbidden=False,
     )
     if timed_out:
         raise HTTPException(status_code=504, detail="Timeout fetching SoundCloud playlist")
+    if result is not None and _is_ytdlp_403(result.stderr or ""):
+        # SoundCloud's firewall refuses some addresses outright, VPNs and
+        # hosting providers especially; a broken link would not get a 403.
+        failure = (
+            "SoundCloud refused the request (HTTP 403). It blocks some internet addresses, "
+            "VPNs and hosting providers especially, so try from another connection."
+        )
 
     # Parse stdout even after an extraction error. A non-zero exit can still
     # return the tracks yt-dlp read before it hit an unavailable entry.

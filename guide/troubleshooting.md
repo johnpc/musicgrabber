@@ -283,6 +283,18 @@ after all, **Restore** keeps it and marks the job completed; if not, delete it a
 - On ARM (NAS, Raspberry Pi) or low-RAM hosts, Chromium can silently crash even with `shm_size` set. Spotify then returns the embed result (up to ~100 tracks)
 - Wrong `PUID`/`PGID` values can also prevent Chromium from launching; check those first
 
+### SoundCloud set or Likes says SoundCloud refused the request (HTTP 403)
+
+SoundCloud's firewall blocks some internet addresses outright, VPN exits and
+hosting providers (VPS, cloud servers) especially. Nothing about the link is wrong,
+and trying again straight away from the same address rarely helps; a VPN may fare
+better once it moves to another exit, and better still is your home connection
+rather than the VPN. The same block also stops SoundCloud search and downloads
+from that address while it lasts.
+
+If most of a set loads and a few tracks are missing, those few are usually
+region-locked; the import says it is partial and carries on with the rest.
+
 ### Private Spotify playlist returns "not found" or "expired cookies"
 
 - Private playlists require authentication cookies; see [Spotify private playlists](bulk-import.md#spotify-private-playlists-and-personal-library)

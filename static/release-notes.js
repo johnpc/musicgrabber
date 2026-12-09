@@ -19,6 +19,9 @@ const RELEASE_NOTES = {
             heading: "Prefer explicit or clean lyrics",
             items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
         }, {
+            heading: "SoundCloud sets, explained",
+            items: ["If SoundCloud refuses to talk to your server, which it does to some VPNs and hosting providers, a set now tells you so instead of just failing. And protected tracks no longer go missing from a set; your other sources go and find them."]
+        }, {
             heading: "Clearer Zarz download errors",
             items: ["The Download Queue shows where a Zarz Tidal or Amazon download failed, from verification to audio checks, with the HTTP status or a recognised gateway code when available."]
         }, {

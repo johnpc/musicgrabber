@@ -51,6 +51,47 @@ def test_transient_403_retries_then_succeeds(monkeypatch):
     assert len(calls) == 2
 
 
+def test_a_track_id_containing_403_is_not_a_403():
+    stderr = "ERROR: [soundcloud] 2440312345: This video is DRM protected"
+    assert not ytdlp._is_ytdlp_403(stderr)
+    assert ytdlp.classify_ytdlp_failure(stderr) == "permanent"
+    assert ytdlp._is_ytdlp_403("ERROR: HTTP Error 403")
+
+
+def test_forbidden_without_retry_returns_at_once_and_spares_youtube(monkeypatch):
+    _quiet_policy(monkeypatch)
+    noted = []
+    monkeypatch.setattr(ytdlp, "_note_bot_block", lambda: noted.append(True))
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return _result(1, "HTTP Error 403: Forbidden")
+
+    monkeypatch.setattr(ytdlp.subprocess, "run", fake_run)
+    result, timed_out = ytdlp.run_ytdlp_with_retries(
+        ["yt-dlp", "https://soundcloud.com/a/sets/b"], 10,
+        max_retries=2, retry_delay=0, allow_cookie_fallback=False, retry_forbidden=False,
+    )
+
+    assert result.returncode == 1 and timed_out is False
+    assert len(calls) == 1
+    assert noted == []
+
+
+def test_forbidden_without_retry_still_retries_rate_limits(monkeypatch):
+    _quiet_policy(monkeypatch)
+    results = iter([_result(1, "HTTP Error 429: Too Many Requests"), _result(0, stdout="done")])
+    monkeypatch.setattr(ytdlp.subprocess, "run", lambda cmd, **kwargs: next(results))
+
+    result, _ = ytdlp.run_ytdlp_with_retries(
+        ["yt-dlp", "https://soundcloud.com/a/sets/b"], 10,
+        max_retries=2, retry_delay=0, allow_cookie_fallback=False, retry_forbidden=False,
+    )
+
+    assert result.returncode == 0
+
+
 def test_timeout_retries_then_succeeds(monkeypatch):
     _quiet_policy(monkeypatch)
     outcomes = iter([

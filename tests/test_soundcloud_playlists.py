@@ -90,3 +90,47 @@ def test_soundcloud_likes_reports_a_complete_empty_page(monkeypatch):
         fetch_playlist_tracks(LIKES_URL, "soundcloud")
 
     assert exc.value.status_code == 422
+
+
+SET_URL = "https://soundcloud.com/example/sets/level-up"
+
+
+def test_soundcloud_set_keeps_drm_tracks_and_does_not_retry_a_403(monkeypatch):
+    payload = {"title": "Level Up", "entries": [
+        {"id": "1", "title": "We Shouldn't Party", "uploader": "oskar med k", "duration": 266.2},
+        None,
+    ]}
+
+    def run(cmd, *args, **kwargs):
+        # Metadata is all a playlist read needs, so a DRM track must not vanish.
+        assert "--ignore-no-formats-error" in cmd
+        assert kwargs["retry_forbidden"] is False
+        return response(json.dumps(payload), 1, "ERROR: [soundcloud] 2402697612: Unable to download JSON metadata: HTTP Error 403: Forbidden")
+
+    monkeypatch.setattr(soundcloud, "run_ytdlp_with_retries", run)
+    read = fetch_playlist_tracks(SET_URL, "soundcloud")
+
+    assert read.tracks == [("oskar med k", "We Shouldn't Party")]
+    assert read.partial and read.warning
+
+
+@pytest.mark.parametrize("url", [SET_URL, LIKES_URL])
+def test_soundcloud_blocking_this_address_says_so(monkeypatch, url):
+    stderr = "ERROR: [soundcloud:set] example/sets/level-up: Unable to download JSON metadata: HTTP Error 403: Forbidden"
+    monkeypatch.setattr(soundcloud, "run_ytdlp_with_retries", lambda *args, **kwargs: response("null", 1, stderr))
+
+    with pytest.raises(HTTPException) as exc:
+        fetch_playlist_tracks(url, "soundcloud")
+
+    assert exc.value.status_code == 502
+    assert "HTTP 403" in exc.value.detail and "VPN" in exc.value.detail
+
+
+def test_a_track_id_containing_403_is_not_a_block(monkeypatch):
+    stderr = "ERROR: [soundcloud] 2440312345: This video is DRM protected"
+    monkeypatch.setattr(soundcloud, "run_ytdlp_with_retries", lambda *args, **kwargs: response("null", 1, stderr))
+
+    with pytest.raises(HTTPException) as exc:
+        fetch_playlist_tracks(SET_URL, "soundcloud")
+
+    assert exc.value.detail == "Failed to fetch SoundCloud playlist"

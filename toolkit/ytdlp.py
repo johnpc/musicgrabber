@@ -269,10 +269,15 @@ def _ytdlp_base_args(user_id: str | None = None, *, require_cookies: bool = Fals
     return args
 
 
+# A standalone 403, not three digits inside a SoundCloud track ID such as
+# 2440312345, which used to count as a bot block all by itself.
+_STATUS_403_RE = re.compile(r"(?<!\d)403(?!\d)")
+
+
 def _is_ytdlp_403(stderr: str) -> bool:
     """Check if yt-dlp stderr indicates a YouTube 403/bot-block error."""
     lower = stderr.lower()
-    return "403" in lower or "forbidden" in lower or "sign in to confirm" in lower
+    return bool(_STATUS_403_RE.search(lower)) or "forbidden" in lower or "sign in to confirm" in lower
 
 
 def _strip_cookies_args(cmd: list[str]) -> list[str]:
@@ -367,6 +372,7 @@ def run_ytdlp_with_retries(
     retry_delay: float = YTDLP_403_RETRY_DELAY,
     allow_cookie_fallback: bool = True,
     operation: str = "yt-dlp request",
+    retry_forbidden: bool = True,
 ) -> tuple[subprocess.CompletedProcess | None, bool]:
     """Run any yt-dlp metadata/download command with one bounded policy.
 
@@ -376,6 +382,10 @@ def run_ytdlp_with_retries(
     retry cycle is allowed; success disables the suspect cookies temporarily.
     Returns ``(result, timed_out)`` so existing download callers retain their
     useful timeout-specific messages.
+
+    ``retry_forbidden=False`` is for providers whose 403 is a firewall that
+    will not change its mind in six seconds: the failure returns at once and
+    leaves YouTube's bot backoff alone, since it was not YouTube that said no.
     """
     retries = max(0, int(max_retries))
 
@@ -402,6 +412,8 @@ def run_ytdlp_with_retries(
             stderr = last_result.stderr if last_result is not None else ""
             failure_kind = classify_ytdlp_failure(stderr, timed_out=timed_out)
             if failure_kind != "transient" or attempt >= retries:
+                return last_result, timed_out
+            if not retry_forbidden and _is_ytdlp_403(stderr):
                 return last_result, timed_out
 
             if _is_ytdlp_403(stderr):
@@ -430,7 +442,7 @@ def run_ytdlp_with_retries(
             _note_cookie_failure()
         return cookieless_result, cookieless_timed_out
 
-    if result is not None and _is_ytdlp_403(stderr):
+    if retry_forbidden and result is not None and _is_ytdlp_403(stderr):
         _note_bot_block()
     return result, timed_out
 
