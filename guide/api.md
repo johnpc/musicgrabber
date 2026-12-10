@@ -167,7 +167,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, YouTube, Apple Music, Amazon Music, SoundCloud sets and public profile Likes, Tidal, Beatport, Monochrome, Qobuz, Deezer, ListenBrainz, and UK Official Charts song charts). Spotify, YouTube, Apple Music, SoundCloud, Tidal, Monochrome, Deezer, and ListenBrainz reads can include `items` aligned with `tracks`, with `artist`, `title`, and `duration_seconds` (possibly fractional or `null`). Spotify items also carry `spotify_id`. Spotify, Apple Music, Tidal, and Deezer can report an `explicit` rating per item. `{"quick": true}` asks for a fast read that may be short (Spotify returns the first 100 tracks from the embed when available). `partial: true` marks an incomplete tracklist. An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
+| `POST` | `/api/fetch-playlist` | Fetch tracks from playlist URL (Spotify, including artist `/discography/all` links, YouTube, Apple Music, Amazon Music, SoundCloud sets and public profile Likes, Tidal, Beatport, Monochrome, Qobuz, Deezer, ListenBrainz, and UK Official Charts song charts). Spotify, YouTube, Apple Music, SoundCloud, Tidal, Monochrome, Deezer, and ListenBrainz reads can include `items` aligned with `tracks`, with `artist`, `title`, and `duration_seconds` (possibly fractional or `null`). Spotify items also carry `spotify_id`. Spotify, Apple Music, Tidal, and Deezer can report an `explicit` rating per item. `{"quick": true}` asks for a fast read that may be short (Spotify playlists return the first 100 tracks from the embed when available, and Spotify discographies are read in full). `partial: true` marks an incomplete tracklist. An optional `warning` explains a possibly incomplete read, including Tidal's 50-track embed fallback, or an informational issue such as a missing playlist name |
 | `POST` | `/api/spotify-playlist` | Backwards-compat alias for `/api/fetch-playlist` |
 
 ## Long-Form YouTube Splitting
@@ -200,7 +200,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/watched-playlists` | List all watched playlists |
-| `POST` | `/api/watched-playlists` | Add a playlist to watch |
+| `POST` | `/api/watched-playlists` | Add a playlist or Spotify artist discography URL to watch |
 | `GET` | `/api/watched-playlists/schedule` | Get scheduler enablement and maximum sweep interval |
 | `GET` | `/api/watched-playlists/orphans` | Find unclaimed audio left in watched-playlist folders |
 | `POST` | `/api/watched-playlists/orphans/move` | Move selected orphaned files into the normal Singles layout |

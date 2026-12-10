@@ -6,9 +6,8 @@ Spotify killed their public API for playlist access, so we scrape the embed
 page which has a predictable JSON-in-HTML structure. For playlists with >100
 tracks, the embed is truncated and we fall back to Playwright.
 
-Two platforms live here: playlists and albums (an album reads just like a
-playlist), and liked songs, which only the browser can reach and only with
-the user's sp_dc cookie.
+Artist discographies use the browser to list releases and the album reader
+to get their tracks. Liked songs require the user's sp_dc cookie.
 """
 
 import json
@@ -16,6 +15,7 @@ import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -28,7 +28,7 @@ from core.constants import (
     SPOTIFY_EMBED_MAX_ATTEMPTS, SPOTIFY_EMBED_RETRY_BACKOFF, TIMEOUT_HTTP_SPOTIFY,
 )
 from core.settings import get_setting, get_setting_int
-from platforms.base import Platform, PlaylistRead, first_track_artist, read_scraped
+from platforms.base import Platform, PlaylistRead, first_track_artist, read_scraped, with_details
 
 _BROWSER_SCRIPT = Path(__file__).parent / "spotify_browser.py"
 
@@ -84,8 +84,7 @@ def fetch_spotify_playlist_via_browser(
 
     Returns dict with: tracks (list of "Artist - Title"), playlist_name, count
     """
-    url = f"https://open.spotify.com/{spotify_type}/{spotify_id}"
-    print(f"Fetching Spotify {spotify_type} via headless browser: {url}")
+    print(f"Fetching Spotify {spotify_type} via headless browser: {spotify_id}")
 
     configured_base_timeout = get_setting_int(
         "spotify_browser_timeout_seconds", TIMEOUT_SPOTIFY_BROWSER
@@ -97,7 +96,7 @@ def fetch_spotify_playlist_via_browser(
     configured_stall_seconds = max(5, min(300, configured_stall_seconds))
     ceiling = max(configured_base_timeout, SPOTIFY_BROWSER_MAX_SECONDS)
 
-    if not expected_total:
+    if not expected_total and spotify_type != "discography":
         # Best-effort, but Spotify's public page is now a JS shell so this almost
         # always comes back None; the browser reads the real count from the DOM.
         expected_total = _fetch_spotify_expected_total(spotify_id, spotify_type)
@@ -185,6 +184,9 @@ def fetch_spotify_playlist_via_browser(
             status_code=502,
             detail=f"Failed to fetch Spotify {spotify_type} via browser: {error}"
         )
+
+    if spotify_type == "discography":
+        return data
 
     tracks = data["tracks"]
     playlist_name = data["playlist_name"]
@@ -522,6 +524,10 @@ _ALBUM_LINK_RE = re.compile(r'https?://open\.spotify\.com/album/([a-zA-Z0-9]+)')
 # Stricter than the playlist path's album match: the whole link must be an
 # album page, so a mangled one is not confidently named as some record.
 _ALBUM_PAGE_RE = re.compile(r'^https?://open\.spotify\.com/album/([A-Za-z0-9]+)(?:[/?#].*)?$')
+_DISCOGRAPHY_RE = re.compile(
+    r'https?://open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?'
+    r'artist/([A-Za-z0-9]{22})/discography/all/?(?:[?#].*)?$', re.IGNORECASE,
+)
 
 
 def _sp_dc_for(user_id: str | None) -> str | None:
@@ -546,16 +552,77 @@ def _read_likes(url: str, user_id: str | None) -> PlaylistRead:
 
 
 def _match_playlist(url: str) -> str | None:
+    discography = _DISCOGRAPHY_RE.fullmatch(url)
+    if discography:
+        return f"artist/{discography.group(1)}/discography/all"
     found = _PLAYLIST_RE.match(url) or _ALBUM_LINK_RE.match(url)
     return found.group(1) if found else None
 
 
-def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
-    return read_scraped(_fetch_spotify_playlist_embed(url, sp_dc=_sp_dc_for(user_id), user_id=user_id))
+def _read_discography(artist_id: str, sp_dc: str | None, user_id: str | None) -> PlaylistRead:
+    catalogue = fetch_spotify_playlist_via_browser(
+        artist_id, "discography", sp_dc=sp_dc, user_id=user_id,
+    )
+
+    def read_release(release):
+        try:
+            return _fetch_spotify_playlist_embed(
+                f"https://open.spotify.com/album/{release['id']}", sp_dc=sp_dc, user_id=user_id,
+            )
+        except HTTPException as exc:
+            return exc
+
+    releases = catalogue["releases"]
+    warnings = []
+    if catalogue["partial"]:
+        warnings.append("Spotify returned only part of the discography.")
+    incomplete = 0
+    errors = []
+    seen = set()
+    tracks = []
+    details = []
+    # Keep release order whilst avoiding one round trip at a time.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for release, result in zip(releases, pool.map(read_release, releases)):
+            if isinstance(result, HTTPException):
+                errors.append(result)
+                incomplete += 1
+                continue
+            read = read_scraped(result)
+            if read.partial or release["track_count"] > len(read.tracks):
+                incomplete += 1
+            items = getattr(read, "details", None) or [{} for _ in read.tracks]
+            for (artist, title), item in zip(read.tracks, items):
+                track_key = item.get("spotify_id") or (artist, title)
+                if track_key in seen:
+                    continue
+                seen.add(track_key)
+                details.append(item or {"artist": artist, "title": title})
+                tracks.append((details[-1]["artist"], details[-1]["title"]))
+
+    if not tracks:
+        expired = next((e for e in errors if e.detail == "spotify_cookies_expired"), None)
+        if expired:
+            raise expired
+        raise HTTPException(status_code=502, detail="Could not read any tracks from the Spotify discography.")
+    if incomplete:
+        warnings.append(f"Spotify did not return all tracks for {incomplete} of {len(releases)} releases.")
+    return with_details(PlaylistRead(
+        tracks, catalogue["playlist_name"], " ".join(warnings) or None,
+        [None] * len(tracks), partial=bool(warnings),
+    ), details)
+
+
+def _read_playlist(url: str, user_id: str | None, *, quick: bool = False) -> PlaylistRead:
+    sp_dc = _sp_dc_for(user_id)
+    discography = _DISCOGRAPHY_RE.fullmatch(url)
+    if discography:
+        return _read_discography(discography.group(1), sp_dc, user_id)
+    return read_scraped(_fetch_spotify_playlist_embed(url, sp_dc=sp_dc, user_id=user_id, quick=quick))
 
 
 def _read_playlist_quick(url: str, user_id: str | None) -> PlaylistRead:
-    return read_scraped(_fetch_spotify_playlist_embed(url, sp_dc=_sp_dc_for(user_id), user_id=user_id, quick=True))
+    return _read_playlist(url, user_id, quick=True)
 
 
 def _parse_album(url: str) -> dict | None:

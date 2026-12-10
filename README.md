@@ -60,7 +60,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Find New Artists:** suggestions drawn from what you actually play, each with a thirty-second taster
 
 **Grab a lot at once**
-- **Bulk Import** a pasted list, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, Deezer, ListenBrainz or the UK Official Charts
+- **Bulk Import** a pasted track list, a Spotify artist discography, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, Deezer, ListenBrainz, or the UK Official Charts
 - **Browse your YouTube Music library** to import saved playlists, Liked Music, saved songs, and albums
 - **Whole albums** from MusicBrainz, numbered and tagged properly, taken whole from Usenet, a single Soulseek peer, or a torrent where possible, track by track where not; Usenet and torrents come through your own [Prowlarr, SABnzbd, and qBittorrent](guide/usenet-and-torrents.md)
 - **Long DJ mixes** on YouTube cut into proper tracks, by chapters or cue sheet
@@ -98,7 +98,7 @@ The full tour is in [the guide](guide/README.md).
 MusicGrabber is intentionally narrow. It is **not**:
 
 - **A full music manager** (not Lidarr, not a replacement for Navidrome/Jellyfin)
-- **A back-catalogue hoover** (followed artists can opt in to collecting new albums as they are released, but nothing ever retro-downloads a discography; switching that on marks everything already out as seen)
+- **A back-catalogue hoover by default** (Watched Artists starts from new releases. To collect a Spotify back catalogue, give Bulk Import or Watched Playlists the artist's discography link)
 - **A streaming server** (the built-in player plays your library in the browser, and that is where it stops; use Navidrome, Jellyfin or another music server to stream to other apps and devices)
 - **A DJ/pro-audio workflow tool** (no Atmos/spatial-audio specialist pipeline)
 - **A custom library templating engine** (no advanced token-based naming/structure rules)

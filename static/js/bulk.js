@@ -1352,9 +1352,10 @@
                 }
             }
 
-            // URL validation - Spotify playlists/albums, Amazon Music playlists, Apple Music, YouTube/YT Music playlists, SoundCloud sets/likes, ListenBrainz, Tidal/Monochrome, Beatport, Official Charts, Qobuz, Deezer
+            // Spotify discographies are track lists, so they bypass album matching.
             const isSpotifyAlbum = url.match(/^https?:\/\/open\.spotify\.com\/album\//);
-            const isSpotify = isSpotifyAlbum || url.match(/^https?:\/\/open\.spotify\.com\/playlist\//);
+            const isSpotifyDiscography = /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?artist\/[a-z0-9]{22}\/discography\/all\/?(?:[?#].*)?$/i.test(url);
+            const isSpotify = isSpotifyAlbum || isSpotifyDiscography || url.match(/^https?:\/\/open\.spotify\.com\/playlist\//);
             const isAmazon = url.match(/^https?:\/\/music\.amazon\.[a-z.]+\/(user-playlists|playlists)\//);
             const isAppleAlbum = url.match(/^https?:\/\/music\.apple\.com\/(?:[a-z]{2}|library)\/album\//i);
             const isApple = isAppleAlbum || url.match(/^https?:\/\/music\.apple\.com\/(?:[a-z]{2}|library)\/playlist\//i);

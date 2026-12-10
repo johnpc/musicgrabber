@@ -220,6 +220,69 @@ def test_html_in_a_name_is_decoded_in_the_details_too(monkeypatch):
     assert read.details == [{"artist": "A", "title": "Guess I'm Fallin", "duration_seconds": 1}]
 
 
+DISCOGRAPHY = f"https://open.spotify.com/artist/{ID_A}/discography/all"
+
+
+@pytest.mark.parametrize("url", [
+    DISCOGRAPHY,
+    f"https://open.spotify.com/intl-en/artist/{ID_A}/discography/all/?si=abc#releases",
+])
+def test_spotify_discography_is_a_watchable_playlist(url):
+    import platforms
+
+    assert platforms.detect_playlist(url) == ("spotify", f"artist/{ID_A}/discography/all")
+    assert platforms.require("spotify").watchable
+    assert platforms.parse_album(url) is None
+    assert spotify._match_playlist(f"https://open.spotify.com/artist/{ID_A}") is None
+    assert spotify._match_playlist(DISCOGRAPHY + "/other") is None
+
+
+@pytest.mark.parametrize("short_catalogue, failed_release", [(False, False), (True, False), (False, True)])
+def test_spotify_discography_preview_and_watch_read(monkeypatch, short_catalogue, failed_release):
+    from fastapi import HTTPException
+    from ingest import watched_playlists
+    from routes import bulk
+
+    def read_catalogue(artist_id, spotify_type, *, sp_dc, user_id):
+        assert (artist_id, spotify_type, sp_dc, user_id) == (ID_A, "discography", None, "u1")
+        return {
+            "playlist_name": "Artist - Spotify Discography",
+            "releases": [{"id": ID_B, "track_count": 1}, {"id": ID_C, "track_count": 2}],
+            "partial": short_catalogue,
+        }
+
+    def read_album(url, *, sp_dc, user_id):
+        assert (sp_dc, user_id) == (None, "u1")
+        first_item = {"artist": "Artist", "title": "First", "spotify_id": ID_A, "duration_seconds": 121}
+        if url.endswith(ID_B):
+            return {"tracks": ["Artist - First"], "items": [first_item], "playlist_name": "Single"}
+        assert url.endswith(ID_C)
+        if failed_release:
+            raise HTTPException(status_code=502, detail="Unavailable")
+        return {
+            "tracks": ["Artist - First", "Artist - Second"],
+            "items": [first_item, {"artist": "Artist", "title": "Second", "spotify_id": ID_B}],
+            "playlist_name": "Album",
+        }
+
+    monkeypatch.setattr(spotify, "_sp_dc_for", lambda user_id: None)
+    monkeypatch.setattr(spotify, "fetch_spotify_playlist_via_browser", read_catalogue)
+    monkeypatch.setattr(spotify, "_fetch_spotify_playlist_embed", read_album)
+
+    request = SimpleNamespace(state=SimpleNamespace(user_id="u1"))
+    preview = bulk.fetch_playlist(request, SimpleNamespace(url=DISCOGRAPHY, quick=True))
+    assert preview["playlist_name"] == "Artist - Spotify Discography"
+    assert preview["tracks"] == ["Artist - First"] + ([] if failed_release else ["Artist - Second"])
+    assert preview["items"][0]["duration_seconds"] == 121
+    assert preview.get("partial", False) is (short_catalogue or failed_release)
+    assert bool(preview.get("warning")) is (short_catalogue or failed_release)
+
+    read = watched_playlists.fetch_playlist_tracks(DISCOGRAPHY, "spotify", user_id="u1")
+    assert read.name == preview["playlist_name"]
+    assert read.partial is preview.get("partial", False)
+    assert watched_playlists.read_lengths(read) == ([121.0] if failed_release else [121.0, None])
+
+
 # ---- the quick read ------------------------------------------------------------
 
 def _hundred(monkeypatch, n=100):

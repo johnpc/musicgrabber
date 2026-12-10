@@ -76,6 +76,7 @@ reading the playlist page, matching continues with the details available.
 
 - **Spotify small playlists (under ~100 tracks)**: Uses Spotify's embed endpoint to quickly fetch track data
 - **Spotify large playlists (100+ tracks)**: Automatically falls back to headless browser scraping; see [below](#large-spotify-playlists)
+- **Spotify artist discographies**: Paste the artist's `https://open.spotify.com/artist/<artist_id>/discography/all` link to load the tracks from the releases in Spotify's **Discography → All** view. Public discographies work without cookies. MusicGrabber shows a warning if it could read only part of the catalogue. Spotify supplies the track list, and your enabled sources find the audio. You can also [watch the same link](watched-playlists.md#spotify-artist-discographies)
 - **YouTube and YouTube Music**: Read through yt-dlp, Mixes included
 - **SoundCloud** reads sets and individual track Likes. For Likes, paste the public profile URL in the form `https://soundcloud.com/PROFILE/likes`. DRM-protected tracks still come in by name for your other sources to find. MusicGrabber reports when it can read only part of the list, and says so when SoundCloud refuses the connection altogether ([why](troubleshooting.md#soundcloud-set-or-likes-says-soundcloud-refused-the-request-http-403)).
 - **Apple Music**: Fetches the public page, extracts Apple's current web MusicKit token from the site bundle, then paginates their `amp-api` track endpoint directly. Falls back to the server-rendered HTML when needed

@@ -31,6 +31,15 @@ What each option does once the playlist is running:
 Private Spotify playlists need your Spotify cookies, and private Apple Music library
 playlists your user token; see [Bulk Import](bulk-import.md#spotify-private-playlists-and-personal-library).
 
+## Spotify artist discographies
+
+Paste a Spotify artist's `https://open.spotify.com/artist/<artist_id>/discography/all`
+link into **Watched**. MusicGrabber treats the releases in Spotify's
+**Discography → All** view as one track list and checks it on the normal watch
+schedule. If a refresh only reads part of the discography, the watch warns you
+and keeps previously known tracks, including in Mirror mode. Use **Bulk Import**
+for a one-off download.
+
 ## SoundCloud Likes
 
 To watch a profile's track Likes, paste `https://soundcloud.com/PROFILE/likes`

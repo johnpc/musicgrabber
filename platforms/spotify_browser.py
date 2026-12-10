@@ -14,6 +14,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from spotify_catalogue import read_discography
 from spotify_rows import row_details  # next to this script; it runs as a file, not a package
 
 spotify_type = os.environ["SPOTIFY_TYPE"]
@@ -115,6 +116,13 @@ try:
             }])
 
         page = context.new_page()
+        if spotify_type == "discography":
+            result = read_discography(
+                page, spotify_id, _script_start + (hard_deadline_seconds or 120), stall_timeout_seconds,
+            )
+            browser.close()
+            print(json.dumps(result))
+            sys.exit(0)
         page.goto(url, timeout=60000)
 
         # If Spotify redirects to the login page the cookie has expired
