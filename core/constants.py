@@ -172,6 +172,8 @@ TIMEOUT_JIOSAAVN_DOWNLOAD = int(os.getenv("TIMEOUT_JIOSAAVN_DOWNLOAD", "120"))  
 TIMEOUT_SOUNDCLOUD_SEARCH = 15   # SoundCloud api-v2 search, and each page fetched hunting its client_id
 TIMEOUT_MONOCHROME_SEARCH = 15   # Monochrome catalogue search and stream resolution
 TIMEOUT_MONOCHROME_DOWNLOAD = int(os.getenv("TIMEOUT_MONOCHROME_DOWNLOAD", "300"))  # Monochrome audio download
+TIMEOUT_MONOCHROME_TRANSFER_IDLE = 30  # Seconds with no response data before allowing a retry
+MONOCHROME_TRANSFER_ATTEMPTS = 3  # The last attempt is only for transfers that can resume further along
 # The health probe pulls this much audio and wants it inside the deadline. A
 # search answering proves nothing about audio: on 2026-10-04 searches were fine
 # while every download crawled at 12 KB/s and was cut off at 38 seconds.

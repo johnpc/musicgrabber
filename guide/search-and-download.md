@@ -90,7 +90,7 @@ How it works, and where it stops:
 | SC | SoundCloud | Lossy web audio; optional device file enables supported protected AAC streams | Yes |
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
-| MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | Yes |
+| MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | No |
 | ZARZ | Zarz | CD-quality FLAC from Tidal and Amazon Music, through one gateway | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
@@ -126,6 +126,10 @@ them to listen. An unavailable stream or a rejected device can use the normal
 cross-source fallback, subject to the job's source restrictions.
 
 ### Monochrome
+
+New deployments start with Monochrome off. Upgrades keep the existing choice,
+including the previous default of on. Enable Monochrome under **Settings,
+Downloads, Search Sources**, or set `SOURCE_MONOCHROME_ENABLED=true`.
 
 Monochrome tries two fixed playback routes in order, without an account, API key,
 manual token setup, or browser:
@@ -163,9 +167,11 @@ conversion off, each route keeps its native format.
 Matches are cached in memory for five minutes. Health checks test a megabyte of
 real audio from the primary, then the backup if necessary; the source is parked
 only when neither can serve the probe recording. A short probe cannot guarantee
-that the rest of a file will arrive. Each route gets one transfer retry within a
-shared download timeout. When the server provides a matching strong ETag and
-valid byte range, the retry resumes the same file; otherwise it starts afresh.
+that the rest of a file will arrive. A connection that sends nothing for 30
+seconds can retry while time remains in the shared download budget. The retry
+resumes when the server confirms the same file with a matching strong ETag and
+valid byte range. If it replies with a full file, the transfer starts afresh.
+A second retry is available if the first saved more bytes and can resume.
 Both failing leaves no partial audio behind. Encoding, duration, any embedded
 ISRC, and complete audio decoding are checked before accepting a download.
 
@@ -178,13 +184,6 @@ Different Monochrome frontends use different playback methods, so there is no
 custom URL field. The former `MONOCHROME_WEB_URL` and `MONOCHROME_TRACKS_API_URL`
 environment overrides remain retired and ignored. Adding another protocol needs
 an integration update, not just a forwarding address and crossed fingers.
-
-You can turn it off in Settings, Downloads, Search Sources, or use:
-
-```yaml
-environment:
-  - SOURCE_MONOCHROME_ENABLED=false
-```
 
 Monochrome results without an ISRC are ignored, because the playback route
 cannot identify the requested recording and pretending otherwise just wastes everyone's afternoon.

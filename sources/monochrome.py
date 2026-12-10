@@ -36,11 +36,10 @@ import httpx
 
 from toolkit import deezer
 from core.constants import (
-    SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSY_320,
-    TIMEOUT_MONOCHROME_DOWNLOAD,
+    MONOCHROME_TRANSFER_ATTEMPTS, SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSY_320,
+    TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
 from toolkit.matching import compute_match_confidence, fold_script, words_only
-from core.settings import get_setting_bool
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
 from sources.base import Source, scheme
 
@@ -74,7 +73,7 @@ _HEADERS = {
 }
 
 def monochrome_enabled() -> bool:
-    return get_setting_bool("source_monochrome_enabled", True)
+    return SOURCE.enabled()
 
 
 def download_leg_healthy() -> tuple[bool, str]:
@@ -879,7 +878,7 @@ def download_monochrome_track(source_url: str, output_path: Path,
             return actual_path
         except Exception as delivery_error:
             actual_path.unlink(missing_ok=True)
-            if backup or route:
+            if backup or route or time.monotonic() >= deadline:
                 raise
             print("Monochrome: primary delivery failed; trying Indiachrome backup")
             try:
@@ -895,12 +894,13 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # The official service can drop a connection partway through a good file.
-    # Resume once only when the server identifies the exact same file. If it
-    # ignores Range, start afresh; share the time budget across both attempts.
+    # Resume only when the server identifies the exact same file. If it
+    # ignores Range, start afresh. A stalled read must leave time for the
+    # retry, even when the server kept its connection open.
     resume_from = 0
     validator = ""
     expected_size = 0
-    for attempt in range(2):
+    for attempt in range(MONOCHROME_TRANSFER_ATTEMPTS):
         try:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -909,14 +909,16 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
             if resume_from:
                 headers.update({"Range": f"bytes={resume_from}-", "If-Range": validator})
             with httpx.stream(
-                "GET", cdn_url, headers=headers, timeout=remaining, follow_redirects=True,
+                "GET", cdn_url, headers=headers,
+                timeout=min(remaining, TIMEOUT_MONOCHROME_TRANSFER_IDLE), follow_redirects=True,
             ) as resp:
                 resp.raise_for_status()
+                identity = resp.headers.get("content-encoding", "identity").lower() == "identity"
                 mode = "wb"
                 if resume_from and resp.status_code == 206:
                     content_range = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",
                                                  resp.headers.get("content-range", ""))
-                    if (not content_range or int(content_range[1]) != resume_from
+                    if (not identity or not content_range or int(content_range[1]) != resume_from
                             or int(content_range[2]) != expected_size - 1
                             or int(content_range[3]) != expected_size
                             or resp.headers.get("etag") != validator):
@@ -925,13 +927,14 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
                 else:
                     if resp.status_code != 200:
                         raise RuntimeError("Monochrome returned an unexpected partial response")
-                    expected_size = int(resp.headers.get("content-length", 0))
+                    expected_size = int(resp.headers.get("content-length", 0)) if identity else 0
                     validator = resp.headers.get("etag", "")
-                    if (not validator.startswith('"') or not validator.endswith('"')
-                            or resp.headers.get("content-encoding", "identity") != "identity"):
+                    if not (identity and validator.startswith('"') and validator.endswith('"')):
                         validator = ""
                 with open(output_path, mode) as f:
-                    for chunk in resp.iter_bytes(chunk_size=65536):
+                    # Keep even a short last chunk if the next network read
+                    # fails. Rechunking would discard it before we can resume.
+                    for chunk in resp.iter_bytes():
                         f.write(chunk)
                         if time.monotonic() > deadline:
                             raise TimeoutError("Monochrome download exceeded its time limit")
@@ -941,19 +944,23 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
                     f"Monochrome: download truncated for track {track_ref}: "
                     f"got {actual_size} of {expected_size} bytes"
                 )
+            if expected_size > 0 and actual_size > expected_size:
+                raise RuntimeError("Monochrome returned more bytes than advertised")
             validate_download(output_path, expected)
             return
         except (httpx.TransportError, httpx.HTTPStatusError) as exc:
-            if attempt or (isinstance(exc, httpx.HTTPStatusError)
-                           and exc.response.status_code not in (429, 502, 503, 504)):
+            partial_size = output_path.stat().st_size if output_path.exists() else 0
+            made_progress = validator and resume_from < partial_size < expected_size
+            if (attempt == MONOCHROME_TRANSFER_ATTEMPTS - 1 or (attempt and not made_progress)
+                    or (isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code not in (429, 502, 503, 504))):
                 output_path.unlink(missing_ok=True)
                 raise
-            resume_from = output_path.stat().st_size if output_path.exists() else 0
-            if not (validator and 0 < resume_from < expected_size):
-                resume_from = 0
+            resume_from = partial_size if made_progress else 0
+            if not resume_from:
                 output_path.unlink(missing_ok=True)
             action = f"resuming at byte {resume_from}" if resume_from else "starting afresh"
-            print(f"Monochrome: interrupted download of track {track_ref}; retrying once, {action}")
+            print(f"Monochrome: interrupted download of track {track_ref}; retrying, {action}")
             time.sleep(0.2)
         except Exception:
             output_path.unlink(missing_ok=True)
@@ -1182,6 +1189,7 @@ SOURCE = Source(
     badge="MONO",
     colour="#0f766e",
     pipeline="direct",
+    default_enabled=False,
     search=search_monochrome,
     health=download_leg_healthy,
     owns_url=scheme("monochrome"),

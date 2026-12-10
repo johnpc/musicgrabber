@@ -35,7 +35,10 @@ def run_migrations(conn: sqlite3.Connection) -> None:
     db_version = int(row[0]) if row else 0
     for version, migrate in MIGRATIONS:
         if db_version < version:
-            note = migrate(conn)
+            # Earlier steps also stamp a fresh database. Use the stamp from
+            # before any migrations ran to decide whether this is an upgrade.
+            note = ("fresh install uses the new default"
+                    if version in _UPGRADE_ONLY and row is None else migrate(conn))
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('db_version', ?)",
                 (str(version),),
@@ -609,6 +612,17 @@ def _v32_retire_freemp3cloud(conn):
     return "retired FreeMp3Cloud settings removed"
 
 
+def _v33_keep_existing_monochrome_default(conn):
+    conn.execute("""
+        INSERT INTO settings (key, value) VALUES ('source_monochrome_enabled', 'true')
+        ON CONFLICT(key) DO NOTHING
+    """)
+    return "existing Monochrome setting or previous default kept"
+
+
+_UPGRADE_ONLY = {33}
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -639,4 +653,5 @@ MIGRATIONS = (
     (30, _v30_watched_track_file_missing),
     (31, _v31_decode_watched_track_names),
     (32, _v32_retire_freemp3cloud),
+    (33, _v33_keep_existing_monochrome_default),
 )

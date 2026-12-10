@@ -180,8 +180,10 @@ sign-in even on its guest MP3 resolver; MusicGrabber does not support that login
 
 A working homepage or catalogue does not prove audio delivery works. Automatic
 health checks test the primary's actual audio, then the backup's if necessary.
-An interrupted transfer gets one retry, resuming only with a matching strong
-ETag and valid byte range; otherwise it starts afresh. If primary delivery still
+An interrupted transfer or a connection that stalls for 30 seconds can retry
+if time remains, resuming only with a matching strong ETag and valid byte
+range. A full response starts the transfer afresh. A second retry can resume
+if the first saved more bytes. If primary delivery still
 fails, Indiachrome gets a turn. Full encoding, duration, embedded ISRC, and audio
 decoding checks apply before a file is accepted. A successful MP3 backup is
 saved and labelled as MP3, even if the original search result promised FLAC.

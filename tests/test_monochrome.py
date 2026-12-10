@@ -115,26 +115,6 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Source default enabled
-# ---------------------------------------------------------------------------
-
-def test_monochrome_enabled_defaults_to_true_with_no_db_row(monkeypatch):
-    """Fresh install has no DB row; monochrome_enabled() must return True."""
-    from sources import monochrome
-    monkeypatch.setattr("core.settings.get_setting_bool",
-                        lambda key, default=False, **kw: default)
-
-    assert monochrome.monochrome_enabled() is True
-
-
-def test_source_registry_has_monochrome_default_enabled_true():
-    import sources
-    assert sources.get("monochrome").default_enabled is True, (
-        "Monochrome must default to enabled so fresh installs show results"
-    )
-
-
-# ---------------------------------------------------------------------------
 # Tracks API search leg (tops up a light Deezer page, or stands in for Deezer)
 # ---------------------------------------------------------------------------
 
@@ -661,7 +641,7 @@ def test_delivery_failure_keeps_the_aac_backup_as_an_m4a(monkeypatch, tmp_path):
     assert actual.read_bytes() == b"AAC audio" and not requested.exists()
 
 
-@pytest.mark.parametrize("reply", ["resume", "restart", "changed-etag", "wrong-range"])
+@pytest.mark.parametrize("reply", ["resume", "restart", "changed-etag", "wrong-range", "encoded", "too-large"])
 def test_transfer_resume_requires_matching_etag_and_range(monkeypatch, tmp_path, reply):
     from sources import monochrome
     monkeypatch.setattr(monochrome.time, "sleep", lambda _seconds: None)
@@ -676,10 +656,12 @@ def test_transfer_resume_requires_matching_etag_and_range(monkeypatch, tmp_path,
             raise httpx.RemoteProtocolError("peer closed")
     class Remaining(_FakeStreamResponse):
         def __init__(self):
-            super().__init__(b"def" if reply != "restart" else b"uvwxyz")
+            super().__init__({"restart": b"uvwxyz", "too-large": b"defg"}.get(reply, b"def"))
             self.status_code = 200 if reply == "restart" else 206
             self.headers.update({"etag": '"different"' if reply == "changed-etag" else '"same-file"',
                                  "content-range": "bytes 2-5/6" if reply == "wrong-range" else "bytes 3-5/6"})
+            if reply == "encoded":
+                self.headers["content-encoding"] = "gzip"
     def serve(method, url, **kwargs):
         calls.append(kwargs["headers"])
         return Partial() if len(calls) == 1 else Remaining()
@@ -688,8 +670,12 @@ def test_transfer_resume_requires_matching_etag_and_range(monkeypatch, tmp_path,
     def download():
         monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {},
                                                 lambda *a: None, "1", monochrome.time.monotonic() + 300)
-    if reply in ("changed-etag", "wrong-range"):
+    if reply in ("changed-etag", "wrong-range", "encoded"):
         with pytest.raises(RuntimeError, match="different file or invalid resume"):
+            download()
+        assert not target.exists()
+    elif reply == "too-large":
+        with pytest.raises(RuntimeError, match="more bytes than advertised"):
             download()
         assert not target.exists()
     else:
@@ -697,3 +683,63 @@ def test_transfer_resume_requires_matching_etag_and_range(monkeypatch, tmp_path,
         assert target.read_bytes() == (b"abcdef" if reply == "resume" else b"uvwxyz")
     assert calls[1]["Range"] == "bytes=3-"
     assert calls[1]["If-Range"] == '"same-file"'
+
+
+@pytest.mark.parametrize("second_attempt", ["complete", "partial", "no progress"])
+def test_stalled_transfer_can_resume_from_a_short_chunk(monkeypatch, tmp_path, second_attempt):
+    from sources import monochrome
+
+    class StalledStream(httpx.SyncByteStream):
+        def __init__(self, chunk):
+            self.chunk = chunk
+
+        def __iter__(self):
+            if self.chunk:
+                yield self.chunk
+            raise httpx.ReadTimeout("Timed out waiting for more audio")
+
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(200, headers={"content-length": "6", "etag": '"same-file"'},
+                                  stream=StalledStream(b"abc"))
+        if len(requests) == 2:
+            headers = {"content-range": "bytes 3-5/6", "etag": '"same-file"'}
+            if second_attempt == "complete":
+                return httpx.Response(206, headers=headers, content=b"def")
+            stream = StalledStream(b"de" if second_attempt == "partial" else b"")
+            return httpx.Response(206, headers=headers, stream=stream)
+        return httpx.Response(206, headers={"content-range": "bytes 5-5/6", "etag": '"same-file"'},
+                              content=b"f")
+
+    monkeypatch.setattr(monochrome.time, "sleep", lambda _seconds: None)
+    path = tmp_path / "audio.flac"
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(monochrome.httpx, "stream", client.stream)
+
+        def download():
+            monochrome._download_monochrome_stream(
+                "https://tracks.test/track/1", path, {}, lambda *a: None, "1", monochrome.time.monotonic() + 300,
+            )
+
+        if second_attempt == "no progress":
+            with pytest.raises(httpx.ReadTimeout):
+                download()
+        else:
+            download()
+
+    assert requests[0].extensions["timeout"]["read"] == 30
+    assert requests[1].headers["Range"] == "bytes=3-"
+    assert requests[1].headers["If-Range"] == '"same-file"'
+    if second_attempt == "partial":
+        assert len(requests) == 3
+        assert requests[2].headers["Range"] == "bytes=5-"
+        assert requests[2].headers["If-Range"] == '"same-file"'
+    else:
+        assert len(requests) == 2
+    if second_attempt == "no progress":
+        assert not path.exists()
+    else:
+        assert path.read_bytes() == b"abcdef"

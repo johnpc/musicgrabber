@@ -628,9 +628,56 @@ def test_legacy_env_var_still_drives_the_renamed_setting(tmp_path, monkeypatch):
     assert get_setting_bool("default_convert_audio", True) is False
 
 
-def test_settings_monochrome_enabled_by_default(api, base_url):
-    settings = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
-    assert settings["source_monochrome_enabled"] is True
+@pytest.mark.parametrize(("saved", "env", "enabled"), [
+    (None, None, False),
+    ("true", None, True),
+    (None, "true", True),
+    ("true", "false", False),
+])
+def test_monochrome_is_opt_in_in_settings_and_at_runtime(monkeypatch, saved, env, enabled):
+    from routes import settings as routes
+    from sources import get
+    from sources.monochrome import monochrome_enabled
+
+    key = "source_monochrome_enabled"
+    _settings_db(monkeypatch, [(key, saved)] if saved is not None else [])
+    monkeypatch.delenv("SOURCE_MONOCHROME_ENABLED", raising=False)
+    if env is not None:
+        monkeypatch.setenv("SOURCE_MONOCHROME_ENABLED", env)
+
+    assert routes.get_settings(_as("admin", None))["settings"][key] is enabled
+    assert get("monochrome").enabled() is enabled
+    assert monochrome_enabled() is enabled
+
+
+@pytest.mark.parametrize(("previous_version", "saved", "expected"), [
+    (None, None, None),
+    ("32", None, "true"),
+    ("32", "false", "false"),
+    ("17", None, "true"),
+])
+def test_monochrome_default_is_preserved_only_on_upgrade(tmp_path, monkeypatch, previous_version, saved, expected):
+    path = tmp_path / "music_grabber.db"
+    migration_pool = _migrate_old_db(path, monkeypatch)
+    monkeypatch.setattr(db, "DB_PATH", path)
+    try:
+        if previous_version is not None:
+            with db.db_conn() as conn:
+                conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+                conn.execute("INSERT INTO settings VALUES ('db_version', ?)", (previous_version,))
+                if saved is not None:
+                    conn.execute("INSERT INTO settings VALUES ('source_monochrome_enabled', ?)", (saved,))
+                conn.commit()
+
+        for _ in range(2):
+            db.init_db()
+            with db.db_conn() as conn:
+                value = conn.execute("SELECT value FROM settings WHERE key = 'source_monochrome_enabled'").fetchone()
+                stamp = conn.execute("SELECT value FROM settings WHERE key = 'db_version'").fetchone()
+            assert value == ((expected,) if expected is not None else None)
+            assert stamp == (LATEST_DB_VERSION,)
+    finally:
+        _drain(migration_pool)
 
 
 def test_settings_monochrome_hifi_url_blank_by_default_and_proxy_removed(api, base_url):

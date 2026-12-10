@@ -384,7 +384,7 @@ SETTINGS_SCHEMA = {
     "source_zvu4no_enabled": {"type": "bool", "default": True, "env": "SOURCE_ZVU4NO_ENABLED"},
     "source_jiosaavn_enabled": {"type": "bool", "default": True, "env": "SOURCE_JIOSAAVN_ENABLED"},
     "source_soulseek_enabled": {"type": "bool", "default": False, "env": "SOURCE_SOULSEEK_ENABLED"},
-    "source_monochrome_enabled": {"type": "bool", "default": True, "env": "SOURCE_MONOCHROME_ENABLED"},
+    "source_monochrome_enabled": {"type": "bool", "default": False, "env": "SOURCE_MONOCHROME_ENABLED"},
     "source_zarz_enabled": {"type": "bool", "default": True, "env": "SOURCE_ZARZ_ENABLED"},
     "source_prowlarr_enabled": {"type": "bool", "default": False, "env": "SOURCE_PROWLARR_ENABLED"},
     "source_torrents_enabled": {"type": "bool", "default": False, "env": "SOURCE_TORRENTS_ENABLED"},

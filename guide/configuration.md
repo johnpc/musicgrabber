@@ -243,7 +243,7 @@ enjoy finding out why they were set that way.
 | `SOURCE_ZVU4NO_ENABLED` | `true` | Enable zvu4no search results |
 | `SOURCE_JIOSAAVN_ENABLED` | `true` | Enable JioSaavn search results (320 kbps AAC, strongest on Indian music) |
 | `SOURCE_SOULSEEK_ENABLED` | `false` | Enable Soulseek/slskd search results. Credentials alone do not enable Soulseek |
-| `SOURCE_MONOCHROME_ENABLED` | `true` | Enable Monochrome search results |
+| `SOURCE_MONOCHROME_ENABLED` | `false` on new deployments | Enable Monochrome for searches and downloads. Upgrades keep saved settings or the previous default of on |
 | `SOURCE_ZARZ_ENABLED` | `true` | Enable Zarz: CD-quality FLAC through the Zarz gateway by both its roads, Tidal and Amazon Music; automatic browser verification and saved sessions. See [Zarz](search-and-download.md#zarz) |
 | `TIDAL_CLIENT_ID` | *(empty)* | Client ID of your registered Tidal developer app. Set both Tidal credentials to use the catalogue API as Zarz's primary search route |
 | `TIDAL_CLIENT_SECRET` | *(empty)* | Client secret for the same Tidal developer app. Use your deployment's private environment configuration. Zarz searches the browser if either variable is empty |
@@ -413,4 +413,4 @@ secret apply to the whole server. [Scrobbling setup](integrations.md#scrobbling-
 | `TIMEOUT_FFMPEG_CONVERT` | `120` | Timeout in seconds for ffmpeg format conversion. Increase if long tracks are producing broken files |
 | `TIMEOUT_ZVU4NO_DOWNLOAD` | `120` | Timeout in seconds for zvu4no direct MP3 downloads |
 | `TIMEOUT_JIOSAAVN_DOWNLOAD` | `120` | Timeout in seconds for JioSaavn direct AAC downloads |
-| `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Total time budget in seconds for a Monochrome audio download, shared by both instance routes and their transfer retries |
+| `TIMEOUT_MONOCHROME_DOWNLOAD` | `300` | Total time budget in seconds for a Monochrome audio download, shared by both instance routes and their transfer retries. A connection with no data for 30 seconds becomes eligible for a retry within this budget |

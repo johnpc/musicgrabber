@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Fresh parts all round",
             items: ["Everything MusicGrabber is built on has been brought up to date. The Lossless Check can now read some FLACs it used to give up on, so if you have it on, the ones marked Could not check get another go in the background."]
         }, {
+            heading: "Monochrome is opt-in on new deployments",
+            items: ["New deployments start with Monochrome off because downloads have been unreliable. If you're upgrading, your current setting stays as it was. You can change it under Settings, Downloads, Search Sources.", "A Monochrome download that stalls can now retry sooner, and resumes from the bytes it already has when the server confirms the file is the same."]
+        }, {
             heading: "Spotify artist discographies",
             items: ["Paste an artist's Discography → All link into Bulk Import to download the tracks, or into Watched to pick up new releases automatically."]
         }, {
