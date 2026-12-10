@@ -113,11 +113,12 @@ def _sleep(seconds: float) -> None:
 # =============================================================================
 
 # [mm:ss.xx], [m:ss], [mm:ss:xx]: any number of them per line.
-_TIMESTAMP_RE = re.compile(r"\[\s*\d+\s*:\s*\d+(?:\s*[.:]\s*\d+)?\s*\]")
+_TIMESTAMP_RE = re.compile(r"\[\s*(\d+)\s*:\s*(\d+)(?:\s*[.:]\s*(\d+))?\s*\]")
 # <mm:ss.xx>: the word-by-word stamps of enhanced LRC.
 _WORD_STAMP_RE = re.compile(r"<\s*\d+\s*:\s*\d+(?:\s*[.:]\s*\d+)?\s*>")
 # [ar:Artist], [ti:Title], [offset:+300], [length: 03:30]: a whole line of metadata.
 _TAG_LINE_RE = re.compile(r"^\[\s*[A-Za-z][A-Za-z0-9_]*\s*:[^\]]*\]$")
+_OFFSET_RE = re.compile(r"\[\s*offset\s*:\s*([+-]?\d{1,9})\s*\]", re.IGNORECASE)
 
 
 def strip_lrc(raw: str) -> str:
@@ -130,6 +131,54 @@ def strip_lrc(raw: str) -> str:
             continue
         lines.append(line)
     return "\n".join(lines)
+
+
+def _display_lyrics(raw: str | None, source: str) -> dict | None:
+    """Keep the transcript and any line timings, including empty cues for rests."""
+    if not raw:
+        return None
+    transcript = []
+    cues = []
+    offset_ms = 0
+    cue_budget = MAX_LRC_BYTES
+    for raw_line in raw.lstrip("\ufeff").splitlines():
+        line = raw_line.strip()
+        offset_tag = _OFFSET_RE.fullmatch(line)
+        if offset_tag:
+            offset_ms = int(offset_tag[1])
+        if _TAG_LINE_RE.fullmatch(line):
+            continue
+
+        stamps = []
+        position = 0
+        while stamp := _TIMESTAMP_RE.match(line, position):
+            minutes, seconds, fraction = stamp.groups()
+            if len(minutes) <= 6 and len(seconds) <= 2 and int(seconds) < 60:
+                milliseconds = int((fraction or "")[:3].ljust(3, "0"))
+                stamps.append(int(minutes) * 60_000 + int(seconds) * 1000 + milliseconds)
+            position = stamp.end()
+            while position < len(line) and line[position].isspace():
+                position += 1
+        text = _WORD_STAMP_RE.sub("", line[position:]).strip()
+        if _TAG_LINE_RE.fullmatch(text):
+            continue
+        if text or not position:
+            transcript.append(text)
+        # Repeated timestamps share one source line. Bound their expanded size
+        # too, so an unusually repetitive sidecar can still be read as plain text.
+        cue_budget -= len(stamps) * (len(text.encode("utf-8")) + 64)
+        if cue_budget >= 0:
+            cues.extend((stamp_ms, text) for stamp_ms in stamps)
+
+    text = "\n".join(transcript).strip()
+    if not text:
+        return None
+    lines = []
+    if cue_budget >= 0 and any(line for _, line in cues):
+        cues.sort(key=lambda cue: cue[0])
+        # In LRC, a positive offset makes the lyrics appear earlier.
+        lines = [{"time": max(0, stamp_ms - offset_ms) / 1000, "text": line} for stamp_ms, line in cues]
+    return {"source": source, "text": text, "lines": lines}
 
 
 # =============================================================================
@@ -260,15 +309,38 @@ def _stat_lrc(path: str) -> os.stat_result | None:
     return st
 
 
-def _read_lrc(path: str) -> str | None:
+def _read_lrc(path: Path | str) -> str | None:
     try:
-        with open(path, "rb") as handle:
+        # The file may have changed since it was vetted. Refuse symlinks, and
+        # open without blocking on a FIFO before checking the opened file.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_LRC_BYTES:
+                return None
             data = handle.read(MAX_LRC_BYTES + 1)
     except OSError:
         return None
     if len(data) > MAX_LRC_BYTES:
         return None
-    return strip_lrc(data.decode("utf-8", errors="replace"))
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def for_playback(root: Path, audio: Path, sidecar: Path | None) -> dict | None:
+    """Read lyrics for a vetted library file, preferring timing and then the sidecar."""
+    local = _display_lyrics(_read_lrc(sidecar), "sidecar") if sidecar else None
+    if local and local["lines"]:
+        return local
+
+    with library_index.index_conn(read_only=True, wait_ms=library_index.PLAYER_WAIT_MS) as conn:
+        row = conn.execute(
+            "SELECT embedded_lyrics FROM library_files WHERE root_path = ? AND relative_path = ?",
+            (str(root), str(audio.relative_to(root))),
+        ).fetchone()
+    embedded = _display_lyrics(row[0], "embedded") if row else None
+    if embedded and embedded["lines"]:
+        return embedded
+    return local or embedded
 
 
 def refresh(root: Path | str) -> dict | None:
@@ -339,7 +411,8 @@ def _refresh_once(root: str) -> dict:
             elif stored.get(rel) == (*sidecar_stamp, embedded_stamp):
                 summary["unchanged"] += 1
             else:
-                sidecar = _read_lrc(path) if st is not None else None
+                raw = _read_lrc(path) if st is not None else None
+                sidecar = strip_lrc(raw) if raw is not None else None
                 embedded = None
                 if has_embedded:
                     row = conn.execute(

@@ -9,6 +9,7 @@ import { SaveQueue, queueSaveOrder, estimateBytes, fitInRoom } from './player-sa
 import { canSave, standalone, isOffline, onConnectivity, initConnectivity, registerWorker, initInstall, askToKeepStorage, checkServer } from './player-app.js';
 import { initSavedView, capBytes, formatBytes } from './player-saved-view.js';
 import { initTrackRepair } from './player-repair.js';
+import { initLyrics } from './player-lyrics.mjs';
 
 const user = currentUser();
 const preferenceKey = `mg_native_player_${user?.id || user?.username || 'default'}`;
@@ -55,6 +56,14 @@ let volume = clamp(prefs.volume, 0, 1, .8);
 let muted = false;
 let visualEnabled = prefs.visualEnabled !== false;
 let visualMode = ['spectrum', 'waveform', 'milkdrop'].includes(prefs.visualMode) ? prefs.visualMode : 'spectrum';
+let lyricsOpen = false;
+const lyrics = initLyrics({
+    panel: $('nativeLyrics'), transcript: $('nativeLyricsTranscript'),
+    status: $('nativeLyricsStatus'), follow: $('nativeLyricsFollow'),
+    load: (track, signal) => api(`/api/player/track/lyrics?path=${encodeURIComponent(track.path)}`, { signal }),
+    position: playbackPosition,
+    seek: seekToLyric,
+});
 let eqEnabled = prefs.eqEnabled === true;
 const frequencies = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
 let eqValues = frequencies.map((_, i) => clamp(prefs.eq?.[i], -12, 12, 0));
@@ -965,6 +974,7 @@ function renderCurrent() {
     document.title = track ? `${trackName(track)} · MusicGrabber` : 'MusicGrabber Native Player';
     syncSaveTrack();
     renderArtwork(track);
+    if (lyricsOpen) lyrics.show(track, isOffline());
     updateProgress();
     fitTitle();
 }
@@ -1039,10 +1049,28 @@ function renderQueue() {
     list.scrollTop = oldScroll;
 }
 
+function playbackPosition() {
+    if (audio.getAttribute('src') && !loadingTrack) return audio.currentTime;
+    return resumePoint?.track === queue.current ? resumePoint.position : 0;
+}
+
+function seekToLyric(time, track) {
+    audio.sync();
+    if (track !== queue.current) return;
+    if (audio.track === track && !loadingTrack && !lastLoadFailed) {
+        audio.currentTime = Number.isFinite(audio.duration) ? Math.min(time, audio.duration) : time;
+    } else {
+        resumePoint = { track, position: track.duration > 0 ? Math.min(time, track.duration) : time };
+    }
+    updateProgress();
+    rememberPlace();
+}
+
 function updateProgress() {
     audio.sync();
     const duration = Number.isFinite(audio.duration) ? audio.duration : (queue.current?.duration || 0);
-    const time = audio.getAttribute('src') ? audio.currentTime : resumePoint?.track === queue.current ? resumePoint.position : 0;
+    const time = playbackPosition();
+    lyrics.sync(time);
     $('nativeElapsed').textContent = clock(time);
     $('nativeClock').textContent = clock(time).padStart(5, '0');
     $('nativeDuration').textContent = clock(duration);
@@ -1293,7 +1321,7 @@ function animate(time) {
 }
 
 function syncVisuals() {
-    visualWanted = visualEnabled && !document.hidden && !audio.paused && !audio.ended && audioContext?.state === 'running';
+    visualWanted = !lyricsOpen && visualEnabled && !document.hidden && !audio.paused && !audio.ended && audioContext?.state === 'running';
     if (visualWanted && !frame) frame = requestAnimationFrame(animate);
     if (!visualWanted) {
         cancelAnimationFrame(frame); frame = 0;
@@ -1303,11 +1331,28 @@ function syncVisuals() {
 
 function updateVisualControls() {
     $('nativeDisplay').classList.toggle('visuals-off', !visualEnabled);
-    $('playerVisualiserToggle').setAttribute('aria-pressed', String(visualEnabled));
+    $('playerVisualiserToggle').setAttribute('aria-pressed', String(visualEnabled && !lyricsOpen));
     $('nativeVisualMode').value = visualMode;
     $('nativePresetNext').hidden = !visualEnabled || visualMode !== 'milkdrop';
     $('nativeVisualLabel').textContent = !visualEnabled ? 'VISUALISER OFF' : visualMode === 'milkdrop' ? 'MILKDROP' : visualMode === 'waveform' ? 'OSCILLOSCOPE' : 'SPECTRUM ANALYSER';
     remember(); syncVisuals();
+}
+
+function setLyricsOpen(open) {
+    lyricsOpen = open;
+    $('nativeDisplay').classList.toggle('lyrics-open', open);
+    $('nativeLyricsToggle').setAttribute('aria-pressed', String(open));
+    const fullscreen = open ? 'Fullscreen lyrics' : 'Fullscreen visualiser';
+    $('nativeFullscreen').title = fullscreen;
+    $('nativeFullscreen').setAttribute('aria-label', fullscreen);
+    if (open) {
+        lyrics.show(queue.current, isOffline());
+    } else {
+        lyrics.hide();
+        if (visualEnabled && visualMode === 'milkdrop' && !audio.paused) prepareMilkdrop().then(syncVisuals);
+    }
+    updateVisualControls();
+    fitTitle();
 }
 
 async function changeVisual() {
@@ -1648,11 +1693,18 @@ $('nativeEqPreset').addEventListener('change', () => {
     renderEQ(); updateEQ();
 });
 $('playerVisualiserToggle').addEventListener('click', async () => {
-    visualEnabled = !visualEnabled; updateVisualControls();
+    if (lyricsOpen) {
+        visualEnabled = true;
+        setLyricsOpen(false);
+    } else {
+        visualEnabled = !visualEnabled;
+        updateVisualControls();
+    }
     if (visualEnabled && visualMode === 'milkdrop') {
         try { await ensureAudio(); await prepareMilkdrop(); } catch (error) { toast(error.message); }
     }
 });
+$('nativeLyricsToggle').addEventListener('click', () => setLyricsOpen(!lyricsOpen));
 $('nativeVisualMode').addEventListener('change', changeVisual);
 $('nativePresetNext').addEventListener('click', () => nextPreset().catch(error => toast(error.message)));
 $('nativeFullscreen').addEventListener('click', async () => {
@@ -1680,7 +1732,7 @@ audio.addEventListener('gapless', event => {
 });
 audio.addEventListener('playing', () => {
     status('NOW PLAYING'); syncTransport();
-    if (visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
+    if (!lyricsOpen && visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
 });
 // Left playing over silence, Safari's sink loops its last few milliseconds like
 // a jackhammer. A track ending on its own is not a pause: the next one follows

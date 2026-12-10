@@ -355,6 +355,16 @@ def track(http_request: Request, path: str = ""):
     return {"track": found}
 
 
+@router.get("/api/player/track/lyrics")
+def track_lyrics(http_request: Request, response: Response, path: str = ""):
+    """The local transcript and any line timings for one indexed track."""
+    user_id = http_request.state.user_id
+    full = _indexed_file(user_id, path)
+    sidecar = authoritative_audio_file(str(full.with_suffix(".lrc")), user_id, extensions={".lrc"})
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"lyrics": lyrics_index.for_playback(_music_root(user_id), full, sidecar)}
+
+
 @router.get("/api/player/playlists")
 def playlists(http_request: Request):
     """The M3U files the player can load: the same ones the M3U editor lists."""

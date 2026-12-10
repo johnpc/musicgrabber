@@ -207,6 +207,68 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
 .np-display:fullscreen { border: 0; border-radius: 0; background: var(--bg-primary); }
 .np-display:fullscreen .np-now { bottom: 70px; }
 .np-display.visuals-off canvas { display: none; }
+.np-display.lyrics-open {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    background: var(--bg-secondary);
+}
+.np-display.lyrics-open::after,
+.np-display.lyrics-open canvas,
+.np-display.lyrics-open .np-idle,
+.np-display.lyrics-open .np-display-foot,
+.np-display.lyrics-open .np-visual-note,
+.np-display.lyrics-open .np-visual-controls select,
+.np-display.lyrics-open #nativePresetNext { display: none; }
+.np-display.lyrics-open .np-display-top { grid-row: 1; position: relative; padding-block: var(--space-2); }
+.np-display.lyrics-open .np-now { grid-row: 2; position: relative; inset: auto; padding-block: var(--space-2); }
+.np-display.lyrics-open .np-art { width: clamp(40px, 5vw, 64px); font-size: 20px; }
+.np-display.lyrics-open .np-track h1 { font-size: clamp(18px, 2vw, 28px); padding-block: var(--space-0-5); }
+.np-display.lyrics-open .np-clock { font-size: clamp(18px, 2vw, 28px); }
+.np-display.lyrics-open .np-format { margin-top: var(--space-1); }
+.np-lyrics {
+    grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: var(--space-2) var(--space-5) var(--space-3);
+    border-top: 1px solid var(--border);
+}
+.np-lyrics-head { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; min-height: 36px; }
+.np-lyrics-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.np-lyrics-status { margin: var(--space-2) 0; font-size: 13px; color: var(--text-secondary); }
+.np-lyrics-status:empty { display: none; }
+.np-lyrics-transcript {
+    position: relative;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    scrollbar-gutter: stable;
+    padding-block: var(--space-1);
+}
+.np-lyrics-transcript:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.np-lyrics-text { margin: 0; padding: var(--space-1) var(--space-3); white-space: pre-wrap; line-height: 1.6; }
+.np-lyric-line {
+    display: block;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: clamp(15px, 1.45vw, 22px);
+    line-height: 1.4;
+    text-align: start;
+    cursor: pointer;
+}
+.np-lyrics .np-lyric-line:focus-visible { outline-offset: -2px; }
+.np-lyric-line:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+.np-lyric-line[aria-current="true"] {
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg-secondary));
+    color: var(--text-primary);
+    box-shadow: inset 2px 0 var(--accent);
+}
 @media (min-width: 1800px) {
     .np-main { padding: var(--space-6); gap: var(--space-5); }
     .player-shell > .np-queue { margin: var(--space-6) var(--space-6) var(--space-6) 0; }
@@ -219,6 +281,7 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
     .np-edition, .np-clock, .np-toolbar-btn > span { display: none; }
     .np-track-menu .np-toolbar-btn > span { display: inline; }
     .np-now { gap: var(--space-3); padding: var(--space-4); }
+    .np-lyrics { margin-inline: var(--space-4); }
     .np-display-top, .np-display-foot { padding: var(--space-3); }
     .np-stereo .np-meter { width: 35px; }
     /* Two rows: the big three on their own, and everything else underneath with room to breathe. */

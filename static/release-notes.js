@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Sing along in the Native Player",
+            items: ["Open Lyrics beside Visuals to read the current song's words. Timed lyrics follow the music, and you can tap a line to jump to it. Scroll ahead if you like, then tap Follow playback to catch up. Plain lyrics are there to read at your own pace."]
+        }, {
             heading: "Fresh parts all round",
             items: ["Everything MusicGrabber is built on has been brought up to date. The Lossless Check can now read some FLACs it used to give up on, so if you have it on, the ones marked Could not check get another go in the background."]
         }, {

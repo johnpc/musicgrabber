@@ -73,8 +73,8 @@ and Native adds a fourth.
   type. You can paste `Artist - Song` to find a track. **Play all** and **Add all**
   take the results. Type three words or more and songs whose lyrics contain them
   appear below as **Lyrics that match**, each showing the line it matched, which
-  finds the song you can sing but not name (it needs the `.lrc` files MusicGrabber
-  saves, see [lyric search](search-and-download.md#finding-a-song-by-a-line-of-its-lyrics)).
+  finds the song you can sing but not name. Search checks `.lrc` files and lyrics
+  in audio tags. See [lyric search](search-and-download.md#finding-a-song-by-a-line-of-its-lyrics).
   The last row, **Find "..."
   to download**, is for when the library does not have it: it sends your words to
   the Tracks search in the main app, in a MusicGrabber tab you already have open
@@ -179,6 +179,16 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
   25 seconds, and has a next-preset button. The expand button opens fullscreen
   where the browser supports it; Escape leaves it.
   Fullscreen keeps previous, play/pause, and next controls above the display.
+- **Lyrics**, beside **Visuals**, opens a scrollable transcript in Now Playing
+  and stays open as the queue advances. Timed lyrics highlight the current line
+  and scroll as the song plays. Select a timed line to seek to it. Scroll by
+  hand to read ahead, then choose **Follow playback** to return to the current
+  line. Plain lyrics stay still, and a track without lyrics says so.
+  Native reads a matching `.lrc` file beside the audio or lyrics from audio tags
+  picked up by the [library scan](library-index.md). It prefers timed lyrics,
+  and uses the `.lrc` file when both sources have the same kind. The view loads
+  lyrics while it is open and connected to your MusicGrabber server. Lyrics are
+  available for saved tracks while the player is connected.
 - **Library**, **Queue**, and **Equaliser** let you show only the panes you need.
 
 Volume, equaliser values and bypass, visualiser style and visibility, and where

@@ -41,6 +41,7 @@
         <button type="button" class="np-toolbar-btn" id="nativeLockScreen" aria-pressed="true" hidden title="Keep playing when the screen locks, on this device. If music cuts out every few seconds here, turn this off."><i class="fa-solid fa-lock" aria-hidden="true"></i><span>Lock screen</span></button>
         <button type="button" class="np-toolbar-btn" id="nativeEqToggle" aria-controls="nativeEqualiser" aria-expanded="false" title="Show or hide the equaliser"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Equaliser</span></button>
         <button type="button" class="np-toolbar-btn" id="playerVisualiserToggle" aria-pressed="true" title="Turn the visualiser on or off"><i class="fa-solid fa-wave-square" aria-hidden="true"></i><span>Visuals</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeLyricsToggle" aria-pressed="false" aria-controls="nativeLyrics" aria-label="Lyrics" title="Lyrics"><i class="fa-solid fa-align-left" aria-hidden="true"></i><span>Lyrics</span></button>
         <button type="button" class="np-toolbar-btn" id="nativeQueueToggle" aria-controls="nativeQueuePanel" aria-expanded="true" title="Show or hide the queue"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Queue</span></button>
         <button type="button" class="np-toolbar-btn" id="playerLibraryToggle" aria-controls="playerLibrary" aria-pressed="true" title="Show or hide the library"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>Library</span></button>
         <button type="button" class="np-icon-btn" id="playerSignOut" hidden title="Sign out on this device" aria-label="Sign out on this device"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i></button>
@@ -70,6 +71,14 @@
                     <div class="np-track"><span class="np-eyebrow" id="nativeAlbum">NOW PLAYING</span><h1 id="nativeTitle"><span class="np-title-text">Nothing queued</span></h1><p id="nativeArtist"></p><span class="np-format" id="nativeFormat"></span></div>
                     <div class="np-clock"><span id="nativeClock">00:00</span><span class="np-eyebrow">ELAPSED</span></div>
                 </div>
+                <section class="np-lyrics" id="nativeLyrics" aria-labelledby="nativeLyricsTitle" hidden>
+                    <div class="np-lyrics-head">
+                        <h2 id="nativeLyricsTitle">Lyrics</h2>
+                        <button type="button" class="np-toolbar-btn" id="nativeLyricsFollow" hidden>Follow playback</button>
+                    </div>
+                    <p class="np-lyrics-status" id="nativeLyricsStatus" role="status"></p>
+                    <div class="np-lyrics-transcript" id="nativeLyricsTranscript" tabindex="0" role="region" aria-label="Lyrics transcript" hidden></div>
+                </section>
                 <div class="np-display-foot"><span id="nativeVisualLabel">SPECTRUM ANALYSER</span><span class="np-stereo">L <span class="np-meter"><span id="nativeMeterL"></span></span> R <span class="np-meter"><span id="nativeMeterR"></span></span></span></div>
                 <div class="np-visual-note" id="nativeVisualNote" role="status" hidden></div>
             </section>
@@ -277,6 +286,7 @@
         "__ROOT_PATH__/static/js/player-audio.mjs": "__ROOT_PATH__/static/js/player-audio.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-store.mjs": "__ROOT_PATH__/static/js/player-store.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-saved.mjs": "__ROOT_PATH__/static/js/player-saved.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-lyrics.mjs": "__ROOT_PATH__/static/js/player-lyrics.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-app.js": "__ROOT_PATH__/static/js/player-app.js?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-install.mjs": "__ROOT_PATH__/static/js/player-install.mjs?v=__CACHE_BUST__",
         "__ROOT_PATH__/static/js/player-signin.js": "__ROOT_PATH__/static/js/player-signin.js?v=__CACHE_BUST__",

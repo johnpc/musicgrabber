@@ -494,6 +494,7 @@ def test_the_worker_carries_this_builds_shell_and_nothing_missing(client):
     files = {url.split("?")[0] for url in shell}
     for needed in ("/static/js/player2.js", "/static/js/player-store.mjs", "/static/js/player-saved.mjs",
                    "/static/js/player-app.js", "/static/js/player-signin.js", "/static/js/player-saved-view.js",
+                   "/static/js/player-lyrics.mjs",
                    "/static/style.css", "/static/player2.css", "/static/theme.js", "/static/player2-silence.ogg",
                    "/static/vendor/fontawesome/css/all.min.css", "/static/vendor/fontawesome/webfonts/fa-solid-900.woff2",
                    "/static/icons/apple-touch-icon.png"):
@@ -1151,3 +1152,87 @@ def test_player_lyric_search_is_library_only_and_quiet_about_short_queries(libra
 
     monkeypatch.setattr(lyrics_index, "search", lambda root, line, limit=20: None)
     assert client.get("/api/player/lyrics", params={"q": "invented line about trams"}).json() == {"index_ready": False, "tracks": []}
+
+
+def test_track_lyrics_keep_sorted_timings_after_the_lrc_offset(library, client):
+    (library / SONG_2).with_suffix(".lrc").write_text(
+        "\ufeff[ar:An artist]\n[00:05.625] [00:01.50]<00:01.50>First line\n"
+        "[00:03]\n[00:00:10]Opening line\n[OFFSET: +250]\n", encoding="utf-8",
+    )
+    response = client.get("/api/player/track/lyrics", params={"path": SONG_2})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == {"lyrics": {
+        "source": "sidecar", "text": "First line\nOpening line",
+        "lines": [
+            {"time": 0, "text": "Opening line"}, {"time": 1.25, "text": "First line"},
+            {"time": 2.75, "text": ""}, {"time": 5.375, "text": "First line"},
+        ],
+    }}
+
+
+def test_track_lyrics_prefer_timing_then_the_sidecar(library, client):
+    endpoint = "/api/player/track/lyrics"
+    params = {"path": SONG_2}
+    assert client.get(endpoint, params=params).json() == {"lyrics": None}
+
+    def embed(text):
+        with library_index.index_conn() as conn:
+            conn.execute("UPDATE library_files SET embedded_lyrics = ? WHERE relative_path = ?", (text, SONG_2))
+            conn.commit()
+
+    sidecar = (library / SONG_2).with_suffix(".lrc")
+    sidecar.write_text("Plain sidecar\n\nAnother verse", encoding="utf-8")
+    embed("[offset:-200]\n[00:01.25]Timed tag")
+    assert client.get(endpoint, params=params).json()["lyrics"] == {
+        "source": "embedded", "text": "Timed tag", "lines": [{"time": 1.45, "text": "Timed tag"}],
+    }
+    sidecar.write_text("[00:01.25]Timed sidecar", encoding="utf-8")
+    assert client.get(endpoint, params=params).json()["lyrics"]["source"] == "sidecar"
+
+    sidecar.write_text("Plain sidecar\n\nAnother verse", encoding="utf-8")
+    embed("Plain tag")
+    assert client.get(endpoint, params=params).json()["lyrics"] == {
+        "source": "sidecar", "text": "Plain sidecar\n\nAnother verse", "lines": [],
+    }
+    sidecar.unlink()
+    assert client.get(endpoint, params=params).json()["lyrics"] == {
+        "source": "embedded", "text": "Plain tag", "lines": [],
+    }
+
+
+def test_track_lyrics_follow_the_library_boundary(library, peon_client, tmp_path, monkeypatch):
+    endpoint = "/api/player/track/lyrics"
+    params = {"path": SONG_2}
+    sidecar = (library / SONG_2).with_suffix(".lrc")
+    secret = tmp_path / "secret.lrc"
+    secret.write_text("Outside this library", encoding="utf-8")
+    sidecar.symlink_to(secret)
+    assert peon_client.get(endpoint, params=params).json() == {"lyrics": None}
+
+    sidecar.unlink()
+    sidecar.write_text("Local lyrics", encoding="utf-8")
+    assert peon_client.get(endpoint, params=params).json()["lyrics"]["text"] == "Local lyrics"
+    assert peon_client.get(endpoint, params={"path": "../secret.lrc"}).status_code == 400
+    assert peon_client.get(endpoint, params={"path": "Unindexed.flac"}).status_code == 404
+
+    peon_client.headers.pop("Authorization")
+    assert peon_client.get(endpoint, params=params).status_code == 401
+    peon_client.headers["Authorization"] = "Bearer peon-session"
+    monkeypatch.setattr(player, "get_setting", lambda key, default, user_id: str(tmp_path / "other"))
+    assert peon_client.get(endpoint, params=params).status_code == 404
+
+
+def test_track_lyrics_bound_the_sidecar_and_expanded_cues(library, client):
+    from library.lyrics_index import MAX_LRC_BYTES
+
+    sidecar = (library / SONG_2).with_suffix(".lrc")
+    params = {"path": SONG_2}
+    sidecar.write_bytes(b"x" * (MAX_LRC_BYTES + 1))
+    assert client.get("/api/player/track/lyrics", params=params).json() == {"lyrics": None}
+
+    text = "a lovely long line " * 1000 + "and a coda"
+    sidecar.write_text("[00:01.23]" * 500 + text, encoding="utf-8")
+    assert client.get("/api/player/track/lyrics", params=params).json()["lyrics"] == {
+        "source": "sidecar", "text": text, "lines": [],
+    }

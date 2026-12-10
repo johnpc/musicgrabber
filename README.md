@@ -78,7 +78,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Retag** a whole album or one file from MusicBrainz, with a preview before writing. [How to retag](guide/audio-quality-and-metadata.md#apply-a-release-to-an-album-folder)
 - **A lossless check**, by FraysKosher's [FLAC Verifier](https://github.com/FraysKosher/flac-verifier), reads the audio to catch an MP3 dressed up as a FLAC, and offers it an upgrade
 - **ReplayGain**, loudness normalisation, and synced lyrics, all optional
-- **A player built in:** a spacious native player with gapless playback, an equaliser, Milkdrop, and its own play history, or Winamp at the flick of a toggle, in a window of its own or a tab on a phone
+- **A player built in:** a spacious native player with gapless playback, synced lyrics, an equaliser, Milkdrop, and its own play history, or Winamp at the flick of a toggle, in a window of its own or a tab on a phone
 - **The player in your pocket:** install the native player on a phone or tablet and save music to play with no signal; [how](guide/player.md#installing-the-player-and-listening-offline)
 - **Songs like this one:** start a Native mix from any track, hear matches from your library, and add new finds as they download; [how it works](guide/player.md#songs-like-this-one)
 - **Fix this track:** compare a replacement at matched volume, see which playlists use the track, and keep the original available to restore; [how it works](guide/player.md#fix-this-track)
