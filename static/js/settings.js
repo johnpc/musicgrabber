@@ -346,6 +346,7 @@
                 settingsLoaded = true;
                 loadZarzVerification();
                 amazonVerification.load();
+                monochromeVerification.load();
                 loadSoundAnalysisStatus();
 
                 // Sync notify_on checkboxes from the hidden field value
@@ -967,7 +968,7 @@
                 'settingSpotifyBrowserTimeout', 'settingSpotifyBrowserStall',
                 'customSubdirInput', 'customPlaylistsSubdirInput', 'customAlbumsSubdirInput',
                 'settingSinglesTemplate', 'settingAlbumsTemplate',  // a preset and Custom instead
-                'zarzVerifyGrant', 'amazonVerifyGrant',  // one-off paste boxes, not settings
+                'zarzVerifyGrant', 'amazonVerifyGrant', 'monochromeVerifyGrant',  // one-off paste boxes, not settings
                 'settingListenbrainzUser',  // filled by Test Connection
             ]);
 
@@ -1681,7 +1682,15 @@
         // Zarz keeps its own hand-written pair above; new sources (Amazon) run
         // through this one, which reads and writes the source-prefixed elements
         // (amazonVerifyStatus, amazonVerifyBtn, ...) and the same challenge page.
-        function byHandVerification(sourceId, label) {
+        // `words` overrides what it says, for a source whose page works
+        // differently (Monochrome: no challenge page, a session to copy).
+        function byHandVerification(sourceId, label, words = {}) {
+            const say = {
+                verified: (until) => `Verified until ${until}, and refreshed before then.`,
+                opened: 'Tick the box in the new tab. It closes itself when done.',
+                blocked: 'Your browser blocked the new tab. Open the link below, tick the box, and paste what it gives you.',
+                ...words,
+            };
             let origin = '';
             const el = (suffix) => document.getElementById(sourceId + 'Verify' + suffix);
 
@@ -1692,7 +1701,7 @@
                     statusDiv.className = 'test-result warning';
                 } else if (data.verified) {
                     noticeVerificationNeeded([]);
-                    statusDiv.textContent = `Verified until ${new Date(data.expires_at).toLocaleString()}, and refreshed before then.`;
+                    statusDiv.textContent = say.verified(new Date(data.expires_at).toLocaleString());
                     statusDiv.className = 'test-result success';
                 } else if (data.cooling_down) {
                     statusDiv.textContent = 'Not verified: the automatic check failed a moment ago. Verify it yourself below.';
@@ -1728,9 +1737,7 @@
                     el('Link').href = data.url;
                     el('Paste').hidden = false;
                     if (popup) popup.location.href = data.url;
-                    show(data, popup
-                        ? 'Tick the box in the new tab. It closes itself when done.'
-                        : 'Your browser blocked the new tab. Open the link below, tick the box, and paste what it gives you.');
+                    show(data, popup ? say.opened : say.blocked);
                 } catch (error) {
                     popup?.close();
                     show({}, error.message);
@@ -1772,6 +1779,11 @@
         }
 
         const amazonVerification = byHandVerification('amazon', 'Amazon Music');
+        const monochromeVerification = byHandVerification('monochrome', 'Monochrome', {
+            verified: (until) => `Passed until ${until}. MusicGrabber renews it when a download needs it.`,
+            opened: 'monochrome.st is open in a new tab. Play any song there, then copy its playback session as described below.',
+            blocked: 'Your browser blocked the new tab. Open monochrome.st from the link below, play any song, and copy its playback session as described.',
+        });
 
         // The Monochrome test reports a whole ladder of legs rather than a single
         // yes/no, so it gets its own renderer instead of squeezing into testConnection.
@@ -2093,6 +2105,8 @@
         document.getElementById('zarzVerifyFinishBtn').addEventListener('click', () => finishZarzVerification(document.getElementById('zarzVerifyGrant').value));
         document.getElementById('amazonVerifyBtn').addEventListener('click', () => amazonVerification.start());
         document.getElementById('amazonVerifyFinishBtn').addEventListener('click', () => amazonVerification.finish(document.getElementById('amazonVerifyGrant').value));
+        document.getElementById('monochromeVerifyBtn').addEventListener('click', () => monochromeVerification.start());
+        document.getElementById('monochromeVerifyFinishBtn').addEventListener('click', () => monochromeVerification.finish(document.getElementById('monochromeVerifyGrant').value));
         document.getElementById('testAppriseBtn').addEventListener('click', () => testConnection('apprise'));
         document.getElementById('testEmailBtn').addEventListener('click', () => testConnection('email'));
         const uploadYoutubeCookiesBtn = document.getElementById('uploadYoutubeCookiesBtn');

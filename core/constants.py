@@ -714,9 +714,22 @@ DEFAULT_CONVERT_AUDIO = os.getenv(
     os.getenv("DEFAULT_CONVERT_TO_FLAC", "false"),
 ).lower() == "true"
 
-# The official tracks API is serving FLAC again. This is a fixed protocol;
-# retired frontend/API environment overrides remain ignored.
-MONOCHROME_TRACKS_API_URL = "https://tracks.monochrome.st"
+# The official tracks API, now at apiv2 (tracks.monochrome.st answers audio
+# requests with a redirect there). This is a fixed protocol; retired
+# frontend/API environment overrides remain ignored.
+MONOCHROME_TRACKS_API_URL = "https://apiv2.monochrome.st"
+# Since 2026-12 audio needs a playback session: a Turnstile token from the
+# challenge page, swapped at /session for twelve hours of "?s=" on every audio
+# request to Monochrome's own hosts. Search still needs nothing.
+MONOCHROME_SITE_URL = "https://monochrome.st"
+MONOCHROME_CHALLENGE_URL = MONOCHROME_SITE_URL + "/challenge"
+MONOCHROME_SESSION_URL = MONOCHROME_TRACKS_API_URL + "/session"
+MONOCHROME_SESSION_HOSTS = frozenset({
+    "apiv2.monochrome.st", "tracks.monochrome.st", "search-api.monochrome.st", "senl.monochrome.st",
+})
+MONOCHROME_SESSION_RENEW_SKEW = 30 * 60  # Renew this close to expiry, as monochrome.st itself does
+MONOCHROME_AUTH_BACKOFF = 15 * 60  # After a failed automatic check, wait this long before another browser
+TIMEOUT_MONOCHROME_AUTH = 90  # The whole challenge browser, start to token
 MONOCHROME_RELAY_API_URL = "https://indiachrome.pages.dev"
 MONOCHROME_STREAM_CACHE_TTL = 5 * 60
 MONOCHROME_STREAM_CACHE_SIZE = 256

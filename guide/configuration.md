@@ -98,7 +98,7 @@ lot.
 - **Soulseek (slskd)**: URL, credentials, downloads path, and whether to move completed files out of slskd rather than copy them
 - **Prowlarr, SABnzbd and qBittorrent (albums)**: each one's address and key (or qBittorrent's login) with its own Test button, and SABnzbd's completed folder and qBittorrent's download folder as MusicGrabber sees them
 - **SoundCloud**: an optional Device File path and Test Downloads button for protected audio. Drop your own `device.wvd` into the `soundcloud` folder in the data mount, or enter another container path; see [SoundCloud setup](integrations.md#soundcloud-protected-downloads)
-- **Monochrome**: a Test Downloads button that checks both the official FLAC API and Indiachrome AAC/MP3 backup, then proves a complete download. There is no custom URL field; other frontends may use different protocols
+- **Monochrome**: a Test Downloads button that checks both the official FLAC API and Indiachrome AAC/MP3 backup, then proves a complete download, and **Verify in Your Browser** for when MusicGrabber cannot pass Monochrome's [playback check](search-and-download.md#monochromes-playback-check) itself. There is no custom URL field; other frontends may use different protocols
 
 **Notifications**
 - Apprise URL, Telegram webhook, generic webhook URL, and SMTP settings; see [Notifications](notifications.md)
@@ -257,7 +257,8 @@ enjoy finding out why they were set that way.
 | `SEARCH_ALL_DEADLINE` | `30` | Maximum collection time for one multi-source search before slow sources are left behind. Per-provider admission is bounded by `SEARCH_CONCURRENCY`, so abandoned calls cannot stack without limit |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Internal bulk/watched download-worker limit. Kept out of the normal Settings UI to discourage accidental provider hammering |
 
-Monochrome prefers the official `https://tracks.monochrome.st` FLAC API and uses
+Monochrome prefers the official `https://apiv2.monochrome.st` FLAC API, behind a
+[playback check](search-and-download.md#monochromes-playback-check), and uses
 Indiachrome's guest relay as a backup: first the 320 kbps AAC its own player
 streams, then its MP3. Both use their own fixed protocols; there is no instance
 setting to maintain. The MP3 resolver currently requires sign-in, so a track the

@@ -27,6 +27,7 @@ def unavailable_backup(monkeypatch):
 
 def test_download_leg_health_is_the_tracks_api(monkeypatch):
     from sources import monochrome
+    monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)  # off: not probed at all
     monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (False, "tracks API unreachable"))
     ok, detail = monochrome.download_leg_healthy()
     assert not ok
@@ -592,6 +593,7 @@ def test_backup_result_has_lossy_quality_and_ranks_below_jiosaavn(monkeypatch):
 
 def test_health_uses_the_backup_when_the_primary_is_down(monkeypatch):
     from sources import monochrome
+    monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)  # off: not probed at all
     monkeypatch.setattr("toolkit.monochrome_tracks.health", lambda: (False, "primary down"))
     monkeypatch.setattr("toolkit.monochrome_relay.health", lambda: (True, "backup MP3 answering"))
     ok, detail = monochrome.download_leg_healthy()

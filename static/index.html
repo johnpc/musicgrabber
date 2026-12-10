@@ -150,7 +150,7 @@
 
         <div id="verifyBanner" class="update-banner library-banner" role="alert" hidden>
             <i class="fa-solid fa-user-check update-banner-icon" aria-hidden="true"></i>
-            <span class="update-banner-text"><strong id="verifyBannerTitle"></strong> MusicGrabber tried to tick its "Verify you are human" box itself and was turned away, so it waits for you. It takes one click and a tick; other sources carry on meanwhile.</span>
+            <span class="update-banner-text"><strong id="verifyBannerTitle"></strong> MusicGrabber tried to tick its "Verify you are human" box itself and was turned away, so it waits for you. It takes a minute; other sources carry on meanwhile.</span>
             <div class="update-banner-actions">
                 <button type="button" class="btn btn-primary update-banner-btn" data-ui-click="goToVerification">Verify now</button>
                 <button type="button" class="modal-close-btn update-banner-close" data-ui-click="dismissVerifyBanner" title="Hide until this page is reloaded" aria-label="Dismiss verification notice">&#x2715;</button>
@@ -1913,17 +1913,31 @@
                 </div>
             </div>
 
-            <!-- Monochrome -->
-            <div class="settings-section admin-only">
+            <!-- Monochrome: its playback check, passed by MusicGrabber's own browser,
+                 or by hand when Cloudflare will not wave the server through. -->
+            <div id="monochromeVerifySection" class="settings-section admin-only">
                 <h3 class="settings-section-title">Monochrome</h3>
                 <div class="settings-warning">
-                    Enable Monochrome under Downloads, Search Sources, for official CD-quality FLAC, with Indiachrome MP3 as backup. No account setup is supported. Each route uses its own protocol, the saved file keeps its actual quality, and this test reports both instances.
+                    Enable Monochrome under Downloads, Search Sources, for official CD-quality FLAC, with Indiachrome MP3 as backup. No account is needed, but Monochrome now runs a "Verify you are human" check before it plays anything. Each route uses its own protocol, the saved file keeps its actual quality, and this test reports both instances.
                 </div>
                 <div class="settings-form">
                     <button type="button" class="btn test-btn" id="testMonochromeBtn">Test Downloads</button>
-                    <span class="settings-hint-sm">Downloads a real track end to end, checks the audio, then deletes it. Allow a minute for the download.</span>
+                    <span class="settings-hint-sm">Downloads a real track end to end, checks the audio, then deletes it. Allow a minute for the download, and longer the first time, while MusicGrabber passes the playback check.</span>
                     <div id="monochromeTestResult" class="test-result"></div>
                     <div id="monochromeTestSteps" class="diag-steps" hidden></div>
+
+                    <h4 class="settings-subheading">Playback check</h4>
+                    <div id="monochromeVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="monochromeVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">MusicGrabber normally passes Monochrome's check itself, and the pass lasts twelve hours. If that keeps failing on your server, lend it the pass your own browser gets instead: it works from any network.</span>
+                    <div id="monochromeVerifyPaste" class="settings-row" hidden>
+                        <label for="monochromeVerifyGrant">Your browser's playback session</label>
+                        <div class="setting-input-group">
+                            <input type="text" id="monochromeVerifyGrant" placeholder='{"session":"...","expires":...}' autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn test-btn" id="monochromeVerifyFinishBtn">Use It</button>
+                        </div>
+                        <span class="settings-hint">On <a id="monochromeVerifyLink" href="#" target="_blank" rel="noopener">monochrome.st</a>, play any song for a second. Then open the browser's console (F12, then Console) and run <code>copy(localStorage.getItem('playback-session'))</code>, which copies the session, and paste it here. Chrome may ask you to type <code>allow pasting</code> first.</span>
+                    </div>
                 </div>
             </div>
 

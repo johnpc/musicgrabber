@@ -131,11 +131,11 @@ New deployments start with Monochrome off. Upgrades keep the existing choice,
 including the previous default of on. Enable Monochrome under **Settings,
 Downloads, Search Sources**, or set `SOURCE_MONOCHROME_ENABLED=true`.
 
-Monochrome tries two fixed playback routes in order, without an account, API key,
-manual token setup, or browser:
+Monochrome tries two fixed playback routes in order, without an account or API key:
 
 1. The official [monochrome.st](https://monochrome.st/) tracks API at
-   `https://tracks.monochrome.st`, serving CD-quality **LOSSLESS** FLAC.
+   `https://apiv2.monochrome.st`, serving CD-quality **LOSSLESS** FLAC once its
+   [playback check](#monochromes-playback-check) has been passed.
 2. [Indiachrome](https://indiachrome.pages.dev/)'s guest relay as a backup,
    serving **MP3 320kbps** when anonymous access is available.
 
@@ -176,9 +176,34 @@ Both failing leaves no partial audio behind. Encoding, duration, any embedded
 ISRC, and complete audio decoding are checked before accepting a download.
 
 **Test Downloads** under Settings, Connections, Monochrome reports both routes'
-health, downloads and verifies a complete recording through the available route,
-then deletes its temporary file. A failed standby is shown as a warning when
-the primary is working.
+health and the playback check, downloads and verifies a complete recording
+through the available route, then deletes its temporary file. A failed standby
+is shown as a warning when the primary is working.
+
+#### Monochrome's playback check
+
+Since December 2026, monochrome.st asks for Cloudflare's "Verify you are human"
+before it plays anything; searching needs nothing. Passing it buys a playback
+session that lasts twelve hours. MusicGrabber passes the check itself, in the
+same headless browser that verifies Zarz, the first time a download, preview or
+health check needs it, so that first one takes up to a minute longer. It renews
+the session when a download needs it within half an hour of expiry, and gets a
+new one at once if Monochrome turns the old one away.
+
+If Cloudflare will not let MusicGrabber's browser through, the banner asks an
+admin to verify, and Monochrome is parked meanwhile; other sources carry on. In
+**Settings, Connections, Monochrome**, **Verify in Your Browser** opens
+monochrome.st in a new tab. Play any song there for a second, open the browser's
+console (F12, then Console), and run:
+
+```js
+copy(localStorage.getItem('playback-session'))
+```
+
+That copies your browser's session; paste it into the box and choose **Use It**.
+MusicGrabber tries it on a real recording before keeping it. A session works from
+any network, so one from your laptop serves a server behind a VPN. It still lasts
+twelve hours, after which MusicGrabber tries its own browser again.
 
 Different Monochrome frontends use different playback methods, so there is no
 custom URL field. The former `MONOCHROME_WEB_URL` and `MONOCHROME_TRACKS_API_URL`

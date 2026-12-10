@@ -34,14 +34,14 @@ from urllib.parse import urlencode, urlparse, parse_qs
 
 import httpx
 
-from toolkit import deezer
+from toolkit import deezer, monochrome_session
 from core.constants import (
     MONOCHROME_TRANSFER_ATTEMPTS, SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
 from toolkit.matching import compute_match_confidence, fold_script, words_only
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
-from sources.base import Source, scheme
+from sources.base import Source, Verification, scheme
 
 # ISRC: two-letter country, three alphanumeric registrant, two-digit year,
 # five-digit designation. Twelve characters, no punctuation, no exceptions,
@@ -81,7 +81,13 @@ def download_leg_healthy() -> tuple[bool, str]:
 
     Resolve a known recording through the tracks API, then fetch the first megabyte
     of the FLAC it serves. A resolver answering alone is not enough.
+
+    Switched off with no playback session, it is not probed: the probe would
+    cost a browser run at every start-up for a source nobody uses. Switched on,
+    its first check or download passes the playback check as usual.
     """
+    if not monochrome_enabled() and not monochrome_session.verification_status()["verified"]:
+        return True, "Switched off, so not probed; its audio needs a playback check"
     from toolkit.monochrome_tracks import health as tracks_health
     ok, detail = tracks_health()
     if ok:
@@ -873,8 +879,19 @@ def download_monochrome_track(source_url: str, output_path: Path,
             expected = client.stream_recording(cdn_url)
             if backup:
                 actual_path = output_path.with_suffix(".m4a" if expected.get("format") == "aac" else ".mp3")
-            _download_monochrome_stream(cdn_url, actual_path, expected, client.validate_download,
-                                        urlparse(source_url).netloc, deadline)
+            fetch = lambda url: _download_monochrome_stream(
+                url, actual_path, expected, client.validate_download, urlparse(source_url).netloc, deadline)
+            if backup:
+                fetch(cdn_url)
+                return actual_path
+            try:
+                fetch(monochrome_session.signed(cdn_url))
+            except httpx.HTTPStatusError as refused:
+                if not monochrome_session.is_session_refusal(refused):
+                    raise
+                print("Monochrome: playback session refused; getting a new one")
+                monochrome_session.forget()
+                fetch(monochrome_session.signed(cdn_url))
             return actual_path
         except Exception as delivery_error:
             actual_path.unlink(missing_ok=True)
@@ -974,11 +991,13 @@ def get_monochrome_preview_url(source_url: str, artist_hint: str = "",
     # upgrades created before previews started passing complete result URLs.
     if "://" not in (source_url or ""):
         source_url = f"monochrome://preview?{urlencode({'isrc': source_url, 'quality': _QUALITY})}"
-    return _resolve_monochrome_stream_url(
+    # The listener's browser fetches the audio itself, so it needs the session
+    # too, exactly as monochrome.st's own player puts it in its URLs.
+    return monochrome_session.signed(_resolve_monochrome_stream_url(
         source_url,
         artist_hint=(artist_hint or "").strip()[:300],
         title_hint=(title_hint or "").strip()[:300],
-    )
+    ))
 
 
 # =============================================================================
@@ -1080,6 +1099,13 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
         add("Tracks audio reachable", "ok" if tracks_ok else "fail",
             f"{tracks_detail} ({int((time.monotonic() - probe_started) * 1000)}ms)"
             if tracks_ok else tracks_detail)
+        playback = monochrome_session.verification_status()
+        add("Playback session", "ok" if playback["verified"] else "fail",
+            f"Monochrome's playback check passed; the session lasts until {playback['expires_at']}"
+            if playback["verified"] else
+            "MusicGrabber's browser could not pass Monochrome's playback check. Paste a session "
+            "from your own browser under Playback check, below" if playback["needs_person"] else
+            "No playback session yet")
         from toolkit.monochrome_relay import health as relay_health
         backup_ok, backup_detail = relay_health()
         add("Indiachrome backup reachable", "ok" if backup_ok else "warn", backup_detail)
@@ -1203,6 +1229,11 @@ SOURCE = Source(
     resolve_album=resolve_album_tracks,
     rank_picks_with_search=True,
     diagnostic=run_download_diagnostic,
+    verification=Verification(
+        status=monochrome_session.verification_status,
+        start=monochrome_session.start_verification,
+        finish=monochrome_session.finish_verification,
+    ),
     download_ext=".flac",
     normalise_loudness=False,
     unknown_quality_rank=40,

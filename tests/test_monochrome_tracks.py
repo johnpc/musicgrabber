@@ -230,23 +230,14 @@ def test_complete_download_rejects_a_short_preview(tmp_path):
 
 
 @pytest.mark.slow
-def test_monochrome_downloads_a_complete_real_flac(tmp_path):
-    """Use the real adapter, outside the library, and decode the whole file."""
-    import subprocess
-    from sources import monochrome
-    from downloads.checks import verify_downloaded_audio
-    target = tmp_path / "monochrome.flac"
-    # Old MP3 handles must also resolve through the restored lossless route.
-    monochrome.download_monochrome_track(
-        f"monochrome://138547415?isrc={ISRC}&quality=MP3+320kbps", target,
-        artist_hint="Radiohead", title_hint="Creep",
-    )
-    audio_file = tracks.FLAC(target)
-    assert 236 <= audio_file.info.length <= 241
-    assert audio_file.info.bits_per_sample >= 16
-    assert target.stat().st_size > 1024 * 1024
-    ok, detail = verify_downloaded_audio(target)
-    assert ok, detail
-    decoded = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(target), "-f", "null", "-"],
-                             capture_output=True, timeout=60)
-    assert decoded.returncode == 0, decoded.stderr.decode(errors="replace")
+def test_monochrome_downloads_a_complete_real_flac(api, base_url):
+    """The real adapter in the running container, end to end: the playback check,
+    a whole FLAC, and the same audio verdict a download gets. In the container
+    because that is where the check's browser lives; the test venv has none."""
+    report = api.post(f"{base_url}/api/sources/monochrome/diagnostic", timeout=360).json()
+    steps = {step["name"]: step for step in report["steps"]}
+
+    assert steps["Playback session"]["status"] == "ok", steps["Playback session"]["detail"]
+    assert report["success"], report["message"] + " | " + " | ".join(
+        f"{step['name']}: {step['detail']}" for step in report["steps"] if step["status"] == "fail")
+    assert steps["Audio verified"]["status"] == "ok"

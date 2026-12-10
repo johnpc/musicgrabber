@@ -3,7 +3,9 @@
 Restored from the client before b1ca4fd: the official catalogue and direct
 audio endpoints are answering again. Indiachrome now requires an account even
 for its former guest MP3 route. These are different playback protocols, so the
-retired frontend URL overrides remain ignored.
+retired frontend URL overrides remain ignored. Audio needs a playback session
+(monochrome_session); stream URLs stay unsigned here and in the cache, and are
+signed at the moment they are fetched, so a renewed session is always the one sent.
 """
 
 from pathlib import Path
@@ -20,6 +22,7 @@ from core.constants import (
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
 from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_duration as _check_duration
+from toolkit import monochrome_session
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -116,8 +119,19 @@ def _probe(url: str, duration: float) -> tuple[int, float]:
     """Read a bounded megabyte and validate FLAC's mandatory STREAMINFO block.
 
     Parsing just STREAMINFO avoids needing a complete embedded picture in this
-    small probe. The download pipeline decodes the whole file afterwards.
+    small probe. The download pipeline decodes the whole file afterwards. A
+    session Monochrome turns away is dropped and replaced, once.
     """
+    try:
+        return _probe_once(monochrome_session.signed(url), duration)
+    except httpx.HTTPStatusError as exc:
+        if not monochrome_session.is_session_refusal(exc):
+            raise
+        monochrome_session.forget()
+        return _probe_once(monochrome_session.signed(url), duration)
+
+
+def _probe_once(url: str, duration: float) -> tuple[int, float]:
     started = time.monotonic()
     received = 0
     prefix = b""
