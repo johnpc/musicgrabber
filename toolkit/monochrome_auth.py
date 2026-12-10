@@ -12,6 +12,7 @@ import time
 
 from core.constants import MONOCHROME_CHALLENGE_URL
 
+_CLICK_AT = (8, 20, 32)  # seconds after the page opens
 _TOKEN_JS = ("(window.turnstile && turnstile.getResponse && turnstile.getResponse()) || "
              "document.querySelector('[name=\"cf-turnstile-response\"]')?.value || ''")
 
@@ -26,24 +27,25 @@ def main():
     with SB(**options) as sb:
         sb.activate_cdp_mode(MONOCHROME_CHALLENGE_URL)
         started = time.monotonic()
-        clicks = []
-        while time.monotonic() - started < 45:
+        clicks = 0
+        while time.monotonic() - started < 60:
             sb.sleep(1)
             token = sb.cdp.evaluate(_TOKEN_JS)
             if token:
                 print(json.dumps({"token": token}), flush=True)
                 return
             # The check is "interaction-only": a browser Cloudflare trusts gets
-            # no box at all. Ours usually does, so a real mouse click on the
-            # virtual display, then a click through the browser itself, as for
-            # Zarz (some containers swallow the first kind, GitLab #113).
-            if not clicks and time.monotonic() - started > 4:
-                sb.cdp.gui_click_captcha()
-                clicks.append(time.monotonic())
-            elif len(clicks) == 1 and time.monotonic() - clicks[0] > 12:
-                sb.cdp.solve_captcha()
-                clicks.append(time.monotonic())
-    raise Unverified("the Turnstile check never passed, after a mouse click and a browser click")
+            # no box at all. Ours usually does, and the widget hides where the
+            # page cannot see it, so the clicks go by the clock: a real mouse
+            # click on the virtual display at 8 seconds (at 4, a slower host had
+            # not drawn the box yet), one through the browser itself at 20 (some
+            # containers swallow the first kind, GitLab #113), and a last mouse
+            # click at 32.
+            elapsed = time.monotonic() - started
+            if clicks < len(_CLICK_AT) and elapsed >= _CLICK_AT[clicks]:
+                (sb.cdp.solve_captcha if clicks == 1 else sb.cdp.gui_click_captcha)()
+                clicks += 1
+    raise Unverified("the Turnstile check never passed, after mouse, browser, and mouse clicks")
 
 
 class Unverified(Exception):
