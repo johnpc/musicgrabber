@@ -1681,9 +1681,7 @@
         // Verification by hand for any source with its own gateway session.
         // Zarz keeps its own hand-written pair above; new sources (Amazon) run
         // through this one, which reads and writes the source-prefixed elements
-        // (amazonVerifyStatus, amazonVerifyBtn, ...) and the same challenge page.
-        // `words` overrides what it says, for a source whose page works
-        // differently (Monochrome: no challenge page, a session to copy).
+        // (amazonVerifyStatus, amazonVerifyBtn, ...) and the provider's page.
         function byHandVerification(sourceId, label, words = {}) {
             const say = {
                 verified: (until) => `Verified until ${until}, and refreshed before then.`,
@@ -1692,6 +1690,8 @@
                 ...words,
             };
             let origin = '';
+            let popup = null;
+            const popupName = `musicgrabber-${sourceId}-verify`;
             const el = (suffix) => document.getElementById(sourceId + 'Verify' + suffix);
 
             function show(data, message = '') {
@@ -1722,7 +1722,7 @@
 
             async function start() {
                 const btn = el('Btn');
-                const popup = window.open('', `musicgrabber-${sourceId}-verify`);
+                popup = window.open('', popupName);
                 btn.disabled = true;
                 try {
                     const response = await apiFetch(`/api/sources/${sourceId}/verification/start`, { method: 'POST' });
@@ -1748,6 +1748,7 @@
 
             async function finish(grant) {
                 const btn = el('FinishBtn');
+                if (btn.disabled) return;
                 btn.disabled = true;
                 try {
                     const response = await apiFetch(`/api/sources/${sourceId}/verification/finish`, {
@@ -1769,9 +1770,24 @@
                 }
             }
 
+            const bookmark = el('Bookmark');
+            if (bookmark) {
+                el('Link').addEventListener('click', (event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    popup = window.open(el('Link').href, popupName);
+                    if (popup) event.preventDefault();
+                });
+                bookmark.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    show({}, 'Drag Send to MusicGrabber to your bookmarks bar, then use it on the Monochrome tab.');
+                });
+            }
+
             window.addEventListener('message', (event) => {
                 if (!origin || event.origin !== origin) return;
-                if (event.data?.type !== 'zarz_grant' || typeof event.data.grant !== 'string') return;
+                const type = bookmark ? 'monochrome_session' : 'zarz_grant';
+                if (bookmark && event.source !== popup) return;
+                if (event.data?.type !== type || typeof event.data.grant !== 'string') return;
                 finish(event.data.grant);
             });
 
@@ -1781,9 +1797,38 @@
         const amazonVerification = byHandVerification('amazon', 'Amazon Music');
         const monochromeVerification = byHandVerification('monochrome', 'Monochrome', {
             verified: (until) => `Passed until ${until}. MusicGrabber renews it when a download needs it.`,
-            opened: 'monochrome.st is open in a new tab. Play any song there, then copy its playback session as described below.',
-            blocked: 'Your browser blocked the new tab. Open monochrome.st from the link below, play any song, and copy its playback session as described.',
+            opened: 'The Monochrome track is open in a new tab.',
+            blocked: 'Your browser blocked the new tab. Use Open Monochrome below.',
         });
+
+        // This function runs as a bookmark on Monochrome, with no access to MusicGrabber's page.
+        async function sendMonochromeSession(musicGrabberOrigin) {
+            if (location.origin !== 'https://monochrome.st') {
+                alert('Use this bookmark on the Monochrome track tab.');
+                return;
+            }
+            const grant = localStorage.getItem('playback-session');
+            if (!grant) {
+                alert('Press Play on Monochrome and complete any human check. Once the track starts, use this bookmark again.');
+                return;
+            }
+            if (window.opener && !window.opener.closed) {
+                window.opener.postMessage({ type: 'monochrome_session', grant }, musicGrabberOrigin);
+                alert('Return to MusicGrabber to see the result.');
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(grant);
+                alert('Pass copied. Return to MusicGrabber, open Paste a copied pass, and paste it there.');
+            } catch {
+                alert('The browser could not copy the pass. Open Monochrome again from Verify in Your Browser and retry.');
+            }
+        }
+
+        const monochromeBookmark = document.getElementById('monochromeVerifyBookmark');
+        monochromeBookmark.href = 'javascript:' + encodeURIComponent(
+            `void (${sendMonochromeSession})(${JSON.stringify(location.origin)})`
+        );
 
         // The Monochrome test reports a whole ladder of legs rather than a single
         // yes/no, so it gets its own renderer instead of squeezing into testConnection.

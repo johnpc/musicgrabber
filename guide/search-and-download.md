@@ -192,18 +192,20 @@ new one at once if Monochrome turns the old one away.
 
 If Cloudflare will not let MusicGrabber's browser through, the banner asks an
 admin to verify, and Monochrome is parked meanwhile; other sources carry on. In
-**Settings, Connections, Monochrome**, **Verify in Your Browser** opens
-monochrome.st in a new tab. Play any song there for a second, open the browser's
-console (F12, then Console), and run:
+**Settings, Connections, Monochrome**, choose **Verify in Your Browser** on a
+desktop browser with the bookmarks bar visible.
 
-```js
-copy(localStorage.getItem('playback-session'))
-```
+1. Drag **Send to MusicGrabber** to the bookmarks bar once. You can reuse it with
+   this MusicGrabber address.
+2. In the Monochrome tab, press **Play**, complete any human check, and wait for
+   the track to start. If the tab did not open, use **Open Monochrome** in Settings.
+3. With the Monochrome tab active, choose the saved **Send to MusicGrabber**
+   bookmark. Return to Settings to see the result.
 
-That copies your browser's session; paste it into the box and choose **Use It**.
-MusicGrabber tries it on a real recording before keeping it. A session works from
-any network, so one from your laptop serves a server behind a VPN. It still lasts
-twelve hours, after which MusicGrabber tries its own browser again.
+If the bookmark says it copied the pass, open **Paste a copied pass** in Settings,
+paste it, and choose **Use It**. MusicGrabber checks the pass on a real recording
+before keeping it. A pass from your laptop also works on a server behind a VPN.
+It lasts twelve hours, after which MusicGrabber tries its own browser again.
 
 Different Monochrome frontends use different playback methods, so there is no
 custom URL field. The former `MONOCHROME_WEB_URL` and `MONOCHROME_TRACKS_API_URL`

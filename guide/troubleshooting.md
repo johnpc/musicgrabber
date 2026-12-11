@@ -176,8 +176,8 @@ Run **Test Downloads** under Settings, Connections, Monochrome. It reports the
 health of the official FLAC API and Indiachrome MP3 backup and the playback
 check, then searches, downloads, and verifies a complete recording. If the
 **Playback session** step fails, MusicGrabber's browser could not pass
-Monochrome's "Verify you are human" check from your server; lend it your own
-browser's session instead, as described in
+Monochrome's "Verify you are human" check from your server. Choose **Verify in Your
+Browser**, play the track, and use the **Send to MusicGrabber** bookmark as described in
 [Monochrome's playback check](search-and-download.md#monochromes-playback-check). A warning about the standby does
 not mean the working primary is unavailable. Indiachrome currently asks for
 sign-in even on its guest MP3 resolver; MusicGrabber does not support that login.

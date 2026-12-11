@@ -1103,8 +1103,8 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
         add("Playback session", "ok" if playback["verified"] else "fail",
             f"Monochrome's playback check passed; the session lasts until {playback['expires_at']}"
             if playback["verified"] else
-            "MusicGrabber's browser could not pass Monochrome's playback check. Paste a session "
-            "from your own browser under Playback check, below" if playback["needs_person"] else
+            "MusicGrabber's browser could not pass Monochrome's playback check. Choose "
+            "Verify in Your Browser under Playback check, below" if playback["needs_person"] else
             "No playback session yet")
         from toolkit.monochrome_relay import health as relay_health
         backup_ok, backup_detail = relay_health()

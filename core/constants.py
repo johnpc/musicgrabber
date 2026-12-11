@@ -723,6 +723,7 @@ MONOCHROME_TRACKS_API_URL = "https://apiv2.monochrome.st"
 # request to Monochrome's own hosts. Search still needs nothing.
 MONOCHROME_SITE_URL = "https://monochrome.st"
 MONOCHROME_CHALLENGE_URL = MONOCHROME_SITE_URL + "/challenge"
+MONOCHROME_VERIFY_TRACK_URL = MONOCHROME_SITE_URL + "/track/x:jJX-34yA7aUZSQy44C_diOL9yLutHK_ot3IxEwT0m9g"
 MONOCHROME_SESSION_URL = MONOCHROME_TRACKS_API_URL + "/session"
 MONOCHROME_SESSION_HOSTS = frozenset({
     "apiv2.monochrome.st", "tracks.monochrome.st", "search-api.monochrome.st", "senl.monochrome.st",

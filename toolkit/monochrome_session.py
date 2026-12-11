@@ -3,7 +3,7 @@
 Since 2026-12, monochrome.st asks for a Cloudflare Turnstile check before
 playback and swaps the token for a twelve-hour session. Search needs nothing.
 Our own browser (monochrome_auth) passes the check where Cloudflare allows; when
-it is refused, a person pastes the session their own browser was given, which
+it is refused, a person shares the session their own browser was given, which
 works from any address. One lock stops parallel downloads opening parallel
 browsers, and the session is renewed near expiry, as monochrome.st does itself.
 """
@@ -25,7 +25,8 @@ import httpx
 
 from core.constants import (
     DB_PATH, MONOCHROME_AUTH_BACKOFF, MONOCHROME_SESSION_HOSTS, MONOCHROME_SESSION_RENEW_SKEW,
-    MONOCHROME_SESSION_URL, MONOCHROME_SITE_URL, TIMEOUT_MONOCHROME_AUTH, TIMEOUT_MONOCHROME_SEARCH,
+    MONOCHROME_SESSION_URL, MONOCHROME_SITE_URL, MONOCHROME_VERIFY_TRACK_URL,
+    TIMEOUT_MONOCHROME_AUTH, TIMEOUT_MONOCHROME_SEARCH,
 )
 
 _lock = threading.RLock()
@@ -154,7 +155,7 @@ def session() -> str:
                 return state["session"]  # a failed renewal does not end a live session
             raise SessionUnavailable(
                 "Monochrome needs a playback check that MusicGrabber's browser could not pass; "
-                "paste a session under Settings, Connections, Monochrome, or let other sources carry on")
+                "choose Verify in Your Browser under Settings, Connections, Monochrome, or let other sources carry on")
         try:
             return _exchange(_browser_token())["session"]
         except Exception:
@@ -203,8 +204,8 @@ def verification_status() -> dict:
 
 
 def start_verification() -> dict:
-    """Nothing to start on Monochrome's side: the person goes to monochrome.st."""
-    return {**verification_status(), "url": MONOCHROME_SITE_URL}
+    """Open a track ready for the person to play in their own browser."""
+    return {**verification_status(), "url": MONOCHROME_VERIFY_TRACK_URL}
 
 
 def finish_verification(text: str) -> dict:
@@ -222,7 +223,7 @@ def finish_verification(text: str) -> dict:
     if not _BARE_SESSION.fullmatch(text):
         raise ValueError("That does not look like a Monochrome playback session")
     if expires <= time.time():
-        raise ValueError("That session has already expired; play something on monochrome.st and copy it again")
+        raise ValueError("That session has already expired. Play the track on Monochrome and run the bookmark again.")
     # Prove it on the probe recording before keeping it.
     from toolkit.monochrome_tracks import find_track
     track = find_track("GBAYE9200070", "Radiohead", "Creep")
@@ -232,7 +233,7 @@ def finish_verification(text: str) -> dict:
     response = httpx.get(url, params={"s": text}, headers={**_HEADERS, "Range": "bytes=0-0"},
                          timeout=TIMEOUT_MONOCHROME_SEARCH, follow_redirects=True)
     if response.status_code == 401:
-        raise ValueError("Monochrome did not accept that session; play something on monochrome.st and copy it again")
+        raise ValueError("Monochrome did not accept that session. Play the track on Monochrome and run the bookmark again.")
     if response.status_code not in (200, 206):
         raise RuntimeError(f"Monochrome answered the session test with HTTP {response.status_code}")
     with _lock:

@@ -1931,12 +1931,17 @@
                     <button type="button" class="btn test-btn" id="monochromeVerifyBtn">Verify in Your Browser</button>
                     <span class="settings-hint-sm">MusicGrabber normally passes Monochrome's check itself, and the pass lasts twelve hours. If that keeps failing on your server, lend it the pass your own browser gets instead: it works from any network.</span>
                     <div id="monochromeVerifyPaste" class="settings-row" hidden>
-                        <label for="monochromeVerifyGrant">Your browser's playback session</label>
-                        <div class="setting-input-group">
-                            <input type="text" id="monochromeVerifyGrant" placeholder='{"session":"...","expires":...}' autocomplete="off" spellcheck="false">
-                            <button type="button" class="btn test-btn" id="monochromeVerifyFinishBtn">Use It</button>
-                        </div>
-                        <span class="settings-hint">On <a id="monochromeVerifyLink" href="#" target="_blank" rel="noopener">monochrome.st</a>, play any song for a second. Then open the browser's console (F12, then Console) and run <code>copy(localStorage.getItem('playback-session'))</code>, which copies the session, and paste it here. Chrome may ask you to type <code>allow pasting</code> first.</span>
+                        <span class="settings-hint">1. Drag <a id="monochromeVerifyBookmark" href="#">Send to MusicGrabber</a> to your bookmarks bar once.</span>
+                        <span class="settings-hint">2. In the Monochrome tab, press Play and complete any human check. <a id="monochromeVerifyLink" href="#" target="_blank" rel="noopener">Open Monochrome</a></span>
+                        <span class="settings-hint">3. With the Monochrome tab active, choose the saved bookmark. Return here to see the result.</span>
+                        <details>
+                            <summary>Paste a copied pass</summary>
+                            <label for="monochromeVerifyGrant">Playback pass</label>
+                            <div class="setting-input-group">
+                                <input type="password" id="monochromeVerifyGrant" autocomplete="off" spellcheck="false">
+                                <button type="button" class="btn test-btn" id="monochromeVerifyFinishBtn">Use It</button>
+                            </div>
+                        </details>
                     </div>
                 </div>
             </div>

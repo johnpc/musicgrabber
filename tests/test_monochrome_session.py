@@ -114,7 +114,9 @@ def tried(monkeypatch, status=206):
 
 
 def test_start_sends_the_person_to_monochrome():
-    assert playback.start_verification()["url"] == "https://monochrome.st"
+    assert playback.start_verification()["url"] == (
+        "https://monochrome.st/track/x:jJX-34yA7aUZSQy44C_diOL9yLutHK_ot3IxEwT0m9g"
+    )
 
 
 def test_the_pasted_json_is_tried_and_kept(monkeypatch):
