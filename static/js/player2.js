@@ -401,18 +401,19 @@ async function confirmSaveQueue() {
     library.refreshPlaylists();
 }
 
-// The track that is playing, into an existing playlist. The track is pinned
-// when the picker opens, so a song ending mid-choice cannot swap itself in.
+// Pin the selected track when the picker opens, even if playback moves on.
 let picking = null;
 
 function closePlaylistPicker() {
     if (!picking) return;
+    const { trigger } = picking;
     picking = null;
     $('nativePlaylistPicker').hidden = true;
-    $('nativeAddToPlaylist')?.focus();
+    (trigger?.isConnected ? trigger : $('nativeAddToPlaylist'))?.focus();
 }
 
 function pickPlaylist(playlist, button) {
+    if (picking.busy) return;
     picking.choice = playlist;
     for (const other of $('nativePlaylistPickerList').querySelectorAll('[aria-pressed]')) other.setAttribute('aria-pressed', String(other === button));
     $('nativePlaylistPickerOk').disabled = false;
@@ -433,10 +434,10 @@ function pickerRow(playlist) {
     return el('li', { class: 'player-row' }, button);
 }
 
-async function openPlaylistPicker() {
-    const track = queue.current;
-    if (!track || picking) return;
-    picking = { track, choice: null };
+async function openPlaylistPicker(track, trigger) {
+    if (!track || picking || isOffline() || user?.role === 'peon') return;
+    const picker = { track, trigger, choice: null, busy: false };
+    picking = picker;
     const list = $('nativePlaylistPickerList');
     $('nativePlaylistPickerTrack').textContent = `${trackName(track)}${track.artist ? ` · ${track.artist}` : ''}`;
     $('nativePlaylistPickerOk').disabled = true;
@@ -445,10 +446,10 @@ async function openPlaylistPicker() {
     $('nativePlaylistPickerCancel').focus();
     let data;
     try { data = await api('/api/player/playlists'); } catch (error) {
-        if (picking?.track === track) list.replaceChildren(el('li', { class: 'player-empty', text: error.message || 'Could not fetch the playlists' }));
+        if (picking === picker) list.replaceChildren(el('li', { class: 'player-empty', text: error.message || 'Could not fetch the playlists' }));
         return;
     }
-    if (picking?.track !== track) return;
+    if (picking !== picker) return;
     list.replaceChildren(...(data.playlists.length
         ? data.playlists.map(pickerRow)
         : [el('li', { class: 'player-empty', text: 'No playlists yet. Save the queue as one first, then come back.' })]));
@@ -456,17 +457,21 @@ async function openPlaylistPicker() {
 }
 
 async function confirmAddToPlaylist() {
-    if (!picking?.choice || $('nativePlaylistPickerOk').disabled) return;
-    const { track, choice } = picking;
+    const picker = picking;
+    if (!picker?.choice || picker.busy) return;
+    const { track, choice } = picker;
+    picker.busy = true;
     $('nativePlaylistPickerOk').disabled = true;
     try {
         const made = await api('/api/player/playlist-add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: choice.path, track: track.path }) });
         toast(made.added ? `Added ${trackName(track)} to ${made.name}` : `${trackName(track)} is already in ${made.name}`);
         if (made.added) library.refreshPlaylists();
-        closePlaylistPicker();
+        if (picking === picker) closePlaylistPicker();
     } catch (error) {
         toast(error.message || 'Could not add to the playlist');
-        if (picking) $('nativePlaylistPickerOk').disabled = false;
+        if (picking === picker) $('nativePlaylistPickerOk').disabled = false;
+    } finally {
+        picker.busy = false;
     }
 }
 
@@ -1460,6 +1465,7 @@ for (const query of Object.values(queueSideRoom)) query.addEventListener('change
 const trackMenu = $('nativeTrackMenu');
 const similarMixAction = $('nativeStartSimilarMix');
 const fixTrackAction = $('nativeFixTrack');
+const addToPlaylistAction = $('nativeTrackAddToPlaylist');
 const queueTrackMenu = $('nativeQueueTrackActions');
 let menuSeed = null;
 let menuTrigger = null;
@@ -1473,6 +1479,7 @@ function openTrackActions(trigger, track, actions = []) {
     menuTrigger = trigger;
     similarMixAction.hidden = offline;
     fixTrackAction.hidden = offline || user?.role === 'peon' || trigger !== $('nativeTrackActions');
+    addToPlaylistAction.hidden = offline || user?.role === 'peon';
     similarMixAction.lastElementChild.textContent = similarMix ? 'More like this' : 'Songs like this one';
     queueTrackMenu.hidden = !actions.length;
     queueTrackMenu.replaceChildren(...actions.map(action => queueActionButton(action, true)));
@@ -1583,6 +1590,12 @@ fixTrackAction.addEventListener('click', () => {
     closeTrackActions();
     if (track) openRepair(track, trigger, audio.currentTime);
 });
+addToPlaylistAction.addEventListener('click', () => {
+    const track = menuSeed;
+    const trigger = menuTrigger;
+    closeTrackActions();
+    openPlaylistPicker(track, trigger);
+});
 similarMixAction.addEventListener('click', () => {
     const track = menuSeed;
     const trigger = menuTrigger;
@@ -1595,6 +1608,7 @@ $('nativeTrackActions').addEventListener('click', event => openTrackActions(even
 const library = initLibrary({
     playTracks, addTracks, onVisibilityChange: placeQueue,
     saveTracks: saver ? saveTracks : null, isSaved, offline: isOffline, trackActions,
+    managePlaylists: user?.role !== 'peon',
     onShowMode: mode => { if (mode === 'saved') { savedView.check(); savedView.render(); } },
 });
 const savedView = initSavedView({ store: saved, saver, playTracks, addTracks, onChanged: savedChanged, trackActions });
@@ -1636,7 +1650,7 @@ $('nativeQueueSaveCancel').addEventListener('click', closeQueueSave);
 $('nativeQueueSaveClose').addEventListener('click', closeQueueSave);
 $('nativeQueueSaveDialog').addEventListener('click', event => { if (event.target === event.currentTarget) closeQueueSave(); });
 $('nativeQueueSaveDialog').addEventListener('cancel', event => { event.preventDefault(); closeQueueSave(); });
-$('nativeAddToPlaylist').addEventListener('click', openPlaylistPicker);
+$('nativeAddToPlaylist').addEventListener('click', event => openPlaylistPicker(queue.current, event.currentTarget));
 if (user?.role === 'peon') $('nativeAddToPlaylist').remove();
 $('nativePlaylistPickerOk').addEventListener('click', confirmAddToPlaylist);
 $('nativePlaylistPickerCancel').addEventListener('click', closePlaylistPicker);

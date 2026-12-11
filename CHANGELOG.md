@@ -3,6 +3,7 @@
 ## v4.7.2 (DEV)
 
 ### Added
+- **Manage playlists in the Native Player**: the bin button moves an ordinary M3U to **Manage → Bin**, with its audio left in the library. Use a track's **⋯** menu to add it to an existing M3U straight from the library or queue.
 - **Lyrics in the Native Player** opens the current track's words from a matching `.lrc` file or embedded tags. Timed lyrics follow playback and let you seek by selecting a line. Scroll ahead at your own pace and choose **Follow playback** when the chorus catches up. Plain lyrics show as a transcript. A track with no lyrics at all asks LRClib once, when lyrics are switched on, and keeps what it finds as an `.lrc` file beside the audio. The view follows the queue and fetches lyrics from your MusicGrabber server as it goes. `GET /api/player/track/lyrics` serves the current track's lyrics.
 - **Spotify artist discographies** (GitLab #124): paste the artist's `/discography/all` link into Bulk Import or Watched to fetch the tracks Spotify lists across their releases. Your usual sources find the audio. An incomplete read is flagged, so a watched refresh keeps tracks it already knew about.
 - **Nightly database backups**: the main SQLite database gets an online snapshot from 03:00 UTC, with the seven newest daily copies kept under `/data/backups`. The rebuildable library index stays out of the copies. The installation guide covers restoring a snapshot with MusicGrabber stopped.

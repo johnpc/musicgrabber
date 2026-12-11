@@ -263,7 +263,7 @@ function showSignedOut() {
 // track rows get a save button and a saved marker, and the folder, search,
 // and playlist views a way to save the lot. Winamp passes neither.
 // onShowMode(mode) hears about every change of view, Saved included.
-export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => {}, saveTracks = null, trackActions = () => null, isSaved = () => false, onShowMode = () => {}, offline = null }) {
+export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => {}, saveTracks = null, trackActions = () => null, isSaved = () => false, onShowMode = () => {}, offline = null, managePlaylists = false }) {
     const shell = $('playerShell');
     function saveButton(title, selection) {
         return saveTracks ? el('button', { type: 'button', class: 'player-row-btn np-save-btn', title: `Save ${title} on this device`, 'aria-label': `Save ${title} on this device`,
@@ -289,7 +289,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             el('span', { class: 'player-row-meta', text: formatTime(track.duration) }),
             saveTracks ? saveCell(track) : null,
             trackActions(track),
-            el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the playlist', 'aria-label': `Add ${title} to the playlist`, onclick: () => addTracks([track]) },
+            el('button', { type: 'button', class: 'player-row-btn', title: 'Add to the playback queue', 'aria-label': `Add ${title} to the playback queue`, onclick: () => addTracks([track]) },
                 icon('fa-plus')));
         rowTracks.set(row, track);
         return row;
@@ -799,6 +799,23 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
         button.setAttribute('aria-expanded', 'true');
     }
 
+    async function binPlaylist(playlist, button) {
+        if (isOffline() || !confirm(`Move "${playlist.name}" to the Bin? The tracks it lists will stay in your library.`)) return;
+        button.disabled = true;
+        try {
+            await api(`/api/m3u/file?path=${encodeURIComponent(playlist.path)}`, { method: 'DELETE' });
+            toast(`${playlist.name} moved to Manage, Bin`);
+            if (activeMode === 'playlists') {
+                $('playerPlaylistsPill').focus();
+                await loadPlaylists();
+            } else {
+                playlistsLoaded = false;
+            }
+        } finally {
+            button.disabled = false;
+        }
+    }
+
     function playlistRow(playlist) {
         const bits = [`${playlist.entries} ${playlist.entries === 1 ? 'track' : 'tracks'}`];
         if (playlist.missing) bits.push(`${playlist.missing} missing`);
@@ -809,16 +826,19 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
                 onclick: (event) => guarded(() => toggleVersions(playlist, event.currentTarget.closest('li'), event.currentTarget)) }, icon('fa-clock-rotate-left'))
             : null;
         return el('li', { class: 'player-row' },
-            el('button', { type: 'button', class: 'player-row-main', title: 'Play this playlist',
+            el('button', { type: 'button', class: 'player-row-main', title: 'Play this playlist', disabled: !playlist.entries,
                 onclick: () => guarded(async () => playTracks(await playlistTracks(playlist.path))) },
                 el('span', { class: 'player-row-icon' }, icon('fa-list')),
                 el('span', { class: 'player-row-text' },
                     el('span', { class: 'player-row-title', text: playlist.name }),
                     el('span', { class: 'player-row-sub', text: bits.join(' · ') }))),
             versionsButton,
-            saveButton(playlist.name, () => playlistTracks(playlist.path)),
-            el('button', { type: 'button', class: 'player-row-btn', title: 'Add this playlist to the playlist', 'aria-label': `Add ${playlist.name} to the playlist`,
-                onclick: () => guarded(async () => addTracks(await playlistTracks(playlist.path))) }, icon('fa-plus')));
+            playlist.entries ? saveButton(playlist.name, () => playlistTracks(playlist.path)) : null,
+            playlist.entries ? el('button', { type: 'button', class: 'player-row-btn', title: 'Add this playlist to the playback queue', 'aria-label': `Add ${playlist.name} to the playback queue`,
+                onclick: () => guarded(async () => addTracks(await playlistTracks(playlist.path))) }, icon('fa-plus')) : null,
+            managePlaylists && !playlist.watched ? el('button', { type: 'button', class: 'player-row-btn',
+                title: 'Move playlist to the Bin', 'aria-label': `Move ${playlist.name} to the Bin`,
+                onclick: event => guarded(() => binPlaylist(playlist, event.currentTarget)) }, icon('fa-trash-can')) : null);
     }
 
     async function loadPlaylists() {
@@ -833,7 +853,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             if (!signedOut) list.replaceChildren(empty(error.message));
             return;
         }
-        const rows = data.playlists.filter((p) => p.entries > 0).map(playlistRow);
+        const rows = data.playlists.filter(playlist => playlist.entries > 0 || (managePlaylists && !playlist.watched)).map(playlistRow);
         list.replaceChildren(...(rows.length ? rows : [empty('No M3U playlists yet.')]));
     }
 

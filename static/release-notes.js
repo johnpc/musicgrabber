@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Tidy playlists without leaving Native",
+            items: ["Use the bin button beside a playlist to move it to Manage, Bin. Its songs stay in your library.", "Choose Add to playlist from a track's three-dot menu to add it to a playlist you already have."]
+        }, {
             heading: "Sing along in the Native Player",
             items: ["Open Lyrics beside Visuals to read the current song's words. Timed lyrics follow the music, and you can tap a line to jump to it. Scroll ahead if you like, then tap Follow playback to catch up. Plain lyrics are there to read at your own pace. Songs with no lyrics yet get them fetched and kept, if lyrics are switched on."]
         }, {

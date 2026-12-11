@@ -85,7 +85,10 @@ and Native adds a fourth.
   else in the main app yourself ends that, so only the results the player asked
   for are sent back.
 - **Playlists** lists your M3U files, the same ones the
-  [M3U editor](watched-playlists.md) knows. Tap one to play it, or **+** to add it.
+  [M3U editor](queue.md#playlists-m3u-files) knows. Tap one to play it, or **+** to add it
+  to the playback queue. In Native, use the bin button to move an ordinary
+  playlist file to **Manage → Bin**, where you can restore it. The audio stays in
+  your library. Watched playlists are managed from **Watched**.
   Entries that are not in your library (missing files, or paths from another
   machine) are left out, and the player says how many. Peons can browse and play
   playlists too, but cannot save or change them. A watched playlist with
@@ -153,10 +156,11 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
   or when the queue is full. The next time you open the player, any oversized
   queue saved in this browser is trimmed and keeps your track and playback position.
   The **Add to playlist** button beside Shuffle and Repeat puts the playing track
-  on the end of a playlist you already have: pick one from the list and press
-  **OK**. A track already in that playlist is not added twice. Watched playlists
-  are listed but cannot be picked, because every refresh rewrites them. Not
-  available to peons.
+  on the end of an existing M3U playlist. To add a different track, open its
+  **⋯** menu in the library or queue and choose **Add to playlist**. Pick the
+  playlist and press **OK**. A track already in that playlist is skipped. Watched
+  playlists are listed but cannot be picked, because every refresh rewrites
+  them. Standard users and admins can add tracks while online.
   In a window at least 1280 px wide (960 px with the library hidden), the queue
   has a full-height column of its own between the player and the library. Drag
   the divider between the player and queue to give either more room. The divider
