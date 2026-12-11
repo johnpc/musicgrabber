@@ -225,6 +225,12 @@ playback and the equaliser use the same audio route. For diagnosis,
 `?media-session=off` disables the extra Android media session and
 `?media-session=companion` forces it on.
 
+Swiping that notification away stops the music, as it would in any music app;
+press play to bring both back. Before, the music played on without its
+notification until Android quietly closed the tab a few minutes later. A call
+pauses Native the same way, and it carries on when the call ends if Chrome
+restarts its audio, which it normally does.
+
 ### Play history
 
 Native keeps a record of what you have listened to, per account, on your own

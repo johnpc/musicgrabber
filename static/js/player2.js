@@ -489,11 +489,39 @@ function playMediaSessionCompanion() {
     const enabled = 'mediaSession' in navigator && mediaSessionMode !== 'off'
         && (mediaSessionMode === 'companion' || (androidDevice && sinkElement));
     if (!enabled) {
-        if (!mediaSessionCompanion.paused) mediaSessionCompanion.pause();
+        pauseMediaSessionCompanion();
         return;
     }
     if (mediaSessionCompanion.paused) mediaSessionCompanion.play().catch(() => {});
 }
+
+// Our own pauses of the companion, told apart from the system's.
+let pausingCompanion = false;
+// The music stopped because the system stopped the companion.
+let pausedWithCompanion = false;
+
+function pauseMediaSessionCompanion() {
+    if (mediaSessionCompanion.paused) return;
+    pausingCompanion = true;
+    mediaSessionCompanion.pause();
+}
+
+// Swiping the lock-screen notification away (or a call taking the audio)
+// pauses the companion, not the Web Audio mix. Left alone, the music plays on
+// with no session, Android stops treating the tab as playing, and it dies a
+// few minutes later. So the music follows: paused with it, and resumed only if
+// the system starts the companion again by itself, as it does after a call.
+mediaSessionCompanion.addEventListener('pause', () => {
+    if (pausingCompanion) { pausingCompanion = false; return; }
+    if (audio.paused || loadingTrack) return;
+    pausedWithCompanion = true;
+    audio.pause();
+});
+mediaSessionCompanion.addEventListener('play', () => {
+    if (!pausedWithCompanion) return;
+    pausedWithCompanion = false;
+    if (audio.paused && queue.current) resumeInterrupted(true);
+});
 
 // Initialised synchronously in the user gesture, before any authenticated fetch.
 function ensureAudio() {
@@ -594,8 +622,8 @@ function handleInterruption() {
     audio.pause();
 }
 
-async function resumeInterrupted() {
-    if (!interrupted || document.hidden) return;
+async function resumeInterrupted(withCompanion = false) {
+    if (!withCompanion && (!interrupted || document.hidden)) return;
     interrupted = false;
     try {
         await ensureAudio();
@@ -695,6 +723,7 @@ async function loadCurrent(autoplay = true) {
     lastLoadFailed = false;
     loadingTrack = !!track;
     interrupted = false;
+    pausedWithCompanion = false;
     if (resumePoint && resumePoint.track !== track) resumePoint = null;
     rememberQueueSoon();
     if (!track) {
@@ -921,8 +950,9 @@ async function togglePlay() {
         return;
     }
     if (!queue.current) { toast('Pick a track from your library first.'); return; }
-    if (!audio.paused) { interrupted = false; audio.pause(); return; }
+    if (!audio.paused) { interrupted = false; pausedWithCompanion = false; audio.pause(); return; }
     interrupted = false;
+    pausedWithCompanion = false;
     try {
         const resume = ensureAudio();
         playMediaSessionCompanion();
@@ -1089,7 +1119,7 @@ function updateProgress() {
 function syncTransport() {
     const playing = !audio.paused && !audio.ended;
     if (playing) playMediaSessionCompanion();
-    else if (!loadingTrack && !mediaSessionCompanion.paused) mediaSessionCompanion.pause();
+    else if (!loadingTrack) pauseMediaSessionCompanion();
     for (const id of ['nativePlay', 'nativeDisplayPlay']) {
         $(id).replaceChildren(icon(playing ? 'fa-pause' : 'fa-play'));
         $(id).setAttribute('aria-label', playing ? 'Pause' : 'Play');

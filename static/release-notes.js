@@ -31,6 +31,9 @@ const RELEASE_NOTES = {
             heading: "Prefer explicit or clean lyrics",
             items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
         }, {
+            heading: "Android lock screen, tidied",
+            items: ["Swiping away the Native Player's notification on Android now stops the music properly, instead of leaving it playing until your phone silently gave up on it. Press play to carry on."]
+        }, {
             heading: "SoundCloud sets, explained",
             items: ["If SoundCloud refuses to talk to your server, which it does to some VPNs and hosting providers, a set now tells you so instead of just failing. And protected tracks no longer go missing from a set; your other sources go and find them."]
         }, {
