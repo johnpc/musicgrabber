@@ -6503,6 +6503,16 @@ body.player-off .lyric-queue {
     max-width: var(--container-max);
 }
 
+.settings-back-to-top[hidden] {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .settings-floating-bar .settings-back-to-top {
+        display: none;
+    }
+}
+
 /* Check my config: rises out of the top of the floating bar, as wide as the
    buttons beneath it, problems first. */
 .config-check-panel {

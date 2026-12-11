@@ -71,7 +71,8 @@ player, the theme, the version, and Sign out.
 The Settings tab is split into five pills, which stay at the top of the screen as
 you scroll, and your browser remembers which one you were last in. Every setting
 stays in the page whichever pill is showing, so **Save Settings** always saves the
-lot.
+lot. On desktop, the **Back to top** arrow appears at the right of the save bar
+once you scroll down. It takes you to the top with the same pill selected.
 
 <img src="../assets/SettingsTab.png" alt="The Settings tab, on its Downloads pill" width="560">
 

@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.2": {
         title: "What's New in v4.7.2",
         sections: [{
+            heading: "Back to top in Settings",
+            items: ["On desktop, use the up arrow in the save bar to jump back to the top of Settings after scrolling down."]
+        }, {
             heading: "Tidy playlists without leaving Native",
             items: ["Use the bin button beside a playlist to move it to Manage, Bin. Its songs stay in your library.", "Choose Add to playlist from a track's three-dot menu to add it to a playlist you already have."]
         }, {

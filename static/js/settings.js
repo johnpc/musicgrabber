@@ -6,7 +6,8 @@
         // this browser, since whoever was in Connections yesterday is usually
         // back for Connections today.
         const SETTINGS_MODE_KEY = 'mg_settings_mode';
-        document.getElementById('settingsModePills')
+        const settingsModePills = document.getElementById('settingsModePills');
+        settingsModePills
             ?.addEventListener('pillchange', (e) => {
                 showPillMode(settingsTabContainer, e.detail.value);
                 try { localStorage.setItem(SETTINGS_MODE_KEY, e.detail.value); } catch {}
@@ -26,6 +27,18 @@
                 showPillMode(settingsTabContainer, savedSettingsMode);
             }
         } catch {}
+
+        const settingsBackToTop = document.getElementById('settingsBackToTop');
+        function updateSettingsBackToTop() {
+            settingsBackToTop.hidden = window.scrollY < 240;
+        }
+        window.addEventListener('scroll', updateSettingsBackToTop, { passive: true });
+        updateSettingsBackToTop();
+        settingsBackToTop.addEventListener('click', () => {
+            settingsModePills.querySelector('.pill.active')?.focus({ preventScroll: true });
+            const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' });
+        });
 
         const _reasonLabels = {
             wrong_track: 'Wrong track',

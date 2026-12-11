@@ -218,7 +218,7 @@ def test_the_queue_saves_on_this_device_from_its_header_or_a_row(origin, browser
             expect(page.locator("#nativeQueueSave")).to_have_accessible_name("Save the queue as a playlist")
             expect(header).to_be_visible()
             expect(header).to_be_disabled()  # Nothing queued, nothing to save.
-            page.locator("#playerBrowseList .player-row", has_text="Tone").get_by_role("button", name="Add Tone to the playlist").click()
+            page.locator("#playerBrowseList .player-row", has_text="Tone").get_by_role("button", name="Add Tone to the playback queue").click()
             expect(queued).to_have_count(1)
             expect(header).to_be_enabled()
             for width in (768, 900, 1280):
