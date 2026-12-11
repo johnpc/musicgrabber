@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.7.2 (DEV)
+## v4.7.2 (2026-12-11)
 
 ### Added
 - **Back to top in Settings**: once you scroll down on desktop, an up arrow appears beside the save bar controls.
