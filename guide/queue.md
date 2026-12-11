@@ -52,7 +52,7 @@ media links and keys.
 - **Cancel:** a queued or downloading job has a Cancel button on its card. No further source is tried. A Soulseek download stops within a few seconds and is removed from slskd. From other sources, a file already arriving may still land, and then the job says completed, because it did. **Clear Queue** clears cancelled jobs along with the failures
 - **Ignore track:** a failed or cancelled job from a watched playlist or artist can ignore the track behind it, so refreshes stop fetching it until you press **Unignore track** (on the card, or in the watched playlist's track list or the artist's Missing list). Cancel alone would not stick: a refresh opens a new job for any track it still lacks
 - **Retry next option:** failed automatic jobs open a new numbered acquisition cycle, keep the failed Queue row, and try saved untried candidates before performing a fresh quality-led search across the original allowed sources
-- **Choose version:** inspect the candidates saved during automatic search, preview them where supported, explicitly retry one (including an option already attempted), or search the allowed sources again. Album/playlist destination, expected identity, conversion choice, and source exclusions survive the rescue
+- **Choose version:** inspect the candidates saved during automatic search, preview them where supported, explicitly retry one (including an option already attempted), or search the allowed sources again. Album/playlist destination, expected identity, conversion choice, and source exclusions survive the rescue. A version you pick here skips the watched-playlist name check, since you have already decided it is the right song
 - **Re-download:** repeat a completed or manually source-pinned download. Manually selected tracks keep this ordinary source-pinned re-download rather than Retry next option
 - **Report bad tracks:** flag wrong tracks, ContentID dodges, or poor quality. Blacklisted videos and uploaders are suppressed from future searches; admins manage the list under Settings, Downloads, Blacklist
 - **Edit tags:** completed downloads can be retagged from the queue, including artist, title, album, album artist, year, and track number. The editor opens with what the file carries now, and a field left empty keeps the file's existing tag rather than clearing it. MusicBrainz can have a guess too, which is handy when the filename is doing its best impression of a ransom note. Changing the album or album artist removes the file's [MusicBrainz IDs](audio-quality-and-metadata.md#musicbrainz-ids), and changing the artist or title removes the track's own, so the music server stops filing it by the old ones
@@ -153,7 +153,7 @@ A watched-playlist download whose artist or title disagrees with what the playli
 asked for goes to the bin rather than into the playlist. Admins see them all on the
 Stats tab's **Watch Mismatches** pill, with a count whenever there is something in
 it: play the copy, then **Restore** to keep it (it goes into the playlist and the
-track is done) or **Retry** to fetch another, with the name check still on. Everyone
+track is done) or **Retry** to fetch another, with the name check still on. **Choose version** is the exception: a copy you pick yourself is taken as it is. Everyone
 can do the same with their own: the copy is in **Manage, Bin**, and Retry is
 on its Download Queue card.
 

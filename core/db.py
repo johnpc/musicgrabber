@@ -1122,6 +1122,9 @@ def init_db():
             "acquisition_target_id TEXT",
             "acquisition_cycle INTEGER",
             "requested_video_fallback INTEGER DEFAULT 0",
+            # A human picked this exact version, so the watched-track title
+            # check has no business overruling them.
+            "user_chosen INTEGER DEFAULT 0",
         )
         _add_columns(
             conn, "bulk_import_tracks",

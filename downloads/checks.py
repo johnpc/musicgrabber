@@ -596,13 +596,15 @@ def _normalise_watched_match_text(text: str) -> str:
         "",
         t,
     )
+    # Strip bracketed clauses: (feat. X), [feat. X], (Acoustic), (From NBC’s Parenthood), etc.
+    # Before the colon rule, or "(from GTAVI: The Album)" loses its closing
+    # bracket to it and "from gtavi" is left stuck on the title.
+    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
     # Strip colon-introduced subtitles: "This Land: Theme from Borderlands 4" -> "This Land".
-    # Spotify stores these as "(Theme from Borderlands 4)" which gets stripped below, so we
+    # Spotify stores these as "(Theme from Borderlands 4)" which is stripped above, so we
     # need to strip the colon form too before both sides can match. Guard: only strip when
     # there’s at least one word before the colon (avoid nuking "A: Track" artist prefixes).
     t = re.sub(r"(?<=\w)\s*:\s+\S.*$", "", t)
-    # Strip bracketed clauses: (feat. X), [feat. X], (Acoustic), (From NBC’s Parenthood), etc.
-    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
     # Strip inline feat./ft./featuring clauses not in brackets, e.g. "Track feat. Artist"
     t = re.sub(r"\s+(?:feat|ft|featuring)\.?\s+.*$", "", t)
     # Strip trailing junk keywords and everything after them

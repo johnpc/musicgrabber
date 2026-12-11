@@ -34,7 +34,7 @@ def _mark_watched_track_downloaded(job_id: str, resolved_path: Optional[Path] = 
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         job = conn.execute(
-            "SELECT artist, title, user_id FROM jobs WHERE id = ?",
+            "SELECT artist, title, user_id, user_chosen FROM jobs WHERE id = ?",
             (job_id,),
         ).fetchone()
         if not job:
@@ -55,6 +55,11 @@ def _mark_watched_track_downloaded(job_id: str, resolved_path: Optional[Path] = 
             # Found via duplicate check: already on disk, no fresh file to verify.
             if skip_mismatch:
                 print(f"Mismatch check skipped for job {job_id} (duplicate-skip)")
+            elif job["user_chosen"]:
+                # Picked by hand from Choose version / Find Versions: the
+                # human has already compared it, and outranks the regex.
+                skip_mismatch = True
+                print(f"Mismatch check skipped for job {job_id} (version chosen by hand)")
 
             exp_artist_raw = link["expected_artist"] or ""
             exp_title_raw = link["expected_title"] or ""

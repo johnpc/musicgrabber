@@ -1089,7 +1089,7 @@ def queue_watched_playlist_track_candidate(
             download_type="single", source=source,
             slskd_username=request.slskd_username, slskd_filename=request.slskd_filename,
             slskd_size=request.slskd_size, convert_audio=int(bool(playlist["convert_audio"])),
-            source_url=source_url, acquisition_target_id=target_id,
+            source_url=source_url, acquisition_target_id=target_id, user_chosen=1,
         )
         conn.execute(
             "UPDATE watched_playlist_tracks SET job_id = ?, downloaded_at = NULL WHERE playlist_id = ? AND track_hash = ?",

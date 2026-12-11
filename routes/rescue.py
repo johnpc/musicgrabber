@@ -175,6 +175,8 @@ def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = No
     """Append a new Queue row without erasing the failed attempt it rescues."""
     target_id = job["acquisition_target_id"]
     new_job_id = mint_job_id()
+    # A candidate means somebody chose it in Choose version; none means Retry.
+    user_chosen = int(bool(candidate))
     candidate = candidate or {}
     source = (candidate.get("source") or job.get("source") or "youtube").strip().lower()
     video_id = candidate.get("video_id") or ""
@@ -225,7 +227,7 @@ def _create_rescue_job(job: dict, destination: dict, candidate: dict | None = No
             album_track_number=job.get("album_track_number"),
             album_track_total=job.get("album_track_total"),
             acquisition_target_id=target_id, acquisition_cycle=cycle,
-            progress_stage="Finding next option",
+            progress_stage="Finding next option", user_chosen=user_chosen,
         )
         if job.get("album_context"):
             conn.execute("UPDATE jobs SET album_context = ? WHERE id = ?", (job["album_context"], new_job_id))

@@ -1106,7 +1106,8 @@ def _setup_watched_playlist_db(monkeypatch, downloads):
             title TEXT,
             status TEXT,
             error TEXT,
-            user_id TEXT
+            user_id TEXT,
+            user_chosen INTEGER DEFAULT 0
         );
         CREATE TABLE watched_playlists (
             id TEXT PRIMARY KEY,

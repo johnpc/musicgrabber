@@ -34,6 +34,9 @@ const RELEASE_NOTES = {
             heading: "Prefer explicit or clean lyrics",
             items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
         }, {
+            heading: "Choose version, and it sticks",
+            items: ["When you pick a version for a failed watched track, MusicGrabber now keeps it, even if its credits are spelled differently from the playlist's. No more being argued with by your own download queue."]
+        }, {
             heading: "Android lock screen, tidied",
             items: ["Swiping away the Native Player's notification on Android now stops the music properly, instead of leaving it playing until your phone silently gave up on it. Press play to carry on."]
         }, {
