@@ -64,6 +64,10 @@ def library(tmp_path, monkeypatch):
     music_dir = lambda key, default="", user_id=None: str(root) if key == "music_dir" else default
     monkeypatch.setattr(player, "get_setting", music_dir)
     monkeypatch.setattr(core_utils, "get_setting", music_dir)
+    # LRClib stays quiet unless a test asks it something.
+    monkeypatch.setattr(player.lyrics_fetch, "fetch_lyrics", lambda artist, title: None)
+    monkeypatch.setattr(player, "get_setting_bool", lambda key, default=False: True)
+    monkeypatch.setattr(player, "_LRCLIB_MISSES", {})
     yield root
     library_index.reset_for_tests()
 
@@ -1221,6 +1225,54 @@ def test_track_lyrics_follow_the_library_boundary(library, peon_client, tmp_path
     peon_client.headers["Authorization"] = "Bearer peon-session"
     monkeypatch.setattr(player, "get_setting", lambda key, default, user_id: str(tmp_path / "other"))
     assert peon_client.get(endpoint, params=params).status_code == 404
+
+
+def test_track_lyrics_fetch_and_keep_what_the_library_lacks(library, client, monkeypatch):
+    endpoint = "/api/player/track/lyrics"
+    params = {"path": SONG_2}
+    sidecar = (library / SONG_2).with_suffix(".lrc")
+    asked = []
+    found = {"text": None}
+    monkeypatch.setattr(player.lyrics_fetch, "fetch_lyrics",
+                        lambda artist, title: asked.append((artist, title)) or found["text"])
+
+    # Nothing on LRClib: asked once, then left alone for a while.
+    assert client.get(endpoint, params=params).json() == {"lyrics": None}
+    assert client.get(endpoint, params=params).json() == {"lyrics": None}
+    assert len(asked) == 1 and all(asked[0])
+    assert not sidecar.exists()
+
+    player._LRCLIB_MISSES.clear()
+    found["text"] = "[00:02.00]Woo hoo"
+    assert client.get(endpoint, params=params).json()["lyrics"] == {
+        "source": "lrclib", "text": "Woo hoo", "lines": [{"time": 2, "text": "Woo hoo"}],
+    }
+    assert sidecar.read_text(encoding="utf-8") == "[00:02.00]Woo hoo"
+    assert client.get(endpoint, params=params).json()["lyrics"]["source"] == "sidecar"
+    assert len(asked) == 2
+
+
+def test_track_lyrics_never_fetch_over_an_existing_sidecar_or_when_off(library, client, monkeypatch, tmp_path):
+    endpoint = "/api/player/track/lyrics"
+    params = {"path": SONG_2}
+    asked = []
+    monkeypatch.setattr(player.lyrics_fetch, "fetch_lyrics", lambda artist, title: asked.append(1) or "Fetched")
+
+    sidecar = (library / SONG_2).with_suffix(".lrc")
+    secret = tmp_path / "secret.lrc"
+    secret.write_text("", encoding="utf-8")
+    sidecar.symlink_to(secret)
+    assert client.get(endpoint, params=params).json() == {"lyrics": None}
+    assert secret.read_text(encoding="utf-8") == ""
+
+    sidecar.unlink()
+    sidecar.write_text("", encoding="utf-8")
+    assert client.get(endpoint, params=params).json() == {"lyrics": None}
+
+    sidecar.unlink()
+    monkeypatch.setattr(player, "get_setting_bool", lambda key, default=False: key != "enable_lyrics")
+    assert client.get(endpoint, params=params).json() == {"lyrics": None}
+    assert asked == [] and not sidecar.exists()
 
 
 def test_track_lyrics_bound_the_sidecar_and_expanded_cues(library, client):

@@ -14,6 +14,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -25,13 +26,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from core.constants import LIBRARY_AUDIO_EXTENSIONS, LYRIC_MIN_WORDS, MUSIC_DIR
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.paths import clean_relative
-from core.settings import get_setting
-from core.utils import authoritative_audio_file
+from core.settings import get_setting, get_setting_bool
+from core.utils import authoritative_audio_file, set_file_permissions
 from core.models import (
     PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest,
     SimilarMixRequest, TrackRepairChoice, TrackRepairSearch,
 )
 from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, scrobbles, similar_mixes, track_repair, winamp_skins
+from metadata import lyrics as lyrics_fetch
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
 from core.db import db_conn
@@ -362,7 +364,50 @@ def track_lyrics(http_request: Request, response: Response, path: str = ""):
     full = _indexed_file(user_id, path)
     sidecar = authoritative_audio_file(str(full.with_suffix(".lrc")), user_id, extensions={".lrc"})
     response.headers["Cache-Control"] = "private, no-store"
-    return {"lyrics": lyrics_index.for_playback(_music_root(user_id), full, sidecar)}
+    root = _music_root(user_id)
+    found = lyrics_index.for_playback(root, full, sidecar)
+    if found is None:
+        found = _fetch_missing_lyrics(root, full)
+    return {"lyrics": found}
+
+
+# Tracks LRClib had nothing for, so reopening the panel does not ask again.
+_LRCLIB_MISSES: dict[str, float] = {}
+_LRCLIB_MISS_SECONDS = 6 * 3600
+_LRCLIB_MISS_LIMIT = 5000
+
+
+def _fetch_missing_lyrics(root: Path, full: Path) -> dict | None:
+    """Ask LRClib for a track with no lyrics at all, keeping what it finds as the sidecar.
+
+    Only when there is no .lrc of any kind, a symlink included, so nothing a
+    person put there is overwritten and nothing is written through a link.
+    """
+    if not get_setting_bool("enable_lyrics", True):
+        return None
+    lrc = full.with_suffix(".lrc")
+    key = str(full)
+    if os.path.lexists(lrc) or time.monotonic() < _LRCLIB_MISSES.get(key, 0):
+        return None
+    rel = str(full.relative_to(root))
+    track = library_index.tracks_by_path(root, [rel]).get(rel) or {}
+    artist, title = track.get("artist") or "", track.get("title") or ""
+    raw = lyrics_fetch.fetch_lyrics(artist, title) if artist and title else None
+    found = lyrics_index.display_lyrics(raw, "lrclib")
+    if not found:
+        if len(_LRCLIB_MISSES) >= _LRCLIB_MISS_LIMIT:
+            _LRCLIB_MISSES.clear()
+        _LRCLIB_MISSES[key] = time.monotonic() + _LRCLIB_MISS_SECONDS
+        return None
+    try:
+        fd = os.open(lrc, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(raw)
+        set_file_permissions(lrc)
+    except OSError as exc:
+        # A read-only library still gets the lyrics, just not a copy of them.
+        print(f"Could not save lyrics beside {rel}: {exc}")
+    return found
 
 
 @router.get("/api/player/playlists")

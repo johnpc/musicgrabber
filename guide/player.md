@@ -186,7 +186,11 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
   line. Plain lyrics stay still, and a track without lyrics says so.
   Native reads a matching `.lrc` file beside the audio or lyrics from audio tags
   picked up by the [library scan](library-index.md). It prefers timed lyrics,
-  and uses the `.lrc` file when both sources have the same kind. The view loads
+  and uses the `.lrc` file when both sources have the same kind. A track with
+  neither gets one try at [LRClib](https://lrclib.net) when **Lyrics** is on in
+  Settings, and anything found is saved as its `.lrc` file, so the next play
+  reads it locally. An existing `.lrc` is never replaced, even an empty one, and
+  a track LRClib knows nothing about is left alone for six hours. The view loads
   lyrics while it is open and connected to your MusicGrabber server. Lyrics are
   available for saved tracks while the player is connected.
 - **Library**, **Queue**, and **Equaliser** let you show only the panes you need.

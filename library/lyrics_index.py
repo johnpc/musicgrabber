@@ -133,7 +133,7 @@ def strip_lrc(raw: str) -> str:
     return "\n".join(lines)
 
 
-def _display_lyrics(raw: str | None, source: str) -> dict | None:
+def display_lyrics(raw: str | None, source: str) -> dict | None:
     """Keep the transcript and any line timings, including empty cues for rests."""
     if not raw:
         return None
@@ -328,7 +328,7 @@ def _read_lrc(path: Path | str) -> str | None:
 
 def for_playback(root: Path, audio: Path, sidecar: Path | None) -> dict | None:
     """Read lyrics for a vetted library file, preferring timing and then the sidecar."""
-    local = _display_lyrics(_read_lrc(sidecar), "sidecar") if sidecar else None
+    local = display_lyrics(_read_lrc(sidecar), "sidecar") if sidecar else None
     if local and local["lines"]:
         return local
 
@@ -337,7 +337,7 @@ def for_playback(root: Path, audio: Path, sidecar: Path | None) -> dict | None:
             "SELECT embedded_lyrics FROM library_files WHERE root_path = ? AND relative_path = ?",
             (str(root), str(audio.relative_to(root))),
         ).fetchone()
-    embedded = _display_lyrics(row[0], "embedded") if row else None
+    embedded = display_lyrics(row[0], "embedded") if row else None
     if embedded and embedded["lines"]:
         return embedded
     return local or embedded
