@@ -16,6 +16,9 @@ const RELEASE_NOTES = {
             heading: "Your keys stay where you put them",
             items: ["On shared installs, a media server connection pointed somewhere new now only uses the key you give it, never the one your admin set up for the shared server."]
         }, {
+            heading: "Tabs that stay put",
+            items: ["The tabs now sit above the Tracks search box, so they no longer jump up and down the page as you switch between Tracks and everything else."]
+        }, {
             heading: "Native stays on your lock screen",
             items: ["On Android, the Native Player could drop off the lock screen between songs and leave your Bluetooth saying \"Not provided\" while the music carried on. It now stays put, title, controls, and all."]
         }]

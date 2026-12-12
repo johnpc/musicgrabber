@@ -176,6 +176,20 @@
             </div>
         </div>
 
+        <!-- Along the top on a desktop; a bar along the bottom on a phone, where the
+             icons show and Stats and Settings move into the header menu. It sits
+             above the Tracks search so switching tabs no longer jolts it up and
+             down the page (GitLab #128). -->
+        <div class="tabs">
+            <button class="tab active" data-tab="results"><i class="fa-solid fa-music tab-icon" aria-hidden="true"></i>Tracks</button>
+            <button class="tab" data-tab="bulk"><i class="fa-solid fa-file-import tab-icon" aria-hidden="true"></i><span class="tab-label-extra">Bulk </span>Import</button>
+            <button class="tab" data-tab="artists" id="artistsTabBtn"><i class="fa-solid fa-microphone-lines tab-icon" aria-hidden="true"></i>Artists</button>
+            <button class="tab" data-tab="watched"><i class="fa-solid fa-eye tab-icon" aria-hidden="true"></i>Watched</button>
+            <button class="tab" data-tab="queue"><i class="fa-solid fa-sliders tab-icon" aria-hidden="true"></i>Manage</button>
+            <button class="tab peon-hide" data-tab="stats">Stats</button>
+            <button class="tab peon-hide" data-tab="settings">Settings</button>
+        </div>
+
         <div class="search-box" id="singleTrackSearch">
             <input
                 type="text"
@@ -245,18 +259,6 @@
                 <span id="albumRouteWarn" class="playlist-selector-warn" style="display: none;"></span>
                 <button type="button" id="albumRouteClear" class="playlist-selector-clear" title="Clear and collapse">&#x2715;</button>
             </div>
-        </div>
-
-        <!-- Along the top on a desktop; a bar along the bottom on a phone, where the
-             icons show and Stats and Settings move into the header menu. -->
-        <div class="tabs">
-            <button class="tab active" data-tab="results"><i class="fa-solid fa-music tab-icon" aria-hidden="true"></i>Tracks</button>
-            <button class="tab" data-tab="bulk"><i class="fa-solid fa-file-import tab-icon" aria-hidden="true"></i><span class="tab-label-extra">Bulk </span>Import</button>
-            <button class="tab" data-tab="artists" id="artistsTabBtn"><i class="fa-solid fa-microphone-lines tab-icon" aria-hidden="true"></i>Artists</button>
-            <button class="tab" data-tab="watched"><i class="fa-solid fa-eye tab-icon" aria-hidden="true"></i>Watched</button>
-            <button class="tab" data-tab="queue"><i class="fa-solid fa-sliders tab-icon" aria-hidden="true"></i>Manage</button>
-            <button class="tab peon-hide" data-tab="stats">Stats</button>
-            <button class="tab peon-hide" data-tab="settings">Settings</button>
         </div>
 
         <div id="relatedSuggestions" style="display: none;"></div>

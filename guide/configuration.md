@@ -136,7 +136,7 @@ get everything; standard users get the checks for their own settings.
 
 ## Updates, release notes, and the theme
 
-- **Update notice:** when a newer release is out, a banner above the search box says so, with a link to the changelog. It checks GitLab's public list of release tags, caches successful answers for 12 hours, and retries failed checks after an hour. It sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. The comparison uses the running version number, so a development build ahead of the latest release sees no banner; an older development build can still see one
+- **Update notice:** when a newer release is out, a banner above the tabs says so, with a link to the changelog. It checks GitLab's public list of release tags, caches successful answers for 12 hours, and retries failed checks after an hour. It sends nothing about you or your library. Dismiss it and it stays away until the next release; switch it off entirely with Check for Updates in Settings or `UPDATE_CHECK_ENABLED=false`. The comparison uses the running version number, so a development build ahead of the latest release sees no banner; an older development build can still see one
 - **Release notes:** shown once after each update, and any time from the Settings tab
 - **Theme:** follows your system's light or dark setting by default, changing with it; the header button cycles System, Light and Dark, and the choice is saved per browser
 
