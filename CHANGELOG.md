@@ -2,6 +2,12 @@
 
 ## v4.7.3 (DEV)
 
+### Security
+- **Shared media-server credentials stay with the shared server** (GitLab #125): on a multi-user install, a standard user could set their own Jellyfin, Plex, Lidarr or Navidrome URL, leave the key blank, press Test, and receive the admin's API key, token or login at whatever server they had pointed it at. A URL of your own now only ever gets the credential you saved yourself; the shared one, from the database or an environment variable, goes to the shared server and nowhere else. Reported responsibly by Ugur Celik (ucsurf), who found it by reading the code, which is more than most of us manage.
+
+### Fixed
+- **SoundCloud sets written "Title - Artist" import the right way round**: Two Friends name every upload `2F Big Bootie Mix, Volume 26 - Two Friends`, which MusicGrabber read as a song called "Two Friends" by an artist called "2F Big Bootie Mix, Volume 26". Twenty-six songs called "Two Friends" are, in fairness, one song, so after the first download the rest were "already in your library". When the part after the dash is the uploader's own name and the part before is not, the two now swap.
+
 ## v4.7.2 (2026-12-11)
 
 ### Added

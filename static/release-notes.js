@@ -9,7 +9,13 @@
 const RELEASE_NOTES = {
     "4.7.3": {
         title: "What's New in v4.7.3",
-        sections: []
+        sections: [{
+            heading: "Every volume, not just the first",
+            items: ["SoundCloud playlists that put the song name before the artist, like Two Friends' Big Bootie Mixes, now import properly. Before, MusicGrabber got muddled, fetched one or two, and claimed you already had the rest."]
+        }, {
+            heading: "Your keys stay where you put them",
+            items: ["On shared installs, a media server connection pointed somewhere new now only uses the key you give it, never the one your admin set up for the shared server."]
+        }]
     },
     "4.7.2": {
         title: "What's New in v4.7.2",

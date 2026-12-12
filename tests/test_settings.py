@@ -512,6 +512,34 @@ def test_a_per_user_value_still_beats_the_global_one(monkeypatch):
     assert get_setting("lidarr_url", "", user_id="u1") == "http://mine:8686"
 
 
+def test_a_server_of_your_own_never_gets_the_shared_credential(monkeypatch):
+    """GitLab #125: a user pointed jellyfin_url at their own box and the admin's
+    key went with it, from the database or from the environment alike."""
+    from core.settings import _is_env_override, get_setting
+
+    for env in ("JELLYFIN_URL", "JELLYFIN_API_KEY"):
+        monkeypatch.delenv(env, raising=False)
+    _settings_db(
+        monkeypatch,
+        [("jellyfin_url", "http://jellyfin:8096"), ("jellyfin_api_key", "admin-key")],
+        [("evil", "jellyfin_url", "http://attacker.example:9000"),
+         ("own", "jellyfin_url", "http://mine:8096"), ("own", "jellyfin_api_key", "my-key"),
+         ("shared", "jellyfin_url", "http://jellyfin:8096/")],
+    )
+
+    assert get_setting("jellyfin_api_key", "", user_id="evil") == ""
+    assert get_setting("jellyfin_api_key", "", user_id="own") == "my-key"
+    assert get_setting("jellyfin_api_key", "", user_id="shared") == "admin-key"
+    assert get_setting("jellyfin_api_key", "", user_id="nobody") == "admin-key"
+    assert get_setting("jellyfin_api_key", "") == "admin-key"
+
+    monkeypatch.setenv("JELLYFIN_API_KEY", "env-key")
+    assert get_setting("jellyfin_api_key", "", user_id="evil") == ""
+    assert not _is_env_override("jellyfin_api_key", "own")
+    assert get_setting("jellyfin_api_key", "", user_id="own") == "my-key"
+    assert get_setting("jellyfin_api_key", "", user_id="nobody") == "env-key"
+
+
 def test_empty_stays_empty_where_it_is_a_choice_or_private(monkeypatch):
     """No Playlists folder and no Music import are choices; notifications never inherit."""
     from core.settings import get_setting

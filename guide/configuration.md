@@ -48,7 +48,10 @@ Notifications, credentials, and scrobbling are private: a user who has not set t
 blank, never the admin's. Everything else falls back to the global value whenever a
 user's own is empty, so clearing a field means "use the shared one". That suits the
 media-server connections in particular, since it is one server and one library
-either way. The exceptions are the Playlists folder and the Music import folder,
+either way. Point your Navidrome, Jellyfin, Plex or Lidarr URL at a different server,
+though, and that connection only uses the API key, token or login you save for it
+yourself: the shared credential, environment variable included, never goes to a
+server it was not set up for. The exceptions are the Playlists folder and the Music import folder,
 where empty means "none". The Music import folder copies outside the library and
 replaces same-named files there, so only an admin can set it. An environment
 variable still beats everyone.

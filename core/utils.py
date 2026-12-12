@@ -347,6 +347,30 @@ def hash_track(artist: str, title: str) -> str:
     return hashlib.sha256(normalised.encode()).hexdigest()[:16]
 
 
+def _channel_artist(channel: str) -> str:
+    """The artist a channel name stands for, without its VEVO or label trimmings."""
+    # Remove common channel suffixes like "VEVO", "Official", "- Topic"
+    artist = re.sub(r'\s*[-–—]\s*Topic$', '', channel, flags=re.IGNORECASE)
+    artist = re.sub(r'\s*(VEVO|Official|Music)$', '', artist, flags=re.IGNORECASE)
+    # Strip common label/distributor prefixes used in channel names:
+    # "Premiere Eczko" → "Eczko", "Monstercat Silk" → "Silk", etc.
+    return re.sub(r'^(?:Premiere|Monstercat|NCS|UKF|Proximity|Majestic|Trap Nation|Bass Nation)\s+', '', artist, flags=re.IGNORECASE)
+
+
+def _names_uploader(part: str, channel: str) -> bool:
+    """True when this half of a title is the uploader's own name.
+
+    The channel may carry more after a name of two words or more ("Two Friends
+    Mixes 2"). A single word has to be the whole channel, or "Joji - Lofi" on
+    the Lofi Girl channel would come out as a song called Joji.
+    """
+    wanted = words_only(part.casefold()).strip()
+    uploader = words_only(_channel_artist(channel).casefold()).strip()
+    if not wanted:
+        return False
+    return uploader == wanted or (" " in wanted and uploader.startswith(wanted + " "))
+
+
 def extract_artist_title(full_title: str, channel: str) -> tuple[str, str]:
     """Try to extract artist and title from YouTube video title"""
     # Guard against None  -  some YouTube videos have no channel/uploader in their metadata
@@ -376,18 +400,21 @@ def extract_artist_title(full_title: str, channel: str) -> tuple[str, str]:
             if match:
                 artist, title = match.groups()
                 cleaned_title = clean_title(title)
+                # "Big Bootie Mix, Volume 26 - Two Friends" uploaded by Two
+                # Friends is "Title - Artist". Read the usual way round, every
+                # volume became a song called "Two Friends", and the first one
+                # downloaded was "already in your library" for all the rest.
+                if _names_uploader(title, channel) and not _names_uploader(artist, channel):
+                    swapped_title = clean_title(artist)
+                    if swapped_title:
+                        return title.strip(), swapped_title
                 # If suffix stripping nukes the whole title (e.g. "... - Official Video"),
                 # treat this split as invalid and try other patterns/fallback.
                 if cleaned_title:
                     return artist.strip(), cleaned_title
 
     # Fallback: use channel as artist, full title as title
-    # Remove common channel suffixes like "VEVO", "Official", "- Topic"
-    artist = re.sub(r'\s*[-–—]\s*Topic$', '', channel, flags=re.IGNORECASE)
-    artist = re.sub(r'\s*(VEVO|Official|Music)$', '', artist, flags=re.IGNORECASE)
-    # Strip common label/distributor prefixes used in channel names:
-    # "Premiere Eczko" → "Eczko", "Monstercat Silk" → "Silk", etc.
-    artist = re.sub(r'^(?:Premiere|Monstercat|NCS|UKF|Proximity|Majestic|Trap Nation|Bass Nation)\s+', '', artist, flags=re.IGNORECASE)
+    artist = _channel_artist(channel)
     fallback_title = clean_title(full_title)
     if not fallback_title:
         fallback_title = full_title.strip() or "Unknown Title"

@@ -184,6 +184,28 @@ def test_live_annotation_survives_video_title_cleanup(title):
     assert _normalise_duplicate_stem(extracted) != _normalise_duplicate_stem("Fuel")
 
 
+@pytest.mark.parametrize("channel", ["Two Friends", "Two Friends Big Bootie Mix", "Two Friends Mixes 2"])
+def test_title_dash_uploader_reads_the_uploader_as_artist(channel):
+    """SoundCloud's Two Friends write "Title - Artist". Read the other way, every
+    volume was a song called "Two Friends" and only the first one downloaded."""
+    from core.utils import extract_artist_title
+
+    assert extract_artist_title("2F Big Bootie Mix, Volume 26 - Two Friends", channel) == (
+        "Two Friends", "2F Big Bootie Mix, Volume 26",
+    )
+
+
+@pytest.mark.parametrize("full_title,channel,expected", [
+    ("Metallica - Fuel", "Metallica", ("Metallica", "Fuel")),
+    ("Joji - Lofi", "Lofi Girl", ("Joji", "Lofi")),
+    ("Daft Punk - Around the World", "Daft PunkVEVO", ("Daft Punk", "Around the World")),
+])
+def test_artist_dash_title_stays_the_right_way_round(full_title, channel, expected):
+    from core.utils import extract_artist_title
+
+    assert extract_artist_title(full_title, channel) == expected
+
+
 def test_cyrillic_titles_are_not_all_the_same_song():
     """An ASCII-only squash turned every Cyrillic stem into "", so "Судно" and
     "Фильмы" compared equal and the second was refused as a duplicate of the

@@ -35,8 +35,34 @@ _SINGLE_USER_ENV_KEYS = {
 }
 
 
+# Media-server credentials and the URL each one belongs to. The shared key goes
+# to the shared server and nowhere else (GitLab #125).
+_SERVER_CREDENTIALS = {
+    "navidrome_user": "navidrome_url", "navidrome_pass": "navidrome_url",
+    "jellyfin_api_key": "jellyfin_url",
+    "plex_token": "plex_url",
+    "lidarr_api_key": "lidarr_url",
+}
+
+
+def _own_server(key: str, user_id: str | None) -> bool:
+    """True when this account points the credential's service at a server of its own.
+
+    Such an account gets only the credential it saved itself. Inheriting the
+    shared one meant any signed-in user could set their Jellyfin URL to a box
+    they control, press Test, and read the admin's API key off the request.
+    """
+    url_key = _SERVER_CREDENTIALS.get(key)
+    if not (user_id and url_key):
+        return False
+    mine = get_setting(url_key, user_id=user_id).strip().rstrip("/")
+    return bool(mine) and mine != get_setting(url_key).strip().rstrip("/")
+
+
 def _env_setting(key: str, user_id: str | None) -> str | None:
     if user_id is not None and key in _SINGLE_USER_ENV_KEYS:
+        return None
+    if _own_server(key, user_id):
         return None
     env_key = SETTINGS_SCHEMA.get(key, {}).get("env", key.upper().replace(".", "_"))
     value = os.getenv(env_key)
@@ -79,7 +105,8 @@ def get_setting(key: str, default: str = "", user_id: str | None = None) -> str:
         except Exception:
             pass
         # Private keys don't inherit from global settings; new users start blank.
-        if key in USER_PRIVATE_KEYS:
+        # Nor does a server credential once the account has its own server.
+        if key in USER_PRIVATE_KEYS or _own_server(key, user_id):
             return default
 
     # Fall back to global database
