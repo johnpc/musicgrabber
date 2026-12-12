@@ -15,6 +15,9 @@ const RELEASE_NOTES = {
         }, {
             heading: "Your keys stay where you put them",
             items: ["On shared installs, a media server connection pointed somewhere new now only uses the key you give it, never the one your admin set up for the shared server."]
+        }, {
+            heading: "Native stays on your lock screen",
+            items: ["On Android, the Native Player could drop off the lock screen between songs and leave your Bluetooth saying \"Not provided\" while the music carried on. It now stays put, title, controls, and all."]
         }]
     },
     "4.7.2": {

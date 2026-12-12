@@ -966,7 +966,7 @@ async function togglePlay() {
 async function nextTrack(automatic = false) {
     audio.sync();
     if (queue.next(automatic)) await loadCurrent();
-    else if (automatic) { audio.pause(); quietSink(); status(isOffline() ? 'NOTHING SAVED TO PLAY NEXT' : 'QUEUE FINISHED'); syncTransport(); }
+    else if (automatic) { audio.pause(); quietSink(); pauseMediaSessionCompanion(); status(isOffline() ? 'NOTHING SAVED TO PLAY NEXT' : 'QUEUE FINISHED'); syncTransport(); }
     else toast(isOffline() ? 'Nothing further on in the queue is saved on this device.' : 'You have reached the end of the queue.');
 }
 
@@ -1119,7 +1119,11 @@ function updateProgress() {
 function syncTransport() {
     const playing = !audio.paused && !audio.ended;
     if (playing) playMediaSessionCompanion();
-    else if (!loadingTrack) pauseMediaSessionCompanion();
+    // A streamed track reaching its end is not a pause either (see quietSink).
+    // Pausing the companion there told a locked Android the music had stopped,
+    // and restarting it from a hidden page could fail, leaving the mix playing
+    // on with no session at all. The queue running out pauses it in nextTrack.
+    else if (!loadingTrack && !audio.ended) pauseMediaSessionCompanion();
     for (const id of ['nativePlay', 'nativeDisplayPlay']) {
         $(id).replaceChildren(icon(playing ? 'fa-pause' : 'fa-play'));
         $(id).setAttribute('aria-label', playing ? 'Pause' : 'Play');

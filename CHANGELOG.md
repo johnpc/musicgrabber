@@ -7,6 +7,7 @@
 
 ### Fixed
 - **SoundCloud sets written "Title - Artist" import the right way round**: Two Friends name every upload `2F Big Bootie Mix, Volume 26 - Two Friends`, which MusicGrabber read as a song called "Two Friends" by an artist called "2F Big Bootie Mix, Volume 26". Twenty-six songs called "Two Friends" are, in fairness, one song, so after the first download the rest were "already in your library". When the part after the dash is the uploader's own name and the part before is not, the two now swap.
+- **Native keeps its lock-screen card between streamed songs on Android**: when a song streamed (a big FLAC that could not arrive within the quick start, say), its ending paused the silent companion that gives Chrome its media session, and the next song tried to start it again from a locked screen. When that restart failed, the card vanished from the lock screen and the music played on over Bluetooth with no session at all, so the car and headphones reported every detail as "Not provided", which is technically true and of no use whatsoever. A song ending is no longer treated as a pause; the companion now stops only for a real pause or the end of the queue.
 
 ## v4.7.2 (2026-12-11)
 
