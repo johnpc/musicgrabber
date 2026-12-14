@@ -73,13 +73,16 @@ Radio stations and music blogs publish a song a day as a feed: The Current's
 [Song of the Day](https://feeds.publicradio.org/public_feeds/song-of-the-day),
 [KUTX's](https://kutkutx.studio/category/song-of-the-day/feed), or
 [Obscure Sound](https://www.obscuresound.com/feed/). Paste the feed's address like
-a playlist link. Each item's title names a song, and that song goes through the
-normal search, so you get a proper copy instead of the station's 128k MP3 with
+a playlist link: the RSS or Atom feed itself (often ending `/feed` or `.xml`, or
+behind the site's RSS icon), not the web page that shows the songs. Each item's
+title names a song, and that song goes through the normal search, so you get a proper copy instead of the station's 128k MP3 with
 "Minnesota Public Radio" as the artist. The feed's own audio is never downloaded.
 
 - **What counts as a song:** a title that reads `Artist - Title`, `Artist: “Title”`
   or `Artist – “Title”`. A session tag such as `[Live In Studio 1A]` is dropped and
-  the studio version fetched
+  the studio version fetched. A title that names only the song, or buries it in a
+  sentence, cannot be read and is skipped. A feed where no title can be read, or a
+  web page rather than a feed, is turned away when you add it
 - **What is skipped:** EPs and albums (`Artist – ‘Name’ EP`), "Various Artists"
   posts, and shows with several songs an episode. The refresh says how many it
   skipped rather than guessing at them

@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.7.3",
         sections: [{
             heading: "A song a day, the proper copy",
-            items: ["Paste a radio station's song-of-the-day feed into Watched and MusicGrabber fetches each new song in full quality, instead of the station's 128k recording with the DJ's name on it. EPs and whole shows are skipped. Feeds always add and never remove, so last week's songs stay put even after the station forgets them."]
+            items: ["Paste a radio station's song-of-the-day RSS feed into Watched and MusicGrabber fetches each new song in full quality, instead of the station's 128k recording with the DJ's name on it. It needs the feed's own address, not the web page, and each post's title has to name one song, like \"Artist - Title\". EPs, whole shows, and anything it can't read are skipped and counted, not guessed at. Feeds always add and never remove, so last week's songs stay put even after the station forgets them."]
         }, {
             heading: "Monochrome is properly lossless again",
             items: ["Monochrome's FLACs are the real thing again, so they now rank alongside other lossless sources instead of behind 320 kbps ones."]
