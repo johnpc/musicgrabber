@@ -204,6 +204,8 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
         playlist_id = str(uuid.uuid4())[:8]
 
         sync_mode = body.sync_mode if body.sync_mode in ("append", "mirror") else "append"
+        if getattr(platforms.get(platform), "append_only", False):
+            sync_mode = "append"
         _new_priority = (body.priority_source or "").strip().lower() or None
         if _new_priority in ("any", "all", "none"):
             _new_priority = None
@@ -301,6 +303,7 @@ def list_watched_playlists(http_request: Request):
         # track takes the warning away without waiting for a refresh.
         p["unresolved_tracks"] = p.pop("files_gone_count")
         p["m3u_file"] = _playable_m3u(p, user_id)
+        p["append_only"] = bool(getattr(platforms.get(p.get("platform")), "append_only", False))
         result.append(_expose_conversion_intent(p))
     return {"playlists": result}
 
@@ -458,6 +461,11 @@ def update_watched_playlist(playlist_id: str, request: WatchedPlaylistUpdate, ht
             params.append(int(request.use_playlists_dir))
 
         if request.sync_mode is not None and request.sync_mode in ("append", "mirror"):
+            if request.sync_mode == "mirror" and getattr(platforms.get(playlist["platform"]), "append_only", False):
+                raise HTTPException(
+                    status_code=400,
+                    detail="A feed is always append: it drops old episodes, and mirror would drop their songs with them.",
+                )
             updates.append("sync_mode = ?")
             params.append(request.sync_mode)
 

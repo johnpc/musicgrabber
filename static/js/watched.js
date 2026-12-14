@@ -234,7 +234,8 @@
                     monochrome: '<span title="Monochrome" class="source-text-logo">MONO</span>',
                     beatport: '<img src="/static/images/BeatPortLogo.svg" title="Beatport" class="source-logo">',
                     officialcharts: '<i class="fa-solid fa-ranking-star" title="UK Official Charts"></i>',
-                    qobuz: '<span title="Qobuz" class="source-text-logo">QOBUZ</span>'
+                    qobuz: '<span title="Qobuz" class="source-text-logo">QOBUZ</span>',
+                    rss: '<i class="fa-solid fa-rss" title="Feed"></i>'
                 };
                 const platformIcon = platformIcons[p.platform] || '<i class="fa-solid fa-list"></i>';
                 const lastChecked = p.last_checked ? formatTimeAgo(p.last_checked) : 'Never';
@@ -299,13 +300,17 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>` : ''}
+                            ${p.append_only ? `
+                            <span class="watched-card-toggle" title="A feed drops old episodes as new ones arrive, so it is always Append: Mirror would drop their songs from the M3U too.">
+                                Sync: Append
+                            </span>` : `
                             <label class="watched-card-toggle" title="Append: M3U grows as new tracks arrive. Mirror: M3U stays in sync with upstream - removed tracks drop out (audio files kept).">
                                 Sync
                                 <select ${uiAction('updateWatchedPlaylistSyncMode', [p.id], 'change')} class="watched-card-select">
                                     <option value="append" ${(p.sync_mode || 'append') === 'append' ? 'selected' : ''}>Append</option>
                                     <option value="mirror" ${p.sync_mode === 'mirror' ? 'selected' : ''}>Mirror</option>
                                 </select>
-                            </label>
+                            </label>`}
                             <label class="watched-card-toggle" title="Choose whether this playlist inherits the global missing-file policy, re-downloads vanished files, or leaves downloads alone after an external organiser moves them.">
                                 Missing files
                                 <select ${uiAction('updateWatchedPlaylistRedownloadMissing', [p.id], 'change')} class="watched-card-select">

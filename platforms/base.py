@@ -111,6 +111,10 @@ class Platform:
     # are turned away from Watched Playlists with a reason, not half-watched.
     watchable: bool = True
 
+    # True for a list that forgets its own past, as a feed drops old episodes:
+    # watching it is always append, since mirror would forget them too.
+    append_only: bool = False
+
     # Optional, account-scoped browsing for Bulk Import.
     read_library: Callable[[str | None], dict] | None = None
     read_library_tracks: Callable[[str, str | None], PlaylistRead] | None = None

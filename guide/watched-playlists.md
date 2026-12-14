@@ -1,8 +1,8 @@
 # Watched Playlists
 
 Point MusicGrabber at a playlist on Spotify, YouTube (Mixes included), Apple Music,
-Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz or ListenBrainz, or a
-UK Official Chart, and it checks
+Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz or ListenBrainz, a
+UK Official Chart, or a song-of-the-day RSS feed, and it checks
 for new tracks on a schedule and downloads them as they appear. Set it once, and new
 additions turn up in your library without any further help from you.
 
@@ -66,6 +66,33 @@ The site only answers browsers, so each check opens the page in the bundled head
 Chromium. It takes about five seconds. The site writes every name in capitals, which
 are turned into title case for the Watched list; tags come from MusicBrainz as usual,
 which knows that it is Tate McRae and not Tate Mcrae.
+
+## RSS and Atom feeds
+
+Radio stations and music blogs publish a song a day as a feed: The Current's
+[Song of the Day](https://feeds.publicradio.org/public_feeds/song-of-the-day),
+[KUTX's](https://kutkutx.studio/category/song-of-the-day/feed), or
+[Obscure Sound](https://www.obscuresound.com/feed/). Paste the feed's address like
+a playlist link. Each item's title names a song, and that song goes through the
+normal search, so you get a proper copy instead of the station's 128k MP3 with
+"Minnesota Public Radio" as the artist. The feed's own audio is never downloaded.
+
+- **What counts as a song:** a title that reads `Artist - Title`, `Artist: “Title”`
+  or `Artist – “Title”`. A session tag such as `[Live In Studio 1A]` is dropped and
+  the studio version fetched
+- **What is skipped:** EPs and albums (`Artist – ‘Name’ EP`), "Various Artists"
+  posts, and shows with several songs an episode. The refresh says how many it
+  skipped rather than guessing at them
+- **Always Append:** a feed forgets old episodes as new ones arrive, so a feed is
+  always watched in Append mode and its card has no Sync choice. Mirror would
+  forget last week's songs the moment the station did
+- **The first check takes the whole feed**, like any playlist. Most feeds hold a
+  week or two; KUTX's goes back more than a year, so expect a few hundred
+- **A feed that disappears** (its site answers 404 or 410) is paused after a few
+  checks, like a deleted playlist, rather than failing every hour
+
+Feeds are only read from the public internet: an address on your own network,
+or a feed that redirects to one, is turned away. Bulk Import does not take feeds.
 
 ## Append or Mirror
 
