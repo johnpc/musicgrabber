@@ -745,3 +745,38 @@ def test_stalled_transfer_can_resume_from_a_short_chunk(monkeypatch, tmp_path, s
         assert not path.exists()
     else:
         assert path.read_bytes() == b"abcdef"
+
+
+def test_hover_prefers_matching_clip_without_opening_a_session(monkeypatch):
+    from sources import monochrome
+    clip = "https://cdn.example/clip.mp3"
+
+    def lookup(path, timeout):
+        assert path == "/track/isrc:GBAYE9200070"
+        return {"isrc": "GBAYE9200070", "preview": clip}
+
+    monkeypatch.setattr(monochrome.deezer, "get", lookup)
+    monkeypatch.setattr(monochrome, "get_monochrome_preview_url",
+                        lambda *a, **kw: pytest.fail("unexpected full stream"))
+    assert monochrome.SOURCE.preview("mono_1", "monochrome://123?isrc=gbaye9200070") == clip
+
+
+@pytest.mark.parametrize("reply", [
+    {"isrc": "GBAYE9200071", "preview": "https://cdn.example/wrong.mp3"},
+    {"isrc": "GBAYE9200070", "preview": ""},
+    {"isrc": "GBAYE9200070", "preview": "http://cdn.example/insecure.mp3"},
+    httpx.ReadTimeout("slow lookup"),
+])
+def test_hover_keeps_stream_fallback_when_clip_unavailable(monkeypatch, reply):
+    from sources import monochrome
+
+    def lookup(path, timeout):
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(monochrome.deezer, "get", lookup)
+    monkeypatch.setattr(monochrome, "get_monochrome_preview_url",
+                        lambda url, artist_hint, title_hint: (url, artist_hint, title_hint))
+    url = "monochrome://123?isrc=GBAYE9200070"
+    assert monochrome.SOURCE.preview("mono_1", url, "Radiohead", "Creep") == (url, "Radiohead", "Creep")

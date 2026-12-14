@@ -1193,8 +1193,20 @@ def _preview(video_id: str, source_url: str, artist: str = "", title: str = "") 
     parsed = urlparse(source_url or "")
     if parsed.scheme != "monochrome" or not parsed.netloc:
         raise ValueError("Invalid Monochrome source URL")
-    if not _isrc_of(source_url):
+    isrc = _isrc_of(source_url).upper()
+    if not isrc:
         raise ValueError("Monochrome source URL missing ISRC")
+    # A cold FLAC stream can leave the browser waiting for its first byte
+    # long after the listener has moved on. Prefer a clip of this exact cut.
+    if _isrc_valid(isrc):
+        try:
+            track = deezer.get(f"/track/isrc:{isrc}", timeout=2.0)
+        except (deezer.DeezerError, httpx.HTTPError, ValueError):
+            track = {}
+        clip = track.get("preview")
+        if (str(track.get("isrc") or "").strip().upper() == isrc
+                and isinstance(clip, str) and clip.startswith("https://")):
+            return clip
     return get_monochrome_preview_url(source_url, artist_hint=artist, title_hint=title)
 
 

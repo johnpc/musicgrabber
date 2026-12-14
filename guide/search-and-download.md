@@ -180,6 +180,11 @@ health and the playback check, downloads and verifies a complete recording
 through the available route, then deletes its temporary file. A failed standby
 is shown as a warning when the primary is working.
 
+Hovering over a Monochrome result or pressing **Preview** plays Deezer’s
+30-second clip when its ISRC matches the recording. If the lookup fails or
+there’s no matching clip, MusicGrabber tries the usual Monochrome stream,
+which can take longer to start. Downloads still use the full recording.
+
 #### Monochrome's playback check
 
 Since December 2026, monochrome.st asks for Cloudflare's "Verify you are human"

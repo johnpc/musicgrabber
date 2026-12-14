@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.3": {
         title: "What's New in v4.7.3",
         sections: [{
+            heading: "Less silence on hover",
+            items: ["Monochrome now plays a 30-second clip when Deezer has the same recording. Downloads still fetch the whole song."]
+        }, {
             heading: "Every volume, not just the first",
             items: ["SoundCloud playlists that put the song name before the artist, like Two Friends' Big Bootie Mixes, now import properly. Before, MusicGrabber got muddled, fetched one or two, and claimed you already had the rest."]
         }, {
