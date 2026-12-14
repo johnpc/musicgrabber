@@ -90,7 +90,7 @@ How it works, and where it stops:
 | SC | SoundCloud | Lossy web audio; optional device file enables supported protected AAC streams | Yes |
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
-| MONO | Monochrome, with Indiachrome backup | FLAC, ranked as 320 kbps grade (usually a lossy master); AAC or MP3 320 kbps on backup | No |
+| MONO | Monochrome, with Indiachrome backup | CD-quality FLAC; AAC or MP3 320 kbps on backup | No |
 | ZARZ | Zarz | CD-quality FLAC from Tidal and Amazon Music, through one gateway | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |

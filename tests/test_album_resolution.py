@@ -258,7 +258,7 @@ def test_a_confirmed_track_is_the_flac_and_not_marked_unverified():
     resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."],
                     _blues_and_hope(), lookup=({"trackId": "1", "isrc": "QMDA62229989"}, False))
 
-    assert resolved[0]["quality"] == "FLAC, 320kbps grade"
+    assert resolved[0]["quality"] == "FLAC"
     assert not any("unverified" in note for note in resolved[0]["score_breakdown"])
 
 

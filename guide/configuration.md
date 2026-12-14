@@ -267,9 +267,8 @@ Indiachrome's guest relay as a backup: first the 320 kbps AAC its own player
 streams, then its MP3. Both use their own fixed protocols; there is no instance
 setting to maintain. The MP3 resolver currently requires sign-in, so a track the
 relay has no AAC for has no backup. MusicGrabber does not support its accounts.
-Monochrome's FLAC ranks as 320 kbps grade, because the lossless check finds most
-of it to be lossy masters. A failing backup does
-not disable a working primary. The former `MONOCHROME_WEB_URL` and
+Monochrome's FLAC ranks as lossless, level with Zarz and Amazon; its backup ranks
+at 320 kbps. A failing backup does not disable a working primary. The former `MONOCHROME_WEB_URL` and
 `MONOCHROME_TRACKS_API_URL` environment overrides remain retired and ignored.
 See [Monochrome](search-and-download.md#monochrome).
 

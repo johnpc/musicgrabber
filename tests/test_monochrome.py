@@ -145,7 +145,7 @@ def test_tracks_search_leg_maps_items(monkeypatch):
     assert len(results) == 1
     r = results[0]
     assert r["source"] == "monochrome"
-    assert r["quality"] == "FLAC, 320kbps grade"  # a FLAC, ranked for what is usually inside
+    assert r["quality"] == "FLAC"
     assert r["channel"] == "Daft Punk"         # the lead artist; features are in the title
     assert r["title"].startswith("Get Lucky")
     assert r["duration"] == "6:09"
@@ -233,14 +233,14 @@ def test_isrc_valid():
     assert not monochrome._isrc_valid("GB28K110003X") # designation must be digits
 
 
-@pytest.mark.parametrize("quality", ["LOSSLESS", "AAC 320kbps", "MP3 320kbps"])
-def test_every_monochrome_route_ranks_as_320_grade_against_jiosaavn(monkeypatch, quality):
-    """The FLAC usually holds a lossy master (lossless check, 2026-11-20), so no route outranks JioSaavn."""
-    winner = "jiosaavn"
+@pytest.mark.parametrize("quality, winner, tier", [
+    ("LOSSLESS", "monochrome", 5), ("AAC 320kbps", "jiosaavn", 4), ("MP3 320kbps", "jiosaavn", 4),
+])
+def test_monochrome_flac_outranks_jiosaavn_and_its_backup_does_not(monkeypatch, quality, winner, tier):
+    """The FLAC is genuinely lossless again (lossless check, 2026-12-14); the relay is still 320."""
     from sources import monochrome, jiosaavn
     from ingest.acquisition import rank_automatic_candidates
     from search.engine import quality_tier_of_result
-    from core.constants import TIER_LOSSY_320
 
     item = _make_deezer_item(isrc="GBAYE9200070", artist="Radiohead", title="Creep", duration=238,
                              rank=1000000)
@@ -264,7 +264,7 @@ def test_every_monochrome_route_ranks_as_320_grade_against_jiosaavn(monkeypatch,
 
     for mono in mono_picks:
         assert (mono["relevance_score"] > js["relevance_score"]) == (winner == "monochrome")
-        assert quality_tier_of_result(mono) == TIER_LOSSY_320
+        assert quality_tier_of_result(mono) == tier
         ranked, rejected = rank_automatic_candidates([mono, js], "Radiohead", "Creep")
         assert not rejected
         assert ranked[0]["source"] == winner
@@ -290,7 +290,7 @@ def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
     results = monochrome._deezer_search_leg("david guetta titanium", 5)
 
     assert len(results) == 2  # the clean miss was dropped
-    assert {r["quality"] for r in results} == {"FLAC, 320kbps grade"}
+    assert {r["quality"] for r in results} == {"FLAC"}
     assert all("src=deezer" in r["source_url"] for r in results)
     assert all(r["source"] == "monochrome" for r in results)
     assert all(any("via=deezer-isrc" in b for b in r["score_breakdown"]) for r in results)

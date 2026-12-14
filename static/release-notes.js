@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "A song a day, the proper copy",
             items: ["Paste a radio station's song-of-the-day feed into Watched and MusicGrabber fetches each new song in full quality, instead of the station's 128k recording with the DJ's name on it. EPs and whole shows are skipped. Feeds always add and never remove, so last week's songs stay put even after the station forgets them."]
         }, {
+            heading: "Monochrome is properly lossless again",
+            items: ["Monochrome's FLACs are the real thing again, so they now rank alongside other lossless sources instead of behind 320 kbps ones."]
+        }, {
             heading: "Less silence on hover",
             items: ["Monochrome now plays a 30-second clip when Deezer has the same recording. Downloads still fetch the whole song."]
         }, {

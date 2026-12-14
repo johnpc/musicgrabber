@@ -9,9 +9,10 @@ The resolution ladder, in order of preference:
   Download: Monochrome tracks API -> Indiachrome guest relay (AAC, then MP3)
             -> Deezer ISRC rescue -> fail honestly
 
-Quality: the tracks API serves a real FLAC container, but the lossless check found
-most of what is inside it to be lossy masters (2026-11-20), so its results are
-labelled and ranked "FLAC, 320kbps grade": a genuine lossless source wins on tier.
+Quality: the tracks API serves FLAC. From 2026-11-20 most of it was lossy masters
+in a FLAC box, so it ranked at the 320 tier; by 2026-12-14 the same ISRCs came back
+genuinely lossless, so it ranks as lossless again, level with Zarz and Amazon. The
+lossless check still judges every FLAC as it lands, should the waistcoat return.
 
 Deezer:      a lookup, not a source; see deezer.py (ISRCs arrive inline, free of charge)
 Tracks API:  see monochrome_tracks.py (exact ISRC matching and FLAC validation)
@@ -36,7 +37,8 @@ import httpx
 
 from toolkit import deezer, monochrome_session
 from core.constants import (
-    MONOCHROME_TRANSFER_ATTEMPTS, SEARCH_MAX_PER_SOURCE_MONOCHROME, TIER_LOSSY_320,
+    LOSSLESS_SOURCE_BONUS, MONOCHROME_TRANSFER_ATTEMPTS, SEARCH_MAX_PER_SOURCE_MONOCHROME,
+    TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
 from toolkit.matching import compute_match_confidence, fold_script, words_only
@@ -52,13 +54,13 @@ _ISRC_RE = re.compile(r"^[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}$")
 def _isrc_valid(isrc: str) -> bool:
     return bool(_ISRC_RE.fullmatch((isrc or "").strip()))
 
-# The official tracks endpoint serves CD-quality FLAC, usually of a lossy master.
+# The official tracks endpoint serves CD-quality FLAC.
 _QUALITY = "LOSSLESS"
-# What a result shows and ranks as. Every route is 320 grade now; the FLAC keeps a
-# small scoring nudge over the relay's own lossy files, since the odd one really is
-# lossless, but the rest of the score decides against other sources.
-_QUALITY_LABEL = {_QUALITY: "FLAC, 320kbps grade"}
-_QUALITY_BONUS = {_QUALITY: 35, "AAC 320kbps": 30, "MP3 320kbps": 30}
+_QUALITY_LABEL = {_QUALITY: "FLAC"}
+# The FLAC is a label release on the same terms as Zarz and Amazon: +70, then +40
+# for lossless. The guest relay's AAC or MP3 keeps its plain +30, so JioSaavn's
+# own 320 kbps copy still wins over a borrowed one.
+_QUALITY_BONUS = {_QUALITY: 70 + LOSSLESS_SOURCE_BONUS, "AAC 320kbps": 30, "MP3 320kbps": 30}
 
 
 def _track_quality(track: dict | None) -> str:
@@ -1216,9 +1218,10 @@ def _download(source_url: str, output_path: Path, artist: str = "", title: str =
 
 
 def _estimate_tier(result: dict) -> tuple[int, bool]:
-    """Every route is 320 grade: the guest AAC or MP3, or the FLAC of a lossy master."""
+    """Rank the selected route honestly: official FLAC or the guest AAC or MP3 backup."""
     verified = not any(str(note).startswith("unverified") for note in (result.get("score_breakdown") or []))
-    return TIER_LOSSY_320, verified
+    quality = str(result.get("quality") or "").upper()
+    return (TIER_LOSSLESS if "LOSSLESS" in quality or "FLAC" in quality else TIER_LOSSY_320), verified
 
 
 SOURCE = Source(

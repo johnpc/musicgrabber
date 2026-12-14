@@ -61,8 +61,7 @@ def test_stocked_isrc_returns_pinned_flac_result():
         result = monochrome.resolve_by_isrc(_VALID_ISRC, "Radiohead", "Creep")
 
     assert result is not None
-    # The official route is a FLAC, labelled for the lossy master it usually holds.
-    assert result["quality"] == "FLAC, 320kbps grade"
+    assert result["quality"] == "FLAC"
     assert result["source"] == "monochrome"
     assert result["source_url"].startswith("monochrome://154049681742106624?")
     assert _VALID_ISRC in result["source_url"]
