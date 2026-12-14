@@ -28,7 +28,7 @@ NO_DECODING = "BaseAudioContext.prototype.decodeAudioData = () => Promise.reject
 
 @pytest.fixture
 def companion_page(request):
-    tracks, seconds, init_script = getattr(request, "param", (TRACKS, 40, None))
+    tracks, seconds, init_script, *options = getattr(request, "param", (TRACKS, 40, None))
     playwright_api = pytest.importorskip("playwright.sync_api")
     with playwright_api.sync_playwright() as playwright:
         executable = playwright.chromium.executable_path
@@ -58,13 +58,20 @@ def companion_page(request):
                 if url.path == "/api/player/browse":
                     return route.fulfill(json={"index_ready": True, "folders": [], "tracks": tracks})
                 if url.path == "/api/player/stream":
-                    return route.fulfill(content_type="audio/wav", body=audio.getvalue())
+                    data = audio.getvalue()
+                    requested = route.request.headers.get("range")
+                    if requested:
+                        start = int(requested.removeprefix("bytes=").split("-")[0])
+                        headers = {"Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{len(data) - 1}/{len(data)}"}
+                        return route.fulfill(status=206, headers=headers, content_type="audio/wav", body=data[start:])
+                    return route.fulfill(content_type="audio/wav", body=data)
                 return route.fulfill(json={})
 
             page.route("**/*", serve)
             if init_script:
                 page.add_init_script(init_script)
-            page.goto(f"{ORIGIN}/player2?media-session=companion")
+            query = options[0] if options else "?media-session=companion"
+            page.goto(f"{ORIGIN}/player2{query}")
             yield page, playwright_api.expect
 
 
@@ -111,3 +118,127 @@ def test_a_streamed_track_ending_leaves_the_companion_playing(companion_page):
 
     # One play for the whole queue, and one pause when it runs out.
     assert page.evaluate("companionEvents") == ["play", "pause"]
+
+
+ANDROID = """
+Object.defineProperty(navigator, 'userAgent', { value: 'Android' });
+window.states = [];
+const state = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'playbackState');
+Object.defineProperty(navigator.mediaSession, 'playbackState', {
+    get() { return state.get.call(this); },
+    set(value) { states.push(value); state.set.call(this, value); }
+});
+"""
+
+
+@pytest.mark.parametrize("companion_page", [(STREAMED, 6, ANDROID, "")], indirect=True)
+def test_android_keeps_the_real_song_and_session_together(companion_page):
+    page, expect = companion_page
+    page.locator("#playerBrowseList .player-row-main", has_text="Short 1").click()
+    media = page.locator("#nativeAudio")
+    expect(page.locator("#nativePlay")).to_have_accessible_name("Pause")
+    assert media.evaluate("el => !el.paused && el.currentSrc.includes('/api/player/stream')")
+    assert page.evaluate("navigator.mediaSession.metadata.title") == "Short 1"
+    page.evaluate("states.length = 0")
+    page.wait_for_function("""() => navigator.mediaSession.metadata.title === 'Short 2'
+        && document.querySelector('#nativeAudio').currentTime > 0.1""", timeout=12_000)
+    assert page.evaluate("navigator.mediaSession.metadata.artist") == "Test Pilots"
+    assert page.evaluate("navigator.mediaSession.playbackState") == "playing"
+    assert "paused" not in page.evaluate("states")
+    assert page.locator("#nativeMediaSessionCompanion").evaluate("el => el.paused")
+    media.evaluate("el => el.pause()")
+    expect(page.locator("#nativePlay")).to_have_accessible_name("Play")
+    assert page.evaluate("navigator.mediaSession.playbackState") == "paused"
+    page.locator("#nativePlay").click()
+    expect(page.locator("#nativeStatus")).to_have_text("QUEUE FINISHED", timeout=10_000)
+    assert page.evaluate("navigator.mediaSession.playbackState") == "paused"
+
+
+@pytest.mark.parametrize("companion_page", [(TRACKS, 40, ANDROID, "")], indirect=True)
+def test_android_padlock_switches_from_gapless_without_losing_the_place(companion_page):
+    page, expect = companion_page
+    lock = page.locator("#nativeLockScreen")
+    lock.click()
+    page.locator("#playerBrowseList .player-row-main", has_text="Hum").click()
+    expect(page.locator("#nativeGapless")).to_have_text("GAPLESS")
+    page.wait_for_function("navigator.mediaSession.playbackState === 'playing'")
+    page.wait_for_function("document.querySelector('#nativeElapsed').textContent === '0:01'")
+    lock.click()
+    expect(page.locator("#nativeGapless")).to_have_text("STREAMING")
+    expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
+    paused, position = page.locator("#nativeAudio").evaluate("el => [el.paused, el.currentTime]")
+    assert not paused
+    assert position >= 1
+
+
+WAKE_LOCK = ANDROID + """
+window.locks = [];
+window.denyWake = false;
+Object.defineProperty(navigator, 'wakeLock', { value: {
+    async request(type) {
+        if (type !== 'screen' || denyWake) throw new DOMException('Denied', 'NotAllowedError');
+        const lock = new EventTarget();
+        lock.release = async () => {
+            lock.released = true;
+            lock.dispatchEvent(new Event('release'));
+        };
+        locks.push(lock);
+        return lock;
+    }
+}});
+window.setHidden = hidden => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+};
+"""
+
+
+@pytest.mark.parametrize("companion_page", [(TRACKS, 40, WAKE_LOCK, "")], indirect=True)
+def test_always_on_is_optional_and_follows_visible_playback(companion_page):
+    page, expect = companion_page
+    mode = page.locator("#nativeLockScreen")
+    play = page.locator("#nativePlay")
+    expect(mode).to_have_text("Lock")
+    mode.click()
+    expect(mode).to_have_text("Unlock")
+    mode.click()
+    expect(mode).to_have_text("Always On")
+    page.reload()
+    expect(mode).to_have_text("Always On")
+    assert page.evaluate("locks.length") == 0
+    page.locator("#playerBrowseList .player-row-main", has_text="Hum").click()
+    expect(page.locator("#nativeGapless")).to_have_text("GAPLESS")
+    page.wait_for_function("locks.length === 1")
+    page.locator("#nativeLyricsToggle").click()
+    assert page.evaluate("!locks[0].released")
+    play.click()
+    page.wait_for_function("locks[0].released")
+    play.click()
+    page.wait_for_function("locks.length === 2")
+    page.evaluate("setHidden(true)")
+    assert page.evaluate("locks[1].released")
+    page.evaluate("setHidden(false)")
+    page.wait_for_function("locks.length === 3")
+    mode.click()
+    expect(mode).to_have_text("Lock")
+    assert page.evaluate("locks[2].released")
+    expect(play).to_have_accessible_name("Pause")
+
+
+@pytest.mark.parametrize("companion_page", [(TRACKS, 40, WAKE_LOCK, "")], indirect=True)
+def test_always_on_reports_denial_and_system_release_without_stopping_music(companion_page):
+    page, expect = companion_page
+    mode = page.locator("#nativeLockScreen")
+    mode.click()
+    mode.click()
+    page.evaluate("denyWake = true")
+    page.locator("#playerBrowseList .player-row-main", has_text="Hum").click()
+    expect(mode).to_have_text("Always On unavailable")
+    expect(page.locator("#nativePlay")).to_have_accessible_name("Pause")
+    page.evaluate("denyWake = false")
+    page.evaluate("setHidden(true); setHidden(false)")
+    page.wait_for_function("locks.length === 1")
+    expect(mode).to_have_text("Always On")
+    page.evaluate("locks[0].release()")
+    expect(mode).to_have_text("Always On unavailable")
+    expect(page.locator("#nativePlay")).to_have_accessible_name("Pause")

@@ -937,9 +937,7 @@ def test_the_lock_screen_route_can_be_switched_off_per_device_while_playing():
         for name in ("wantsSink", "routeOutput"))
     script = r"""
 import assert from 'node:assert/strict';
-let stored = {}, sinkChoice = null, touchDevice = true;
-const storageGet = key => stored[key] || '';
-const lockScreenKey = 'mg_player_lock_screen';
+let screenMode = 'lock', sinkChoice = null, androidPlayer = false;
 const audio = { paused: false };
 const playing = [];
 globalThis.Audio = class { constructor() { this.paused = true; } play() { this.paused = false; playing.push(this); return Promise.resolve(); } pause() { this.paused = true; } };
@@ -951,20 +949,20 @@ let sinkElement = null, sinkNode = null, sinkAudio = null;
 routeOutput();
 assert.deepEqual([...master.links], ['sink']); // A phone keeps playing behind the lock screen by default.
 assert.equal(sinkElement.paused, false);
-stored[lockScreenKey] = '0';
+screenMode = 'unlock';
 routeOutput();
 assert.deepEqual([...master.links], ['speakers']); // Switched off: straight out, mid-track.
 assert.equal(sinkElement, null);
 assert.equal(sinkAudio.paused, true); // and the idle sink stays quiet.
-stored[lockScreenKey] = '1';
+screenMode = 'lock';
 routeOutput();
 assert.deepEqual([...master.links], ['sink']);
 assert.equal(playing.length, 2); // Back on, the same element plays again; nothing is rebuilt.
 sinkChoice = 'direct';
 routeOutput();
 assert.deepEqual([...master.links], ['speakers']); // The diagnostic address still wins.
-sinkChoice = null; stored = {}; touchDevice = false;
-assert.equal(wantsSink(), false); // A desktop never needed it.
+sinkChoice = null; screenMode = 'awake';
+assert.equal(wantsSink(), false); // Always On keeps the gapless route.
 process.exit(0);
 """
     result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)

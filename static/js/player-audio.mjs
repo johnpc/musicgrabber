@@ -283,10 +283,15 @@ export class GaplessAudio extends EventTarget {
 
     decode(track) { return this.customLoader ? this.customLoader(track) : this.loader.get(track); }
 
-    async loadTrack(track) {
+    async loadTrack(track, { streamOnly = false } = {}) {
         this.reset();
         this.track = track;
         const generation = this.generation;
+        this.streamOnly = streamOnly;
+        if (streamOnly) {
+            this.loader?.retain([]);
+            return this.loadStream(track, generation);
+        }
         const candidate = this.nextTrack();
         this.loader?.retain([track.path, candidate?.path]);
         let warn = false;
@@ -313,7 +318,11 @@ export class GaplessAudio extends EventTarget {
         } finally {
             clearTimeout(quickStart);
         }
-        this.buffer = null;
+        await this.loadStream(track, generation);
+        if (warn) this.warning('This recording is streaming. Gapless joins are unavailable for this track.');
+    }
+
+    async loadStream(track, generation) {
         if (!this.mediaSource) {
             this.mediaSource = this.context.createMediaElementSource(this.media);
             this.mediaSource.connect(this.output);
@@ -321,6 +330,12 @@ export class GaplessAudio extends EventTarget {
         // A saved copy streams from the device instead.
         const saved = this.local ? await this.local(track).catch(() => null) : null;
         if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
+        // The element-only route never goes through the buffer loader, which
+        // would normally refresh the playback cookie before fetching a song.
+        if (!saved && this.streamOnly) {
+            await this.authorise();
+            if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
+        }
         this.mode = 'streaming';
         if (saved) {
             this.objectUrl = URL.createObjectURL(saved.blob);
@@ -332,7 +347,6 @@ export class GaplessAudio extends EventTarget {
         this.media.src = this.objectUrl || this.streamSource;
         this.media.load();
         this.emit('gapless', { mode: 'streaming' });
-        if (warn) this.warning('This recording is streaming. Gapless joins are unavailable for this track.');
     }
 
     makeSlot(track, buffer, when, offset = 0) {
@@ -432,7 +446,7 @@ export class GaplessAudio extends EventTarget {
     }
 
     async refreshNext() {
-        if (!this.context || !this.track) return;
+        if (this.streamOnly || !this.context || !this.track) return;
         this.sync();
         const track = this.nextTrack();
         if (this.upcoming?.track === track) { this.scheduleNext(); return; }

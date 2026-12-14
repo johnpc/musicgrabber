@@ -137,8 +137,8 @@ Elms Sans. No magnified bitmap buttons from the last millennium.
   speaker beneath it to mute. Tap outside or press Escape to close the slider.
 - **Gapless** is automatic for buffered tracks. Native decodes the current file
   and prepares the next one, then schedules the join on the audio clock. It
-  does not crossfade or trim intentional silence. The first track may take a
-  little longer to start because it is downloaded and decoded before playing.
+  does not crossfade or trim intentional silence. On Android, choose
+  **Unlock** or **Always On** for gapless playback.
 - **Queue**: tracks play in order. Move them up or down, remove one, or clear the
   lot. Removing the playing track selects the following track, or the preceding
   one at the end; a paused player stays paused. Adding tracks queues them without
@@ -210,26 +210,41 @@ if it cannot start, the player falls back to Spectrum and keeps playing.
 If a playlist opens in a fresh window and the browser blocks automatic playback,
 the display asks you to press Play. One tap starts the queued music.
 
-On a phone or tablet, Native sends its sound out through a hidden audio element,
-because that keeps the music going when the screen locks. On a few phones that
-route is exactly what stutters, cutting out for a second every few seconds. If
-yours does, turn off **Lock screen** in the header (the padlock): the sound goes
-straight to the speakers from that moment, and the choice is remembered on that
-device only. The catch is that the music may then stop when the screen locks.
-The button appears only on touch screens. For diagnosis, `?sink=direct` and
-`?sink=element` in the player's address (`/player2?sink=element`) override the
-button either way, and `element` forces the phone route on a computer.
-On Android, **Lock screen** also lets Chrome show Native's track title and
-playback controls on the lock screen and compatible Bluetooth devices. Gapless
-playback and the equaliser use the same audio route. For diagnosis,
-`?media-session=off` disables the extra Android media session and
-`?media-session=companion` forces it on.
+### Screen modes
 
-Swiping that notification away stops the music, as it would in any music app;
-press play to bring both back. Before, the music played on without its
-notification until Android quietly closed the tab a few minutes later. A call
-pauses Native the same way, and it carries on when the call ends if Chrome
-restarts its audio, which it normally does.
+On a phone or tablet, tap the padlock in the header to cycle through the
+following modes. The icon shows the current mode. Native remembers your choice
+on this device and keeps your old padlock setting after an update.
+
+- **Lock** (closed padlock, the default) is for listening with the screen off.
+  On Android, Native plays each song through the same audio element so Chrome
+  can show the current title, artist, and controls on the lock screen and over
+  Bluetooth. **STREAMING** is normal even for saved songs, which still work
+  offline. There can be a short gap between songs.
+- **Unlock** (open padlock) lets the screen time out as usual and supports
+  gapless joins. Try this if Lock makes the sound stutter.
+- **Always On** (sun) uses the same gapless playback as Unlock and asks the
+  device to keep the screen awake while music plays and the player is visible.
+  Handy for lyrics and visuals. Pausing, finishing the queue, or switching apps
+  releases the screen. Native asks again when you resume or return to the
+  playing window. Opening lyrics alone leaves your screen setting alone.
+
+**Always On** needs a browser with screen wake lock support and a secure
+connection (normally HTTPS). Otherwise the button skips it. Keeping the screen
+lit uses more battery. If the device refuses or withdraws the request, a warning
+icon appears and playback continues. Manually locking the phone still works.
+In **Unlock** and **Always On**, music may stop behind a locked screen.
+
+If the Android media card is missing after updating, close all player windows
+and tabs, reopen the player online, select **Lock**, and press Play. Android
+and the browser control whether the card appears and whether playback can
+continue in the background.
+
+For diagnosis, `/player2?sink=direct` forces direct output and
+`/player2?sink=element` forces the hidden audio element. On Android the latter
+uses the previous silent companion for lock-screen controls. With that older
+route, `?media-session=off` disables the companion and
+`?media-session=companion` forces it on.
 
 ### Play history
 
@@ -266,6 +281,8 @@ weekly [Made for you](watched-artists.md#made-for-you) list. Clearing the histor
 takes that signal away again.
 
 ### Gapless limits
+
+On Android these joins apply in **Unlock** and **Always On**.
 
 **GAPLESS READY** means the following track has been decoded and scheduled.
 Seeking, pausing, editing the queue, changing shuffle, or changing repeat rebuilds
@@ -513,7 +530,7 @@ for when you sign back in; **Remove all** is how to get the space back.
 When the device has no signal or cannot reach MusicGrabber, the header shows
 **OFFLINE**, and the player carries on with what is on the device:
 
-- Saved tracks play, gapless joins included, with the equaliser and visuals.
+- Saved tracks play with the equaliser and visuals. The same [gapless limits](#gapless-limits) apply.
   The format line under the title reads `SAVED`, then what was stored.
 - In the queue, tracks that are not saved are greyed and left where they are.
   Next, Previous, shuffle, and the end of a song pass over them; they play

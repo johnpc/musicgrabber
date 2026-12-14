@@ -113,11 +113,27 @@ const sinkChoice = playerOptions.get('sink');
 const mediaSessionMode = playerOptions.get('media-session');
 const androidDevice = navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
 const mediaSessionCompanion = $('nativeMediaSessionCompanion');
-const touchDevice = matchMedia('(pointer: coarse)').matches;
+// Give Chrome one regular media element playing the actual songs. Switching
+// from a stream to decoded buffers removes the element Chrome was following.
+// Keep the old MediaStream route available for comparison and other platforms.
+const androidPlayer = androidDevice && !sinkChoice && !mediaSessionMode;
+const touchDevice = androidDevice || matchMedia('(pointer: coarse)').matches;
 // At 900px and under the speaker opens a vertical volume slider instead of
 // muting, and the mute button lives inside it. Keep in step with player2.css.
 const compactControls = matchMedia('(max-width: 900px)');
 const lockScreenKey = 'mg_player_lock_screen';
+const canStayAwake = touchDevice && typeof navigator.wakeLock?.request === 'function';
+const screenModes = {
+    lock: { label: 'Lock', icon: 'fa-lock', next: 'unlock' },
+    unlock: { label: 'Unlock', icon: 'fa-unlock', next: canStayAwake ? 'awake' : 'lock' },
+    awake: { label: 'Always On', icon: 'fa-sun', next: 'lock' },
+};
+const savedScreen = storageGet(lockScreenKey);
+let screenMode = savedScreen === 'awake' && canStayAwake ? 'awake'
+    : savedScreen === '0' || !touchDevice ? 'unlock' : 'lock';
+let screenLock = null;
+let requestingLock = false;
+let wakeFailed = false;
 const queueKey = `${preferenceKey}_queue`;
 const placeKey = `${preferenceKey}_queue_place`;
 let queueSaveTimer = 0;
@@ -568,9 +584,9 @@ function ensureAudio() {
     return audioContext.state === 'suspended' ? audioContext.resume() : Promise.resolve();
 }
 
-// A phone suspends Web Audio the moment the screen locks, but lets a playing
-// media element carry on. So on touch devices the mix leaves through an <audio>
-// element, which keeps the gapless path alive too. On some phones that route
+// On Android the padlock keeps each song on nativeAudio. Other touch
+// devices send the finished mix through a MediaStream to a second <audio>
+// element to keep gapless playback alive. On some phones that route
 // is the very thing that stutters (Chrome on Android plays it through its
 // WebRTC call audio; one cut out for a second every five), so the Lock screen
 // button turns it off for that device. ?sink=direct and ?sink=element still
@@ -578,14 +594,13 @@ function ensureAudio() {
 function wantsSink() {
     if (sinkChoice === 'element') return true;
     if (sinkChoice === 'direct') return false;
-    const stored = storageGet(lockScreenKey);
-    return stored ? stored === '1' : touchDevice;
+    return screenMode === 'lock';
 }
 
 // Rewired as it plays, so the button needs no reload and no lost place.
 function routeOutput() {
     if (!audioContext) return;
-    const useSink = wantsSink() && Boolean(audioContext.createMediaStreamDestination);
+    const useSink = !androidPlayer && wantsSink() && Boolean(audioContext.createMediaStreamDestination);
     if (useSink && !sinkNode) {
         sinkNode = audioContext.createMediaStreamDestination();
         sinkAudio = new Audio();
@@ -607,9 +622,52 @@ function routeOutput() {
 function syncLockScreen() {
     const button = $('nativeLockScreen');
     button.hidden = !touchDevice && !sinkChoice;
-    button.setAttribute('aria-pressed', String(wantsSink()));
-    button.disabled = Boolean(sinkChoice);
-    if (sinkChoice) button.title = `Set by ?sink=${sinkChoice} in the address`;
+    const mode = screenModes[sinkChoice ? (wantsSink() ? 'lock' : 'unlock') : screenMode];
+    const label = wakeFailed ? 'Always On unavailable' : mode.label;
+    button.querySelector('i').className = 'fa-solid ' + (wakeFailed ? 'fa-circle-exclamation' : mode.icon);
+    button.querySelector('span').textContent = label;
+    button.dataset.mode = screenMode;
+    button.disabled = Boolean(sinkChoice) || (androidPlayer && loadingTrack);
+    button.title = sinkChoice ? `${label} set by ?sink=${sinkChoice}`
+        : `Screen mode: ${label}. Tap for ${screenModes[mode.next].label}.`;
+    button.setAttribute('aria-label', button.title);
+}
+
+function wantsWakeLock() {
+    return screenMode === 'awake' && !sinkChoice && !document.hidden
+        && !audio.paused && !audio.ended && !lastLoadFailed;
+}
+
+function wakeUnavailable() {
+    if (!wantsWakeLock()) return;
+    wakeFailed = true;
+    syncLockScreen();
+    toast('Always On unavailable. Your device may turn the screen off.');
+}
+
+async function syncWakeLock() {
+    if (!wantsWakeLock()) {
+        const previous = screenLock;
+        screenLock = null;
+        if (previous) previous.release().catch(() => {});
+        if (wakeFailed) { wakeFailed = false; syncLockScreen(); }
+        return;
+    }
+    if (screenLock || requestingLock || wakeFailed) return;
+    requestingLock = true;
+    try {
+        const lock = await navigator.wakeLock.request('screen');
+        // Playback or the selected mode can change while the browser decides.
+        if (!wantsWakeLock()) { await lock.release(); return; }
+        if (lock.released) { wakeUnavailable(); return; }
+        screenLock = lock;
+        lock.addEventListener('release', () => {
+            if (screenLock !== lock) return;
+            screenLock = null;
+            wakeUnavailable();
+        }, { once: true });
+    } catch { wakeUnavailable(); }
+    finally { requestingLock = false; }
 }
 
 // If the system stops the audio clock under a playing track, park the track
@@ -716,7 +774,7 @@ function closeVolumePopOnEscape(event) {
 function trackName(track) { return track.title || fileStem(track.path); }
 function mixSeedLabel(track) { return [track.artist, trackName(track)].filter(Boolean).join(' – '); }
 
-async function loadCurrent(autoplay = true) {
+async function loadCurrent(autoplay = true, keepListen = false) {
     const track = queue.current;
     const serial = ++trackSerial;
     audio.reset();
@@ -735,7 +793,7 @@ async function loadCurrent(autoplay = true) {
         syncTransport();
         return;
     }
-    beginListen(track);
+    if (!keepListen) beginListen(track);
     renderCurrent();
     renderQueue();
     status('LOADING');
@@ -743,7 +801,7 @@ async function loadCurrent(autoplay = true) {
     try {
         const resume = ensureAudio();
         if (autoplay) playMediaSessionCompanion();
-        await audio.loadTrack(track);
+        await audio.loadTrack(track, { streamOnly: androidPlayer && wantsSink() });
         if (serial !== trackSerial) return;
         loadingTrack = false;
         if (resumePoint?.track === track) audio.currentTime = resumePoint.position;
@@ -1117,6 +1175,8 @@ function updateProgress() {
 }
 
 function syncTransport() {
+    syncWakeLock();
+    if (androidPlayer) syncLockScreen();
     const playing = !audio.paused && !audio.ended;
     if (playing) playMediaSessionCompanion();
     // A streamed track reaching its end is not a pause either (see quietSink).
@@ -1130,7 +1190,9 @@ function syncTransport() {
         $(id).title = playing ? 'Pause' : 'Play';
     }
     $('nativeSignalDot').classList.toggle('is-playing', playing);
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : queue.current ? 'paused' : 'none';
+    // Keep the previous state while replacing the source. A transient
+    // 'paused' here can drop Android's controls even with audio still running.
+    if ('mediaSession' in navigator && !loadingTrack) navigator.mediaSession.playbackState = playing ? 'playing' : queue.current ? 'paused' : 'none';
     syncVisuals();
 }
 
@@ -1786,7 +1848,15 @@ audio.addEventListener('playing', () => {
 // a jackhammer. A track ending on its own is not a pause: the next one follows
 // with no tap to restart the sink, perhaps behind a lock screen.
 function quietSink() { sinkElement?.pause(); }
-audio.addEventListener('pause', () => { if (!audio.ended) quietSink(); if (queue.current && !audio.ended && !loadingTrack) status('PAUSED'); syncTransport(); rememberPlace(); });
+audio.addEventListener('pause', () => {
+    // The browser sends pause just before ended. nextTrack settles the
+    // transport once we know whether there is another song.
+    if (audio.ended) return;
+    quietSink();
+    if (queue.current && !loadingTrack) status('PAUSED');
+    syncTransport();
+    rememberPlace();
+});
 audio.addEventListener('waiting', () => { status('BUFFERING'); });
 audio.addEventListener('ended', () => nextTrack(true));
 audio.addEventListener('error', () => {
@@ -1800,12 +1870,30 @@ audio.addEventListener('error', () => {
 audio.addEventListener('loadedmetadata', showFormat);
 $('playerQuality').value = getStreamQuality();
 $('nativeLockScreen').addEventListener('click', () => {
-    const on = !wantsSink();
-    storageSet(lockScreenKey, on ? '1' : '0');
-    routeOutput();
-    if (!audio.paused) playMediaSessionCompanion();
+    const wasLocked = wantsSink();
+    screenMode = screenModes[screenMode].next;
+    const on = wantsSink();
+    storageSet(lockScreenKey, screenMode === 'awake' ? 'awake' : on ? '1' : '0');
+    if (on !== wasLocked && androidPlayer && audio.track && !loadingTrack) {
+        if (on && audio.mode === 'buffered') {
+            resumePoint = { track: queue.current, position: audio.currentTime };
+            loadCurrent(!audio.paused, true);
+        } else {
+            // A stream can stay where it is. Cancel any booked buffer on
+            // enabling the padlock, or prepare the next one on disabling it.
+            audio.streamOnly = on;
+            audio.forgetNext();
+        }
+    }
+    if (on !== wasLocked) {
+        routeOutput();
+        if (!audio.paused) playMediaSessionCompanion();
+    }
     syncLockScreen();
-    toast(on ? 'Playing on when the screen locks.' : 'Straight to the speakers. Music may stop when the screen locks.');
+    if (screenMode === 'awake') toast('Always On. The screen stays awake while music plays here.');
+    else if (on) toast('Lock. Keep playing behind the lock screen.');
+    else toast('Unlock. Gapless playback, but music may stop when the screen locks.');
+    syncWakeLock();
 });
 syncLockScreen();
 $('playerQuality').addEventListener('change', event => {
@@ -1814,6 +1902,7 @@ $('playerQuality').addEventListener('change', event => {
     toast(getStreamQuality() === 'original' ? 'Streaming your files as they are, from the next track.' : 'Streaming a smaller copy from the next track.');
 });
 document.addEventListener('visibilitychange', () => {
+    syncWakeLock();
     syncVisuals();
     if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); }
     else if (interrupted) ensureAudio().then(resumeInterrupted).catch(() => {});

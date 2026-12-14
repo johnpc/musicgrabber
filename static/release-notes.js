@@ -28,8 +28,8 @@ const RELEASE_NOTES = {
             heading: "Tabs that stay put",
             items: ["The tabs now sit above the Tracks search box, so they no longer jump up and down the page as you switch between Tracks and everything else."]
         }, {
-            heading: "Native stays on your lock screen",
-            items: ["On Android, the Native Player could drop off the lock screen between songs and leave your Bluetooth saying \"Not provided\" while the music carried on. It now stays put, title, controls, and all."]
+            heading: "Keep the lyrics in sight",
+            items: ["Tap the padlock in Native to choose Lock for listening in your pocket, Unlock for gapless playback, or Always On to keep the lyrics lit while you sing. On supported phones, the screen can doze off again when you pause.", "Lock now plays each song through the same Android player so your car can follow the track changes. There may be a small gap between songs."]
         }]
     },
     "4.7.2": {

@@ -148,8 +148,11 @@ def browser():
             chromium.close()
 
 
-def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
+@pytest.mark.parametrize("android", [False, True])
+def test_a_saved_track_plays_with_the_signal_gone(origin, browser, android):
     context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="allow")
+    if android:
+        context.add_init_script("Object.defineProperty(navigator, 'userAgent', { value: 'Android' })")
     # Original, so saving a WAV is a straight copy and needs no ffmpeg on the test machine.
     context.add_init_script("localStorage.setItem('mg_player_offline_quality', 'original')")
     page = context.new_page()
@@ -191,6 +194,9 @@ def test_a_saved_track_plays_with_the_signal_gone(origin, browser):
         saved.locator(".player-row-main").click()
         expect(page.locator("#nativeFormat")).to_contain_text("SAVED")
         expect(page.locator("#nativeStatus")).to_have_text("NOW PLAYING")
+        if android:
+            expect(page.locator("#nativeAudio")).to_have_attribute("src", re.compile(r"^blob:"))
+            assert page.evaluate("navigator.mediaSession.playbackState") == "playing"
         expect(page.locator("#nativeArt")).to_be_visible()
         expect(page.locator("#nativeArt")).to_have_attribute("src", re.compile(r"^blob:"))
         assert page.evaluate("caches.match('/api/player/art?path=Tone.wav').then(response => !response)")
