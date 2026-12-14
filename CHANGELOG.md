@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.7.3 (DEV)
+## v4.7.3 (2026-12-14)
 
 ### Security
 - **Shared media-server credentials stay with the shared server** (GitLab #125): on a multi-user install, a standard user could set their own Jellyfin, Plex, Lidarr or Navidrome URL, leave the key blank, press Test, and receive the admin's API key, token or login at whatever server they had pointed it at. A URL of your own now only ever gets the credential you saved yourself; the shared one, from the database or an environment variable, goes to the shared server and nowhere else. Reported responsibly by Ugur Celik (ucsurf), who found it by reading the code, which is more than most of us manage.
