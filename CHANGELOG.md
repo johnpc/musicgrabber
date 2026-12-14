@@ -1,5 +1,7 @@
 # Changelog
 
+## v4.7.4 (DEV)
+
 ## v4.7.3 (2026-12-14)
 
 ### Security
