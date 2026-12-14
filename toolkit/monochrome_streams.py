@@ -10,6 +10,8 @@ from collections import OrderedDict
 import threading
 import time
 
+from mutagen.mp4 import MP4
+
 from core.constants import MONOCHROME_STREAM_CACHE_SIZE, MONOCHROME_STREAM_CACHE_TTL
 
 
@@ -22,6 +24,18 @@ def check_duration(actual: float, expected: float) -> None:
     # and thirty-second tasters to impersonate the album recording.
     if expected <= 0 or actual <= 0 or abs(actual - expected) > max(2, expected * 0.01):
         raise RecordingMismatch(f"Audio duration {actual:.1f}s does not match {expected:.1f}s")
+
+
+def check_aac(audio: MP4, size: int, duration: float) -> None:
+    """Check the codec, bitrate and duration, and that the body is all there."""
+    info = audio.info
+    if not str(info.codec or "").startswith("mp4a") or info.bitrate < 300000:
+        raise RecordingMismatch("Monochrome stream is not a 320 kbps AAC")
+    check_duration(info.length, duration)
+    # The index states the full length even when the body has been cut down to a
+    # preview, so the bytes have to add up as well. Container overhead only adds.
+    if size * 8 < info.bitrate * duration * 0.95:
+        raise RecordingMismatch(f"Monochrome AAC is {size // 1024} KB, too short for {duration:.0f}s")
 
 
 class StreamCache:

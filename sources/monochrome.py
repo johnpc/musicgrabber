@@ -9,7 +9,7 @@ The resolution ladder, in order of preference:
   Download: Monochrome tracks API -> Indiachrome guest relay (AAC, then MP3)
             -> Deezer ISRC rescue -> fail honestly
 
-Quality: the tracks API serves FLAC. From 2026-11-20 most of it was lossy masters
+Quality: the tracks API usually serves FLAC, occasionally AAC. From 2026-11-20 most of it was lossy masters
 in a FLAC box, so it ranked at the 320 tier; by 2026-12-14 the same ISRCs came back
 genuinely lossless, so it ranks as lossless again, level with Zarz and Amazon. The
 lossless check still judges every FLAC as it lands, should the waistcoat return.
@@ -36,8 +36,10 @@ from urllib.parse import urlencode, urlparse, parse_qs
 import httpx
 
 from toolkit import deezer, monochrome_session
+from toolkit.monochrome_tracks import primary_suffix
 from core.constants import (
-    LOSSLESS_SOURCE_BONUS, MONOCHROME_TRANSFER_ATTEMPTS, SEARCH_MAX_PER_SOURCE_MONOCHROME,
+    LOSSLESS_SOURCE_BONUS, MONOCHROME_SPEED_WINDOW, MONOCHROME_TRANSFER_ATTEMPTS,
+    SEARCH_MAX_PER_SOURCE_MONOCHROME,
     TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
@@ -887,19 +889,18 @@ def download_monochrome_track(source_url: str, output_path: Path,
                 fetch(cdn_url)
                 return actual_path
             try:
-                fetch(monochrome_session.signed(cdn_url))
+                return fetch(monochrome_session.signed(cdn_url)) or actual_path
             except httpx.HTTPStatusError as refused:
                 if not monochrome_session.is_session_refusal(refused):
                     raise
                 print("Monochrome: playback session refused; getting a new one")
                 monochrome_session.forget()
-                fetch(monochrome_session.signed(cdn_url))
-            return actual_path
+                return fetch(monochrome_session.signed(cdn_url)) or actual_path
         except Exception as delivery_error:
             actual_path.unlink(missing_ok=True)
             if backup or route or time.monotonic() >= deadline:
                 raise
-            print("Monochrome: primary delivery failed; trying Indiachrome backup")
+            print(f"Monochrome: primary delivery failed ({type(delivery_error).__name__}), trying Indiachrome backup")
             try:
                 cdn_url = _resolve_monochrome_stream_url(
                     source_url, artist_hint=artist_hint, title_hint=title_hint, backup_only=True,
@@ -909,7 +910,7 @@ def download_monochrome_track(source_url: str, output_path: Path,
 
 
 def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
-                                validate_download, track_ref: str, deadline: float) -> None:
+                                validate_download, track_ref: str, deadline: float) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # The official service can drop a connection partway through a good file.
@@ -919,6 +920,8 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
     resume_from = 0
     validator = ""
     expected_size = 0
+    slow_retry = False
+    transfer_started = time.monotonic()
     for attempt in range(MONOCHROME_TRANSFER_ATTEMPTS):
         try:
             remaining = deadline - time.monotonic()
@@ -950,13 +953,43 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
                     validator = resp.headers.get("etag", "")
                     if not (identity and validator.startswith('"') and validator.endswith('"')):
                         validator = ""
+                started = time.monotonic()
+                received = 0
+                prefix = b""
                 with open(output_path, mode) as f:
                     # Keep even a short last chunk if the next network read
                     # fails. Rechunking would discard it before we can resume.
                     for chunk in resp.iter_bytes():
+                        if mode == "wb" and output_path.suffix == ".flac" and len(prefix) < 8:
+                            prefix += chunk[:8 - len(prefix)]
+                            if len(prefix) == 8:
+                                primary_suffix(prefix)
                         f.write(chunk)
-                        if time.monotonic() > deadline:
+                        received += len(chunk)
+                        now = time.monotonic()
+                        if now > deadline:
                             raise TimeoutError("Monochrome download exceeded its time limit")
+                        # A trickle never trips the idle timeout. Give a slow
+                        # connection one fresh start without losing any bytes.
+                        elapsed = now - started
+                        if not expected_size or not received or elapsed < MONOCHROME_SPEED_WINDOW:
+                            continue
+                        saved = f.tell()
+                        seconds_left = deadline - now
+                        eta = (expected_size - saved) * elapsed / received
+                        if eta <= seconds_left:
+                            continue
+                        if validator and not slow_retry and attempt < 2:
+                            slow_retry = True
+                            raise httpx.ReadTimeout("Monochrome transfer would miss its deadline")
+                        # A brief dip should not cost a good FLAC. Require both the
+                        # latest connection and the overall rate to be far behind.
+                        total_elapsed = now - transfer_started
+                        overall_eta = (expected_size - saved) * total_elapsed / saved
+                        far_behind = (total_elapsed >= 2 * MONOCHROME_SPEED_WINDOW
+                                      and min(eta, overall_eta) > 2 * seconds_left)
+                        if output_path.suffix == ".flac" and (far_behind or seconds_left <= 60):
+                            raise TimeoutError("Monochrome transfer too slow to finish before its deadline")
             actual_size = output_path.stat().st_size
             if actual_size == 0 or (expected_size > 0 and actual_size < expected_size):
                 raise httpx.RemoteProtocolError(
@@ -965,12 +998,12 @@ def _download_monochrome_stream(cdn_url: str, output_path: Path, expected: dict,
                 )
             if expected_size > 0 and actual_size > expected_size:
                 raise RuntimeError("Monochrome returned more bytes than advertised")
-            validate_download(output_path, expected)
-            return
+            return validate_download(output_path, expected) or output_path
         except (httpx.TransportError, httpx.HTTPStatusError) as exc:
             partial_size = output_path.stat().st_size if output_path.exists() else 0
             made_progress = validator and resume_from < partial_size < expected_size
             if (attempt == MONOCHROME_TRANSFER_ATTEMPTS - 1 or (attempt and not made_progress)
+                    or (attempt >= 2 and partial_size - resume_from < 1024 * 1024)
                     or (isinstance(exc, httpx.HTTPStatusError)
                         and exc.response.status_code not in (429, 502, 503, 504))):
                 output_path.unlink(missing_ok=True)

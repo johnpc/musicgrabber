@@ -241,3 +241,24 @@ def test_monochrome_downloads_a_complete_real_flac(api, base_url):
     assert report["success"], report["message"] + " | " + " | ".join(
         f"{step['name']}: {step['detail']}" for step in report["steps"] if step["status"] == "fail")
     assert steps["Audio verified"]["status"] == "ok"
+
+
+@pytest.mark.parametrize("code,bitrate,accepted", [
+    (ISRC, 320000, True), ("GBZZZ9900001", 320000, False), (ISRC, 128000, False),
+])
+def test_primary_aac_checks_quality_and_identity_before_renaming(tmp_path, monkeypatch, code, bitrate, accepted):
+    target = tmp_path / "track.flac"
+    with target.open("wb") as stream:
+        stream.write(b"\x00\x00\x00\x1cftypisom")
+        stream.truncate(9600000)
+    audio = SimpleNamespace(info=SimpleNamespace(codec="mp4a.40.2", bitrate=bitrate, length=238.64),
+                            get=lambda key: [code])
+    monkeypatch.setattr(tracks, "MP4", lambda path: audio)
+    expected = {"duration": 238640, "isrc": ISRC}
+    if accepted:
+        saved = tracks.validate_download(target, expected)
+        assert saved == target.with_suffix(".m4a") and saved.exists() and not target.exists()
+    else:
+        with pytest.raises(tracks.RecordingMismatch):
+            tracks.validate_download(target, expected)
+        assert not target.with_suffix(".m4a").exists()

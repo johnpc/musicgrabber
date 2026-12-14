@@ -26,7 +26,7 @@ from core.constants import (
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
 from toolkit import deezer
-from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_duration as _check_duration
+from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_aac, check_duration as _check_duration
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -84,18 +84,6 @@ def _check_mp3(audio: MP3, size: int, duration: float) -> None:
     _check_duration((size - info.frame_offset) * 8 / info.bitrate, duration)
 
 
-def _check_aac(audio: MP4, size: int, duration: float) -> None:
-    """Check the codec, bitrate and duration, and that the body is all there."""
-    info = audio.info
-    if not str(info.codec or "").startswith("mp4a") or info.bitrate < 300000:
-        raise RecordingMismatch("Relay stream is not a 320 kbps AAC")
-    _check_duration(info.length, duration)
-    # The index states the full length even when the body has been cut down to a
-    # preview, so the bytes have to add up as well. Container overhead only adds.
-    if size * 8 < info.bitrate * duration * 0.95:
-        raise RecordingMismatch(f"Relay AAC is {size // 1024} KB, too short for {duration:.0f}s")
-
-
 def _probe(url: str, duration: float, required: int = 65536, fmt: str = "mp3") -> tuple[int, float]:
     """Read bounded audio and check its encoding and complete stream size."""
     # An MP4's index grows with the track (about 45 KB for four minutes), so the
@@ -126,7 +114,7 @@ def _probe(url: str, duration: float, required: int = 65536, fmt: str = "mp3") -
         raise RecordingMismatch(f"Monochrome audio broke off after {received // 1024} KB")
     try:
         if fmt == "aac":
-            _check_aac(MP4(BytesIO(prefix)), size, duration)
+            check_aac(MP4(BytesIO(prefix)), size, duration)
         else:
             _check_mp3(MP3(BytesIO(prefix)), size, duration)
     except RecordingMismatch:
@@ -266,7 +254,7 @@ def stream_recording(stream_url: str) -> dict:
 def validate_download(path: Path, expected: dict) -> None:
     """Recheck the complete file before the pipeline can retag it as requested."""
     if path.suffix == ".m4a":
-        _check_aac(MP4(path), path.stat().st_size, expected["duration"] / 1000)
+        check_aac(MP4(path), path.stat().st_size, expected["duration"] / 1000)
         return
     audio = MP3(path)
     _check_mp3(audio, path.stat().st_size, expected["duration"] / 1000)

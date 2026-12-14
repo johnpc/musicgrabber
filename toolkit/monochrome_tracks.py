@@ -14,6 +14,7 @@ import time
 
 import httpx
 from mutagen.flac import FLAC, StreamInfo
+from mutagen.mp4 import MP4
 
 from core.constants import (
     MONOCHROME_TRACKS_API_URL,
@@ -21,7 +22,7 @@ from core.constants import (
     TIMEOUT_MONOCHROME_SEARCH,
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
-from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_duration as _check_duration
+from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_aac, check_duration as _check_duration
 from toolkit import monochrome_session
 
 _HEADERS = {
@@ -157,13 +158,30 @@ def _probe_once(url: str, duration: float) -> tuple[int, float]:
     return received, time.monotonic() - started
 
 
-def validate_download(path: Path, expected: dict) -> None:
-    """Check encoding, recording length, and any ISRC before the file is retagged."""
-    audio = FLAC(path)
-    _check_flac(audio.info, expected["duration"] / 1000)
+def primary_suffix(header: bytes) -> str:
+    """Identify the container from its first eight bytes, before fetching the rest."""
+    if header.startswith((b"fLaC", b"ID3")):
+        return ".flac"
+    if header[4:8] == b"ftyp":
+        return ".m4a"
+    raise RecordingMismatch("Monochrome returned neither FLAC nor AAC audio")
+
+
+def validate_download(path: Path, expected: dict) -> Path:
+    """The catalogue omits the codec. Some exact matches arrive as 320 kbps AAC."""
+    with path.open("rb") as stream:
+        suffix = primary_suffix(stream.read(8))
+    duration = expected["duration"] / 1000
+    if suffix == ".m4a":
+        audio = MP4(path)
+        check_aac(audio, path.stat().st_size, duration)
+    else:
+        audio = FLAC(path)
+        _check_flac(audio.info, duration)
     embedded = audio.get("isrc") or []
     if embedded and expected["isrc"] not in [value.strip().upper() for value in embedded]:
-        raise RecordingMismatch("Downloaded FLAC carries a different ISRC")
+        raise RecordingMismatch("Downloaded audio carries a different ISRC")
+    return path if path.suffix == suffix else path.rename(path.with_suffix(suffix))
 
 
 def fetch_release_info(release_id: str) -> dict:

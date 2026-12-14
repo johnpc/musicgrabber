@@ -54,7 +54,7 @@ What each source supplies:
 
 | Source | Quality |
 |--------|---------|
-| Monochrome | Official CD-quality FLAC, ranked as lossless; Indiachrome AAC 320 kbps backup, then MP3 320 kbps; actual format and full duration checked. Only the official catalogue confirms the matched ISRC |
+| Monochrome | Official catalogue matches rank as lossless. Most arrive as FLAC, some as 320 kbps AAC. Indiachrome offers AAC or MP3 at 320 kbps when available. The actual format and duration are checked. Only the official catalogue confirms the matched ISRC |
 | Zarz | Full CD-quality FLAC through `api.zarz.moe`; actual codec, precision, sample rate, and catalogue duration checked. DASH audio is assembled without re-encoding; [verification and limits](search-and-download.md#zarz) |
 | YouTube, SoundCloud | Lossy web audio; converting it to FLAC cannot restore anything |
 | JioSaavn | Usually 320 kbps AAC, sometimes 160, saved as `.m4a` |

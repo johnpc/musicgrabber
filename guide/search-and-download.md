@@ -90,7 +90,7 @@ How it works, and where it stops:
 | SC | SoundCloud | Lossy web audio; optional device file enables supported protected AAC streams | Yes |
 | ZV | zvu4no | MP3; bitrate depends on the file | Yes |
 | JS | JioSaavn | Usually 320 kbps AAC (saved as `.m4a`), a few only 160 | Yes |
-| MONO | Monochrome, with Indiachrome backup | CD-quality FLAC; AAC or MP3 320 kbps on backup | No |
+| MONO | Monochrome, with Indiachrome backup | FLAC or 320 kbps AAC, with AAC or MP3 on backup | No |
 | ZARZ | Zarz | CD-quality FLAC from Tidal and Amazon Music, through one gateway | Yes |
 | SLK | Soulseek | Whatever peers share, FLAC included; needs [slskd](integrations.md#soulseek-slskd) | No |
 | NZB | Prowlarr | Whole albums from Usenet; never in the track search | No |
@@ -134,46 +134,48 @@ Downloads, Search Sources**, or set `SOURCE_MONOCHROME_ENABLED=true`.
 Monochrome tries two fixed playback routes in order, without an account or API key:
 
 1. The official [monochrome.st](https://monochrome.st/) tracks API at
-   `https://apiv2.monochrome.st`, serving CD-quality **LOSSLESS** FLAC once its
-   [playback check](#monochromes-playback-check) has been passed.
+   `https://apiv2.monochrome.st`, usually serving **LOSSLESS** FLAC once its
+   [playback check](#monochromes-playback-check) has been passed. Some
+   recordings arrive as 320 kbps AAC. The catalogue does not specify the codec,
+   so the FLAC label in search is an estimate until the audio arrives.
 2. [Indiachrome](https://indiachrome.pages.dev/)'s guest relay as a backup,
-   serving **MP3 320kbps** when anonymous access is available.
+   trying **AAC 320 kbps**, then **MP3 320 kbps**, when guest access is available.
 
 The backup is tried when the primary cannot find or resolve the recording, or
 when its audio download fails. This happens within the Monochrome source, before
 normal cross-source fallback. Each new resolution prefers the official API, so
-it returns to FLAC automatically when the primary recovers. Indiachrome currently
-returns a sign-in error even for MP3; a working primary remains usable whilst
-the backup is unavailable. MusicGrabber does not support Indiachrome accounts.
+it returns to FLAC automatically when the primary recovers. Indiachrome can refuse guest requests,
+leaving no backup. The primary remains usable in that case. MusicGrabber does not support Indiachrome accounts.
 
 MusicGrabber searches Deezer for recording metadata. The official catalogue is
 searched by artist and title and must provide an exact, playable ISRC match.
 Indiachrome instead matches Deezer's title, artist, album, duration, and explicit
-flag; it does not disclose its matched ISRC. Its actual MP3 encoding, bitrate,
+flag; it does not disclose its matched ISRC. Its audio encoding, bitrate,
 and complete advertised size are checked before offering a result. Matching
 metadata and length cannot prove that two same-length masters are identical.
 Monochrome's own catalogue search can also work during a Deezer outage; the
 Indiachrome route and album identification still need Deezer.
 
-Quality labels and automatic ranking follow the route found: official FLAC ranks
-above equivalent lossy results, whilst equivalent JioSaavn results rank above
-Indiachrome's MP3. Pinned album and ISRC matches compete at their actual quality. Unverified
-candidates use the conservative MP3 tier, never a lossless claim without a
-catalogue match.
-If the primary fails during a FLAC download and the backup succeeds, the saved
-file uses `.mp3` and its measured quality; it is never dressed as FLAC. With
-conversion off, each route keeps its native format.
+Automatic ranking treats a confirmed primary catalogue match as lossless.
+The backup and unverified candidates rank at the 320 kbps tier. With conversion
+off, MusicGrabber saves the format it actually verifies, using `.flac` for FLAC,
+`.m4a` for AAC, and `.mp3` for MP3.
 
 Matches are cached in memory for five minutes. Health checks test a megabyte of
 real audio from the primary, then the backup if necessary; the source is parked
 only when neither can serve the probe recording. A short probe cannot guarantee
-that the rest of a file will arrive. A connection that sends nothing for 30
-seconds can retry while time remains in the shared download budget. The retry
-resumes when the server confirms the same file with a matching strong ETag and
-valid byte range. If it replies with a full file, the transfer starts afresh.
-A second retry is available if the first saved more bytes and can resume.
-Both failing leaves no partial audio behind. Encoding, duration, any embedded
-ISRC, and complete audio decoding are checked before accepting a download.
+that the rest of a file will arrive.
+
+After 20 seconds of transfer, MusicGrabber checks whether the current speed
+will get the file home before the [download timeout](configuration.md).
+It can reconnect once for a slow transfer that supports resuming. After at least
+40 seconds, the primary can give way to the backup if both the current and
+overall speeds imply more than twice the remaining time is needed. In the
+last minute, a projected missed deadline alone is enough. A connection with no data for 30 seconds can also retry.
+Resuming requires a matching strong ETag and byte range. A full response
+restarts the file. Beyond three attempts, each further retry requires at
+least another MiB of resumable progress, up to eight attempts per transfer.
+Failed transfers leave no partial file behind.
 
 **Test Downloads** under Settings, Connections, Monochrome reports both routes'
 health and the playback check, downloads and verifies a complete recording

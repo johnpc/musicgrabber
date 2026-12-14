@@ -395,7 +395,7 @@ def test_search_monochrome_tops_up_from_the_tracks_api_and_dedupes(monkeypatch):
 
 class _FakeStreamResponse:
     """Pretend httpx.stream context manager serving a small FLAC-ish blob."""
-    def __init__(self, payload=b"FLACDATA" * 16):
+    def __init__(self, payload=b"fLaCDATA" * 16):
         self._payload = payload
         self.status_code = 200
         self.headers = {"content-length": str(len(payload))}
@@ -535,12 +535,12 @@ def test_interrupted_download_retries_once_and_cleans_up(monkeypatch, tmp_path, 
             raise httpx.RemoteProtocolError("peer closed connection")
     def stream(*args, **kwargs):
         calls.append(1)
-        return _FakeStreamResponse(payload=b"x" * 4096) if recovers and len(calls) == 2 else Interrupted()
+        return _FakeStreamResponse(payload=b"fLaC" + b"x" * 4092) if recovers and len(calls) == 2 else Interrupted()
     monkeypatch.setattr(monochrome.httpx, "stream", stream)
     target = tmp_path / "retried.flac"
     if recovers:
         monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, lambda *a: None, "1", monochrome.time.monotonic() + 300)
-        assert target.read_bytes() == b"x" * 4096
+        assert target.read_bytes() == b"fLaC" + b"x" * 4092
     else:
         with pytest.raises(httpx.RemoteProtocolError):
             monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, lambda *a: None, "1", monochrome.time.monotonic() + 300)
@@ -780,3 +780,129 @@ def test_hover_keeps_stream_fallback_when_clip_unavailable(monkeypatch, reply):
                         lambda url, artist_hint, title_hint: (url, artist_hint, title_hint))
     url = "monochrome://123?isrc=GBAYE9200070"
     assert monochrome.SOURCE.preview("mono_1", url, "Radiohead", "Creep") == (url, "Radiohead", "Creep")
+
+
+@pytest.mark.parametrize("budget", [100, 150])
+def test_trickling_primary_resumes_then_leaves_time_for_relay(monkeypatch, tmp_path, budget):
+    from types import SimpleNamespace
+    from sources import monochrome
+    from toolkit import monochrome_tracks, monochrome_relay
+
+    clock = [0]
+    monkeypatch.setattr(monochrome, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _: None))
+    monkeypatch.setattr(monochrome, "TIMEOUT_MONOCHROME_DOWNLOAD", budget)
+    monkeypatch.setattr(monochrome_tracks, "resolve_stream_url", lambda *a: "https://tracks.test/track/1")
+    monkeypatch.setattr(monochrome_relay, "resolve_stream_url", lambda *a: "https://relay.test/s/audio")
+    monkeypatch.setattr(monochrome_tracks, "stream_recording", lambda *a: {})
+    monkeypatch.setattr(monochrome_relay, "stream_recording", lambda *a: {"format": "aac"})
+    monkeypatch.setattr(monochrome_relay, "validate_download", lambda *a: None)
+    calls = []
+
+    class Trickle(_FakeStreamResponse):
+        def iter_bytes(self, chunk_size=None):
+            clock[0] += 21
+            yield b"fLaCdata"
+            pytest.fail("still waiting on an impossibly slow transfer")
+
+    def serve(method, url, headers, **kwargs):
+        calls.append(headers)
+        if "/s/" in url:
+            return _FakeStreamResponse(b"backup")
+        response = Trickle()
+        response.headers["etag"] = '"same"'
+        if len(calls) == 2:
+            response.status_code = 206
+            response.headers["content-range"] = "bytes 8-127/128"
+        return response
+
+    monkeypatch.setattr(monochrome.httpx, "stream", serve)
+    target = tmp_path / "slow.flac"
+    saved = monochrome.download_monochrome_track("monochrome://1?isrc=GBAYE9200070", target, "A", "B")
+    assert calls[1]["Range"] == "bytes=8-" and calls[1]["If-Range"] == '"same"'
+    assert len(calls) == 3 and "Range" not in calls[2]
+    assert saved == target.with_suffix(".m4a") and saved.read_bytes() == b"backup"
+    assert not target.exists()
+
+
+def test_large_progress_can_resume_after_three_interruptions(monkeypatch, tmp_path):
+    from sources import monochrome
+    monkeypatch.setattr(monochrome.time, "sleep", lambda _: None)
+    blocks = [bytes([n]) * (1024 * 1024) for n in range(4)]
+    total = sum(map(len, blocks))
+    requests = []
+
+    class Segment(_FakeStreamResponse):
+        def iter_bytes(self, chunk_size=None):
+            yield blocks[len(requests) - 1]
+            if len(requests) < 4:
+                raise httpx.RemoteProtocolError("interrupted")
+
+    def serve(method, url, headers, **kwargs):
+        offset = len(requests) * len(blocks[0])
+        requests.append(headers)
+        response = Segment()
+        response.headers.update({"etag": '"same"', "content-length": str(total - offset)})
+        if offset:
+            assert headers["Range"] == f"bytes={offset}-"
+            response.status_code = 206
+            response.headers["content-range"] = f"bytes {offset}-{total - 1}/{total}"
+        return response
+
+    monkeypatch.setattr(monochrome.httpx, "stream", serve)
+    target = tmp_path / "large.mp3"
+    monochrome._download_monochrome_stream("https://relay.test/s/1", target, {}, lambda *a: None,
+                                            "1", monochrome.time.monotonic() + 300)
+    assert target.read_bytes() == b"".join(blocks)
+
+
+def test_invalid_primary_header_stops_before_reading_the_body(monkeypatch, tmp_path):
+    from sources import monochrome
+
+    class Invalid(_FakeStreamResponse):
+        def iter_bytes(self, chunk_size=None):
+            yield b"<ht"
+            yield b"ml>Oops"
+            pytest.fail("read the rest of an error page")
+
+    monkeypatch.setattr(monochrome.httpx, "stream", lambda *a, **kw: Invalid())
+    target = tmp_path / "error.flac"
+    from toolkit.monochrome_streams import RecordingMismatch
+    with pytest.raises(RecordingMismatch):
+        monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, None,
+                                                "1", monochrome.time.monotonic() + 300)
+    assert not target.exists()
+
+
+def test_slow_start_keeps_a_primary_that_recovers(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from sources import monochrome
+
+    clock = [0]
+    monkeypatch.setattr(monochrome, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _: None))
+    data = b"fLaC" + b"x" * 996
+    requests = []
+
+    class Recovering(_FakeStreamResponse):
+        def iter_bytes(self, chunk_size=None):
+            clock[0] += 21
+            if len(requests) == 1:
+                yield data[:10]
+                pytest.fail("expected a resume")
+            yield data[10:750]
+            yield data[750:]
+
+    def serve(method, url, headers, **kwargs):
+        requests.append(headers)
+        response = Recovering(data)
+        response.headers["etag"] = '"same"'
+        if len(requests) == 2:
+            assert headers["Range"] == "bytes=10-"
+            response.status_code = 206
+            response.headers["content-range"] = "bytes 10-999/1000"
+        return response
+
+    monkeypatch.setattr(monochrome.httpx, "stream", serve)
+    target = tmp_path / "recovered.flac"
+    monochrome._download_monochrome_stream("https://tracks.test/track/1", target, {}, lambda *a: None, "1", 100)
+    assert target.read_bytes() == data
+    assert len(requests) == 2
