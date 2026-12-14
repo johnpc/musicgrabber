@@ -221,6 +221,20 @@ def sequence_clash(wanted: str, offered: str) -> bool:
     return bool(want and have and not want & have)
 
 
+def volume_clash(wanted: str, offered: str) -> bool:
+    """An explicit volume is part of the recording's identity, even on a fuzzy search."""
+    def volumes(text: str) -> set[int]:
+        # Search also accepts "Vol. #4". Ignore unrelated numbers such as
+        # "Part 1", which two different volumes can have in common.
+        return {n for kind, n in sequence_numbers((text or "").replace("#", " ")) if kind == "vol"}
+
+    want = volumes(wanted)
+    if not want:
+        return False
+    have = volumes(offered)
+    return bool(have and want.isdisjoint(have))
+
+
 def words_only(text: str) -> str:
     """Collapse everything that is not a letter or digit into single spaces.
 

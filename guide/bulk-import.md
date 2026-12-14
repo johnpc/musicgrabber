@@ -66,7 +66,9 @@ even if the latter is lossless. The downloaded file then has to fit the
 [playlist's duration check](audio-quality-and-metadata.md#checks-every-download-passes).
 Bulk Import keeps the lengths for unchanged lines after you edit or reorder the
 list. If two identical lines have conflicting lengths, those lines use the
-usual matching rules.
+usual matching rules. When the requested and offered titles both specify a
+volume, automatic matching rejects a different volume, even if it has better
+audio quality. The same check applies when a download tries another source.
 
 YouTube, SoundCloud, Tidal, Apple Music, and ListenBrainz can supply lengths in
 the preview. If a track has no length, or Apple Music or Tidal falls back to

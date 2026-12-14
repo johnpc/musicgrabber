@@ -1162,3 +1162,14 @@ def test_later_watched_refresh_reuses_target_without_reusing_queue_job(monkeypat
     assert [row[0] for row in rows] == [first_import, second_import]
     assert rows[0][1] == rows[1][1]
     assert target_count == 1
+
+
+def test_a_shared_part_and_higher_quality_cannot_rescue_the_wrong_volume(monkeypatch):
+    monkeypatch.setattr(acquisition, "FALLBACK_MATCH_CONFIDENCE_FLOOR", 0)
+    wrong = _candidate("monochrome", "14", "LOSSLESS", title="Mix Volume #14 (Part 1)")
+    right = _candidate("soundcloud", "4", None, title="Mix Vol. IV (Part 1)")
+    ranked, rejected = acquisition.rank_automatic_candidates(
+        [wrong, right], "Artist", "Mix Volume 4 (Part 1)", lyrics_preference="none",
+    )
+    assert [row["video_id"] for row in ranked] == ["4"]
+    assert rejected[0]["_acquisition_match_breakdown"] == ["volume_mismatch"]

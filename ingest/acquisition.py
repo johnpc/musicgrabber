@@ -21,7 +21,7 @@ from core.constants import (
 )
 from core.db import db_conn
 from core.settings import get_setting
-from toolkit.matching import compute_match_confidence
+from toolkit.matching import compute_match_confidence, volume_clash
 from toolkit.scoring import lyrics_preference_rank, lyrics_search_query, parse_duration_string, within_length
 from search.engine import quality_tier_of_result
 
@@ -399,6 +399,13 @@ def rank_automatic_candidates(
     query, lyrics_preference = lyrics_search_query(query, lyrics_preference)
     for original in candidates:
         candidate = dict(original)
+        # Quality and duration must never rescue a different volume, even
+        # on a fallback source or with the confidence floor turned down.
+        if volume_clash(expected_title, candidate.get("title") or ""):
+            candidate["_acquisition_confidence"] = 0.0
+            candidate["_acquisition_match_breakdown"] = ["volume_mismatch"]
+            rejected.append(candidate)
+            continue
         confidence, breakdown = compute_match_confidence(
             expected_artist,
             expected_title,

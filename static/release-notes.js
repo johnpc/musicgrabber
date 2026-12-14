@@ -19,8 +19,8 @@ const RELEASE_NOTES = {
             heading: "Less silence on hover",
             items: ["Monochrome now plays a 30-second clip when Deezer has the same recording. Downloads still fetch the whole song."]
         }, {
-            heading: "Every volume, not just the first",
-            items: ["SoundCloud playlists that put the song name before the artist, like Two Friends' Big Bootie Mixes, now import properly. Before, MusicGrabber got muddled, fetched one or two, and claimed you already had the rest."]
+            heading: "The right volume",
+            items: ["SoundCloud playlists that put the song name before the artist, like Two Friends' Big Bootie Mixes, now import properly. Before, MusicGrabber got muddled, fetched one or two, and claimed you already had the rest.", "Ask SoundCloud for Volume 4 and it now leaves Volume 14 on the shelf. Automatic downloads check the volume too, even when trying another source."]
         }, {
             heading: "Your keys stay where you put them",
             items: ["On shared installs, a media server connection pointed somewhere new now only uses the key you give it, never the one your admin set up for the shared server."]

@@ -24,6 +24,7 @@ from core.constants import (
     SEARCH_MAX_PER_SOURCE_SOUNDCLOUD, TIER_LOSSY_192, TIMEOUT_SOUNDCLOUD_SEARCH,
     SOUNDCLOUD_SEARCH_MULTIPLIER, SOUNDCLOUD_SEARCH_MIN_FETCH, TIMEOUT_YTDLP_DOWNLOAD,
 )
+from toolkit.matching import volume_clash
 from toolkit.scoring import parse_duration, score_search_result_with_breakdown
 from sources.base import Source, hosts, http_alive
 from toolkit.ytdlp import stream_url
@@ -158,7 +159,9 @@ def search_soundcloud(query: str, limit: int) -> list[dict]:
     allow_drm = soundcloud_drm.available()
     results = [
         _result_of(track, query) for track in tracks
-        if track.get("kind") == "track" and _downloadable(track, allow_drm=allow_drm)
+        if track.get("kind") == "track"
+        and not volume_clash(query, track.get("title") or "")
+        and _downloadable(track, allow_drm=allow_drm)
     ]
     results.sort(key=lambda x: x["relevance_score"], reverse=True)
     return results[:limit]

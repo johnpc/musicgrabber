@@ -151,3 +151,16 @@ def test_health_goes_red_when_the_client_id_cannot_be_read(monkeypatch):
     healthy, reason = soundcloud._health()
     assert not healthy
     assert "client_id" in reason
+
+
+@pytest.mark.parametrize("volume", ["Volume 4", "Vol. 04", "Volume #4", "vol IV"])
+def test_soundcloud_filters_other_volumes_before_limiting(monkeypatch, volume):
+    other = _track("2F Big Bootie Mix, Volume 14 - Two Friends", "Two Friends", track_id=14)
+    wanted = _track("[Re-Upload] 2F Big Bootie Mix, Volume 4 - Two Friends", "Two Friends Mixes 3", track_id=4)
+    tracks = [other, wanted]
+    monkeypatch.setattr(soundcloud, "_search_tracks", lambda query, limit: tracks)
+    query = f"Two Friends 2F Big Bootie Mix {volume}"
+    assert [row["video_id"] for row in soundcloud.search_soundcloud(query, 1)] == ["4"]
+    tracks.remove(wanted)
+    assert soundcloud.search_soundcloud(query, 5) == []
+    assert soundcloud.search_soundcloud("Two Friends 2F Big Bootie Mix", 5)

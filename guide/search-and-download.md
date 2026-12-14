@@ -398,6 +398,11 @@ below the real recording however lossless it is, unless your search asks for tha
 version. Official uploads, artist and title agreement, and a plausible duration help
 a result; fan channels, altered audio and unwanted variants count against it.
 
+For a numbered mix, include the volume in the title. SoundCloud search leaves
+out conflicting volumes, so `Two Friends - 2F Big Bootie Mix, Volume 4` can
+find the re-upload without offering Volume 14. `Vol. 04`, `Volume #4`, and
+`Vol. IV` all mean Volume 4. An upload with no volume label can still appear.
+
 A search without " - " (`Radiohead Weird Fishes`) cannot be split into artist and
 title, so instead each word of it a result does not account for costs that result,
 up to a cap. A cover by somebody else is usually missing the artist's name, and
