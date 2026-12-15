@@ -1059,6 +1059,110 @@ def tracks_by_artist(root: Path | str, artist_key: str) -> list[dict] | None:
         return None
 
 
+# A disc of a multi-disc set filed in a folder of its own ("CD 1", "Disc 02")
+# belongs to the folder above it, so the set lists as one album, not two.
+_DISC_FOLDER = re.compile(r"(?:cd|disc|disk)[\s._-]*\d{1,2}", re.IGNORECASE)
+
+
+def _album_folder(relative_path: str) -> str:
+    folder = relative_path.rpartition("/")[0]
+    parent, _, last = folder.rpartition("/")
+    return parent if parent and _DISC_FOLDER.fullmatch(last) else folder
+
+
+def _album_order(row) -> tuple:
+    """Disc, then the disc's own folder (for sets whose discs are untagged), then track."""
+    path = row["relative_path"]
+    return (row["disc_no"] or 1, path.rpartition("/")[0], row["track_no"] or 10000, path)
+
+
+def albums(root: Path | str) -> list[dict] | None:
+    """Every album in the library, sorted by name, or None.
+
+    An album is the files in one folder that name the same album, so two
+    "Greatest Hits" by different artists stay two albums and a compilation
+    stays one. Files with no album tag are on no album. `artist` is the
+    artist most of the tracks name, or "Various Artists" when none has a
+    majority, with `artist_key` for /api/player/artist (None for Various).
+    `cover` is the first track in play order, for /api/player/art.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if not _root_is_published(conn, target):
+                return None
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT relative_path, artist, artist_key, album, duration, track_no, disc_no "
+                "FROM library_files WHERE root_path = ? AND album IS NOT NULL AND album != ''",
+                (target,),
+            ).fetchall()
+        groups: dict[tuple[str, str], list] = {}
+        for row in rows:
+            groups.setdefault((_album_folder(row["relative_path"]), row["album"].casefold()), []).append(row)
+        found = []
+        for (folder, _name), files in groups.items():
+            files.sort(key=_album_order)
+            counts: dict[str, int] = {}
+            for row in files:
+                counts[row["artist_key"] or ""] = counts.get(row["artist_key"] or "", 0) + 1
+            key, most = max(counts.items(), key=lambda item: item[1])
+            if key and most * 2 > len(files):
+                artist = next(row["artist"] for row in files if row["artist_key"] == key) or key
+            else:
+                key, artist = None, "Various Artists"
+            found.append({
+                "name": files[0]["album"], "artist": artist, "artist_key": key,
+                "folder": folder, "tracks": len(files),
+                "duration": round(sum(float(row["duration"] or 0.0) for row in files), 1),
+                "cover": files[0]["relative_path"],
+            })
+        found.sort(key=lambda a: (a["name"].casefold(), a["artist"].casefold(), a["folder"]))
+        return found
+    except Exception as exc:
+        print(f"Library index album listing failed: {exc}")
+        return None
+
+
+def album_tracks(root: Path | str, folder: str, album: str) -> list[dict] | None:
+    """One album's tracks in play order, as albums() groups them, or None.
+
+    Empty when no such album is indexed.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        wanted = album.casefold()
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if not _root_is_published(conn, target):
+                return None
+            conn.row_factory = sqlite3.Row
+            if folder:
+                start, end = _prefix_range(folder)
+                rows = conn.execute(
+                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                    "FROM library_files WHERE root_path = ? AND album IS NOT NULL AND album != '' "
+                    "AND relative_path >= ? AND relative_path < ?",
+                    (target, start, end),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                    "FROM library_files WHERE root_path = ? AND album IS NOT NULL AND album != ''",
+                    (target,),
+                ).fetchall()
+        rows = [row for row in rows
+                if row["album"].casefold() == wanted and _album_folder(row["relative_path"]) == folder]
+        rows.sort(key=_album_order)
+        return [_player_track(row) for row in rows]
+    except Exception as exc:
+        print(f"Library index album lookup failed: {exc}")
+        return None
+
+
 def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
     """The indexed tracks among these paths (relative to `root`), keyed by path.
 

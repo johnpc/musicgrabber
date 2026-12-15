@@ -205,6 +205,80 @@ def test_a_folder_path_cannot_climb_out(library, client):
     assert client.get("/api/player/browse", params={"folder": "Albums/../.."}).status_code == 400
 
 
+# --- albums -------------------------------------------------------------------
+
+# path: (artist, album, disc, track)
+ALBUM_TAGS = {
+    "Albums/Blur/Parklife/02 - Parklife.flac": ("Blur", "Parklife", None, 2),
+    "Albums/Blur/Parklife/01 - Girls & Boys.flac": ("Blur", "Parklife", None, 1),
+    "Albums/Blur/Parklife/03 - End of a Century.flac": ("Blur feat. Phil Daniels", "Parklife", None, 3),
+    "Albums/Various/Greatest Hits/01 - One.flac": ("Ash", "Greatest Hits", None, 1),
+    "Albums/Various/Greatest Hits/02 - Two.flac": ("Suede", "Greatest Hits", None, 2),
+    "Albums/Queen/Greatest Hits/01 - Bohemian Rhapsody.flac": ("Queen", "Greatest Hits", None, 1),
+    # Discs in folders of their own, untagged for disc: still one album, CD 1 first.
+    "Albums/Pink Floyd/The Wall/CD 2/01 - Hey You.flac": ("Pink Floyd", "The Wall", None, 1),
+    "Albums/Pink Floyd/The Wall/CD 1/01 - In the Flesh.flac": ("Pink Floyd", "The Wall", None, 1),
+    "Singles/Blur/Song 2.flac": ("Blur", "", None, None),
+}
+
+
+class AlbumProbe:
+    def __call__(self, path):
+        rel = str(path).split("/music/", 1)[1]
+        artist, album, disc, track = ALBUM_TAGS[rel]
+        return {
+            "artist": artist, "title": Path(rel).stem.split(" - ")[-1], "album": album,
+            "codec": "flac", "bitrate_kbps": 900, "duration": 200.0,
+            "source": None, "source_quality": None, "source_codec": None,
+            "source_bitrate_kbps": 0, "file_id": "fid-" + rel,
+            "track_no": track, "disc_no": disc,
+        }
+
+
+@pytest.fixture
+def album_library(library):
+    """The same index as `library`, holding a few albums worth telling apart instead."""
+    shutil.rmtree(library)
+    for rel in ALBUM_TAGS:
+        path = library / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"audio:" + rel.encode())
+    summary = library_index.reconcile(library, probe=AlbumProbe())
+    assert not summary.get("error"), summary
+    return library
+
+
+def test_albums_are_one_folder_and_one_name_with_counts_and_a_cover(album_library, client):
+    data = client.get("/api/player/albums").json()
+    assert data["index_ready"] is True
+    listed = [(a["name"], a["artist"], a["folder"], a["tracks"]) for a in data["albums"]]
+    assert listed == [
+        ("Greatest Hits", "Queen", "Albums/Queen/Greatest Hits", 1),
+        ("Greatest Hits", "Various Artists", "Albums/Various/Greatest Hits", 2),
+        ("Parklife", "Blur", "Albums/Blur/Parklife", 3),
+        ("The Wall", "Pink Floyd", "Albums/Pink Floyd/The Wall", 2),
+    ], "same-named albums stay apart, a guest spot does not make Various, untagged loose tracks are on no album"
+    parklife = data["albums"][2]
+    assert parklife["cover"] == "Albums/Blur/Parklife/01 - Girls & Boys.flac"
+    assert parklife["duration"] == 600.0
+    assert parklife["artist_key"] and data["albums"][1]["artist_key"] is None
+
+
+def test_an_album_plays_in_track_order_and_a_disc_folder_set_in_disc_order(album_library, client):
+    parklife = client.get("/api/player/album", params={"folder": "Albums/Blur/Parklife", "album": "parklife"}).json()
+    assert [t["title"] for t in parklife["tracks"]] == ["Girls & Boys", "Parklife", "End of a Century"]
+    assert parklife["truncated"] is False
+    wall = client.get("/api/player/album", params={"folder": "Albums/Pink Floyd/The Wall", "album": "The Wall"}).json()
+    assert [t["title"] for t in wall["tracks"]] == ["In the Flesh", "Hey You"]
+
+
+def test_an_album_that_is_not_there_is_a_404_and_a_bad_folder_a_400(album_library, client):
+    assert client.get("/api/player/album", params={"folder": "Albums/Blur/Parklife", "album": "Leisure"}).status_code == 404
+    assert client.get("/api/player/album", params={"folder": "Albums/Queen/Greatest Hits", "album": "Parklife"}).status_code == 404
+    assert client.get("/api/player/album", params={"folder": "Albums/../..", "album": "Parklife"}).status_code == 400
+    assert client.get("/api/player/album", params={"folder": "Albums/Blur/Parklife"}).status_code == 400
+
+
 @pytest.fixture
 def first_scans(monkeypatch):
     """The roots the player asked to have scanned, without a real scan thread
@@ -218,7 +292,8 @@ def test_an_unindexed_root_says_so_rather_than_claiming_to_be_empty(library, cli
     elsewhere = tmp_path / "elsewhere"
     monkeypatch.setattr(player, "get_setting", lambda key, default="", user_id=None: str(elsewhere))
     for path, params in (("/api/player/browse", {}), ("/api/player/search", {"q": "praise"}),
-                         ("/api/player/artists", {}), ("/api/player/artist", {"key": "blur"})):
+                         ("/api/player/artists", {}), ("/api/player/artist", {"key": "blur"}),
+                         ("/api/player/albums", {}), ("/api/player/album", {"album": "Parklife"})):
         data = client.get(path, params=params).json()
         assert data["index_ready"] is False, path
         assert data["index_state"] == "waiting", path

@@ -320,6 +320,31 @@ def artist(http_request: Request, key: str = ""):
     return {"index_ready": True, "tracks": tracks[:FOLDER_TRACK_LIMIT], "truncated": len(tracks) > FOLDER_TRACK_LIMIT}
 
 
+@router.get("/api/player/albums")
+def album_list(http_request: Request):
+    """Every album in the library: one folder's files naming the same album."""
+    root = _music_root(http_request.state.user_id)
+    found = library_index.albums(root)
+    if found is None:
+        return _index_not_ready(root, albums=[])
+    return {"index_ready": True, "albums": found}
+
+
+@router.get("/api/player/album")
+def album_tracks(http_request: Request, folder: str = "", album: str = ""):
+    """One album's tracks in disc and track order, by the folder and name the list gave."""
+    if not album.strip():
+        raise HTTPException(status_code=400, detail="No album given")
+    rel = _clean_rel(folder, allow_empty=True)
+    root = _music_root(http_request.state.user_id)
+    tracks = library_index.album_tracks(root, rel, album)
+    if tracks is None:
+        return _index_not_ready(root, tracks=[])
+    if not tracks:
+        raise HTTPException(status_code=404, detail="No such album in the library index")
+    return {"index_ready": True, "tracks": tracks[:FOLDER_TRACK_LIMIT], "truncated": len(tracks) > FOLDER_TRACK_LIMIT}
+
+
 @router.get("/api/player/search")
 def search(http_request: Request, q: str = "", limit: int = 100):
     """Tracks whose tags or path contain every word of q."""

@@ -2,6 +2,9 @@
 
 ## v4.7.4 (DEV)
 
+### Added
+- **An albums list for the player API**: `GET /api/player/albums` lists every album in the library, and `GET /api/player/album` plays one, in disc and track order. An album is one folder's worth of files naming the same album, so Queen's *Greatest Hits* and a various-artists *Greatest Hits* stay two albums, a guest vocalist does not turn an album into a compilation, and a set filed as `CD 1` and `CD 2` stays one album, disc one first. Nothing in the web players changes; this is for API clients that want to show albums without asking for every artist in the library one at a time, like a very polite DDoS.
+
 ## v4.7.3 (2026-12-14)
 
 ### Security
