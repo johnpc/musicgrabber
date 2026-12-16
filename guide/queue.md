@@ -122,10 +122,18 @@ Permanent deletion cannot be undone.
 
 ## Playlists (M3U files)
 
-**Manage, Playlists** (it lived under Watched until 4.7.2) lists every `.m3u` in your Playlists folder (any depth), or
+**Manage, Playlists** (it lived under Watched until 4.7.2) lists every `.m3u` and `.m3u8` in your Playlists folder (any depth), or
 at the top of Singles if no Playlists folder is set, which is where MusicGrabber
 files playlists itself. Each shows its track count and how many entries point at a
 file that is not there. Admins and normal users only; peons do not see it.
+
+Playlists filed anywhere else in your music folder (an album's own M3U, one another
+program left behind) are listed too, marked **read-only**: MusicGrabber plays them
+and leaves them exactly as their owner made them, so they open for viewing, and
+**Save as Copy** makes an editable one in your playlist folder. They are found by the
+[library index](library-index.md)'s regular pass rather than a walk of the whole
+library each time the list opens, so a new one shows up after the next pass. Bins
+such as `@Recycle` are skipped, as everywhere else.
 
 Open one to:
 

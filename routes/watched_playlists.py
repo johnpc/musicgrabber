@@ -327,7 +327,7 @@ def _playable_m3u(playlist: dict, viewer_id: str | None) -> str | None:
         root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=viewer_id))
         rel = path.relative_to(root).as_posix()
         # The same test the player applies when asked to open it.
-        playlist_files.resolve_m3u(viewer_id, rel)
+        playlist_files.resolve_m3u(viewer_id, rel, writable=False)
         return rel
     except (OSError, ValueError, playlist_files.PlaylistFileError):
         return None

@@ -1074,3 +1074,38 @@ def test_player_search_ignores_the_dash_between_artist_and_title(index, library)
         assert [row["path"] for row in index.search_tracks(library, query)] == ["Fatboy Slim/Praise You.flac"], query
     assert index.search_tracks(library, " - ") == []
     assert [row["path"] for row in index.search_tracks(library, "!!!")] == ["Fatboy Slim/!!!.flac"]
+
+
+# --- playlist files ----------------------------------------------------------
+
+def test_the_walk_notes_playlist_files_wherever_they_are_filed(index, library):
+    _track(library, "Praise You.flac")
+    (library / "Fatboy Slim" / "Album.m3u").write_text("#EXTM3U\nPraise You.flac\n")
+    (library / "Mixes" / "Deep").mkdir(parents=True)
+    (library / "Mixes" / "Deep" / "Night.M3U8").write_text("#EXTM3U\n")
+    (library / "@Recycle").mkdir()
+    (library / "@Recycle" / "Old.m3u").write_text("#EXTM3U\n")
+
+    summary = index.reconcile(library, probe=Probe())
+
+    # Playlists are noted, not counted as tracks or probed.
+    assert summary["walked"] == 1
+    assert index.playlist_paths(library) == ["Fatboy Slim/Album.m3u", "Mixes/Deep/Night.M3U8"]
+
+
+def test_playlist_files_follow_the_disk_on_the_next_pass(index, library):
+    _track(library, "Praise You.flac")
+    m3u = library / "Fatboy Slim" / "Album.m3u"
+    m3u.write_text("#EXTM3U\n")
+    index.reconcile(library, probe=Probe())
+    m3u.unlink()
+    (library / "Fresh.m3u").write_text("#EXTM3U\n")
+
+    index.reconcile(library, probe=Probe())
+
+    assert index.playlist_paths(library) == ["Fresh.m3u"]
+
+
+def test_playlist_paths_without_an_index_is_empty(index, library, monkeypatch):
+    monkeypatch.setattr(index, "init_index", lambda: False)
+    assert index.playlist_paths(library) == []

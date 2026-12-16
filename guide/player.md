@@ -86,9 +86,11 @@ and Native adds a fourth.
   for are sent back.
 - **Playlists** lists your M3U files, the same ones the
   [M3U editor](queue.md#playlists-m3u-files) knows. Tap one to play it, or **+** to add it
-  to the playback queue. In Native, use the bin button to move an ordinary
-  playlist file to **Manage → Bin**, where you can restore it. The audio stays in
-  your library. Watched playlists are managed from **Watched**.
+  to the playback queue. That includes playlists filed outside your playlist folders,
+  which are read-only: they play, but cannot be added to or binned. In Native, use the
+  bin button to move an ordinary playlist file to **Manage → Bin**, where you can
+  restore it. The audio stays in your library. Watched playlists are managed from
+  **Watched**.
   Entries that are not in your library (missing files, or paths from another
   machine) are left out, and the player says how many. Peons can browse and play
   playlists too, but cannot save or change them. A watched playlist with

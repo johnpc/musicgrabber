@@ -836,7 +836,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             playlist.entries ? saveButton(playlist.name, () => playlistTracks(playlist.path)) : null,
             playlist.entries ? el('button', { type: 'button', class: 'player-row-btn', title: 'Add this playlist to the playback queue', 'aria-label': `Add ${playlist.name} to the playback queue`,
                 onclick: () => guarded(async () => addTracks(await playlistTracks(playlist.path))) }, icon('fa-plus')) : null,
-            managePlaylists && !playlist.watched ? el('button', { type: 'button', class: 'player-row-btn',
+            managePlaylists && !playlist.watched && playlist.editable !== false ? el('button', { type: 'button', class: 'player-row-btn',
                 title: 'Move playlist to the Bin', 'aria-label': `Move ${playlist.name} to the Bin`,
                 onclick: event => guarded(() => binPlaylist(playlist, event.currentTarget)) }, icon('fa-trash-can')) : null);
     }
@@ -853,7 +853,7 @@ export function initLibrary({ playTracks, addTracks, onVisibilityChange = () => 
             if (!signedOut) list.replaceChildren(empty(error.message));
             return;
         }
-        const rows = data.playlists.filter(playlist => playlist.entries > 0 || (managePlaylists && !playlist.watched)).map(playlistRow);
+        const rows = data.playlists.filter(playlist => playlist.entries > 0 || (managePlaylists && !playlist.watched && playlist.editable !== false)).map(playlistRow);
         list.replaceChildren(...(rows.length ? rows : [empty('No M3U playlists yet.')]));
     }
 

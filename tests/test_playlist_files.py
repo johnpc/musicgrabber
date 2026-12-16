@@ -229,3 +229,74 @@ def test_even_symlinks_back_into_the_library_are_refused(library):
     write(library / "Playlists" / "Rock" / "Mix.m3u", "#EXTM3U\n")
     with pytest.raises(pf.PlaylistFileError):
         pf.read_playlist(None, "Playlists/Linked/Mix.m3u")
+
+
+@pytest.fixture
+def indexed(library, monkeypatch):
+    """Playlists the library index found beyond the playlist folders."""
+    found = []
+    monkeypatch.setattr(pf.library_index, "playlist_paths", lambda root: list(found))
+    return found
+
+
+def test_playlists_filed_anywhere_are_listed_read_only(library, indexed):
+    album = library / "Albums" / "Band" / "Record"
+    album.mkdir(parents=True)
+    (album / "Song.flac").write_bytes(b"x")
+    write(album / "Record.m3u", "#EXTM3U\nSong.flac\n")
+    write(library / "Playlists" / "Mine.m3u8", "#EXTM3U\n")
+    indexed.append("Albums/Band/Record/Record.m3u")
+
+    listed = {p["path"]: p for p in pf.list_playlists(None)}
+
+    assert listed["Albums/Band/Record/Record.m3u"]["editable"] is False
+    assert listed["Albums/Band/Record/Record.m3u"]["missing"] == 0
+    assert listed["Playlists/Mine.m3u8"]["editable"] is True
+    data = pf.read_playlist(None, "Albums/Band/Record/Record.m3u")
+    assert data["editable"] is False and data["entries"][0]["state"] == "ok"
+
+
+def test_read_only_playlists_refuse_every_write(library, indexed):
+    album = library / "Albums" / "Record"
+    album.mkdir(parents=True)
+    m3u = write(album / "Record.m3u", "#EXTM3U\n")
+    indexed.append("Albums/Record/Record.m3u")
+    mtime = str(m3u.stat().st_mtime_ns)
+
+    for attempt in (
+        lambda: pf.save_playlist(None, "Albums/Record/Record.m3u", mtime, []),
+        lambda: pf.append_to_playlist(None, "Albums/Record/Record.m3u", str(library / "Playlists" / "Rock" / "One.flac")),
+        lambda: pf.delete_playlist(None, "Albums/Record/Record.m3u"),
+    ):
+        with pytest.raises(pf.PlaylistFileError) as err:
+            attempt()
+        assert err.value.status == 400
+    assert m3u.read_text() == "#EXTM3U\n"
+
+
+def test_a_playlist_the_index_never_found_is_not_opened(library, indexed):
+    write(library / "Elsewhere.m3u", "#EXTM3U\n")
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.read_playlist(None, "Elsewhere.m3u")
+    assert err.value.status == 404
+    # Nor one that has gone since the index saw it.
+    indexed.append("Gone.m3u")
+    with pytest.raises(pf.PlaylistFileError):
+        pf.read_playlist(None, "Gone.m3u")
+    assert "Gone.m3u" not in {p["path"] for p in pf.list_playlists(None)}
+
+
+def test_a_copy_of_a_read_only_playlist_lands_in_the_playlist_folder(library, indexed):
+    album = library / "Albums" / "Record"
+    album.mkdir(parents=True)
+    (album / "Song.flac").write_bytes(b"x")
+    m3u = write(album / "Record.m3u", "#EXTM3U\n#EXTINF:1,Song\nSong.flac\nhttps://example.com/x\n")
+    indexed.append("Albums/Record/Record.m3u")
+
+    copy = pf.create_playlist(None, "Record mine", copy_from="Albums/Record/Record.m3u",
+                              mtime_ns=str(m3u.stat().st_mtime_ns))
+
+    assert copy["path"] == "Playlists/Record mine.m3u"
+    assert (library / copy["path"]).read_text() == (
+        "#EXTM3U\n#EXTINF:1,Song\n../Albums/Record/Song.flac\nhttps://example.com/x\n"
+    )

@@ -446,6 +446,7 @@ def playlists(http_request: Request):
     return {"playlists": [
         {"path": p["path"], "name": p["name"], "folder": p["folder"],
          "entries": p["entries"], "missing": p["missing"], "watched": p["watched"],
+         "editable": p["editable"],
          "versions": earlier.get(p["path"], 0)}
         for p in found
     ]}

@@ -9,7 +9,10 @@
 const RELEASE_NOTES = {
     "4.7.4": {
         title: "What's New in v4.7.4",
-        sections: []
+        sections: [{
+            heading: "Every playlist, wherever it hides",
+            items: ["Playlists filed anywhere in your music folder now show up in Playlists and the players, not just the ones in your playlist folder. The stray ones are look-but-don't-touch: they play, and Save as Copy gives you one you can edit."]
+        }]
     },
     "4.7.3": {
         title: "What's New in v4.7.3",

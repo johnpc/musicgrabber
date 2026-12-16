@@ -466,8 +466,10 @@ async function openPlaylistPicker(track, trigger) {
         return;
     }
     if (picking !== picker) return;
-    list.replaceChildren(...(data.playlists.length
-        ? data.playlists.map(pickerRow)
+    // One filed outside the playlist folders is played but never written to.
+    const mine = data.playlists.filter(playlist => playlist.editable !== false);
+    list.replaceChildren(...(mine.length
+        ? mine.map(pickerRow)
         : [el('li', { class: 'player-empty', text: 'No playlists yet. Save the queue as one first, then come back.' })]));
     list.querySelector('.player-row-main:not(:disabled)')?.focus();
 }

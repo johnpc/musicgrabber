@@ -45,6 +45,9 @@ class PlaylistFileError(Exception):
 # Where playlists live
 # =============================================================================
 
+PLAYLIST_SUFFIXES = (".m3u", ".m3u8")
+
+
 def _music_dir(user_id: str | None) -> Path:
     return Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
 
@@ -77,40 +80,66 @@ def _candidate_files(user_id: str | None) -> list[Path]:
     if playlists_dir and not _has_symlink(playlists_dir) and playlists_dir.is_dir():
         for dirpath, _dirs, files in os.walk(playlists_dir):
             for name in files:
-                if name.lower().endswith(".m3u"):
+                if name.lower().endswith(PLAYLIST_SUFFIXES):
                     path = Path(dirpath) / name
                     found.setdefault(_norm(path), path)
     if not _has_symlink(singles_dir) and singles_dir.is_dir():
-        for path in singles_dir.glob("*.m3u"):
-            found.setdefault(_norm(path), path)
+        for path in singles_dir.iterdir():
+            if path.name.lower().endswith(PLAYLIST_SUFFIXES):
+                found.setdefault(_norm(path), path)
+    # Everywhere else, as the library index last saw it: walking the whole
+    # library here would cost half a minute on a NAS, every time the list opens.
+    music_dir = _music_dir(user_id)
+    for rel in library_index.playlist_paths(music_dir):
+        path = music_dir / rel
+        found.setdefault(_norm(path), path)
     candidates = []
     for path in found.values():
         try:
-            candidates.append(resolve_m3u(user_id, _rel(user_id, path)))
+            candidates.append(resolve_m3u(user_id, _rel(user_id, path), writable=False))
         except (PlaylistFileError, ValueError):
             continue
     return candidates
 
 
-def resolve_m3u(user_id: str | None, rel: str, *, must_exist: bool = True) -> Path:
+def editable(user_id: str | None, path: Path) -> bool:
+    """Whether a playlist file is in MusicGrabber's own playlist folders.
+
+    Those are the ones it edits and bins. One filed anywhere else (an album's own
+    M3U, another program's) is played but left exactly as its owner made it.
+    """
+    playlists_dir = get_playlists_dir(user_id=user_id)
+    singles_dir = get_singles_dir(user_id=user_id)
+    return (
+        (playlists_dir is not None and _inside(path, playlists_dir))
+        or _norm(path.parent) == _norm(singles_dir)
+    )
+
+
+def resolve_m3u(user_id: str | None, rel: str, *, must_exist: bool = True, writable: bool = True) -> Path:
     """The M3U a client-supplied relative path names, or a PlaylistFileError.
 
     Normalised before it is checked, so `Playlists/../../etc/passwd.m3u` is
     judged by where it actually points rather than by how polite it looks.
+
+    `writable` (the default) asks for one in the playlist folders. Without it,
+    any playlist the library index found will do, for reading only.
     """
     rel = (rel or "").strip().lstrip("/")
-    if not rel or not rel.lower().endswith(".m3u"):
+    if not rel or not rel.lower().endswith(PLAYLIST_SUFFIXES):
         raise PlaylistFileError(400, "Not an M3U file")
     music_dir = _music_dir(user_id)
     path = Path(_norm(music_dir / rel))
-    playlists_dir = get_playlists_dir(user_id=user_id)
-    singles_dir = get_singles_dir(user_id=user_id)
-    allowed = (
-        (playlists_dir is not None and _inside(path, playlists_dir))
-        or _norm(path.parent) == _norm(singles_dir)
-    )
-    if not allowed or not _inside(path, music_dir):
+    if not _inside(path, music_dir):
         raise PlaylistFileError(400, "That file is outside the playlist folders")
+    if not editable(user_id, path):
+        if writable:
+            raise PlaylistFileError(
+                400, "That playlist lives outside the playlist folders, so it is read-only. Save as copy makes one you can edit.",
+            )
+        # Only what the index found: a name is not enough to open any old file.
+        if Path(_norm(path)).relative_to(_norm(music_dir)).as_posix() not in library_index.playlist_paths(music_dir):
+            raise PlaylistFileError(404, "Playlist file not found")
     # Check each component, including the configured root. Looking only at the
     # final file lets a symlinked Playlists folder take edits outside the library.
     if _has_symlink(path):
@@ -314,6 +343,7 @@ def list_playlists(user_id: str | None) -> list[dict]:
             "entries": len(entries),
             "missing": missing,
             "watched": _norm(path) in watched,
+            "editable": editable(user_id, path),
             "mtime_ns": str(mtime_ns),
         })
     results.sort(key=lambda p: (p["name"].casefold(), p["path"]))
@@ -321,7 +351,7 @@ def list_playlists(user_id: str | None) -> list[dict]:
 
 
 def read_playlist(user_id: str | None, rel: str) -> dict:
-    path = resolve_m3u(user_id, rel)
+    path = resolve_m3u(user_id, rel, writable=False)
     raw, mtime_ns = _load(path)
     _header, entries, _trailer = parse_m3u(raw)
     music_dir = _music_dir(user_id)
@@ -347,6 +377,7 @@ def read_playlist(user_id: str | None, rel: str) -> dict:
         "path": _rel(user_id, path),
         "name": path.stem,
         "watched": _norm(path) in watched_m3u_paths(user_id),
+        "editable": editable(user_id, path),
         "mtime_ns": str(mtime_ns),
         "entries": rows,
     }
@@ -373,6 +404,25 @@ def _build_entries(user_id: str | None, m3u_dir: Path, old_entries: list[dict], 
             out.append({"meta": [], "line": _m3u_entry(audio, m3u_dir, user_id=user_id)})
         else:
             raise PlaylistFileError(400, "Each entry needs an index or a file")
+    return out
+
+
+def _rebased(user_id: str | None, entries: list[dict], from_dir: Path, to_dir: Path) -> list[dict]:
+    """Entries written for an M3U in `from_dir`, re-pointed for one in `to_dir`.
+
+    Only the ones that resolve to a file are rewritten; a missing or outside one
+    goes across as it was, since there is nothing to point it at.
+    """
+    from downloads.m3u import _m3u_entry
+
+    music_dir = _music_dir(user_id)
+    out = []
+    for entry in entries:
+        target, state = resolve_entry(entry["line"], from_dir, music_dir)
+        if state == "ok" and target is not None:
+            out.append({"meta": entry["meta"], "line": _m3u_entry(target, to_dir, user_id=user_id)})
+        else:
+            out.append(entry)
     return out
 
 
@@ -436,18 +486,23 @@ def create_playlist(
 ) -> dict:
     """A new empty playlist, or a copy of an existing one (with edits applied).
 
-    A copy sits beside its source so every relative entry still resolves.
+    A copy sits beside its source so every relative entry still resolves, unless
+    the source is filed outside the playlist folders: that copy goes where a new
+    playlist would, its entries re-pointed from there.
     """
     safe = sanitize_playlist_name(name or "", "") if (name or "").strip() else ""
     if not safe:
         raise PlaylistFileError(400, "Give the playlist a name")
     header, old_entries, trailer = [], [], []
     if copy_from:
-        source = resolve_m3u(user_id, copy_from)
+        source = resolve_m3u(user_id, copy_from, writable=False)
         raw, current_mtime = _load(source)
         _check_mtime(mtime_ns, current_mtime)
         header, old_entries, trailer = parse_m3u(raw)
         target_dir = source.parent
+        if not editable(user_id, source):
+            target_dir = default_dir(user_id)
+            old_entries = _rebased(user_id, old_entries, source.parent, target_dir)
         if entries is None:
             entries = [{"index": i} for i in range(len(old_entries))]
     else:

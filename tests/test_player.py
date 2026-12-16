@@ -492,12 +492,16 @@ def test_peons_still_cannot_save_playlists_or_open_the_editor(library, peon_clie
 def test_the_playlist_list_says_which_ones_are_watched(library, client, monkeypatch):
     monkeypatch.setattr(player.playlist_files, "list_playlists", lambda user_id: [
         {"path": "Playlists/Mix.m3u", "name": "Mix", "folder": "Playlists", "entries": 0,
-         "missing": 0, "watched": False, "mtime_ns": "1"},
+         "missing": 0, "watched": False, "editable": True, "mtime_ns": "1"},
         {"path": "Playlists/Daily.m3u", "name": "Daily", "folder": "Playlists", "entries": 4,
-         "missing": 1, "watched": True, "mtime_ns": "2"},
+         "missing": 1, "watched": True, "editable": True, "mtime_ns": "2"},
+        {"path": "Albums/A/A.m3u", "name": "A", "folder": "Albums/A", "entries": 3,
+         "missing": 0, "watched": False, "editable": False, "mtime_ns": "3"},
     ])
     listed = client.get("/api/player/playlists").json()["playlists"]
-    assert [(p["name"], p["watched"]) for p in listed] == [("Mix", False), ("Daily", True)]
+    assert [(p["name"], p["watched"], p["editable"]) for p in listed] == [
+        ("Mix", False, True), ("Daily", True, True), ("A", False, False),
+    ]
     assert "mtime_ns" not in listed[0]
 
 

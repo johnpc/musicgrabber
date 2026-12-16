@@ -157,7 +157,18 @@ CREATE INDEX IF NOT EXISTS library_files_fingerprint
     ON library_files (root_path, size_bytes, mtime_ns);
 CREATE INDEX IF NOT EXISTS library_files_file_id
     ON library_files (root_path, file_id);
+
+-- Every playlist file the last complete pass came across, wherever it was
+-- filed. The player lists them without walking a NAS to find them again.
+CREATE TABLE IF NOT EXISTS library_playlists (
+    root_path     TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    PRIMARY KEY (root_path, relative_path)
+);
 """
+
+# Picked up on the walk the index already makes, so finding them costs nothing.
+PLAYLIST_EXTENSIONS = (".m3u", ".m3u8")
 
 _PARSED_COLUMNS = (
     "artist", "title", "artist_key", "title_key", "album", "codec",
@@ -1380,6 +1391,26 @@ def tracks_by_path(root: Path | str, relative_paths, *, better: bool = False) ->
     return _tracks_by_path(root, relative_paths, published_only=False, better=better) or {}
 
 
+def playlist_paths(root: Path | str) -> list[str]:
+    """Every playlist file the last complete pass found under `root`, relative to it.
+
+    As of that pass: one added since turns up after the next, one deleted since is
+    still named until then, so check the disk before trusting a name. An
+    unavailable index is an empty list.
+    """
+    try:
+        if not init_index():
+            return []
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            return [row[0] for row in conn.execute(
+                "SELECT relative_path FROM library_playlists WHERE root_path = ? ORDER BY relative_path",
+                (str(root),),
+            )]
+    except Exception as exc:
+        print(f"Library index playlist lookup failed: {exc}")
+        return []
+
+
 def groups_by_path(root: Path | str, relative_paths) -> dict[str, tuple[str, str]]:
     """(artist_key, album) of the indexed files among these paths, keyed by path.
 
@@ -1774,7 +1805,9 @@ def reconcile(root: Path | str, *, walker=None, probe=None) -> dict:
 
 
 def _reconcile_locked(root: str, summary: dict, *, walker=None, probe=None) -> dict:
-    walk = walker or functools.partial(iter_library_audio_files, extensions=LIBRARY_AUDIO_EXTENSIONS)
+    walk = walker or functools.partial(
+        iter_library_audio_files, extensions=[*LIBRARY_AUDIO_EXTENSIONS, *PLAYLIST_EXTENSIONS],
+    )
     probe_fn = probe or probe_file
     started = _now()
 
@@ -1799,6 +1832,7 @@ def _reconcile_locked(root: str, summary: dict, *, walker=None, probe=None) -> d
 
     upserts: list[tuple] = []
     seen: set[str] = set()
+    playlists: list[str] = []
     # Orphan rows already claimed by a rename. Kept separate from `seen`, which
     # means "still on disk at this path": a claimed orphan is neither, and it
     # still needs pruning at the end.
@@ -1821,6 +1855,9 @@ def _reconcile_locked(root: str, summary: dict, *, walker=None, probe=None) -> d
         path, st = entry.path, entry.stat
         rel = _relative_to(root, path)
         if rel is None:
+            continue
+        if path.suffix.lower() in PLAYLIST_EXTENSIONS:
+            playlists.append(rel)
             continue
         summary["walked"] += 1
         seen.add(rel)
@@ -1891,6 +1928,11 @@ def _reconcile_locked(root: str, summary: dict, *, walker=None, probe=None) -> d
         summary["deleted"] = len(stale)
 
     with index_conn() as conn:
+        conn.execute("DELETE FROM library_playlists WHERE root_path = ?", (root,))
+        conn.executemany(
+            "INSERT OR IGNORE INTO library_playlists (root_path, relative_path) VALUES (?, ?)",
+            [(root, rel) for rel in playlists],
+        )
         conn.execute(
             """INSERT INTO library_roots
                    (root_path, last_complete_scan_at, last_attempt_at, last_error, file_count)

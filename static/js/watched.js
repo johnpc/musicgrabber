@@ -2614,10 +2614,10 @@
                 <button type="button" class="m3u-file-row" data-index="${i}">
                     <span class="m3u-file-icon"><i class="fa-solid fa-list-ol"></i></span>
                     <span class="m3u-file-info">
-                        <span class="m3u-file-name">${escapeHtml(f.name)}${f.watched ? ' <span class="m3u-badge" title="A watched playlist rebuilds this file on every refresh">watched</span>' : ''}</span>
+                        <span class="m3u-file-name">${escapeHtml(f.name)}${f.watched ? ' <span class="m3u-badge" title="A watched playlist rebuilds this file on every refresh">watched</span>' : ''}${f.editable === false ? ' <span class="m3u-badge" title="Filed outside the playlist folders, so it is left as it is">read-only</span>' : ''}</span>
                         <span class="m3u-file-meta">${escapeHtml(f.folder)} &middot; ${f.entries} track${f.entries === 1 ? '' : 's'}${f.missing ? ` &middot; <span class="m3u-missing-count">${f.missing} missing</span>` : ''}</span>
                     </span>
-                    <span class="m3u-file-open">${f.watched ? 'View' : 'Edit'}</span>
+                    <span class="m3u-file-open">${f.watched || f.editable === false ? 'View' : 'Edit'}</span>
                 </button>
                 ${f.entries > f.missing ? `<button type="button" class="m3u-file-play" data-play="${i}" title="Play this playlist in the player" aria-label="Play ${escapeAttr(f.name)}"><i class="fa-solid fa-play"></i></button>` : ''}
                 </div>`).join('');
@@ -2673,7 +2673,7 @@
         // so nothing we cannot display gets mangled on the round trip.
         // -----------------------------------------------------------------------
 
-        const m3uEditor = { path: '', name: '', watched: false, mtime: '', rows: [], dirty: false, nextKey: 0 };
+        const m3uEditor = { path: '', name: '', watched: false, readOnly: false, mtime: '', rows: [], dirty: false, nextKey: 0 };
 
         async function openM3uEditor(path) {
             try {
@@ -2684,6 +2684,8 @@
                     path: data.path,
                     name: data.name,
                     watched: !!data.watched,
+                    // Filed outside the playlist folders: played, never edited.
+                    readOnly: !!data.watched || data.editable === false,
                     mtime: data.mtime_ns,
                     dirty: false,
                     rows: data.entries.map(e => ({ ...e, key: m3uEditor.nextKey++ })),
@@ -2692,12 +2694,14 @@
                 showToast(`Could not open the playlist: ${e.message}`, true);
                 return;
             }
-            const ro = m3uEditor.watched;
+            const ro = m3uEditor.readOnly;
             document.getElementById('m3uEditorTitle').textContent = m3uEditor.name;
             const notice = document.getElementById('m3uEditorNotice');
             notice.style.display = ro ? '' : 'none';
             notice.textContent = ro
-                ? 'A watched playlist rebuilds this file on every refresh, so any edit here would be quietly undone. Save as Copy gives you one of your own.'
+                ? (m3uEditor.watched
+                    ? 'A watched playlist rebuilds this file on every refresh, so any edit here would be quietly undone. Save as Copy gives you one of your own.'
+                    : 'This playlist lives outside the playlist folders, so MusicGrabber leaves it exactly as it is. Save as Copy gives you one of your own.')
                 : '';
             ['m3uAddBtn', 'm3uPruneBtn', 'm3uDeleteBtn', 'm3uSaveBtn'].forEach(id => {
                 document.getElementById(id).style.display = ro ? 'none' : '';
@@ -2726,7 +2730,7 @@
         }
 
         function renderM3uEditor() {
-            const ro = m3uEditor.watched;
+            const ro = m3uEditor.readOnly;
             const rows = m3uEditor.rows;
             const missing = rows.filter(r => r.state === 'missing').length;
             const folder = m3uEditor.path.includes('/') ? m3uEditor.path.slice(0, m3uEditor.path.lastIndexOf('/')) : '';
@@ -2772,7 +2776,7 @@
 
         document.getElementById('m3uEditorList')?.addEventListener('click', (e) => {
             const btn = e.target.closest('.m3u-row-btn');
-            if (!btn || m3uEditor.watched) return;
+            if (!btn || m3uEditor.readOnly) return;
             const i = _m3uRowIndex(btn.closest('.m3u-row').dataset.key);
             if (i < 0) return;
             const rows = m3uEditor.rows;
@@ -2828,7 +2832,7 @@
 
             list.addEventListener('pointerdown', (e) => {
                 const handle = e.target.closest('.m3u-drag-handle');
-                if (!handle || m3uEditor.watched) return;
+                if (!handle || m3uEditor.readOnly) return;
                 e.preventDefault();
                 dragged = handle.closest('.m3u-row');
                 dragged.classList.add('m3u-row-dragging');
