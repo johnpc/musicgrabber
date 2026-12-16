@@ -242,7 +242,10 @@ def album_library(library):
     for rel in ALBUM_TAGS:
         path = library / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"audio:" + rel.encode())
+        # Padded past any size the `library` fixture's files have. Written within one
+        # clock tick of those being deleted, an equal size means an equal (size, mtime)
+        # fingerprint, which the index rightly takes for a rename, tags and all.
+        path.write_bytes(b"audio:" + rel.encode() + b"\0" * 1024)
     summary = library_index.reconcile(library, probe=AlbumProbe())
     assert not summary.get("error"), summary
     return library

@@ -36,6 +36,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import Counter
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,7 +74,11 @@ from toolkit.matching import sequence_clash
 # volume 10 of a mix series is no longer "already in the library" because
 # volume 6 is. Same shape, new key formula: re-keyed in place, like 3.
 # 9: keep live annotations that share a bracket with uploader wording.
-SCHEMA_VERSION = 9
+# 10: album artist, release and original years, the MusicBrainz release ID, the
+# compilation flag, and the sample rate, bit depth, and channels, so the player
+# can group, date, and describe albums properly. Added in place, every row marked
+# stale, the same trick as 4 and 6 (see _add_sound_tags).
+SCHEMA_VERSION = 10
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
@@ -87,13 +92,16 @@ _REKEYABLE_VERSIONS = {2, 3, 4, 5, 6, 7, 8}
 # numbers. Version 5 uses a value no file has. Both are in this set, so moving
 # either up marks every row with the value no file has, epoch files included,
 # which is why the old zero-mark branch is gone: it has nothing left to do.
-_UNTAGGED_VERSIONS = {2, 3, 4, 5, 6}
+_UNTAGGED_VERSIONS = {2, 3, 4, 5, 6, 7, 8, 9}
 _STALE_MTIME = -1
 # The columns added after the table's first shape, for _add_sound_tags to give
 # whichever version it is handed.
 _ADDED_COLUMNS = (
     ("track_no", "INTEGER"), ("disc_no", "INTEGER"),
     ("genre", "TEXT"), ("bpm_tag", "REAL"), ("recording_mbid", "TEXT"), ("embedded_lyrics", "TEXT"),
+    ("album_artist", "TEXT"), ("year", "INTEGER"), ("original_year", "INTEGER"),
+    ("release_mbid", "TEXT"), ("compilation", "INTEGER"),
+    ("sample_rate_hz", "INTEGER"), ("bits_per_sample", "INTEGER"), ("channels", "INTEGER"),
 )
 
 _SCHEMA = """
@@ -131,6 +139,14 @@ CREATE TABLE IF NOT EXISTS library_files (
     bpm_tag             REAL,
     recording_mbid      TEXT,
     embedded_lyrics     TEXT,
+    album_artist        TEXT,
+    year                INTEGER,
+    original_year       INTEGER,
+    release_mbid        TEXT,
+    compilation         INTEGER,
+    sample_rate_hz      INTEGER,
+    bits_per_sample     INTEGER,
+    channels            INTEGER,
     indexed_at          TEXT NOT NULL,
     PRIMARY KEY (root_path, relative_path)
 );
@@ -148,6 +164,8 @@ _PARSED_COLUMNS = (
     "bitrate_kbps", "duration", "source", "source_quality", "source_codec",
     "source_bitrate_kbps", "file_id", "track_no", "disc_no",
     "genre", "bpm_tag", "recording_mbid", "embedded_lyrics",
+    "album_artist", "year", "original_year", "release_mbid", "compilation",
+    "sample_rate_hz", "bits_per_sample", "channels",
 )
 probe_file = functools.partial(audio_probe.probe_file, include_lyrics=True)
 
@@ -249,6 +267,11 @@ def init_index() -> bool:
                         "DROP TABLE IF EXISTS library_roots;"
                     )
                 conn.executescript(_SCHEMA)
+                # The player's queries read the lossless check's verdicts, so the
+                # table has to exist even where the check has never run. Imported
+                # late: lossless_check imports this module.
+                from library.lossless_check import _TABLE as lossless_table
+                conn.execute(lossless_table)
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                 conn.commit()
             _initialised = True
@@ -295,8 +318,8 @@ def _rekey_tag_identities(conn) -> int:
 
 def _add_sound_tags(conn) -> int:
     """Add the columns an older index lacks: track and disc numbers (before
-    schema 4), genre, tempo, and MusicBrainz recording ID (schema 6), and
-    embedded lyrics (schema 7).
+    schema 4), genre, tempo, and MusicBrainz recording ID (schema 6),
+    embedded lyrics (schema 7), and the album and audio details (schema 10).
 
     These live in the files, not in the rows, so every file has to be read
     again. An impossible stored mtime makes the next reconciliation see
@@ -663,11 +686,28 @@ def _root_is_published(conn, root: str) -> bool:
     ).fetchone() is not None
 
 
-_PLAYER_COLUMNS = "relative_path, artist, title, album, duration, codec, bitrate_kbps, size_bytes, mtime_ns"
+# The lossless check's verdict counts only while the file is the one it checked
+# (same size and modification time), as everywhere else that reads it.
+_PLAYER_COLUMNS = (
+    "relative_path, artist, title, album, duration, codec, bitrate_kbps, size_bytes, mtime_ns, "
+    "track_no, disc_no, album_artist, year, original_year, sample_rate_hz, bits_per_sample, channels, "
+    "artist_key, title_key, recording_mbid, "
+    "(SELECT c.verdict FROM lossless_checks c WHERE c.root_path = library_files.root_path "
+    "AND c.relative_path = library_files.relative_path AND c.size_bytes = library_files.size_bytes "
+    "AND c.mtime_ns = library_files.mtime_ns) AS lossless, "
+    "(SELECT c.codec FROM lossless_checks c WHERE c.root_path = library_files.root_path "
+    "AND c.relative_path = library_files.relative_path AND c.size_bytes = library_files.size_bytes "
+    "AND c.mtime_ns = library_files.mtime_ns AND c.verdict = 'transcode') AS lossless_from"
+)
 
 
-def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms: int) -> list[dict] | None:
-    """Match every word across the artist, title, album and path of each file."""
+def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms: int,
+            convert_rows=None) -> list[dict] | None:
+    """Match every word across the artist, title, album and path of each file.
+
+    `convert_rows(conn, rows)`, when given, turns the lot into tracks on the same
+    connection, for a conversion that has more to look up.
+    """
     words = [w for w in (query or "").split() if w][:8]
     if not words:
         return []
@@ -697,6 +737,8 @@ def _search(root: Path | str, query: str, limit: int, track_from_row, *, wait_ms
                     LIMIT ?""",
                 params,
             ).fetchall()
+            if convert_rows is not None:
+                return convert_rows(conn, rows)
         return [track_from_row(row) for row in rows]
     except Exception as exc:
         print(f"Library index search failed: {exc}")
@@ -732,7 +774,8 @@ def search_tracks(root: Path | str, query: str, limit: int = 50) -> list[dict] |
     still count.
     """
     query = " ".join(w for w in (query or "").split() if w not in _LONE_DASHES)
-    return _search(root, query, limit, _player_track, wait_ms=PLAYER_WAIT_MS)
+    return _search(root, query, limit, _player_track, wait_ms=PLAYER_WAIT_MS,
+                   convert_rows=lambda conn, rows: _player_tracks(root, rows, conn=conn))
 
 
 def describe_files(paths) -> dict[str, dict]:
@@ -940,7 +983,106 @@ def _player_track(row) -> dict:
         "codec": row["codec"] or "",
         "bitrate_kbps": row["bitrate_kbps"],
         "rev": track_rev(row["size_bytes"], row["mtime_ns"]),
+        "track_no": row["track_no"],
+        "disc_no": row["disc_no"],
+        "album_artist": row["album_artist"] or "",
+        "year": row["year"],
+        "original_year": row["original_year"],
+        "sample_rate_hz": row["sample_rate_hz"],
+        "bits_per_sample": row["bits_per_sample"],
+        "channels": row["channels"],
+        "lossless": row["lossless"],
+        # The lossy codec a probable transcode came from, when the check could tell.
+        "lossless_from": row["lossless_from"] if row["lossless_from"] != "lossy" else None,
+        "better": None,
     }
+
+
+# Lossless codecs, for ranking copies of a song (as player_transcode has them).
+_LOSSLESS_CODECS = {"alac", "flac", "wav", "aiff", "ape", "wavpack"}
+# Two files are one song only if their lengths agree this closely: a radio edit
+# or an extended mix shares the artist and title but is not the same recording.
+_SAME_SONG_SECONDS = 2.0
+
+
+def _copy_rank(row) -> tuple:
+    """How good one copy of a song is, best highest.
+
+    Lossless the lossless check calls genuine (or probably so) first, hi-res
+    before CD quality; then lossless nobody has checked, by resolution; then
+    lossless the check finds suspicious; then lossy, by bitrate; and last, a
+    probable transcode, which is lossy audio in a lossless coat and loses to the
+    honest lossy file it was made from. Padded hi-res is 16-bit underneath, so it
+    ranks as what it really is.
+    """
+    codec = (row["codec"] or "").lower()
+    verdict = row["lossless"]
+    bits = row["bits_per_sample"] or 16
+    rate = row["sample_rate_hz"] or 44100
+    if codec not in _LOSSLESS_CODECS:
+        return (2, row["bitrate_kbps"] or 0, 0)
+    if verdict == "transcode":
+        return (1, 0, 0)
+    if verdict == "padded":
+        return (5, 16, 44100)
+    if verdict in ("genuine", "probably_genuine"):
+        return (5, bits, rate)
+    if verdict == "suspicious":
+        return (3, bits, rate)
+    return (4, bits, rate)
+
+
+def _same_song(a, b) -> bool:
+    """Same artist and title (version brackets and all), near enough the same
+    length, and no MusicBrainz recording IDs that say otherwise."""
+    if a["relative_path"] == b["relative_path"] or not a["artist_key"] or not a["title_key"]:
+        return False
+    if (a["artist_key"], a["title_key"]) != (b["artist_key"], b["title_key"]):
+        return False
+    if abs(float(a["duration"] or 0.0) - float(b["duration"] or 0.0)) > _SAME_SONG_SECONDS:
+        return False
+    return not (a["recording_mbid"] and b["recording_mbid"] and a["recording_mbid"] != b["recording_mbid"])
+
+
+def _player_tracks(root: Path | str, rows, conn=None) -> list[dict]:
+    """Player tracks for these rows, each with `better`: the best other copy of
+    the same song the library holds, when one outranks it, else None.
+
+    The player plays the better copy in its place, wherever the track was found.
+    One indexed query per distinct artist and title, on `conn` if given. If the
+    index cannot answer, the tracks come back without better copies rather than
+    not at all.
+    """
+    tracks = [_player_track(row) for row in rows]
+    pairs = {(row["artist_key"], row["title_key"]) for row in rows if row["artist_key"] and row["title_key"]}
+    if not pairs:
+        return tracks
+    def lookup(db) -> dict[tuple[str, str], list]:
+        db.row_factory = sqlite3.Row
+        return {
+            pair: db.execute(
+                f"SELECT {_PLAYER_COLUMNS} FROM library_files "
+                "WHERE root_path = ? AND artist_key = ? AND title_key = ?",
+                (str(root), *pair),
+            ).fetchall()
+            for pair in pairs
+        }
+
+    try:
+        if conn is not None:
+            copies = lookup(conn)
+        else:
+            with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as db:
+                copies = lookup(db)
+    except Exception as exc:
+        print(f"Library index better-copy lookup failed: {exc}")
+        return tracks
+    for row, track in zip(rows, tracks):
+        others = [other for other in copies.get((row["artist_key"], row["title_key"]), ()) if _same_song(row, other)]
+        best = max(others, key=_copy_rank, default=None)
+        if best is not None and _copy_rank(best) > _copy_rank(row):
+            track["better"] = _player_track(best)
+    return tracks
 
 
 def _in_album_order(rows) -> list:
@@ -986,18 +1128,18 @@ def tracks_under(root: Path | str, folder: str = "") -> list[dict] | None:
             if folder:
                 start, end = _prefix_range(folder)
                 rows = conn.execute(
-                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                    f"SELECT {_PLAYER_COLUMNS} "
                     "FROM library_files WHERE root_path = ? "
                     "AND relative_path >= ? AND relative_path < ?",
                     (target, start, end),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                    f"SELECT {_PLAYER_COLUMNS} "
                     "FROM library_files WHERE root_path = ?",
                     (target,),
                 ).fetchall()
-        return [_player_track(row) for row in _in_album_order(rows)]
+        return _player_tracks(target, _in_album_order(rows))
     except Exception as exc:
         print(f"Library index folder listing failed: {exc}")
         return None
@@ -1044,7 +1186,7 @@ def tracks_by_artist(root: Path | str, artist_key: str) -> list[dict] | None:
                 return None
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                f"SELECT {_PLAYER_COLUMNS} "
                 "FROM library_files WHERE root_path = ? AND artist_key = ?",
                 (target, artist_key),
             ).fetchall()
@@ -1053,7 +1195,7 @@ def tracks_by_artist(root: Path | str, artist_key: str) -> list[dict] | None:
             row["disc_no"] or 1, row["track_no"] or 10000,
             (row["title"] or "").casefold(), row["relative_path"],
         ))
-        return [_player_track(row) for row in rows]
+        return _player_tracks(target, rows)
     except Exception as exc:
         print(f"Library index artist lookup failed: {exc}")
         return None
@@ -1076,15 +1218,86 @@ def _album_order(row) -> tuple:
     return (row["disc_no"] or 1, path.rpartition("/")[0], row["track_no"] or 10000, path)
 
 
+# How taggers spell "no single artist" in an album artist tag.
+_VARIOUS = {"various artists", "various", "va", "v.a.", "v/a"}
+_ALBUM_COLUMNS = (
+    "relative_path, artist, artist_key, album, duration, track_no, disc_no, "
+    "album_artist, year, original_year, release_mbid, compilation"
+)
+# An album's tracks, with the release they belong to for telling two releases apart.
+_ALBUM_TRACK_COLUMNS = _PLAYER_COLUMNS + ", release_mbid"
+
+
+def _album_groups(rows) -> dict[tuple[str, str, str], list]:
+    """Rows grouped into albums: (folder, album name folded, release ID or "").
+
+    An album is the files in one folder naming the same album. Where those files
+    carry two or more different MusicBrainz release IDs, they are that many
+    albums (a 1995 and a 2014 "Definitely Maybe" filed side by side); files
+    with no ID join the biggest of them. One ID, or none, is one album.
+    """
+    by_name: dict[tuple[str, str], list] = {}
+    for row in rows:
+        by_name.setdefault((_album_folder(row["relative_path"]), row["album"].casefold()), []).append(row)
+    groups: dict[tuple[str, str, str], list] = {}
+    for (folder, name), files in by_name.items():
+        releases = Counter(row["release_mbid"] for row in files if row["release_mbid"])
+        if len(releases) < 2:
+            release = next(iter(releases), "")
+            groups[(folder, name, release)] = files
+            continue
+        biggest = releases.most_common(1)[0][0]
+        for row in files:
+            groups.setdefault((folder, name, row["release_mbid"] or biggest), []).append(row)
+    return groups
+
+
+def _majority(values) -> tuple[object, int]:
+    """The commonest value that is not empty, with its count; (None, 0) if none."""
+    counts = Counter(value for value in values if value not in (None, ""))
+    return counts.most_common(1)[0] if counts else (None, 0)
+
+
+def _album_entry(folder: str, release: str, files: list) -> dict:
+    """One album as the player lists it.
+
+    The artist is the album artist most of its files name; failing that,
+    "Various Artists" when most are flagged as part of a compilation; failing
+    that, the track artist most of them name, or "Various Artists" when none
+    has a majority. `artist_key` is for /api/player/artist (None for Various).
+    `year` is the original release year where the tags give one, else the
+    release year, by majority. `cover` is the first track in play order.
+    """
+    files.sort(key=_album_order)
+    half = len(files) / 2
+    album_artist, count = _majority(row["album_artist"] for row in files)
+    if album_artist and count > half and album_artist.strip().casefold() not in _VARIOUS:
+        artist = album_artist
+        key = _tag_keys(album_artist, album_artist)[0]
+    elif (album_artist and count > half) or sum(1 for row in files if row["compilation"]) > half:
+        artist, key = "Various Artists", None
+    else:
+        key, most = _majority(row["artist_key"] for row in files)
+        if key and most > half:
+            artist = next(row["artist"] for row in files if row["artist_key"] == key) or key
+        else:
+            key, artist = None, "Various Artists"
+    year, _ = _majority((row["original_year"] or row["year"]) for row in files)
+    return {
+        "name": files[0]["album"], "artist": artist, "artist_key": key,
+        "folder": folder, "release": release, "year": year,
+        "tracks": len(files),
+        "duration": round(sum(float(row["duration"] or 0.0) for row in files), 1),
+        "cover": files[0]["relative_path"],
+    }
+
+
 def albums(root: Path | str) -> list[dict] | None:
     """Every album in the library, sorted by name, or None.
 
-    An album is the files in one folder that name the same album, so two
-    "Greatest Hits" by different artists stay two albums and a compilation
-    stays one. Files with no album tag are on no album. `artist` is the
-    artist most of the tracks name, or "Various Artists" when none has a
-    majority, with `artist_key` for /api/player/artist (None for Various).
-    `cover` is the first track in play order, for /api/player/art.
+    Grouped by `_album_groups`, so two "Greatest Hits" by different artists
+    stay two albums and a compilation stays one; described by `_album_entry`.
+    Files with no album tag are on no album.
     """
     if not init_index():
         return None
@@ -1095,41 +1308,25 @@ def albums(root: Path | str) -> list[dict] | None:
                 return None
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                "SELECT relative_path, artist, artist_key, album, duration, track_no, disc_no "
+                f"SELECT {_ALBUM_COLUMNS} "
                 "FROM library_files WHERE root_path = ? AND album IS NOT NULL AND album != ''",
                 (target,),
             ).fetchall()
-        groups: dict[tuple[str, str], list] = {}
-        for row in rows:
-            groups.setdefault((_album_folder(row["relative_path"]), row["album"].casefold()), []).append(row)
-        found = []
-        for (folder, _name), files in groups.items():
-            files.sort(key=_album_order)
-            counts: dict[str, int] = {}
-            for row in files:
-                counts[row["artist_key"] or ""] = counts.get(row["artist_key"] or "", 0) + 1
-            key, most = max(counts.items(), key=lambda item: item[1])
-            if key and most * 2 > len(files):
-                artist = next(row["artist"] for row in files if row["artist_key"] == key) or key
-            else:
-                key, artist = None, "Various Artists"
-            found.append({
-                "name": files[0]["album"], "artist": artist, "artist_key": key,
-                "folder": folder, "tracks": len(files),
-                "duration": round(sum(float(row["duration"] or 0.0) for row in files), 1),
-                "cover": files[0]["relative_path"],
-            })
-        found.sort(key=lambda a: (a["name"].casefold(), a["artist"].casefold(), a["folder"]))
+        found = [_album_entry(folder, release, files)
+                 for (folder, _name, release), files in _album_groups(rows).items()]
+        found.sort(key=lambda a: (a["name"].casefold(), a["artist"].casefold(), a["folder"], a["year"] or 0, a["release"]))
         return found
     except Exception as exc:
         print(f"Library index album listing failed: {exc}")
         return None
 
 
-def album_tracks(root: Path | str, folder: str, album: str) -> list[dict] | None:
+def album_tracks(root: Path | str, folder: str, album: str, release: str = "") -> list[dict] | None:
     """One album's tracks in play order, as albums() groups them, or None.
 
-    Empty when no such album is indexed.
+    `release` is the album's `release` from the list: needed only to pick one
+    of two albums with the same name in the same folder. Empty when no such
+    album is indexed.
     """
     if not init_index():
         return None
@@ -1143,33 +1340,44 @@ def album_tracks(root: Path | str, folder: str, album: str) -> list[dict] | None
             if folder:
                 start, end = _prefix_range(folder)
                 rows = conn.execute(
-                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                    f"SELECT {_ALBUM_TRACK_COLUMNS} "
                     "FROM library_files WHERE root_path = ? AND album IS NOT NULL AND album != '' "
                     "AND relative_path >= ? AND relative_path < ?",
                     (target, start, end),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    f"SELECT {_PLAYER_COLUMNS}, track_no, disc_no "
+                    f"SELECT {_ALBUM_TRACK_COLUMNS} "
                     "FROM library_files WHERE root_path = ? AND album IS NOT NULL AND album != ''",
                     (target,),
                 ).fetchall()
         rows = [row for row in rows
                 if row["album"].casefold() == wanted and _album_folder(row["relative_path"]) == folder]
-        rows.sort(key=_album_order)
-        return [_player_track(row) for row in rows]
+        groups = _album_groups(rows)
+        if release:
+            rows = groups.get((folder, wanted, release.strip().lower()), [])
+        elif len(groups) == 1:
+            rows = next(iter(groups.values()))
+        else:
+            # Asked without a release for a name that is two albums: the biggest, as the old list showed one.
+            rows = max(groups.values(), key=len, default=[])
+        rows = sorted(rows, key=_album_order)
+        return _player_tracks(target, rows)
     except Exception as exc:
         print(f"Library index album lookup failed: {exc}")
         return None
 
 
-def tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict]:
+def tracks_by_path(root: Path | str, relative_paths, *, better: bool = False) -> dict[str, dict]:
     """The indexed tracks among these paths (relative to `root`), keyed by path.
 
     Paths the index does not hold are simply absent, which is the point: the
     player streams only what is in here. An unavailable index is an empty dict.
+    With `better`, each track names its better copy, as player listings do
+    (see _player_tracks); off by default, since most callers only want to know
+    the file is there.
     """
-    return _tracks_by_path(root, relative_paths, published_only=False) or {}
+    return _tracks_by_path(root, relative_paths, published_only=False, better=better) or {}
 
 
 def groups_by_path(root: Path | str, relative_paths) -> dict[str, tuple[str, str]]:
@@ -1208,8 +1416,10 @@ def published_tracks_by_path(root: Path | str, relative_paths) -> dict[str, dict
     return _tracks_by_path(root, relative_paths, published_only=True)
 
 
-def _tracks_by_path(root: Path | str, relative_paths, *, published_only: bool) -> dict[str, dict] | None:
+def _tracks_by_path(root: Path | str, relative_paths, *, published_only: bool,
+                    better: bool = False) -> dict[str, dict] | None:
     found: dict[str, dict] = {}
+    rows: dict[str, sqlite3.Row] = {}
     try:
         if not init_index():
             return None
@@ -1228,7 +1438,9 @@ def _tracks_by_path(root: Path | str, relative_paths, *, published_only: bool) -
                     (target, rel),
                 ).fetchone()
                 if row:
-                    found[rel] = _player_track(row)
+                    rows[rel] = row
+        tracks = _player_tracks(root, list(rows.values())) if better else [_player_track(row) for row in rows.values()]
+        found.update(zip(rows, tracks))
     except Exception as exc:
         print(f"Library index track lookup failed: {exc}")
         if published_only:
@@ -1472,6 +1684,9 @@ def _row_values(info: dict | None) -> tuple:
         info.get("track_no"), info.get("disc_no"),
         info.get("genre"), info.get("bpm_tag"), info.get("recording_mbid"),
         info.get("embedded_lyrics"),
+        info.get("album_artist"), info.get("year"), info.get("original_year"),
+        info.get("release_mbid"), None if info.get("compilation") is None else int(bool(info.get("compilation"))),
+        info.get("sample_rate_hz") or None, info.get("bits_per_sample") or None, info.get("channels") or None,
     )
 
 

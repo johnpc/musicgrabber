@@ -85,8 +85,10 @@ and let it rebuild (losing any [sound analysis](#sound-analysis) with it). Upgra
 contents and rebuild them from disk rather than migrating; a cache has nothing worth
 migrating, and the disk always knows. The exception is a change that only adds to
 what is read from each file, such as the track and disc numbers the player uses, and
-the genre, tempo tag, and MusicBrainz recording ID that "Songs like this one" ranks on:
-there the rows stay in place and the next scan reads every file's tags again, so
+the genre, tempo tag, and MusicBrainz recording ID that "Songs like this one" ranks on,
+or the album artist, release and original years, MusicBrainz release ID, compilation
+flag, sample rate, bit depth, and channel count that albums and the player's format
+line use: there the rows stay in place and the next scan reads every file's tags again, so
 that one scan takes as long as a first build but nothing goes blind while it runs.
 
 ### Keeping it current

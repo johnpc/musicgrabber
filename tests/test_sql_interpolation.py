@@ -53,6 +53,8 @@ REVIEWED = {
     ('library/library_index.py', 'placeholders'),
     ('library/library_index.py', "' AND '.join(clauses)"),
     ('library/library_index.py', '_PLAYER_COLUMNS'),  # fixed index column names (2026-11-24)
+    ('library/library_index.py', '_ALBUM_COLUMNS'),  # fixed index column names (2026-12-16)
+    ('library/library_index.py', '_ALBUM_TRACK_COLUMNS'),  # _PLAYER_COLUMNS plus a fixed name (2026-12-16)
     ('library/library_index.py', "', '.join(_PARSED_COLUMNS)"),  # fixed column tuple (2026-11-15)
     ('library/library_index.py', 'column'),  # a name from the literal _ADDED_COLUMNS tuple (2026-11-15)
     ('library/library_index.py', 'kind'),  # its column type, from the same literal tuple (2026-11-27)

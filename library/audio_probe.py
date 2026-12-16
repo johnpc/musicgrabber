@@ -154,6 +154,76 @@ def _read_recording_mbid(tags) -> str | None:
     return text if _MBID_RE.match(text) else None
 
 
+def _read_year(text: str | None) -> int | None:
+    """The year at the front of a date tag: "1995", "1995-10-02", "1995-10-02T00:00".
+
+    Anything that does not start with a plausible four-digit year is somebody's
+    "unknown" or a typo, and counts as no year at all.
+    """
+    match = re.match(r"\s*(\d{4})", text or "")
+    if not match:
+        return None
+    year = int(match.group(1))
+    return year if 1000 <= year <= 2999 else None
+
+
+def _read_years(tags) -> tuple[int | None, int | None]:
+    """The release year and the original release year, as Picard and we write them.
+
+    The release date is DATE (Vorbis), TDRC (ID3; Mutagen turns v2.3's TYER into
+    it), or ©day (MP4). The original is ORIGINALDATE or ORIGINALYEAR, TDOR (TORY in
+    v2.3, likewise upgraded), or an iTunes freeform ORIGINALDATE. A 2011 remaster
+    of a 1995 album says 2011 and 1995, which is why both are kept.
+    """
+    year = _read_year(_read_tag(tags, "DATE", "\xa9day", id3="TDRC")) or _read_year(_read_tag(tags, "YEAR", "\xa9day"))
+    original = None
+    for vorbis, mp4 in (("ORIGINALDATE", "----:com.apple.iTunes:ORIGINALDATE"),
+                        ("ORIGINALYEAR", "----:com.apple.iTunes:ORIGINALYEAR")):
+        original = _read_year(_read_tag(tags, vorbis, mp4, id3="TDOR"))
+        if original:
+            break
+    return year, original
+
+
+def _read_release_mbid(tags) -> str | None:
+    """The MusicBrainz release ID (the "Album Id" in every tagger's naming), or None.
+
+    MUSICBRAINZ_ALBUMID in Vorbis, a TXXX called "MusicBrainz Album Id" in ID3,
+    and an iTunes freeform atom of the same name in MP4. Only a well-formed ID
+    counts, as for the recording ID.
+    """
+    try:
+        if hasattr(tags, "getall"):
+            frames = tags.getall("TXXX:MusicBrainz Album Id")
+            text = _decode_tag_value(getattr(frames[0], "text", None)) if frames else None
+        else:
+            text = _read_tag(tags, "MUSICBRAINZ_ALBUMID", "----:com.apple.iTunes:MusicBrainz Album Id")
+    except Exception:
+        return None
+    text = (text or "").strip().lower()
+    return text if _MBID_RE.match(text) else None
+
+
+def _read_compilation(tags) -> bool | None:
+    """The "part of a compilation" flag: COMPILATION, TCMP, or MP4's cpil.
+
+    True or False when the file says, None when it does not. Taggers write "1",
+    "0", and MP4 a real boolean; anything else says nothing useful.
+    """
+    try:
+        value = tags.get("cpil") if not hasattr(tags, "getall") else None
+        if isinstance(value, bool):
+            return value
+    except Exception:
+        pass
+    text = (_read_tag(tags, "COMPILATION", "cpil", id3="TCMP") or "").strip().lower()
+    if text in ("1", "true", "yes"):
+        return True
+    if text in ("0", "false", "no"):
+        return False
+    return None
+
+
 def _container_for_path(path: Path) -> str:
     suffix = path.suffix.lower().lstrip(".")
     return {
@@ -209,7 +279,11 @@ def probe_file(path: Path, *, include_lyrics: bool = False) -> dict | None:
 
     source = source_quality = title = artist = album = album_artist = file_id = source_codec = source_bitrate = None
     track_no = disc_no = genre = bpm_tag = recording_mbid = None
+    year = original_year = release_mbid = compilation = None
     if tags is not None:
+        year, original_year = _read_years(tags)
+        release_mbid = _read_release_mbid(tags)
+        compilation = _read_compilation(tags)
         track_no = _read_number(tags, "TRACKNUMBER", "trkn", "TRCK")
         disc_no = _read_number(tags, "DISCNUMBER", "disk", "TPOS")
         source = _read_tag(tags, "SOURCE", "----:com.musicgrabber:SOURCE")
@@ -258,6 +332,10 @@ def probe_file(path: Path, *, include_lyrics: bool = False) -> dict | None:
         "genre": genre,
         "bpm_tag": bpm_tag,
         "recording_mbid": recording_mbid,
+        "year": year,
+        "original_year": original_year,
+        "release_mbid": release_mbid,
+        "compilation": compilation,
         "file_id": file_id,
         "source_codec": source_codec,
         "source_bitrate_kbps": _digits_to_int(source_bitrate or ""),

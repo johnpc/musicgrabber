@@ -160,7 +160,7 @@ def test_the_player_lists_versions_and_plays_one_with_gone_files_counted(music, 
     assert [(v["name"], v["entries"]) for v in listed] == [("Daily Jams", 3)]
 
     # "Two" has since left the library: it is counted, not played.
-    monkeypatch.setattr(player.library_index, "tracks_by_path", lambda root, rels: {
+    monkeypatch.setattr(player.library_index, "tracks_by_path", lambda root, rels, **_: {
         rel: {"path": rel} for rel in rels if "Two" not in rel})
     version = player.playlist_version(listed[0]["id"], request)
     assert [t["path"] for t in version["tracks"]] == ["Singles/Artist - One.flac", "Singles/Artist - Three.flac"]

@@ -35,7 +35,7 @@ def _playable(user_id, root, picks):
                 candidates.setdefault(path, pick)
         except ValueError:
             continue
-    indexed = library_index.tracks_by_path(root, candidates)
+    indexed = library_index.tracks_by_path(root, candidates, better=True)
     tracks = []
     for path, pick in candidates.items():
         if path not in indexed or not authoritative_audio_file(

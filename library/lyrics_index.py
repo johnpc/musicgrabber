@@ -507,7 +507,7 @@ def search(root: Path | str, line: str, limit: int = 10) -> list[dict] | None:
         return None
     if not hits:
         return []
-    tracks = library_index.tracks_by_path(root, [rel for rel, _ in hits])
+    tracks = library_index.tracks_by_path(root, [rel for rel, _ in hits], better=True)
     found = []
     for rel, text in hits:
         track = tracks.get(rel)

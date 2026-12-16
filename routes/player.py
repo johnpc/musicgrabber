@@ -331,13 +331,13 @@ def album_list(http_request: Request):
 
 
 @router.get("/api/player/album")
-def album_tracks(http_request: Request, folder: str = "", album: str = ""):
-    """One album's tracks in disc and track order, by the folder and name the list gave."""
+def album_tracks(http_request: Request, folder: str = "", album: str = "", release: str = ""):
+    """One album's tracks in disc and track order, by the folder, name, and release the list gave."""
     if not album.strip():
         raise HTTPException(status_code=400, detail="No album given")
     rel = _clean_rel(folder, allow_empty=True)
     root = _music_root(http_request.state.user_id)
-    tracks = library_index.album_tracks(root, rel, album)
+    tracks = library_index.album_tracks(root, rel, album, release)
     if tracks is None:
         return _index_not_ready(root, tracks=[])
     if not tracks:
@@ -376,7 +376,7 @@ def search_lyrics(http_request: Request, q: str = "", limit: int = 20):
 def track(http_request: Request, path: str = ""):
     """One indexed track by its path: how the main app hands the player a song."""
     rel = _clean_rel(path)
-    found = library_index.tracks_by_path(_music_root(http_request.state.user_id), [rel]).get(rel)
+    found = library_index.tracks_by_path(_music_root(http_request.state.user_id), [rel], better=True).get(rel)
     if not found:
         raise HTTPException(status_code=404, detail="That track is not in the library index")
     return {"track": found}
@@ -466,7 +466,7 @@ def playlist_version(snapshot_id: int, http_request: Request):
     found = playlist_snapshots.get(user_id, snapshot_id)
     if not found:
         raise HTTPException(status_code=404, detail="That earlier version is not there any more")
-    indexed = library_index.tracks_by_path(_music_root(user_id), set(found["paths"]))
+    indexed = library_index.tracks_by_path(_music_root(user_id), set(found["paths"]), better=True)
     tracks = [indexed[rel] for rel in found["paths"] if rel in indexed]
     return {"name": found["name"], "taken_at": found["taken_at"],
             "tracks": tracks, "skipped": len(found["paths"]) - len(tracks)}
@@ -492,7 +492,7 @@ def playlist(http_request: Request, path: str = ""):
             except ValueError:
                 rel = None
         wanted.append(rel)
-    indexed = library_index.tracks_by_path(root, [rel for rel in wanted if rel])
+    indexed = library_index.tracks_by_path(root, [rel for rel in wanted if rel], better=True)
     tracks = [indexed[rel] for rel in wanted if rel and rel in indexed]
     return {
         "name": data["name"], "path": data["path"],
@@ -629,7 +629,7 @@ def job_track(http_request: Request, job_id: str = ""):
         rel = Path(final_path).relative_to(root).as_posix()
     except ValueError:
         return {"state": "failed", "track": None}
-    track = library_index.tracks_by_path(root, [rel]).get(rel)
+    track = library_index.tracks_by_path(root, [rel], better=True).get(rel)
     # Completed but not yet in the index: a moment's wait, not a failure.
     return {"state": "ready", "track": track} if track else {"state": "waiting", "track": None}
 
@@ -669,7 +669,7 @@ def _with_playable(root: Path, rows: list[dict]) -> list[dict]:
 
     A row whose file has gone (renamed, upgraded to another format, binned)
     keeps its tags and loses its play button."""
-    indexed = library_index.tracks_by_path(root, {row["path"] for row in rows})
+    indexed = library_index.tracks_by_path(root, {row["path"] for row in rows}, better=True)
     return [{**row, "track": indexed.get(row["path"])} for row in rows]
 
 
