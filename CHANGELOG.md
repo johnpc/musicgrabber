@@ -19,6 +19,7 @@
 ### Fixed
 - **"Same, keep mine" puts the track in the import's playlist**: answering an Unsure track with the copy you already have filed it as done but left it out of the M3U, because the playlist looked the track up by its name, and the whole point of Unsure is that the name did not quite match ("Drive (Live)" for "Drive"). The playlist now uses the file the track is already known to be, for skipped tracks too, and only looks up by name when that file has gone.
 - **Bulk import's track list has room to breathe**: the cards under Import Progress were stacked edge to edge; they are now spaced like the Queue's.
+- **Tab headers stop huddling**: on a window narrow enough for a tab's search and buttons to wrap under its pills (Manage, Watched, Artists, Settings and friends), the two rows sat 8px apart while everything below them got 12px. They now match.
 
 ## v4.7.3 (2026-12-14)
 

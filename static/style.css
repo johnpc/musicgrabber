@@ -2433,7 +2433,9 @@ h1 {
 .queue-header {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    /* Wrapped, the actions row sits under the pills as far as the pills sit
+       above what follows, rather than huddled up against them. */
+    gap: var(--space-3) var(--space-2);
     justify-content: space-between;
     align-items: center;
     margin-bottom: var(--space-3);
