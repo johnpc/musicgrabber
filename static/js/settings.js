@@ -995,8 +995,11 @@
 
                 const clearBtn = document.createElement('button');
                 clearBtn.type = 'button';
-                clearBtn.className = 'btn btn-sm btn-danger setting-clear-btn';
-                clearBtn.textContent = 'Clear';
+                clearBtn.className = 'input-action-btn setting-clear-btn';
+                clearBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+                const labelText = row.querySelector('label')?.textContent.trim();
+                clearBtn.title = 'Clear';
+                clearBtn.setAttribute('aria-label', labelText ? `Clear ${labelText}` : 'Clear');
 
                 // Find the settings key for this input
                 const settingsKey = Object.entries(settingsFieldMap).find(([, id]) => id === input.id)?.[0];
@@ -1010,16 +1013,28 @@
                     await saveSettings();
                 });
 
-                // Wrap input (or password-field div) and clear button together
-                const passwordField = row.querySelector('.password-field');
-                const target = passwordField || input;
-
-                const wrapper = document.createElement('div');
-                wrapper.className = 'setting-input-group';
-                target.parentNode.insertBefore(wrapper, target);
-                wrapper.appendChild(target);
-                wrapper.appendChild(clearBtn);
+                inputActionsFor(input).appendChild(clearBtn);
             }
+        }
+
+        // Show and Clear live inside the right-hand end of their field as icons,
+        // rather than as buttons beside it (which on a phone became full-width
+        // bars stacked under every field). This makes the field their home.
+        function inputActionsFor(input) {
+            let field = input.closest('.password-field');
+            if (!field) {
+                field = document.createElement('div');
+                input.parentNode.insertBefore(field, input);
+                field.appendChild(input);
+            }
+            field.classList.add('input-with-actions');
+            let actions = field.querySelector(':scope > .input-actions');
+            if (!actions) {
+                actions = document.createElement('span');
+                actions.className = 'input-actions';
+                field.appendChild(actions);
+            }
+            return actions;
         }
 
         function updateBrowserApiKeyStatus() {
@@ -1920,19 +1935,23 @@
         }
 
         // Password field toggle
+        function setPasswordToggle(btn, shown) {
+            btn.innerHTML = `<i class="fa-solid ${shown ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>`;
+            btn.title = shown ? 'Hide' : 'Show';
+            btn.setAttribute('aria-label', shown ? 'Hide' : 'Show');
+            btn.setAttribute('aria-pressed', shown ? 'true' : 'false');
+        }
+
         document.querySelectorAll('.password-toggle').forEach(btn => {
+            const input = document.getElementById(btn.dataset.target);
+            if (!input) return;
+            btn.classList.add('input-action-btn');
+            setPasswordToggle(btn, false);
+            inputActionsFor(input).prepend(btn);  // the eye before the cross
             btn.addEventListener('click', () => {
-                const targetId = btn.dataset.target;
-                const input = document.getElementById(targetId);
-                if (input) {
-                    if (input.type === 'password') {
-                        input.type = 'text';
-                        btn.textContent = 'Hide';
-                    } else {
-                        input.type = 'password';
-                        btn.textContent = 'Show';
-                    }
-                }
+                const show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                setPasswordToggle(btn, show);
             });
         });
 

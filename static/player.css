@@ -475,9 +475,13 @@ body.player-page > .webamp-desktop canvas {
 /* A phone, or a narrow pop-out: player.js fits Webamp above the library. */
 @media (max-width: 720px) {
     .winamp-page .player-bar {
-        gap: var(--space-2);
+        gap: var(--space-1-5);
         padding-inline: var(--space-3);
     }
+
+    /* An empty spacer still costs a gap either side; an auto margin does not. */
+    .winamp-page .player-bar-spacer { display: none; }
+    .winamp-page .player-quality { margin-left: auto; }
 
     .winamp-page .player-home {
         min-width: 0;
@@ -491,6 +495,12 @@ body.player-page > .webamp-desktop canvas {
 
     .winamp-page .player-bar :is(img, .player-quality, button) {
         flex-shrink: 0;
+    }
+
+    /* The signal icon is decoration (the select has its own label), and the
+       28px it took were what cut the wordmark to "MusicG...". */
+    .winamp-page .player-quality > .fa-signal {
+        display: none;
     }
 
     .player-shell,

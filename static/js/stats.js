@@ -205,11 +205,13 @@
                 ? data.daily.slice(-14).map(d => {
                     const height = Math.max(4, Math.round((d.count / maxDaily) * 80));
                     const dayLabel = d.day;
+                    // A phone has ~23px a column: the day of the month fits, a full date does not.
+                    const dayShort = String(Number(String(d.day).slice(-2)) || d.day);
                     return `
-                        <div class="stats-bar-col">
+                        <div class="stats-bar-col" title="${escapeHtml(String(dayLabel))}: ${d.count}">
                             <div class="stats-bar-count">${d.count}</div>
                             <div class="stats-bar" style="height: ${height}px;"></div>
-                            <div class="stats-bar-day">${dayLabel}</div>
+                            <div class="stats-bar-day"><span class="stats-bar-day-full">${escapeHtml(String(dayLabel))}</span><span class="stats-bar-day-short">${escapeHtml(dayShort)}</span></div>
                         </div>
                     `;
                 }).join('')

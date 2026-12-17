@@ -2201,10 +2201,8 @@ h1 {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding: 0 var(--space-1);
 }
 .library-manage-album-head .job-info { flex: 1; min-width: 0; }
-.trash-folder-head { margin-top: var(--space-3); }
 
 .saved-job-row {
     display: flex;
@@ -2301,10 +2299,6 @@ h1 {
    no more jobs than before, just longer ones. Real errors keep their own line;
    they are long, and they are the bit you actually need to read. */
 @media (min-width: 1024px) {
-    #queueTab {
-        gap: var(--space-2);
-    }
-
     .job-item {
         padding: var(--space-2) var(--space-3);
     }
@@ -2635,6 +2629,12 @@ h1 {
 
 .stats-bar-count { font-size: 10px; color: var(--text-secondary); }
 .stats-bar-day { font-size: 9px; color: var(--text-secondary); white-space: nowrap; }
+.stats-bar-day-short { display: none; }
+
+@media (max-width: 520px) {
+    .stats-bar-day-full { display: none; }
+    .stats-bar-day-short { display: inline; }
+}
 
 .stats-bar {
     width: 100%;
@@ -3812,8 +3812,72 @@ h1 {
     color: var(--text-primary);
 }
 
-/* .setting-clear-btn now driven by .btn .btn-sm .btn-danger (JS-rendered). */
-.setting-clear-btn { white-space: nowrap; }
+/* Show and Clear sit inside the right-hand end of their field as icons
+   (settings.js inputActionsFor). A fixed-width field keeps its width. */
+.input-with-actions {
+    position: relative;
+    display: flex;
+    gap: 0;
+}
+
+.input-with-actions > input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-right: calc(34px + var(--space-3));
+}
+
+.input-with-actions:has(> .input-actions > :nth-child(2)) > input {
+    padding-right: calc(2 * 34px + var(--space-0-5) + var(--space-3));
+}
+
+.input-with-actions:has(> .settings-input-sm, > .settings-input-acoustid, > .settings-input-path-text) {
+    align-self: flex-start;
+}
+
+.input-with-actions > :is(.settings-input-sm, .settings-input-acoustid, .settings-input-path-text) {
+    flex: none;
+}
+
+/* The browser's number spinner would sit under the cross. */
+.input-with-actions > input[type="number"] { appearance: textfield; }
+.input-with-actions > input[type="number"]::-webkit-inner-spin-button,
+.input-with-actions > input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.input-actions {
+    position: absolute;
+    top: 50%;
+    right: var(--space-1);
+    transform: translateY(-50%);
+    display: flex;
+    gap: var(--space-0-5);
+}
+
+.input-action-btn {
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 14px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s;
+}
+
+.input-action-btn:hover,
+.input-action-btn:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+}
+
+.input-action-btn.setting-clear-btn:hover,
+.input-action-btn.setting-clear-btn:focus-visible {
+    color: var(--error);
+}
 
 .setting-input-group {
     display: flex;
@@ -4223,23 +4287,14 @@ h1 {
         font-size: 16px;
     }
 
-    #settingsTabContainer .password-field,
     #settingsTabContainer .setting-input-group {
         flex-direction: column;
         align-items: stretch;
     }
 
-    #settingsTabContainer .password-field input,
-    #settingsTabContainer .setting-input-group input,
-    #settingsTabContainer .setting-input-group .password-field {
+    #settingsTabContainer .setting-input-group input {
         width: 100%;
         min-width: 0;
-    }
-
-    #settingsTabContainer .password-toggle,
-    #settingsTabContainer .setting-clear-btn {
-        width: 100%;
-        text-align: center;
     }
 
     #settingsTabContainer .settings-hint,
@@ -4719,7 +4774,9 @@ body.player-off .lyric-queue {
         gap: var(--space-2);
     }
 
-    h1 {
+    /* The app's own title only: the players load this sheet too, and a bare h1
+       here stretched the Native player's idle heading to fill its whole panel. */
+    .header-home h1 {
         flex: 1 1 auto;
         min-width: 0;
         overflow: hidden;
@@ -6015,9 +6072,9 @@ body.player-off .lyric-queue {
 .mismatch-row {
     background: var(--bg-secondary);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: var(--space-3) var(--space-3);
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
     font-size: 13px;
 }
 
@@ -6056,7 +6113,8 @@ body.player-off .lyric-queue {
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    width: 52px;
+    /* "Expected" in 10px bold capitals is ~56px; at 52 it ran into the track. */
+    width: 64px;
     flex-shrink: 0;
     color: var(--text-secondary);
 }
@@ -7846,7 +7904,7 @@ body.player-off .lyric-queue {
 #m3uFilesList {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-3);
 }
 
 .m3u-file-item {

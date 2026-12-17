@@ -1370,7 +1370,12 @@ def test_a_small_screen_gives_the_player_buttons_two_rows_and_room_to_press_them
         return re.search(r"(?:^|\n)\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", block).group(1)
 
     compact = media("max-width: 900px")
-    assert 'grid-template-areas: "primary primary" "extras volume"' in rule(compact, ".np-control-row")
+    # Two rows: the big three wrap onto a line of their own, and the extras and
+    # volume share the second, spread evenly as equals.
+    row = rule(compact, ".np-control-row")
+    assert "display: flex" in row and "flex-wrap: wrap" in row and "justify-content: space-between" in row
+    assert "flex: 0 0 100%" in rule(compact, ".np-primary-controls")
+    assert "display: contents" in rule(compact, ".np-extra-controls")
     assert "grid-area: primary" in rule(css, ".np-primary-controls")
     assert "grid-area: extras" in rule(css, ".np-extra-controls")
     assert "width: 44px; height: 44px" in rule(compact, ".np-transport .np-icon-btn")
@@ -1392,3 +1397,12 @@ def test_a_small_screen_gives_the_player_buttons_two_rows_and_room_to_press_them
         for match in re.finditer(r"\b(margin|padding|gap)[a-z-]*\s*:\s*([^;]*);", rule(compact, selector)):
             offenders += [f"{selector}: {match.group(0)}" for length in re.findall(r"(?<![\w.-])(\d+(?:\.\d+)?(?:px|rem|em))(?!\w)", match.group(2)) if length != "1px"]
     assert offenders == [], "Raw spacing in the compact controls, use var(--space-N):\n" + "\n".join(offenders)
+
+
+def test_the_app_header_rule_leaves_the_players_headings_alone():
+    """The players load style.css too. A bare `h1` in its phone header rule
+    stretched the Native idle heading to fill its panel, pushing the eyebrow
+    up under the visualiser picker and the line below down to the floor."""
+    css = re.sub(r"/\*.*?\*/", "", (ROOT / "static" / "style.css").read_text(), flags=re.S)
+    assert not re.search(r"(?:^|[\n}])\s*h1\s*\{[^}]*flex:", css)
+    assert re.search(r"\.header-home h1\s*\{[^}]*flex: 1 1 auto", css)

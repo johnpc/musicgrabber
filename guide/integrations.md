@@ -142,7 +142,7 @@ is dropped at once, without holding up the others.
    press **Save Settings**
 3. Press **Test Connection**, which checks the token and fills in your username
 
-Use **Clear** beside the token to stop and drop any waiting ListenBrainz plays.
+Clear the token (the × at the end of its field) to stop and drop any waiting ListenBrainz plays.
 **Server** is blank for listenbrainz.org. To
 send to a compatible server instead, such as Maloja, Koito, or your own
 ListenBrainz, give its ListenBrainz API address: the part before
