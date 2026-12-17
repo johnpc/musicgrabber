@@ -245,3 +245,24 @@ def test_retry_saved_playlist_after_queue_has_settled(music, monkeypatch):
     assert "playlist_error" not in player.similar_mix(added["id"], account())
     playlist_text = (music / added["playlist_path"]).read_text().splitlines()
     assert playlist_text == ["#EXTM3U", *[f"../{track['path']}" for track in finished["tracks"]]]
+
+
+def test_a_queue_only_mix_saves_no_playlist_but_still_fetches_new_music(music, monkeypatch):
+    for number in range(30):
+        (music / f"Pick {number}.flac").write_bytes(b"audio")
+    library_index.reconcile(music, probe=lambda path: {
+        "artist": path.stem, "title": path.stem, "codec": "flac", "duration": 180,
+    })
+    monkeypatch.setattr(similar_mix_acquisition, "has_download_sources", lambda: True)
+    monkeypatch.setattr(songs_like, "new_candidates", lambda *args, **kwargs: [])
+
+    mix = player.create_similar_mix(
+        SimilarMixRequest(seed_path="Seed.flac", request_id="queue-only", save_playlist=False), account())
+    assert mix["playlist_path"] is None and "playlist_error" not in mix
+    assert mix["status"] == "pending"
+    assert not (music / "Mixes").exists() or not any((music / "Mixes").iterdir())
+
+    similar_mix_acquisition.reconcile_pending()
+    mix = player.similar_mix(mix["id"], account())
+    assert mix["status"] == "settled" and len(mix["tracks"]) == 20
+    assert mix["playlist_path"] is None

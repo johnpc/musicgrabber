@@ -728,6 +728,8 @@ class PlayedRequest(BaseModel):
 class SimilarMixRequest(BaseModel):
     seed_path: str = Field(min_length=1, max_length=4096)
     request_id: str = Field(min_length=1, max_length=128)
+    # False plays the mix in the queue only, for the listener to save if they like it.
+    save_playlist: bool = True
 
 
 class TrackRepairSearch(BaseModel):

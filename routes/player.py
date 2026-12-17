@@ -505,10 +505,11 @@ def playlist(http_request: Request, path: str = ""):
 def create_similar_mix(body: SimilarMixRequest, http_request: Request):
     user_id = http_request.state.user_id
     seed = _clean_rel(body.seed_path)
+    peon = http_request.state.user.get("role") == "peon"
     try:
         return similar_mixes.create(
             user_id, _music_root(user_id), seed, body.request_id,
-            write_playlist=http_request.state.user.get("role") != "peon",
+            write_playlist=not peon and body.save_playlist, acquire=not peon,
         )
     except similar_mixes.MixError as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e

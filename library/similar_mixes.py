@@ -90,12 +90,16 @@ def _existing(user_id, root, seed, request_id):
         return get(user_id, root, row[0])
 
 
-def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: bool):
+def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: bool, acquire: bool | None = None):
+    """A new mix. ``acquire`` (default: as ``write_playlist``) lets it fetch new music;
+    arrivals join the queue whether or not a playlist was saved."""
+    if acquire is None:
+        acquire = write_playlist
     with _press_locks[hash((user_id, request_id)) % len(_press_locks)]:
         previous = _existing(user_id, root, seed, request_id)
         if previous:
             return previous
-        pending = write_playlist and similar_mix_acquisition.has_download_sources()
+        pending = acquire and similar_mix_acquisition.has_download_sources()
         size = similar_mix_acquisition.MIX_SIZE
         new_slots = similar_mix_acquisition.NEW_SLOTS if pending else 0
         ranked = songs_like.owned_mix(user_id, seed, size=size, new_slots=new_slots)
@@ -160,6 +164,8 @@ def create(user_id, root: Path, seed: str, request_id: str, *, write_playlist: b
                 error = None
             except (playlist_files.PlaylistFileError, OSError, ValueError) as exc:
                 error = str(exc)
+        if write_playlist or pending:
+            # A mix that fetches new music waits as "preparing" until here, saved or not.
             with db_conn() as conn:
                 conn.execute(
                     "UPDATE similar_mixes SET playlist_path = ?, playlist_error = ?, status = ? WHERE id = ?",
