@@ -690,6 +690,20 @@ class M3uCreateRequest(BaseModel):
     entries: Optional[list[M3uEntryPick]] = None
 
 
+class ResumeRequest(BaseModel):
+    """A player saying where it is, so another can carry on from there."""
+    # A random id the player keeps, so it can tell its own record from another's,
+    # and a name for people ("Web player", "Pixel 9").
+    device_id: str = Field(min_length=1, max_length=64)
+    device: str = Field(default="", max_length=60)
+    path: str = Field(min_length=1, max_length=4096)
+    position_ms: int = Field(default=0, ge=0, le=86_400_000)
+    # The queue as library paths, and where the track sits in it. Left out on the
+    # periodic position updates, which keep the queue last sent.
+    queue: list[str] | None = Field(default=None, max_length=500)
+    index: int = Field(default=0, ge=0, le=499)
+
+
 class PlayedRequest(BaseModel):
     """The native player saying a track was heard: its path and for how long."""
     path: str

@@ -1370,3 +1370,79 @@ def test_track_lyrics_bound_the_sidecar_and_expanded_cues(library, client):
     assert client.get("/api/player/track/lyrics", params=params).json()["lyrics"] == {
         "source": "sidecar", "text": text, "lines": [],
     }
+
+
+# --- carry on where you left off ----------------------------------------------
+
+@pytest.fixture
+def places(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+    from library import resume
+
+    db = tmp_path / "resume.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("""CREATE TABLE player_resume (
+            user_key TEXT PRIMARY KEY, device_id TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '',
+            path TEXT NOT NULL, position_ms INTEGER NOT NULL DEFAULT 0, queue TEXT NOT NULL DEFAULT '[]',
+            queue_index INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL)""")
+
+    @contextmanager
+    def conn():
+        connection = sqlite3.connect(db)
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(resume, "db_conn", conn)
+    return conn
+
+
+def _place(**overrides):
+    body = {"device_id": "phone-1", "device": "Pixel", "path": PRAISE_YOU, "position_ms": 61_000,
+            "queue": [RIGHT_HERE, PRAISE_YOU, SONG_2], "index": 1}
+    return {**body, **overrides}
+
+
+def test_nothing_saved_means_nothing_to_carry_on_from(library, client, places):
+    assert client.get("/api/player/resume").json() == {"resume": None}
+
+
+def test_a_saved_place_comes_back_with_its_queue(library, client, places):
+    assert client.put("/api/player/resume", json=_place()).json() == {"saved": True}
+    place = client.get("/api/player/resume").json()["resume"]
+    assert place["device"] == "Pixel" and place["device_id"] == "phone-1"
+    assert place["track"]["path"] == PRAISE_YOU and place["position_ms"] == 61_000
+    assert [t["path"] for t in place["queue"]] == [RIGHT_HERE, PRAISE_YOU, SONG_2]
+    assert place["index"] == 1 and place["updated_at"]
+
+
+def test_a_position_update_keeps_the_queue(library, client, places):
+    client.put("/api/player/resume", json=_place())
+    client.put("/api/player/resume", json=_place(device_id="web-1", device="Web player", position_ms=90_000, queue=None, index=0))
+    place = client.get("/api/player/resume").json()["resume"]
+    assert place["device"] == "Web player" and place["position_ms"] == 90_000
+    assert [t["path"] for t in place["queue"]] == [RIGHT_HERE, PRAISE_YOU, SONG_2] and place["index"] == 1
+
+
+def test_tracks_that_have_gone_drop_out_and_the_index_follows(library, client, places):
+    client.put("/api/player/resume", json=_place(queue=["Gone/Away.flac", RIGHT_HERE, PRAISE_YOU], index=2))
+    place = client.get("/api/player/resume").json()["resume"]
+    assert [t["path"] for t in place["queue"]] == [RIGHT_HERE, PRAISE_YOU] and place["index"] == 1
+
+
+def test_a_place_on_a_track_that_has_gone_is_no_place(library, client, places):
+    client.put("/api/player/resume", json=_place(path="Gone/Away.flac", queue=["Gone/Away.flac"], index=0))
+    assert client.get("/api/player/resume").json() == {"resume": None}
+
+
+def test_a_queue_that_lost_the_track_plays_it_alone(library, client, places):
+    client.put("/api/player/resume", json=_place(queue=[RIGHT_HERE, SONG_2], index=1))
+    place = client.get("/api/player/resume").json()["resume"]
+    assert [t["path"] for t in place["queue"]] == [PRAISE_YOU] and place["index"] == 0
+
+
+@pytest.mark.parametrize("bad", [{"path": "../outside.flac"}, {"queue": ["ok.flac", "../../etc/passwd"]}, {"device_id": ""}])
+def test_resume_refuses_paths_that_climb_and_nameless_devices(library, client, places, bad):
+    assert client.put("/api/player/resume", json=_place(**bad)).status_code in (400, 422)

@@ -200,6 +200,11 @@
     </div>
 
     <div class="player-toast" id="playerToast" role="status" aria-live="polite"></div>
+    <div class="np-carry-on" id="nativeCarryOn" role="region" aria-label="Carry on from another player" hidden>
+        <span class="np-carry-on-text" id="nativeCarryOnText"></span>
+        <button type="button" class="btn btn-sm btn-primary" id="nativeCarryOnPlay">Carry on</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="nativeCarryOnDismiss">Not now</button>
+    </div>
     <div class="modal-overlay np-playlist-picker" id="nativePlaylistPicker" hidden>
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nativePlaylistPickerTitle">
             <div class="modal-header"><div><h3 class="modal-title" id="nativePlaylistPickerTitle">Add to playlist</h3><span class="np-picker-track" id="nativePlaylistPickerTrack"></span></div><button type="button" class="modal-close-btn" id="nativePlaylistPickerClose" title="Close" aria-label="Close">&#x2715;</button></div>

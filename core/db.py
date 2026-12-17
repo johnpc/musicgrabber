@@ -1228,6 +1228,22 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_playlist_snapshots_m3u ON watched_playlist_snapshots (user_id, m3u_path, taken_at)")
 
+        # Where each account left off listening (library/resume.py): the track, how
+        # far in, and the queue around it, so another player can carry on from there.
+        # One row per account; '' is the single-user install and API keys.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS player_resume (
+            user_key    TEXT PRIMARY KEY,
+            device_id   TEXT NOT NULL DEFAULT '',
+            device      TEXT NOT NULL DEFAULT '',
+            path        TEXT NOT NULL,
+            position_ms INTEGER NOT NULL DEFAULT 0,
+            queue       TEXT NOT NULL DEFAULT '[]',
+            queue_index INTEGER NOT NULL DEFAULT 0,
+            updated_at  REAL NOT NULL
+        )
+        """)
+
         # Plays waiting to go to ListenBrainz or Last.fm (library/scrobbles.py):
         # one row per listen per service, deleted once delivered, retried until
         # next_attempt_at says so, dropped after SCROBBLE_MAX_AGE_DAYS.

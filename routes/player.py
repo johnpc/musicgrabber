@@ -29,10 +29,10 @@ from core.paths import clean_relative
 from core.settings import get_setting, get_setting_bool
 from core.utils import authoritative_audio_file, set_file_permissions
 from core.models import (
-    PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, SavedCheckRequest,
+    PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, ResumeRequest, SavedCheckRequest,
     SimilarMixRequest, TrackRepairChoice, TrackRepairSearch,
 )
-from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, scrobbles, similar_mixes, track_repair, winamp_skins
+from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, resume, scrobbles, similar_mixes, track_repair, winamp_skins
 from metadata import lyrics as lyrics_fetch
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
@@ -689,6 +689,54 @@ def _played_at(value: float | None, now: float | None = None) -> float | None:
     if now - PLAYED_AT_OLDEST_SECONDS <= value <= now + PLAYED_AT_AHEAD_SECONDS:
         return min(value, now)
     return None
+
+
+@router.get("/api/player/resume")
+def get_resume(http_request: Request):
+    """Where this account left off: the track, how far in, and the queue around it.
+
+    Tracks the library no longer holds are left out of the queue, and `index` follows
+    the track that was playing. None when no player has saved a place, or when that
+    track has gone too.
+    """
+    user_id = http_request.state.user_id
+    place = resume.load(user_id)
+    if not place:
+        return {"resume": None}
+    paths = [place["path"], *place["queue"]]
+    indexed = library_index.tracks_by_path(_music_root(user_id), {p for p in paths if p}, better=True)
+    track = indexed.get(place["path"])
+    if not track:
+        return {"resume": None}
+    queue, index = [], 0
+    for at, rel in enumerate(place["queue"]):
+        if rel in indexed:
+            if at == place["index"]:
+                index = len(queue)
+            queue.append(indexed[rel])
+    if not queue or queue[index]["path"] != track["path"]:
+        # The stored queue no longer holds the track (or never did): it plays alone.
+        queue, index = [track], 0
+    return {"resume": {
+        "device_id": place["device_id"], "device": place["device"],
+        "track": track, "position_ms": place["position_ms"],
+        "queue": queue, "index": index,
+        "updated_at": datetime.fromtimestamp(place["updated_at"], timezone.utc).isoformat(),
+    }}
+
+
+@router.put("/api/player/resume")
+def put_resume(body: ResumeRequest, http_request: Request):
+    """A player saying where it is now. Paths are checked for shape here and for
+    existence when read back, so a track binned in between simply drops out."""
+    path = _clean_rel(body.path)
+    queue = None if body.queue is None else [_clean_rel(p) for p in body.queue]
+    index = min(body.index, len(queue) - 1) if queue else 0
+    resume.save(
+        http_request.state.user_id, device_id=body.device_id, device=body.device.strip(),
+        path=path, position_ms=body.position_ms, queue=queue, index=index,
+    )
+    return {"saved": True}
 
 
 @router.post("/api/player/played")

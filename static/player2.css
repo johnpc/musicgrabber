@@ -322,3 +322,27 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
 @media (prefers-reduced-motion: reduce) {
     .native-page *, .native-page *::after { transition: none !important; }
 }
+
+
+/* Carry on from another player: offered on opening, never automatic. */
+.np-carry-on {
+    position: fixed;
+    left: 50%;
+    bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 99999;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    width: max-content;
+    max-width: calc(100% - 2 * var(--space-4));
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 14px;
+}
+.np-carry-on[hidden] { display: none; }
+.np-carry-on-text { flex: 1 1 16rem; }

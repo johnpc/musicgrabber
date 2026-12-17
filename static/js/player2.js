@@ -157,6 +157,71 @@ function rememberPlace() {
     if (!queue.tracks.length) return;
     const position = resumePoint?.track === queue.current ? resumePoint.position : audio.track && audio.track === queue.current ? audio.currentTime : 0;
     storageSet(placeKey, JSON.stringify({ index: queue.index, position }));
+    sharePlace(position);
+}
+
+// Carry on across devices: where this player is, kept on MusicGrabber for the
+// account (GET/PUT /api/player/resume), so the app or another browser can offer to
+// carry on from here. At most every 15 seconds while playing, at once on a pause,
+// a new queue, or leaving the page.
+const deviceId = storageGet('mg_device_id') || (() => {
+    const id = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    storageSet('mg_device_id', id);
+    return id;
+})();
+let placeShareAt = 0;
+let queueUnshared = true;
+// Only once something has played here: opening the page and glancing away must not
+// overwrite where the phone got to with this browser's place from last week.
+let playedHere = false;
+
+function sharePlace(position, { now = false } = {}) {
+    const track = queue.current;
+    if (!playedHere || !track?.path || isOffline()) return;
+    if (!now && !queueUnshared && Date.now() - placeShareAt < 15000) return;
+    // Library paths only: anything else is not ours to hand to another player.
+    const shareable = queue.tracks.filter(t => typeof t?.path === 'string' && t.path && !/^[a-z]+:/i.test(t.path));
+    const body = { device_id: deviceId, device: 'Web player', path: track.path, position_ms: Math.round(Math.max(0, position) * 1000) };
+    const withQueue = queueUnshared;
+    if (withQueue) {
+        body.queue = shareable.slice(0, MAX_QUEUE).map(t => t.path);
+        body.index = Math.max(0, body.queue.indexOf(track.path));
+    }
+    placeShareAt = Date.now();
+    queueUnshared = false;
+    storageSet('mg_place_shared_at', String(placeShareAt));
+    api('/api/player/resume', {
+        method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).catch(() => { if (withQueue) queueUnshared = true; });
+}
+
+function sharePlaceNow() {
+    const position = resumePoint?.track === queue.current ? resumePoint.position : audio.track && audio.track === queue.current ? audio.currentTime : 0;
+    sharePlace(position, { now: true });
+}
+
+/** If another player was used more recently, offer to carry on from there. Never plays by itself. */
+async function offerCarryOn() {
+    if (isOffline()) return;
+    let place;
+    try { place = (await api('/api/player/resume')).resume; } catch { return; }
+    if (!place || place.device_id === deviceId || !audio.paused) return;
+    if (Date.parse(place.updated_at) <= (Number(storageGet('mg_place_shared_at')) || 0)) return;
+    const at = Math.floor(place.position_ms / 1000);
+    const clock = `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`;
+    $('nativeCarryOnText').textContent = `Carry on from ${place.device || 'another player'}: ${place.track.title || fileStem(place.track.path)} at ${clock}?`;
+    const card = $('nativeCarryOn');
+    card.hidden = false;
+    $('nativeCarryOnDismiss').onclick = () => { card.hidden = true; };
+    $('nativeCarryOnPlay').onclick = () => {
+        card.hidden = true;
+        clearSimilarMix();
+        queue.replace(place.queue, place.index);
+        resumePoint = { track: queue.current, position: place.position_ms / 1000 };
+        queueUnshared = true;
+        renderCurrent(); renderQueue(); rememberQueue();
+        togglePlay();
+    };
 }
 
 function rememberQueue() {
@@ -164,6 +229,7 @@ function rememberQueue() {
     if (!queue.tracks.length) { storageSet(queueKey, ''); storageSet(placeKey, ''); return; }
     const mix = similarMix && { ...similarMix, seen: [...similarMix.seen] };
     storageSet(queueKey, JSON.stringify({ tracks: queue.tracks, shuffle: queue.shuffle, repeat: queue.repeat, mix }));
+    queueUnshared = true;
     rememberPlace();
 }
 
@@ -1843,6 +1909,7 @@ audio.addEventListener('gapless', event => {
     $('nativeGapless').textContent = labels[mode] || '';
 });
 audio.addEventListener('playing', () => {
+    if (!playedHere) { playedHere = true; sharePlaceNow(); }
     status('NOW PLAYING'); syncTransport();
     if (!lyricsOpen && visualEnabled && visualMode === 'milkdrop') prepareMilkdrop().then(syncVisuals);
 });
@@ -1858,6 +1925,7 @@ audio.addEventListener('pause', () => {
     if (queue.current && !loadingTrack) status('PAUSED');
     syncTransport();
     rememberPlace();
+    sharePlaceNow();
 });
 audio.addEventListener('waiting', () => { status('BUFFERING'); });
 audio.addEventListener('ended', () => nextTrack(true));
@@ -1906,7 +1974,7 @@ $('playerQuality').addEventListener('change', event => {
 document.addEventListener('visibilitychange', () => {
     syncWakeLock();
     syncVisuals();
-    if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); }
+    if (document.hidden) { if (queueSaveTimer) rememberQueue(); else rememberPlace(); sharePlaceNow(); }
     else if (interrupted) ensureAudio().then(resumeInterrupted).catch(() => {});
 });
 addEventListener('pagehide', () => {
@@ -1914,6 +1982,7 @@ addEventListener('pagehide', () => {
     cancelMixCreation();
     stopMixPolling();
     if (queueSaveTimer) rememberQueue(); else rememberPlace();
+    sharePlaceNow();
 });
 addEventListener('pageshow', () => { mixPageActive = true; renderMixStatus(); scheduleMixPoll(); });
 // Often enough that a tab killed without warning loses a few seconds, no more.
@@ -1972,5 +2041,5 @@ if (standalone && saver) askToKeepStorage();
 checkServer().then(() => {
     if (isOffline() && saver && library.currentMode() === 'browse') library.showMode('saved');
 });
-if (!new URLSearchParams(location.search).get('playlist')) restoreQueue();
+if (!new URLSearchParams(location.search).get('playlist')) { restoreQueue(); offerCarryOn(); }
 await library.playRequestedPlaylist();

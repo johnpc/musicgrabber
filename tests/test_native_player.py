@@ -164,6 +164,9 @@ const clearSimilarMix = () => { similarMix = null; };
 let stored = {};
 const storageGet = key => stored[key] || '';
 const storageSet = (key, value) => { stored[key] = value; };
+// Carry on across devices: sharing goes to the server, which this harness has none of.
+let queueUnshared = true;
+const sharePlace = () => {};
 let queueSaveTimer = 0;
 let resumePoint = null;
 """ + functions + r"""

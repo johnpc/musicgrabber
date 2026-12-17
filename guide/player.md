@@ -249,6 +249,16 @@ uses the previous silent companion for lock-screen controls. With that older
 route, `?media-session=off` disables the companion and
 `?media-session=companion` forces it on.
 
+### Carry on from another device
+
+The player and MG Player, the Android app, keep your place on MusicGrabber: the
+track, how far in, and the queue around it, saved every 15 seconds while playing
+and straight away when you pause, change queue, or leave. Open one after using the
+other and it offers **Carry on from MG Player on Pixel: Song at 2:13?** with
+**Carry on** and **Not now**. It never starts playing by itself, and simply
+opening the player does not overwrite the other device's place: only playing
+something does. One place per account, so whichever player you used last wins.
+
 ### Play history
 
 Native keeps a record of what you have listened to, per account, on your own
