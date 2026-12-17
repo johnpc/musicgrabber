@@ -31,6 +31,7 @@ Design rules, in descending order of how cross you should be if one is broken:
 
 import functools
 import hashlib
+import math
 import os
 import re
 import sqlite3
@@ -1066,8 +1067,7 @@ def _player_tracks(root: Path | str, rows, conn=None) -> list[dict]:
     """
     tracks = [_player_track(row) for row in rows]
     pairs = {(row["artist_key"], row["title_key"]) for row in rows if row["artist_key"] and row["title_key"]}
-    if not pairs:
-        return tracks
+
     def lookup(db) -> dict[tuple[str, str], list]:
         db.row_factory = sqlite3.Row
         return {
@@ -1079,21 +1079,83 @@ def _player_tracks(root: Path | str, rows, conn=None) -> list[dict]:
             for pair in pairs
         }
 
+    def finish(db) -> None:
+        if pairs:
+            try:
+                copies = lookup(db)
+            except Exception as exc:
+                print(f"Library index better-copy lookup failed: {exc}")
+                copies = {}
+            for row, track in zip(rows, tracks):
+                others = [other for other in copies.get((row["artist_key"], row["title_key"]), ()) if _same_song(row, other)]
+                best = max(others, key=_copy_rank, default=None)
+                if best is not None and _copy_rank(best) > _copy_rank(row):
+                    track["better"] = _player_track(best)
+        _add_loudness(db, root, tracks + [t["better"] for t in tracks if t["better"]])
+
     try:
         if conn is not None:
-            copies = lookup(conn)
+            finish(conn)
         else:
             with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as db:
-                copies = lookup(db)
+                finish(db)
     except Exception as exc:
-        print(f"Library index better-copy lookup failed: {exc}")
-        return tracks
-    for row, track in zip(rows, tracks):
-        others = [other for other in copies.get((row["artist_key"], row["title_key"]), ()) if _same_song(row, other)]
-        best = max(others, key=_copy_rank, default=None)
-        if best is not None and _copy_rank(best) > _copy_rank(row):
-            track["better"] = _player_track(best)
+        print(f"Library index track extras failed: {exc}")
     return tracks
+
+
+# Sound analysis readings below this are silence or a failed measurement, not music.
+_QUIETEST_REAL = -70.0
+
+
+def _add_loudness(db, root: Path | str, tracks: list[dict]) -> None:
+    """Each track's `loudness` (dB, from sound analysis) and `album_loudness`, the
+    power average of the analysed tracks of the same album in the same folder, so
+    a player can even out volume by track or by album. Both stay None for a track
+    not analysed (or with sound analysis off), and the player leaves it be.
+    """
+    for track in tracks:
+        track.setdefault("loudness", None)
+        track.setdefault("album_loudness", None)
+    if not tracks:
+        return
+    try:
+        db.row_factory = sqlite3.Row
+        root = str(root)
+        paths = list({t["path"] for t in tracks})
+        loud: dict[str, float] = {}
+        for i in range(0, len(paths), 500):
+            chunk = paths[i:i + 500]
+            placeholders = ",".join("?" * len(chunk))  # one ? per path; the paths are bound
+            for row in db.execute(
+                "SELECT relative_path, loudness FROM track_sound WHERE root_path = ? "
+                f"AND relative_path IN ({placeholders}) AND loudness IS NOT NULL",
+                (root, *chunk),
+            ):
+                loud[row["relative_path"]] = row["loudness"]
+        albums: dict[tuple[str, str], float | None] = {}
+        for folder, album in {(t["path"].rpartition("/")[0], t["album"]) for t in tracks if t["album"]}:
+            prefix = f"{folder}/" if folder else ""
+            values = [
+                row["loudness"] for row in db.execute(
+                    "SELECT lf.relative_path, ts.loudness FROM library_files lf "
+                    "JOIN track_sound ts ON ts.root_path = lf.root_path AND ts.relative_path = lf.relative_path "
+                    "WHERE lf.root_path = ? AND lf.album = ? AND lf.relative_path >= ? AND lf.relative_path < ? "
+                    "AND ts.loudness IS NOT NULL",
+                    (root, album, prefix, prefix + "\U0010ffff"),
+                )
+                if row["relative_path"].rpartition("/")[0] == folder and row["loudness"] > _QUIETEST_REAL
+            ]
+            albums[(folder, album)] = (
+                round(10 * math.log10(sum(10 ** (v / 10) for v in values) / len(values)), 2) if values else None
+            )
+    except sqlite3.OperationalError:
+        return  # no track_sound table: sound analysis has never run here
+    for track in tracks:
+        value = loud.get(track["path"])
+        track["loudness"] = round(value, 2) if value is not None and value > _QUIETEST_REAL else None
+        if track["album"]:
+            track["album_loudness"] = albums.get((track["path"].rpartition("/")[0], track["album"]))
 
 
 def _in_album_order(rows) -> list:
@@ -1470,7 +1532,15 @@ def _tracks_by_path(root: Path | str, relative_paths, *, published_only: bool,
                 ).fetchone()
                 if row:
                     rows[rel] = row
-        tracks = _player_tracks(root, list(rows.values())) if better else [_player_track(row) for row in rows.values()]
+        if better:
+            tracks = _player_tracks(root, list(rows.values()))
+        else:
+            tracks = [_player_track(row) for row in rows.values()]
+            try:
+                with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as db:
+                    _add_loudness(db, root, tracks)
+            except Exception as exc:
+                print(f"Library index loudness lookup failed: {exc}")
         found.update(zip(rows, tracks))
     except Exception as exc:
         print(f"Library index track lookup failed: {exc}")
