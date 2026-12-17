@@ -40,13 +40,9 @@ def _fetch_spotify_expected_total(spotify_id: str, spotify_type: str) -> int | N
         with httpx.Client(timeout=15, follow_redirects=True) as client:
             response = client.get(
                 url,
-                headers={
-                    "User-Agent": (
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                        "Chrome/120.0.0.0 Safari/537.36"
-                    )
-                },
+                # A browser gets an empty JS shell; a link-preview crawler gets the
+                # server-rendered page, meta tags and track count included.
+                headers={"User-Agent": "facebookexternalhit/1.1"},
             )
         if response.status_code != 200:
             return None
@@ -56,7 +52,7 @@ def _fetch_spotify_expected_total(spotify_id: str, spotify_type: str) -> int | N
         if match:
             return int(match.group(1))
         match = re.search(
-            r'<meta\s+property="og:description"\s+content="[^"]*?(\d[\d,]*)\s+items"',
+            r'<meta\s+property="og:description"\s+content="[^"]*?(\d[\d,]*)\s+(?:items|songs)"',
             html,
             re.IGNORECASE,
         )
@@ -97,8 +93,7 @@ def fetch_spotify_playlist_via_browser(
     ceiling = max(configured_base_timeout, SPOTIFY_BROWSER_MAX_SECONDS)
 
     if not expected_total and spotify_type != "discography":
-        # Best-effort, but Spotify's public page is now a JS shell so this almost
-        # always comes back None; the browser reads the real count from the DOM.
+        # Best-effort; when it comes back None the browser reads the count from the DOM.
         expected_total = _fetch_spotify_expected_total(spotify_id, spotify_type)
 
     # Size the hard subprocess timeout. When we somehow know the count up front, use
@@ -451,7 +446,18 @@ def _fetch_spotify_playlist_embed(url: str, sp_dc: str | None = None, user_id: s
                 )
             raise
 
-    # If at the embed limit, attempt the headless browser to get the full playlist.
+    # At the embed limit, ask the public page how many tracks there really are.
+    # A Top 100 is all there in the embed; only a longer list needs the headless
+    # browser, which takes a minute or two to scroll it.
+    if len(tracks) >= 95:
+        expected_total = _fetch_spotify_expected_total(spotify_id, spotify_type)
+        if expected_total and len(tracks) >= expected_total:
+            print(f"Spotify reports {expected_total} tracks and the embed has them all, no browser needed")
+            result = {"tracks": tracks, "playlist_name": playlist_name, "count": len(tracks)}
+            if items and len(items) == len(tracks):
+                result["items"] = items
+            return result
+
     # The browser path works for public playlists without sp_dc; only private
     # playlists actually need the cookie.
     if len(tracks) >= 95 and quick:

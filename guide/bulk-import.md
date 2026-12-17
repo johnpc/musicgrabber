@@ -77,7 +77,7 @@ reading the playlist page, matching continues with the details available.
 **How it works by source:**
 
 - **Spotify small playlists (under ~100 tracks)**: Uses Spotify's embed endpoint to quickly fetch track data
-- **Spotify large playlists (100+ tracks)**: Automatically falls back to headless browser scraping; see [below](#large-spotify-playlists)
+- **Spotify large playlists (over 100 tracks)**: Automatically falls back to headless browser scraping; see [below](#large-spotify-playlists). A playlist of exactly 100, a Top 100 say, is read from the embed alone when Spotify's page confirms that is all of it
 - **Spotify artist discographies**: Paste the artist's `https://open.spotify.com/artist/<artist_id>/discography/all` link to load the tracks from the releases in Spotify's **Discography → All** view. Public discographies work without cookies. MusicGrabber shows a warning if it could read only part of the catalogue. Spotify supplies the track list, and your enabled sources find the audio. You can also [watch the same link](watched-playlists.md#spotify-artist-discographies)
 - **YouTube and YouTube Music**: Read through yt-dlp, Mixes included
 - **SoundCloud** reads sets and individual track Likes. For Likes, paste the public profile URL in the form `https://soundcloud.com/PROFILE/likes`. DRM-protected tracks still come in by name for your other sources to find. MusicGrabber reports when it can read only part of the list, and says so when SoundCloud refuses the connection altogether ([why](troubleshooting.md#soundcloud-set-or-likes-says-soundcloud-refused-the-request-http-403)).
@@ -151,7 +151,9 @@ uploaded for your own MusicGrabber account.
 
 ### Large Spotify playlists
 
-Spotify's embed API only returns approximately 100 tracks. For larger playlists,
+Spotify's embed API only returns approximately 100 tracks. When it comes back full,
+MusicGrabber first asks Spotify's public page how many tracks the playlist has; if the
+embed already holds them all, that is the answer, with no browser needed. For larger playlists,
 MusicGrabber launches a headless Chromium browser (via Playwright) that:
 
 - Loads the full Spotify playlist page

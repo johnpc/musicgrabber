@@ -1994,6 +1994,36 @@ def test_bulk_playlist_includes_what_the_library_already_had_in_import_order(bul
     assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Good.flac\nBand - Third.flac\n"
 
 
+def test_bulk_playlist_uses_the_file_you_said_to_keep(bulk_playlist_db, monkeypatch):
+    """"Same, keep mine" on an Unsure track keeps "Drive (Live)" for "Drive".
+    Looking "Drive" up by name never finds it, so it fell out of the playlist."""
+    downloads, db, tmp_path = bulk_playlist_db
+    kept = tmp_path / "Band - Drive (Live).flac"
+    kept.write_bytes(b"audio")
+    _add_bulk_job(db, "j1", "Drive", "completed")
+    with db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET final_path = ? WHERE id = 'j1'", (str(kept),))
+        conn.commit()
+    _on_disk(downloads, monkeypatch, tmp_path)  # the name lookup finds nothing
+
+    downloads.create_bulk_playlist("imp-1", "Mix")
+
+    assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Drive (Live).flac\n"
+
+
+def test_bulk_playlist_falls_back_to_the_name_when_the_known_file_has_gone(bulk_playlist_db, monkeypatch):
+    downloads, db, tmp_path = bulk_playlist_db
+    _add_bulk_job(db, "j1", "Good", "completed")
+    with db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET final_path = ? WHERE id = 'j1'", (str(tmp_path / "binned.flac"),))
+        conn.commit()
+    _on_disk(downloads, monkeypatch, tmp_path, "Good")
+
+    downloads.create_bulk_playlist("imp-1", "Mix")
+
+    assert (tmp_path / "Mix.m3u").read_text(encoding="utf-8") == "#EXTM3U\nBand - Good.flac\n"
+
+
 def test_bulk_playlist_still_waits_for_tracks_in_flight(bulk_playlist_db, monkeypatch):
     """Not waiting at all would write the M3U before the last track lands."""
     downloads, db, tmp_path = bulk_playlist_db

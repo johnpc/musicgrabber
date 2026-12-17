@@ -13,6 +13,12 @@
 - **The library index reads more of each file**: album artist, release and original year, MusicBrainz release ID, the compilation flag, sample rate, bit depth, and channel count. Upgrading keeps the index in place and the next scan reads every file's tags again, so that one scan takes as long as a first build. Albums use it: the album artist decides who an album is by (a compilation is Various Artists even when one artist dominates it), an album gains its year, and two releases of one album sharing a folder become two albums. Player tracks carry it all, plus the lossless check's verdict on a FLAC.
 - **Better copies**: when the library holds the same song twice, say an old MP3 and a 24-bit FLAC, each player track names the best other copy as `better`, so an app can play the good one. Best means lossless the lossless check believes, hi-res first, then lossless nobody has checked, then lossy by bitrate; a FLAC the check caught as a dressed-up MP3 comes last, behind an honest MP3. A live version is a different length and stays a different song.
 
+### Changed
+- **A Spotify Top 100 no longer waits for the browser**: the embed holds 100 tracks, so a playlist of exactly 100 used to send the headless browser off for a minute and a half of scrolling just to confirm there was nothing more. MusicGrabber now asks Spotify's public page how long the playlist is first (as a link-preview crawler, which gets the page with its track count; a browser gets an empty shell), and a playlist the embed already holds in full comes back straight away. Longer ones still go to the browser, which is now told the real length up front. Charts are mostly Top 100s, and the internet does love a chart.
+
+### Fixed
+- **"Same, keep mine" puts the track in the import's playlist**: answering an Unsure track with the copy you already have filed it as done but left it out of the M3U, because the playlist looked the track up by its name, and the whole point of Unsure is that the name did not quite match ("Drive (Live)" for "Drive"). The playlist now uses the file the track is already known to be, for skipped tracks too, and only looks up by name when that file has gone.
+- **Bulk import's track list has room to breathe**: the cards under Import Progress were stacked edge to edge; they are now spaced like the Queue's.
 
 ## v4.7.3 (2026-12-14)
 

@@ -308,6 +308,41 @@ def test_the_same_read_without_quick_still_goes_on_to_the_browser(monkeypatch):
     assert len(browser) == 1 and result["count"] == 222
 
 
+def test_a_top_100_the_page_says_is_100_long_skips_the_browser(monkeypatch):
+    """People love a Top 100, and the embed holds exactly 100: no minute of scrolling."""
+    browser = _hundred(monkeypatch)
+    monkeypatch.setattr(spotify, "_fetch_spotify_expected_total", lambda *a, **k: 100)
+    for quick in (False, True):
+        result = spotify._fetch_spotify_playlist_embed(URL, quick=quick)
+        assert result["count"] == 100 and "partial" not in result and len(result["items"]) == 100
+    assert browser == []
+
+
+def test_a_longer_playlist_goes_to_the_browser_knowing_how_long_it_is(monkeypatch):
+    browser = []
+    _hundred(monkeypatch)
+    monkeypatch.setattr(spotify, "_fetch_spotify_expected_total", lambda *a, **k: 222)
+    monkeypatch.setattr(spotify, "fetch_spotify_playlist_via_browser",
+                        lambda *a, **k: browser.append(k["expected_total"]) or {"tracks": ["A - T"] * 222, "playlist_name": "Mix", "count": 222})
+    assert spotify._fetch_spotify_playlist_embed(URL)["count"] == 222
+    assert browser == [222]
+
+
+@pytest.mark.parametrize("meta, total", [
+    ('<meta name="music:song_count" content="150"/>', 150),
+    ('<meta property="og:description" content="Various Artists · Compilation · 2021 · 25 songs"/>', 25),
+    ("<html>a JS shell</html>", None),
+])
+def test_the_public_page_count_is_read_as_a_link_preview_crawler(monkeypatch, meta, total):
+    agents = []
+    def page(request):
+        agents.append(request.headers["user-agent"])
+        return httpx.Response(200, text=f"<html><head>{meta}</head></html>")
+    monkeypatch.setattr(spotify.httpx, "Client", lambda **kw: REAL_CLIENT(transport=httpx.MockTransport(page), **kw))
+    assert spotify._fetch_spotify_expected_total("0zdxT0JIDeCpqMh1nVQbp0", "playlist") == total
+    assert agents == ["facebookexternalhit/1.1"], "a browser user agent gets a JS shell with no count in it"
+
+
 def test_a_quick_read_of_a_short_playlist_is_complete_and_not_partial(monkeypatch):
     browser = _hundred(monkeypatch, n=40)
     result = spotify._fetch_spotify_playlist_embed(URL, quick=True)

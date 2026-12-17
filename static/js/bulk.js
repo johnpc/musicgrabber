@@ -277,7 +277,7 @@
             // (a Usenet release downloading); say so once, above the waiting rows.
             const stageHtml = stage ? albumFetchNoticeHtml('The whole album', stage) : '';
             const pendingHtml = pending.length ? `
-                <div class="bulk-import-pending-list">
+                <div class="bulk-import-pending-list results">
                     ${stageHtml}
                     ${pending.map(track => `
                         <div class="job-item bulk-import-pending-row">
@@ -295,7 +295,7 @@
             // sized for a whole quiet Queue tab, not a gap under a live pending
             // list, and every track starts with no job_id anyway.
             bulkImportJobsContainer.innerHTML = jobsInOrder.length
-                ? pendingHtml + '<div id="bulkImportJobCards"></div>'
+                ? pendingHtml + '<div id="bulkImportJobCards" class="results"></div>'
                 : pendingHtml;
             if (jobsInOrder.length) {
                 renderJobs(jobsInOrder, document.getElementById('bulkImportJobCards'));

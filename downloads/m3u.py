@@ -316,17 +316,18 @@ def create_bulk_playlist(
 
     # Everything that downloaded, plus what the library already had: those are
     # skipped before they ever get a job (GitLab #109). Import order, so a
-    # track rescued later still lands where it was asked for.
+    # track rescued later still lands where it was asked for. `known` is the
+    # file each one is already known to be, where there is one.
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.execute(
-            """SELECT artist, title FROM (
+            """SELECT artist, title, known FROM (
                    SELECT COALESCE(t.line_num, 1000000000) AS pos, j.created_at AS at,
-                          j.artist AS artist, j.title AS title
+                          j.artist AS artist, j.title AS title, j.final_path AS known
                    FROM jobs j LEFT JOIN bulk_import_tracks t ON t.job_id = j.id
                    WHERE j.playlist_name = ? AND j.status = 'completed'
                    UNION ALL
-                   SELECT t.line_num, t.created_at, t.artist, t.song
+                   SELECT t.line_num, t.created_at, t.artist, t.song, t.resolved_path
                    FROM bulk_import_tracks t
                    WHERE t.import_id = ? AND t.status = 'skipped'
                ) ORDER BY pos, at""",
@@ -347,6 +348,14 @@ def create_bulk_playlist(
     for job in jobs:
         artist = job.get("artist", "Unknown")
         title = job.get("title", "Unknown")
+
+        # A file the job already names wins over a lookup by name. "Same, keep
+        # mine" on an Unsure track keeps "Drive (Live)" for "Drive", which the
+        # name lookup would never find, so the track fell out of the playlist.
+        known = Path(job["known"]) if job.get("known") else None
+        if known and known.is_absolute() and known.is_file():
+            playlist_files.append(_m3u_entry(known, m3u_dir, user_id=user_id))
+            continue
 
         if playlists_dir:
             # Tracks were downloaded into Playlists/PlaylistName/
