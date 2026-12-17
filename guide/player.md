@@ -87,7 +87,8 @@ and Native adds a fourth.
 - **Playlists** lists your M3U files, the same ones the
   [M3U editor](queue.md#playlists-m3u-files) knows. Tap one to play it, or **+** to add it
   to the playback queue. That includes playlists filed outside your playlist folders,
-  which are read-only: they play, but cannot be added to or binned. In Native, use the
+  which you can add to and bin as well unless **Edit playlists anywhere in the library**
+  is off in Settings, when they only play. In Native, use the
   bin button to move an ordinary playlist file to **Manage → Bin**, where you can
   restore it. The audio stays in your library. Watched playlists are managed from
   **Watched**.

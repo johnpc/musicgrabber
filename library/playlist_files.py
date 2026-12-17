@@ -28,7 +28,7 @@ from urllib.parse import unquote, urlparse
 from library import library_index
 from core.constants import MUSIC_DIR
 from core.db import db_conn
-from core.settings import get_playlists_dir, get_setting, get_singles_dir
+from core.settings import get_playlists_dir, get_setting, get_setting_bool, get_singles_dir
 from core.utils import authoritative_audio_file, move_to_trash, sanitize_playlist_name, set_file_permissions
 
 
@@ -103,11 +103,20 @@ def _candidate_files(user_id: str | None) -> list[Path]:
 
 
 def editable(user_id: str | None, path: Path) -> bool:
-    """Whether a playlist file is in MusicGrabber's own playlist folders.
+    """Whether a playlist file may be edited and binned.
 
-    Those are the ones it edits and bins. One filed anywhere else (an album's own
-    M3U, another program's) is played but left exactly as its owner made it.
+    Always for one in MusicGrabber's own playlist folders. One filed anywhere else
+    (an album's own M3U, another program's) only with the edit_any_playlist
+    setting on; with it off, it is played but left exactly as its owner made it.
     """
+    return _in_playlist_folders(user_id, path) or _edit_anywhere(user_id)
+
+
+def _edit_anywhere(user_id: str | None) -> bool:
+    return get_setting_bool("edit_any_playlist", True, user_id=user_id)
+
+
+def _in_playlist_folders(user_id: str | None, path: Path) -> bool:
     playlists_dir = get_playlists_dir(user_id=user_id)
     singles_dir = get_singles_dir(user_id=user_id)
     return (
@@ -122,8 +131,8 @@ def resolve_m3u(user_id: str | None, rel: str, *, must_exist: bool = True, writa
     Normalised before it is checked, so `Playlists/../../etc/passwd.m3u` is
     judged by where it actually points rather than by how polite it looks.
 
-    `writable` (the default) asks for one in the playlist folders. Without it,
-    any playlist the library index found will do, for reading only.
+    Outside the playlist folders, only a playlist the library index found will
+    do, and `writable` (the default) also needs the edit_any_playlist setting.
     """
     rel = (rel or "").strip().lstrip("/")
     if not rel or not rel.lower().endswith(PLAYLIST_SUFFIXES):
@@ -132,12 +141,13 @@ def resolve_m3u(user_id: str | None, rel: str, *, must_exist: bool = True, writa
     path = Path(_norm(music_dir / rel))
     if not _inside(path, music_dir):
         raise PlaylistFileError(400, "That file is outside the playlist folders")
-    if not editable(user_id, path):
-        if writable:
+    if not _in_playlist_folders(user_id, path):
+        if writable and not _edit_anywhere(user_id):
             raise PlaylistFileError(
                 400, "That playlist lives outside the playlist folders, so it is read-only. Save as copy makes one you can edit.",
             )
-        # Only what the index found: a name is not enough to open any old file.
+        # Only what the index found: a name is not enough to open any old file,
+        # and not enough to create one wherever a client fancies either.
         if Path(_norm(path)).relative_to(_norm(music_dir)).as_posix() not in library_index.playlist_paths(music_dir):
             raise PlaylistFileError(404, "Playlist file not found")
     # Check each component, including the configured root. Looking only at the
@@ -488,7 +498,7 @@ def create_playlist(
 
     A copy sits beside its source so every relative entry still resolves, unless
     the source is filed outside the playlist folders: that copy goes where a new
-    playlist would, its entries re-pointed from there.
+    playlist would, its entries re-pointed from there, editable or not.
     """
     safe = sanitize_playlist_name(name or "", "") if (name or "").strip() else ""
     if not safe:
@@ -500,7 +510,7 @@ def create_playlist(
         _check_mtime(mtime_ns, current_mtime)
         header, old_entries, trailer = parse_m3u(raw)
         target_dir = source.parent
-        if not editable(user_id, source):
+        if not _in_playlist_folders(user_id, source):
             target_dir = default_dir(user_id)
             old_entries = _rebased(user_id, old_entries, source.parent, target_dir)
         if entries is None:

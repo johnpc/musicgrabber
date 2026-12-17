@@ -128,9 +128,11 @@ files playlists itself. Each shows its track count and how many entries point at
 file that is not there. Admins and normal users only; peons do not see it.
 
 Playlists filed anywhere else in your music folder (an album's own M3U, one another
-program left behind) are listed too, marked **read-only**: MusicGrabber plays them
-and leaves them exactly as their owner made them, so they open for viewing, and
-**Save as Copy** makes an editable one in your playlist folder. They are found by the
+program left behind) are listed too, and you can edit and bin them like your own.
+Switch off **Settings, Edit playlists anywhere in the library** (`EDIT_ANY_PLAYLIST`)
+to have them marked **read-only** instead: MusicGrabber then plays them and leaves
+them exactly as their owner made them, and **Save as Copy** makes an editable one in
+your playlist folder. They are found by the
 [library index](library-index.md)'s regular pass rather than a walk of the whole
 library each time the list opens, so a new one shows up after the next pass. Bins
 such as `@Recycle` are skipped, as everywhere else.

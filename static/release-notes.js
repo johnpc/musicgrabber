@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.7.4",
         sections: [{
             heading: "Every playlist, wherever it hides",
-            items: ["Playlists filed anywhere in your music folder now show up in Playlists and the players, not just the ones in your playlist folder. The stray ones are look-but-don't-touch: they play, and Save as Copy gives you one you can edit."]
+            items: ["Playlists filed anywhere in your music folder now show up in Playlists and the players, not just the ones in your playlist folder. You can edit those too, or switch that off in Settings if you'd rather MusicGrabber kept its hands off other people's playlists."]
         }]
     },
     "4.7.3": {

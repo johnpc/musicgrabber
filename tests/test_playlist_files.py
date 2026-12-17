@@ -29,6 +29,9 @@ def library(tmp_path, monkeypatch):
     monkeypatch.setattr(pf, "set_file_permissions", lambda path: None)
     monkeypatch.setattr(pf, "_invalidate_routing_list", lambda user_id: None)
     monkeypatch.setattr(pf.library_index, "describe_files", lambda paths: {})
+    monkeypatch.setattr(pf.library_index, "playlist_paths", lambda root: [])
+    # Playlists outside the playlist folders stay read-only unless a test says otherwise.
+    monkeypatch.setattr(pf, "_edit_anywhere", lambda user_id: False)
     monkeypatch.setattr(downloads, "get_setting", lambda key, default="", user_id=None: str(music))
 
     def vet(raw, user_id=None):
@@ -300,3 +303,21 @@ def test_a_copy_of_a_read_only_playlist_lands_in_the_playlist_folder(library, in
     assert (library / copy["path"]).read_text() == (
         "#EXTM3U\n#EXTINF:1,Song\n../Albums/Record/Song.flac\nhttps://example.com/x\n"
     )
+
+
+def test_with_edit_anywhere_on_an_outside_playlist_is_yours_to_change(library, indexed, monkeypatch):
+    monkeypatch.setattr(pf, "_edit_anywhere", lambda user_id: True)
+    album = library / "Albums" / "Record"
+    album.mkdir(parents=True)
+    m3u = write(album / "Record.m3u", "#EXTM3U\n")
+    indexed.append("Albums/Record/Record.m3u")
+    assert {p["path"]: p for p in pf.list_playlists(None)}["Albums/Record/Record.m3u"]["editable"] is True
+
+    pf.append_to_playlist(None, "Albums/Record/Record.m3u", str(library / "Playlists" / "Rock" / "One.flac"))
+    assert m3u.read_text() == "#EXTM3U\n../../Playlists/Rock/One.flac\n"
+
+    # Still only files the index found: the setting is not a licence to write anywhere.
+    write(library / "Elsewhere.m3u", "#EXTM3U\n")
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.save_playlist(None, "Elsewhere.m3u", "0", [])
+    assert err.value.status == 404

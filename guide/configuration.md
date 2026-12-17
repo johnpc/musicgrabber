@@ -216,6 +216,7 @@ enjoy finding out why they were set that way.
 | `ALBUM_FOLDER_YEAR` | `false` | Older switch, no longer in Settings: decides the starting albums template until one is saved, giving `{Album} ({Year})` |
 | `AUTO_ALBUM_SINGLES` | `false` | If MusicBrainz finds album context for a single or playlist track, move it into `Albums/Artist/Album/` automatically. Playlist tracks only move when the playlist keeps an M3U |
 | `PLAYLIST_ALBUM_AS_NAME` | `false` | Tag playlist-routed tracks as one compilation using the playlist name as the album |
+| `EDIT_ANY_PLAYLIST` | `true` | Edit, add to, and bin playlists filed outside the playlist folders, as well as play them. Off keeps them read-only |
 | `SINGLES_ONLY_MODE` | `false` | Hide the album browsing surfaces (Artists and Bulk Import) while keeping single-track auto-album routing available |
 | `ALBUM_TRACKS_FROM_LIBRARY` | `false` | Albums as individual tracks: an album download skips any song already anywhere in the library, the same check a single gets, rather than only looking in the album's folder. For libraries an organiser such as beets rearranges; see [Albums](albums.md#albums-as-individual-tracks). Global, admin-only in the UI |
 | `FILE_PERMISSIONS` | `666` | File mode applied after downloads. `777` is available for stubborn NAS/share setups |

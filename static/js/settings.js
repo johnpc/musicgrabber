@@ -161,6 +161,7 @@
             'albums_template': 'settingAlbumsTemplate',
             'auto_album_singles': 'settingAutoAlbumSingles',
             'playlist_album_as_name': 'settingPlaylistAlbumAsName',
+            'edit_any_playlist': 'settingEditAnyPlaylist',
             'singles_only_mode': 'settingSinglesOnlyMode',
             'album_tracks_from_library': 'settingAlbumTracksFromLibrary',
             'source_youtube_enabled': 'settingSourceYoutube',
