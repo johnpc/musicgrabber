@@ -94,8 +94,11 @@ and Native adds a fourth.
   **Watched**.
   Entries that are not in your library (missing files, or paths from another
   machine) are left out, and the player says how many. Peons can browse and play
-  playlists too, but cannot save or change them. A watched playlist with
-  [earlier versions](watched-playlists.md#append-or-mirror) kept shows how many,
+  playlists too, but cannot save or change them. A playlist with
+  [earlier versions](watched-playlists.md#append-or-mirror) kept shows how many
+  (a watched one keeps a version when a refresh drops or reorders tracks; an
+  ordinary one when an edit does, from the M3U editor or an app syncing its
+  offline copy, so an edit made somewhere else never loses anything for good),
   and its clock button opens them, newest first: tap one to play it, **+** to add
   it, or the copy button to save it as an ordinary playlist that no refresh will
   touch. Tracks that have since left the library are counted and left out.

@@ -186,7 +186,7 @@ def save_m3u_file(body: M3uSaveRequest, http_request: Request):
     _forbid_peons(http_request, _NO_PLAYLISTS)
     return _m3u_call(
         playlist_files.save_playlist, http_request.state.user_id, body.path, body.mtime_ns,
-        [e.model_dump() for e in body.entries],
+        [e.model_dump() for e in body.entries], keep_version=body.keep_version,
     )
 
 

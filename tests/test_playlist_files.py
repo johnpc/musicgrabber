@@ -11,6 +11,9 @@ from package_view import downloads
 from library import playlist_files as pf
 
 
+KEPT: list = []
+
+
 @pytest.fixture
 def library(tmp_path, monkeypatch):
     """A music folder with a Playlists folder, two tracks and no database."""
@@ -38,6 +41,10 @@ def library(tmp_path, monkeypatch):
         p = Path(raw)
         return p if p.is_file() and pf._inside(p, music) else None
     monkeypatch.setattr(pf, "authoritative_audio_file", vet)
+    # No database here; tests/test_playlist_snapshots.py keeps versions for real.
+    KEPT.clear()
+    monkeypatch.setattr(pf.playlist_snapshots, "keep_outgoing",
+                        lambda *args, **kwargs: KEPT.append((args, kwargs)) or False)
     return music
 
 
@@ -84,6 +91,33 @@ def test_save_reorders_removes_and_adds_without_touching_kept_lines(library):
     ])
     assert m3u.read_text() == "#EXTM3U\n../Singles/Artist/Two.mp3\n#EXTINF:200,A - One\nRock/One.flac\n"
     assert not list(m3u.parent.glob("*.tmp"))
+
+
+def test_read_names_each_track_as_the_player_does_and_says_it_can_sync(library):
+    write(library / "Playlists" / "Mix.m3u", "#EXTM3U\nRock/One.flac\nRock/Gone.flac\n")
+    data = pf.read_playlist(None, "Playlists/Mix.m3u")
+    assert data["sync"] is True
+    assert [e["rel_path"] for e in data["entries"]] == ["Playlists/Rock/One.flac", None]
+
+
+def test_save_takes_tracks_by_their_library_path_too(library):
+    m3u = write(library / "Playlists" / "Mix.m3u", "#EXTM3U\nRock/One.flac\n")
+    data = pf.read_playlist(None, "Playlists/Mix.m3u")
+    pf.save_playlist(None, "Playlists/Mix.m3u", data["mtime_ns"], [{"index": 0}, {"file": "Singles/Artist/Two.mp3"}])
+    assert m3u.read_text() == "#EXTM3U\nRock/One.flac\n../Singles/Artist/Two.mp3\n"
+    with pytest.raises(pf.PlaylistFileError) as err:
+        pf.save_playlist(None, "Playlists/Mix.m3u", pf.read_playlist(None, "Playlists/Mix.m3u")["mtime_ns"],
+                         [{"file": "../outside/Three.mp3"}])
+    assert err.value.status == 400
+
+
+def test_save_offers_the_outgoing_version_up_before_writing(library):
+    write(library / "Playlists" / "Mix.m3u", "#EXTM3U\nRock/One.flac\n")
+    data = pf.read_playlist(None, "Playlists/Mix.m3u")
+    pf.save_playlist(None, "Playlists/Mix.m3u", data["mtime_ns"], [{"index": 0}], keep_version=True)
+    (playlist_id, _user, m3u, new_entries), kwargs = KEPT[-1]
+    assert playlist_id is None and m3u.name == "Mix.m3u" and new_entries == ["Rock/One.flac"]
+    assert kwargs == {"always": True, "m3u_rel": "Playlists/Mix.m3u"}
 
 
 def test_save_refuses_when_the_file_changed_since_it_was_read(library):

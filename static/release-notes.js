@@ -13,6 +13,9 @@ const RELEASE_NOTES = {
             heading: "Pick up where you left off",
             items: ["Paused on your phone? Open the Native player and it offers to carry on from the same spot, queue and all. It asks first, so nothing suddenly blares out of the laptop."]
         }, {
+            heading: "Oops-proof playlists",
+            items: ["Cut a song from a playlist by mistake, or shuffled it into chaos? The version before your edit is kept: open the playlist's earlier versions in the Native player and copy it back. Handy too when the phone app and the web both change the same playlist; nobody's edit gets lost."]
+        }, {
             heading: "Every playlist, wherever it hides",
             items: ["Playlists filed anywhere in your music folder now show up in Playlists and the players, not just the ones in your playlist folder. You can edit those too, or switch that off in Settings if you'd rather MusicGrabber kept its hands off other people's playlists."]
         }]

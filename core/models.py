@@ -681,6 +681,9 @@ class M3uSaveRequest(BaseModel):
     path: str
     mtime_ns: str
     entries: list[M3uEntryPick]
+    # Keep the server's version as an earlier one even if this save only adds
+    # tracks: a phone settling a conflict with its offline copy sends it.
+    keep_version: bool = False
 
 
 class M3uCreateRequest(BaseModel):

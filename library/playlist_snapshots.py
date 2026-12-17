@@ -9,6 +9,10 @@ but only when the rewrite drops a track or changes the order. New downloads
 landing in the list add tracks without taking any away, and a version per
 download would push the interesting ones out within a day.
 
+Ordinary playlists get the same when someone saves an edit (playlist_id is
+NULL for those), and always when a phone settles a conflict with its offline
+copy: that is the recovery bin for a playlist edited in two places at once.
+
 Versions live in the database as library-relative paths, never as files, so a
 media server scanning the library does not find a drawer full of extra
 playlists. The newest KEEP per playlist file are kept.
@@ -50,20 +54,24 @@ def _library_relative(entry: str, m3u_dir: Path, root: Path) -> str | None:
         return None
 
 
-def keep_outgoing(playlist_id: str, user_id: str | None, m3u_path: Path, new_entries: list[str]) -> bool:
+def keep_outgoing(playlist_id: str | None, user_id: str | None, m3u_path: Path, new_entries: list[str],
+                  *, always: bool = False, m3u_rel: str | None = None) -> bool:
     """Keep what m3u_path holds now if writing new_entries would drop or reorder any of it.
 
-    Called by the watched playlist rebuild just before it writes. Never raises:
-    a version not kept is a shame, a rebuild that fails over it is a bug."""
+    Called just before a write: by the watched playlist rebuild (with its id), and
+    by a saved edit to an ordinary playlist (id None, and `always` when a phone is
+    settling a conflict, so even an addition keeps what was there). Unchanged
+    files are never kept. Never raises: a version not kept is a shame, a write
+    that fails over it is a bug."""
     try:
         if not m3u_path.is_file():
             return False
         old = entries(m3u_path.read_text(encoding="utf-8", errors="replace"))
-        if not old or _kept_in_order(old, new_entries):
+        if not old or old == new_entries or (not always and _kept_in_order(old, new_entries)):
             return False
         root = _music_root(user_id)
         paths = [rel for rel in (_library_relative(entry, m3u_path.parent, root) for entry in old) if rel]
-        m3u_rel = _library_relative(str(m3u_path), m3u_path.parent, root)
+        m3u_rel = m3u_rel or _library_relative(str(m3u_path), m3u_path.parent, root)
         if not paths or not m3u_rel:
             return False
         with db_conn() as conn:

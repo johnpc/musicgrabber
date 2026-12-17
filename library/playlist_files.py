@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from library import library_index
+from library import library_index, playlist_snapshots
 from core.constants import MUSIC_DIR
 from core.db import db_conn
 from core.settings import get_playlists_dir, get_setting, get_setting_bool, get_singles_dir
@@ -372,10 +372,18 @@ def read_playlist(user_id: str | None, rel: str) -> dict:
     rows = []
     for index, (entry, (target, state)) in enumerate(zip(entries, resolved)):
         info = tags.get(str(target), {}) if target is not None else {}
+        rel_path = None
+        if target is not None and state == "ok":
+            try:
+                rel_path = Path(target).relative_to(music_dir).as_posix()
+            except ValueError:
+                rel_path = None
         rows.append({
             "index": index,
             "line": _display(entry["line"]),
             "path": str(target) if target is not None else None,
+            # As the player names tracks (Track.path), for matching an offline copy.
+            "rel_path": rel_path,
             "state": state,
             "artist": info.get("artist") or "",
             "title": info.get("title") or "",
@@ -390,6 +398,9 @@ def read_playlist(user_id: str | None, rel: str) -> dict:
         "editable": editable(user_id, path),
         "mtime_ns": str(mtime_ns),
         "entries": rows,
+        # This server keeps the outgoing version on a save and takes keep_version, rel_path
+        # and library-relative files: what an offline copy needs to sync safely.
+        "sync": True,
     }
 
 
@@ -408,7 +419,11 @@ def _build_entries(user_id: str | None, m3u_dir: Path, old_entries: list[dict], 
                 raise PlaylistFileError(409, "The playlist changed underneath you; reopen it and try again")
             out.append(old_entries[index])
         elif item.get("file"):
-            audio = authoritative_audio_file(item["file"], user_id)
+            raw = str(item["file"])
+            if not os.path.isabs(raw):
+                # The player's own form: relative to the music folder (Track.path).
+                raw = os.path.join(_music_dir(user_id), raw)
+            audio = authoritative_audio_file(raw, user_id)
             if audio is None:
                 raise PlaylistFileError(400, f"Not a track in your library: {item['file']}")
             out.append({"meta": [], "line": _m3u_entry(audio, m3u_dir, user_id=user_id)})
@@ -443,7 +458,13 @@ def _check_mtime(expected: str | None, actual: int) -> None:
         )
 
 
-def save_playlist(user_id: str | None, rel: str, mtime_ns: str, entries: list[dict]) -> dict:
+def save_playlist(user_id: str | None, rel: str, mtime_ns: str, entries: list[dict], keep_version: bool = False) -> dict:
+    """Write an edited playlist, if nobody else has since it was read (mtime_ns).
+
+    What the file held is kept as an earlier version first when the save drops or
+    reorders a track, or always with keep_version (a phone settling a conflict with
+    its offline copy): nothing on the server is lost to an edit made elsewhere.
+    """
     path = resolve_m3u(user_id, rel)
     if _norm(path) in watched_m3u_paths(user_id):
         raise PlaylistFileError(403, "A watched playlist rebuilds this file on every refresh. Save it as a copy instead.")
@@ -453,6 +474,10 @@ def save_playlist(user_id: str | None, rel: str, mtime_ns: str, entries: list[di
         _check_mtime(mtime_ns, current_mtime)
         header, old_entries, trailer = parse_m3u(raw)
         new_entries = _build_entries(user_id, path.parent, old_entries, entries)
+        playlist_snapshots.keep_outgoing(
+            None, user_id, path, [e["line"].strip() for e in new_entries],
+            always=keep_version, m3u_rel=_rel(user_id, path),
+        )
         new_mtime = _atomic_write(path, serialise_m3u(header, new_entries, trailer))
     _invalidate_routing_list(user_id)
     return {"path": _rel(user_id, path), "mtime_ns": str(new_mtime), "entries": len(new_entries)}

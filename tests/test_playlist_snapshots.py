@@ -172,3 +172,68 @@ def test_the_player_lists_versions_and_plays_one_with_gone_files_counted(music, 
     with pytest.raises(HTTPException) as refused:
         player.playlist_version(listed[0]["id"], someone)
     assert refused.value.status_code == 404
+
+
+@pytest.fixture
+def mixes(music, monkeypatch):
+    """An ordinary playlist (no watch behind it) in a Playlists folder, three tracks to hand."""
+    from library import playlist_files as pf
+    playlists = music / "Playlists"
+    playlists.mkdir()
+    for title in ("One", "Two", "Three"):
+        (music / "Singles" / f"{title}.flac").write_bytes(b"x")
+    monkeypatch.setattr(pf, "get_playlists_dir", lambda user_id=None: playlists)
+    monkeypatch.setattr(pf, "_invalidate_routing_list", lambda user_id: None)
+    monkeypatch.setattr(pf.library_index, "describe_files", lambda paths: {})
+    monkeypatch.setattr(pf.library_index, "playlist_paths", lambda root: [])
+    (playlists / "Mix.m3u").write_text("#EXTM3U\n../Singles/One.flac\n../Singles/Two.flac\n")
+    return pf
+
+
+def _mix_versions():
+    from library import playlist_snapshots
+    return [playlist_snapshots.get(None, v["id"])["paths"] for v in playlist_snapshots.versions(None, "Playlists/Mix.m3u")]
+
+
+def _save(pf, picks, **kwargs):
+    return pf.save_playlist(None, "Playlists/Mix.m3u", pf.read_playlist(None, "Playlists/Mix.m3u")["mtime_ns"], picks, **kwargs)
+
+
+def test_an_edit_that_drops_or_reorders_keeps_the_playlist_it_replaced(mixes):
+    _save(mixes, [{"index": 0}, {"index": 1}, {"file": "Singles/Three.flac"}])
+    assert _mix_versions() == []  # an addition loses nothing
+    _save(mixes, [{"index": 0}, {"index": 1}, {"index": 2}])
+    assert _mix_versions() == []  # nor does saving it unchanged
+    _save(mixes, [{"index": 2}, {"index": 0}])
+    assert _mix_versions() == [["Singles/One.flac", "Singles/Two.flac", "Singles/Three.flac"]]
+
+
+def test_keep_version_keeps_it_even_for_an_addition(mixes):
+    _save(mixes, [{"index": 0}, {"index": 1}, {"file": "Singles/Three.flac"}], keep_version=True)
+    assert _mix_versions() == [["Singles/One.flac", "Singles/Two.flac"]]
+    from library import playlist_snapshots
+    assert playlist_snapshots.counts(None) == {"Playlists/Mix.m3u": 1}
+
+
+def test_an_older_database_lets_ordinary_playlists_keep_versions_and_loses_none(music):
+    with db.db_conn() as conn:
+        conn.execute("DROP TABLE watched_playlist_snapshots")
+        conn.execute("""CREATE TABLE watched_playlist_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist_id TEXT NOT NULL REFERENCES watched_playlists(id) ON DELETE CASCADE,
+            user_id TEXT, m3u_path TEXT NOT NULL, name TEXT NOT NULL, paths TEXT NOT NULL,
+            taken_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+        conn.execute("""INSERT INTO watched_playlist_snapshots (id, playlist_id, m3u_path, name, paths)
+                        VALUES (7, 'pl1', 'Singles/Daily Jams.m3u', 'Daily Jams', '["Singles/Old.flac"]')""")
+        conn.commit()
+    db.init_db()
+    with db.db_conn() as conn:
+        conn.execute("""INSERT INTO watched_playlist_snapshots (playlist_id, m3u_path, name, paths)
+                        VALUES (NULL, 'Playlists/Mix.m3u', 'Mix', '[]')""")
+        conn.commit()
+        rows = conn.execute("SELECT id, playlist_id FROM watched_playlist_snapshots ORDER BY id").fetchall()
+        assert [tuple(r) for r in rows][0] == (7, "pl1") and rows[1][1] is None
+        conn.execute("DELETE FROM watched_playlists WHERE id = 'pl1'")
+        conn.commit()
+        # The cascade still holds: a deleted watch takes its versions, not other playlists'.
+        assert [r[0] for r in conn.execute("SELECT m3u_path FROM watched_playlist_snapshots")] == ["Playlists/Mix.m3u"]

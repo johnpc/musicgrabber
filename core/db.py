@@ -1218,7 +1218,7 @@ def init_db():
         conn.execute("""
         CREATE TABLE IF NOT EXISTS watched_playlist_snapshots (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            playlist_id TEXT NOT NULL REFERENCES watched_playlists(id) ON DELETE CASCADE,
+            playlist_id TEXT REFERENCES watched_playlists(id) ON DELETE CASCADE,
             user_id     TEXT,
             m3u_path    TEXT NOT NULL,
             name        TEXT NOT NULL,
@@ -1226,6 +1226,25 @@ def init_db():
             taken_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
         """)
+        # Ordinary playlists keep earlier versions too (library/playlist_snapshots.py),
+        # with no watched playlist behind them, so playlist_id may be NULL. SQLite cannot
+        # drop a NOT NULL in place: rebuild the table once, rows and ids kept.
+        # fetchall: a half-read PRAGMA cursor keeps the table locked against the DROP below.
+        if any(col[1] == "playlist_id" and col[3] for col in conn.execute("PRAGMA table_info(watched_playlist_snapshots)").fetchall()):
+            conn.execute("ALTER TABLE watched_playlist_snapshots RENAME TO watched_playlist_snapshots_old")
+            conn.execute("""
+            CREATE TABLE watched_playlist_snapshots (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                playlist_id TEXT REFERENCES watched_playlists(id) ON DELETE CASCADE,
+                user_id     TEXT,
+                m3u_path    TEXT NOT NULL,
+                name        TEXT NOT NULL,
+                paths       TEXT NOT NULL,
+                taken_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """)
+            conn.execute("INSERT INTO watched_playlist_snapshots SELECT * FROM watched_playlist_snapshots_old")
+            conn.execute("DROP TABLE watched_playlist_snapshots_old")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_playlist_snapshots_m3u ON watched_playlist_snapshots (user_id, m3u_path, taken_at)")
 
         # Where each account left off listening (library/resume.py): the track, how
