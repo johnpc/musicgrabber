@@ -202,7 +202,7 @@ def get_private_account_settings(user_id: str | None, *keys: str) -> tuple[str, 
 # Settings that belong to each user (stored in user_settings table)
 USER_SETTINGS_KEYS = {
     "player_type", "player_enabled",
-    "singles_subdir", "playlists_subdir", "albums_subdir", "singles_template", "albums_template", "organise_by_artist", "include_track_number_in_filename", "auto_album_singles", "album_folder_year", "playlist_album_as_name", "edit_any_playlist",
+    "singles_subdir", "playlists_subdir", "albums_subdir", "singles_template", "albums_template", "organise_by_artist", "include_track_number_in_filename", "auto_album_singles", "album_folder_year", "playlist_album_as_name", "edit_any_playlist", "mix_find_new_music",
     "audio_format", "mp3_bitrate", "opus_bitrate", "alac_bitrate", "convert_lossless_only", "normalise_lossy_audio", "auto_import_dir",
     "enable_replaygain", "replaygain_replace_existing",
     "navidrome_url", "navidrome_user", "navidrome_pass", "navidrome_dupe_check",
@@ -342,6 +342,8 @@ SETTINGS_SCHEMA = {
     # Playlists filed outside the playlist folders: edit and bin them like your own (on),
     # or play them and leave them exactly as their owner made them (off).
     "edit_any_playlist": {"type": "bool", "default": True, "env": "EDIT_ANY_PLAYLIST"},
+    # Songs like this one: also fetch new music for the mix (on), or keep it to the library (off).
+    "mix_find_new_music": {"type": "bool", "default": True, "env": "MIX_FIND_NEW_MUSIC"},
     "singles_only_mode": {"type": "bool", "default": False, "env": "SINGLES_ONLY_MODE"},
     # Albums as individual tracks (GitLab #105). Global and admin-only: it is a
     # property of how the library is laid out, not of who is asking.

@@ -361,6 +361,10 @@ find new music, it sends up to eight picks to Bulk Import and adds playable
 arrivals to the end. If fewer arrive, it fills the remaining space with owned
 matches when available. The saved M3U can continue to fill after you close the
 player or start another mix. Peon accounts get an owned-only mix in the queue.
+Switch off **Settings, Player, Find new music for Songs like this**
+(`MIX_FIND_NEW_MUSIC`, per user) and every mix is owned-only: up to 20 songs
+from your library, ready at once, with nothing downloaded. Switching it off
+mid-mix keeps what has arrived and fetches no more.
 The action is available while Native can reach MusicGrabber.
 
 Native uses your local play history to favour less recently played songs when

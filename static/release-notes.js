@@ -16,6 +16,9 @@ const RELEASE_NOTES = {
             heading: "Oops-proof playlists",
             items: ["Cut a song from a playlist by mistake, or shuffled it into chaos? The version before your edit is kept: open the playlist's earlier versions in the Native player and copy it back. Handy too when the phone app and the web both change the same playlist; nobody's edit gets lost."]
         }, {
+            heading: "Mixes from what you have",
+            items: ["Songs like this one usually goes shopping for a few new songs too. Rather it didn't? Switch off Find new music for Songs like this in Settings, Player, and mixes stick to your own library and start straight away."]
+        }, {
             heading: "Top 100s, sharpish",
             items: ["A Spotify playlist of exactly 100 songs used to make MusicGrabber scroll through it in a hidden browser for a minute and a half, just to check there wasn't a 101st. It now asks Spotify how long the playlist is first, so a Top 100 imports in seconds.", "Told an import that the song you already have is the same one? It now goes into the import's playlist too, instead of quietly being left out.", "The track list under Import Progress has a bit of breathing room between songs, and the search and buttons under each tab's pills no longer squash up against them."]
         }, {

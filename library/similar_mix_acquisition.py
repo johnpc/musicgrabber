@@ -38,6 +38,9 @@ def _account_allows_acquisition(mix: sqlite3.Row) -> bool:
         account = get_user_by_id(user_id)
         if not account or account["role"] == "peon":
             return False
+    # Switched off mid-mix: what has already arrived stays, nothing more is fetched.
+    if not get_setting_bool("mix_find_new_music", True, user_id=user_id):
+        return False
     root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
     return str(root) == mix["root_path"]
 

@@ -509,7 +509,8 @@ def create_similar_mix(body: SimilarMixRequest, http_request: Request):
     try:
         return similar_mixes.create(
             user_id, _music_root(user_id), seed, body.request_id,
-            write_playlist=not peon and body.save_playlist, acquire=not peon,
+            write_playlist=not peon and body.save_playlist,
+            acquire=not peon and get_setting_bool("mix_find_new_music", True, user_id=user_id),
         )
     except similar_mixes.MixError as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e

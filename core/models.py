@@ -269,6 +269,7 @@ class SettingsUpdate(BaseModel):
     album_folder_year: Optional[bool] = None
     playlist_album_as_name: Optional[bool] = None
     edit_any_playlist: Optional[bool] = None
+    mix_find_new_music: Optional[bool] = None
     singles_only_mode: Optional[bool] = None
     album_tracks_from_library: Optional[bool] = None
     file_permissions: Optional[str] = None

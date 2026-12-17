@@ -266,3 +266,33 @@ def test_a_queue_only_mix_saves_no_playlist_but_still_fetches_new_music(music, m
     mix = player.similar_mix(mix["id"], account())
     assert mix["status"] == "settled" and len(mix["tracks"]) == 20
     assert mix["playlist_path"] is None
+
+
+def _thirty_more(music, monkeypatch):
+    for number in range(30):
+        (music / f"Pick {number}.flac").write_bytes(b"audio")
+    library_index.reconcile(music, probe=lambda path: {
+        "artist": path.stem, "title": path.stem, "codec": "flac", "duration": 180,
+    })
+    monkeypatch.setattr(similar_mix_acquisition, "has_download_sources", lambda: True)
+    monkeypatch.setattr(songs_like, "new_candidates", lambda *args, **kwargs: [])
+
+
+def test_with_new_music_switched_off_a_mix_is_the_library_alone(music, monkeypatch):
+    _thirty_more(music, monkeypatch)
+    monkeypatch.setenv("MIX_FIND_NEW_MUSIC", "false")
+
+    mix = press("library-only")
+    assert mix["status"] == "settled"
+    assert len(mix["tracks"]) == 20 and mix["tracks"][0]["path"] == "Seed.flac"
+    assert mix["playlist_path"]  # saving a playlist is a separate choice
+
+
+def test_switching_new_music_off_mid_mix_stops_the_fetching(music, monkeypatch):
+    _thirty_more(music, monkeypatch)
+    mix = press("then-off")
+    assert mix["status"] == "pending"
+
+    monkeypatch.setenv("MIX_FIND_NEW_MUSIC", "false")
+    similar_mix_acquisition.reconcile_pending()
+    assert player.similar_mix(mix["id"], account())["status"] == "settled"

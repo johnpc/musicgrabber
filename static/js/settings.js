@@ -162,6 +162,7 @@
             'auto_album_singles': 'settingAutoAlbumSingles',
             'playlist_album_as_name': 'settingPlaylistAlbumAsName',
             'edit_any_playlist': 'settingEditAnyPlaylist',
+            'mix_find_new_music': 'settingMixFindNewMusic',
             'singles_only_mode': 'settingSinglesOnlyMode',
             'album_tracks_from_library': 'settingAlbumTracksFromLibrary',
             'source_youtube_enabled': 'settingSourceYoutube',
