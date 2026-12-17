@@ -289,8 +289,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     }
                 )
 
-        # Public API paths need no auth
-        if path in _PUBLIC_PATHS:
+        # Public API paths need no auth. A cast link is its own credential (a speaker
+        # cannot send one), checked by its route: an unknown or expired token is a 404.
+        if path in _PUBLIC_PATHS or (request.method in ("GET", "HEAD") and path.startswith("/api/player/cast/")):
             response = await call_next(request)
             response.headers["X-RateLimit-Limit"] = str(RATE_LIMIT_REQUESTS)
             response.headers["X-RateLimit-Remaining"] = str(remaining)

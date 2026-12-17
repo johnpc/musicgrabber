@@ -693,6 +693,13 @@ class M3uCreateRequest(BaseModel):
     entries: Optional[list[M3uEntryPick]] = None
 
 
+class CastLinkRequest(BaseModel):
+    """A track to cast: the same choices as /api/player/stream, made once for the speaker."""
+    path: str = Field(min_length=1)
+    quality: str = ""
+    transcode: bool = False
+
+
 class ResumeRequest(BaseModel):
     """A player saying where it is, so another can carry on from there."""
     # A random id the player keeps, so it can tell its own record from another's,

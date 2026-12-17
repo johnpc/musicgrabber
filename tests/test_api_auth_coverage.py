@@ -32,6 +32,9 @@ PUBLIC_API = {
     ("POST", "/api/auth/login"), ("GET", "/api/config"),
     # Single sign-on: the browser has no session yet; /session only redeems the callback's handoff.
     ("GET", "/api/auth/oidc/login"), ("GET", "/api/auth/oidc/callback"), ("POST", "/api/auth/oidc/session"),
+    # Casting: a DLNA speaker cannot log in, so the link's own token is the credential.
+    # Without a live token it is a 404, never a track (test_cast_links covers that).
+    ("GET", "/api/player/cast/x/x"),
 }
 
 SKIPPED_METHODS = {"HEAD", "OPTIONS"}
@@ -108,7 +111,8 @@ def test_the_check_sees_a_proper_number_of_routes():
     assert len(routes) > 150
     assert ("GET", "/api/jobs/x") in routes and PUBLIC_API <= set(routes)
     assert not any(path.startswith("/api") and (method, path) in PUBLIC_API
-                   for method, path in routes if path not in ("/api/auth/login", "/api/config", "/api/auth/oidc/login", "/api/auth/oidc/callback", "/api/auth/oidc/session"))
+                   for method, path in routes if path not in ("/api/auth/login", "/api/config", "/api/auth/oidc/login", "/api/auth/oidc/callback", "/api/auth/oidc/session",
+                                                                    "/api/player/cast/x/x"))
 
 
 def test_with_accounts_only_the_login_and_the_login_screens_config_are_open(client, multi_user):

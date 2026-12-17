@@ -90,6 +90,12 @@ def converted_copy(source: Path, codec: str | None) -> tuple[Path, str]:
     return _copy(source, *_TARGETS[target_for(codec)], label="compat")
 
 
+def converted_type(codec: str | None) -> tuple[str, str]:
+    """The suffix and media type converted_copy will produce for this codec."""
+    suffix, mime, *_rest = _TARGETS[target_for(codec)]
+    return suffix, mime
+
+
 def reduced_copy(source: Path, quality: str, target: str = "opus") -> tuple[Path, str]:
     """A smaller copy for a slow connection: Opus, or MP3 where Opus will not play."""
     kbps = QUALITIES[quality]

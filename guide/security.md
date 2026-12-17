@@ -151,6 +151,18 @@ Signing out revokes the browser's current playback cookie; changing a password
 revokes all of that account's playback cookies. `?stream_token=` is no longer
 accepted. API clients should continue sending Bearer or `X-API-Key` headers.
 
+### Casting
+
+When MG Player, the Android app, casts to a speaker or TV (DLNA/UPnP), the speaker
+fetches the audio itself and cannot send a login. The app asks for a cast link
+(`POST /api/player/cast-link`), an address whose path holds a random 256-bit token, and
+hands that over instead. A cast link plays one track from the asking account's library,
+read only, for six hours at most, and the app revokes its links when casting stops.
+It is still a secret in a URL, so it can turn up in a reverse proxy's access log;
+the tight scope is what makes that acceptable. Cast links are plain HTTP on a typical
+home network, like the speaker itself, and anyone who can see the link can play that
+one track until it expires.
+
 ## API key
 
 Enable API key authentication by setting a key in the Settings tab or via

@@ -29,10 +29,10 @@ from core.paths import clean_relative
 from core.settings import get_setting, get_setting_bool
 from core.utils import authoritative_audio_file, set_file_permissions
 from core.models import (
-    PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, ResumeRequest, SavedCheckRequest,
+    CastLinkRequest, PlayedRequest, PlaylistAddRequest, QueuePlaylistRequest, ResumeRequest, SavedCheckRequest,
     SimilarMixRequest, TrackRepairChoice, TrackRepairSearch,
 )
-from library import library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, resume, scrobbles, similar_mixes, track_repair, winamp_skins
+from library import cast_links, library_index, lyrics_index, play_history, player_transcode, playlist_files, playlist_snapshots, resume, scrobbles, similar_mixes, track_repair, winamp_skins
 from metadata import lyrics as lyrics_fetch
 from metadata.tags import read_embedded_cover
 from routes.basic import _static_cache_bust, page_shell
@@ -843,9 +843,14 @@ def stream(http_request: Request, path: str = "", transcode: bool = False,
     With transcode=1, a converted copy instead, for a browser that has said it
     cannot play the original: FLAC from a lossless file, MP3 from a lossy one.
     """
-    user_id = http_request.state.user_id
+    return _serve_track(http_request.state.user_id, path, transcode, quality, target)
+
+
+def _serve_track(user_id: str | None, path: str, transcode: bool, quality: str, target: str,
+                 extra_headers: dict | None = None):
+    """The stream route's body, shared with cast links: same vetting, same copies."""
     full = _indexed_file(user_id, path)
-    headers = {"Cache-Control": "private, no-store"}
+    headers = {"Cache-Control": "private, no-store", **(extra_headers or {})}
     if quality and quality not in player_transcode.QUALITIES:
         raise HTTPException(status_code=400, detail="quality must be high, medium or low")
     if target not in ("opus", "mp3"):
@@ -873,6 +878,54 @@ def stream(http_request: Request, path: str = "", transcode: bool = False,
         or "application/octet-stream"
     )
     return FileResponse(path=str(full), media_type=mime, headers=headers)
+
+
+# What DLNA renderers look for: a plain stream they may seek in by bytes.
+_DLNA_HEADERS = {
+    "transferMode.dlna.org": "Streaming",
+    "contentFeatures.dlna.org": "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000",
+}
+
+
+@router.post("/api/player/cast-link")
+def create_cast_link(body: CastLinkRequest, http_request: Request):
+    """A link a speaker can play one track from without a login (library/cast_links.py).
+
+    `url` is relative to the server's own address; the player joins it to the
+    address the speaker can reach."""
+    user_id = http_request.state.user_id
+    rel = _clean_rel(body.path)
+    full = _indexed_file(user_id, rel)
+    if body.quality and body.quality not in player_transcode.QUALITIES:
+        raise HTTPException(status_code=400, detail="quality must be high, medium or low")
+    # What the speaker will be sent, named to match: some renderers judge the format by
+    # the file name, and all of them want the type in the metadata they are handed.
+    entry = library_index.tracks_by_path(_music_root(user_id), [rel]).get(rel, {})
+    if body.quality and player_transcode.worth_reducing(entry.get("codec"), entry.get("bitrate_kbps"), body.quality):
+        suffix, mime = ".mp3", "audio/mpeg"
+    elif body.transcode:
+        suffix, mime = player_transcode.converted_type(entry.get("codec"))
+    else:
+        suffix = full.suffix.lower()
+        mime = _AUDIO_MIME_TYPES.get(suffix) or mimetypes.guess_type(full.name)[0] or "application/octet-stream"
+    token = cast_links.create(user_id, rel, body.quality, body.transcode)
+    name = (re.sub(r"[^A-Za-z0-9._-]+", "_", full.stem)[-80:] or "track") + suffix
+    return {"url": f"api/player/cast/{token}/{name}", "mime": mime, "expires_in": cast_links.TTL_SECONDS}
+
+
+@router.delete("/api/player/cast-link")
+def end_cast_links(http_request: Request, token: str = ""):
+    """Revoke one cast link (by token), or all of the caller's: the player stopped casting."""
+    return {"revoked": cast_links.revoke(http_request.state.user_id, token or None)}
+
+
+@router.api_route("/api/player/cast/{token}/{name}", methods=["GET", "HEAD"])
+def cast_stream(token: str, name: str):
+    """The track behind a cast link, for the speaker. No login: the link is the credential."""
+    link = cast_links.resolve(token)
+    if link is None:
+        raise HTTPException(status_code=404, detail="This cast link has expired or never existed")
+    return _serve_track(link["user_id"], link["path"], link["transcode"], link["quality"], "mp3", _DLNA_HEADERS)
 
 
 # Winamp skins: each account's own .wsz files (library/winamp_skins.py). The file

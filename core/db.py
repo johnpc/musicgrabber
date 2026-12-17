@@ -1251,6 +1251,19 @@ def init_db():
         # far in, and the queue around it, so another player can carry on from there.
         # One row per account; '' is the single-user install and API keys.
         conn.execute("""
+        CREATE TABLE IF NOT EXISTS cast_links (
+            token      TEXT PRIMARY KEY,
+            user_id    TEXT,
+            path       TEXT NOT NULL,
+            quality    TEXT NOT NULL DEFAULT '',
+            transcode  INTEGER NOT NULL DEFAULT 0,
+            expires_at TIMESTAMP NOT NULL
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cast_links_expires ON cast_links(expires_at)")
+
+        # A speaker the player casts to fetches the track by a cast link (library/cast_links.py).
+        conn.execute("""
         CREATE TABLE IF NOT EXISTS player_resume (
             user_key    TEXT PRIMARY KEY,
             device_id   TEXT NOT NULL DEFAULT '',
