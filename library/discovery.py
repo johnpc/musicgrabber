@@ -77,6 +77,7 @@ from core.constants import (
 )
 from core.settings import get_setting
 from core.utils import artist_credit_match_score, subsonic_auth_params
+from metadata.mbclient import mb_get
 
 # A name has to look like the artist we asked for. 1.0 admits "The Chemical
 # Brothers" matching "Chemical Brothers"; the impostors in the docstring all
@@ -200,16 +201,17 @@ def _deezer_related(name: str) -> list[dict]:
 def _listenbrainz_related(name: str) -> list[dict]:
     """The original source. Kept as a supplement, no longer relied upon."""
     try:
+        mb = mb_get(
+            "https://musicbrainz.org/ws/2/artist",
+            params={"query": name, "limit": 1, "fmt": "json"},
+            timeout=TIMEOUT_LISTENBRAINZ,
+        )
+        if mb.status_code != 200:
+            return []
+        hits = mb.json().get("artists", []) or []
+        if not hits:
+            return []
         with httpx.Client(timeout=TIMEOUT_LISTENBRAINZ, headers=_USER_AGENT) as client:
-            mb = client.get(
-                "https://musicbrainz.org/ws/2/artist",
-                params={"query": name, "limit": 1, "fmt": "json"},
-            )
-            if mb.status_code != 200:
-                return []
-            hits = mb.json().get("artists", []) or []
-            if not hits:
-                return []
             lb = client.get(
                 "https://labs.api.listenbrainz.org/similar-artists/json",
                 params={"artist_mbids": hits[0]["id"], "algorithm": _LB_ALGORITHM},

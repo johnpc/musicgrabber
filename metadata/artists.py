@@ -5,9 +5,8 @@ Finding an artist's MBID and listing their singles and albums, for watched
 artists and the album browser.
 """
 
-import httpx
-
-from core.constants import VERSION, MB_ARTIST_SEARCH_LIMIT, TIMEOUT_MUSICBRAINZ_ARTIST
+from core.constants import MB_ARTIST_SEARCH_LIMIT, TIMEOUT_MUSICBRAINZ_ARTIST
+from metadata.mbclient import MB_HEADERS, mb_get
 from metadata.musicbrainz import MusicBrainzUnavailable, _mb_get_with_retry
 
 
@@ -20,7 +19,7 @@ def search_artist_mbid(name: str) -> list[dict]:
     so the API layer can tell the user to retry instead of pretending the
     artist does not exist.
     """
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     params = {
         "query": name,
         "limit": MB_ARTIST_SEARCH_LIMIT,
@@ -70,10 +69,9 @@ def fetch_artist_singles(mbid: str) -> list[dict]:
     Returns a flat list of track dicts: {title, artist, release_date, release_mbid}.
     Singles with multiple tracks (A-side + B-side) are each returned as separate rows.
     Release date may be an empty string if MusicBrainz doesn't know it yet.
-    Paginates automatically; sleeps 1 second between pages to respect rate limits.
+    Paginates automatically; the MusicBrainz queue paces the page requests.
     """
-    import time as _time
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     tracks: list[dict] = []
     offset = 0
     limit = 100
@@ -97,8 +95,10 @@ def fetch_artist_singles(mbid: str) -> list[dict]:
                 "inc": "recordings artist-credits release-groups",
                 "fmt": "json",
             }
-            with httpx.Client(timeout=TIMEOUT_MUSICBRAINZ_ARTIST) as client:
-                response = client.get("https://musicbrainz.org/ws/2/release", params=params, headers=headers)
+            response = mb_get(
+                "https://musicbrainz.org/ws/2/release",
+                params=params, headers=headers, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
+            )
             if response.status_code != 200:
                 print(f"MusicBrainz singles fetch failed for {mbid}: HTTP {response.status_code}")
                 break
@@ -145,7 +145,6 @@ def fetch_artist_singles(mbid: str) -> list[dict]:
             offset += len(releases)
             if offset >= total:
                 break
-            _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec
     except Exception as e:
         print(f"MusicBrainz singles fetch error for {mbid}: {e}")
 
@@ -181,13 +180,12 @@ def fetch_artist_albums(mbid: str) -> list[dict]:
     would just relocate the rate limit rather than avoid it.
 
     Paginates automatically (rare in practice; MusicBrainz caps browses at 100
-    per page); sleeps 1 second between pages to respect rate limits. Raises
+    per page); the MusicBrainz queue paces the pages. Raises
     MusicBrainzUnavailable when MB is unreachable on the very first page (so
     the UI can show a retry prompt). If MB dies partway through pagination we
     keep whatever we already collected -- a partial list beats nothing.
     """
-    import time as _time
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     albums: list[dict] = []
     offset = 0
     limit = 100
@@ -252,7 +250,6 @@ def fetch_artist_albums(mbid: str) -> list[dict]:
         offset += len(groups)
         if offset >= total:
             break
-        _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec
 
     albums.sort(key=lambda a: a["year"] or "9999")
     return albums

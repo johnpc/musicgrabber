@@ -9,10 +9,9 @@ the recording a file claims to be is the one we wanted.
 import re
 from typing import Optional
 
-import httpx
-
-from core.constants import VERSION, TIMEOUT_HTTP_REQUEST
+from core.constants import TIMEOUT_HTTP_REQUEST
 from core.settings import get_setting_bool
+from metadata.mbclient import MB_HEADERS, mb_get
 from toolkit.matching import (
     query_requests_variant, _HEAVY_VERSION_KEYWORDS,
     clean_artist, clean_title, fold_script, is_junk_artist, normalise_string, similarity,
@@ -151,11 +150,10 @@ def _lookup_recording_disambiguation(recording_id: str) -> Optional[str]:
     if not get_setting_bool("enable_musicbrainz", True):
         return None
     try:
-        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+        headers = MB_HEADERS
         url = f"https://musicbrainz.org/ws/2/recording/{recording_id}"
         params = {"fmt": "json"}
-        with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
-            response = client.get(url, params=params, headers=headers)
+        response = mb_get(url, params=params, headers=headers, timeout=TIMEOUT_HTTP_REQUEST)
         if response.status_code != 200:
             return None
         data = response.json()

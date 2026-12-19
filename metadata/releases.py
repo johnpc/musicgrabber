@@ -8,8 +8,9 @@ and matching an album name found elsewhere to MusicBrainz.
 
 import re
 
-from core.constants import VERSION, TIMEOUT_MUSICBRAINZ_ARTIST
+from core.constants import TIMEOUT_MUSICBRAINZ_ARTIST
 from core.settings import get_setting_bool
+from metadata.mbclient import MB_HEADERS
 from metadata.musicbrainz import MusicBrainzUnavailable, _mb_get_with_retry
 from toolkit.matching import similarity, clean_title, clean_artist, fold_script, is_junk_artist
 
@@ -22,7 +23,7 @@ def resolve_album_release(release_group_mbid: str) -> str | None:
     on demand, for the one album a user actually opened. Reuses
     `_resolve_representative_release`'s picking logic rather than reinventing it.
     """
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     return _resolve_representative_release(release_group_mbid, headers)
 
 
@@ -37,7 +38,7 @@ def fetch_album_release(release_mbid: str) -> dict:
 
     Raises MusicBrainzUnavailable when MB is unreachable after retries.
     """
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     params = {"inc": "recordings+isrcs+artist-credits+release-groups", "fmt": "json"}
     empty = {"year": "", "tracks": [], "release_group_mbid": None, "first_release_year": ""}
     response = _mb_get_with_retry(
@@ -125,7 +126,7 @@ def release_group_of(release_mbid: str) -> str | None:
         return None
     if release_mbid in _RELEASE_GROUP_CACHE:
         return _RELEASE_GROUP_CACHE[release_mbid]
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     try:
         response = _mb_get_with_retry(
             f"https://musicbrainz.org/ws/2/release/{release_mbid}",
@@ -233,7 +234,7 @@ def original_release_of_group(release_group_mbid: str) -> str | None:
     set beats the 12-track original), but what an Atmos mix is nearly always of:
     R.E.M.'s Automatic for the People has a 45-track box and a 12-track Atmos.
     """
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     candidates = [
         r for r in _browse_group_releases(release_group_mbid, headers)
         if r.get("id") and (r.get("status") or "").lower() == "official" and not _video_or_surround(r)
@@ -334,7 +335,7 @@ def browse_release_pressings(group_mbid: str) -> list[dict]:
     list, so a failure is a failure: MusicBrainzUnavailable, not an empty list
     that looks like a group with no releases.
     """
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     response = _mb_get_with_retry(
         "https://musicbrainz.org/ws/2/release/",
         params={"release-group": group_mbid, "inc": "media artist-credits release-groups labels",
@@ -361,7 +362,7 @@ def fetch_release_summary(kind: str, mbid: str) -> dict | None:
     """
     if not get_setting_bool("enable_musicbrainz", True):
         return None
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
 
     group = None
     requested_group_mbid = mbid if kind == "release-group" else None
@@ -556,9 +557,7 @@ def search_release_groups(
     if not query:
         return []
 
-    import time as _time
-
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     lucene_query = f'releasegroup:"{query}"'
     if artist and artist.strip():
         lucene_query += f' AND artist:"{artist.strip()}"'
@@ -587,7 +586,6 @@ def search_release_groups(
 
         release_mbid = None
         if resolve_releases:
-            _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec, courtesy between requests
             try:
                 release_mbid = _resolve_representative_release(rg_id, headers)
             except MusicBrainzUnavailable:
@@ -722,9 +720,6 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
         # Ask by title alone and let the cross-script score pick the artist
         # out; only an empty result gets this second request, so the ordinary
         # path stays exactly one request.
-        import time as _time
-
-        _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec
         candidates = search_release_groups(album, limit=10, resolve_releases=False)
     if not candidates:
         return {"match": None, "confidence": 0.0, "confident": False, "candidates": []}
@@ -746,7 +741,7 @@ def match_album_to_musicbrainz(artist: str, album: str) -> dict:
     # which the caller must treat as "cannot queue this yet" rather than a
     # match failure.
     if best_candidate.get("release_group_mbid") and not best_candidate.get("release_mbid"):
-        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+        headers = MB_HEADERS
         try:
             best_candidate["release_mbid"] = _resolve_representative_release(
                 best_candidate["release_group_mbid"], headers

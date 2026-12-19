@@ -152,6 +152,33 @@ class QueueHistorySafeSession(requests.Session):
         return super().request(method, url, *args, **kwargs)
 
 
+@pytest.fixture(autouse=True)
+def _instant_musicbrainz_queue(monkeypatch):
+    """Unit tests fake MusicBrainz, so the real one's manners only slow them down.
+
+    Each test gets a fresh queue with no gap, no backoff, and no kept answers,
+    so a 503 one test fakes cannot make the next wait, nor its fake answer turn
+    up in the next. The queue's own tests set their own.
+    Only applies once something has imported the module; API tests never do.
+    """
+    import sys
+    mbclient = sys.modules.get("metadata.mbclient")
+    if mbclient is None:
+        repo = str(Path(__file__).resolve().parent.parent)
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        try:
+            import metadata.mbclient as mbclient
+        except ImportError:
+            return
+    monkeypatch.setattr(mbclient, "MB_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_START", 0)
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_MAX", 0)
+    monkeypatch.setattr(mbclient, "_queue", mbclient._Queue())
+    monkeypatch.setattr(mbclient, "MB_CACHE_SECS", 0)
+    monkeypatch.setattr(mbclient, "MB_PERSON_MAX_WAIT", 5.0)
+
+
 @pytest.fixture(scope="session")
 def base_url():
     return BASE_URL

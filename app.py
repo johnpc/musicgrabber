@@ -16,6 +16,7 @@ from core.constants import VERSION, DB_PATH, ROOT_PATH, SEARCH_LOG_RETENTION_DAY
 from core.db import init_db, start_stale_job_monitor, cleanup_old_search_logs
 from core.db_backup import run_nightly_backups
 from core.middleware import AuthMiddleware
+from metadata.mbclient import PeopleFirst
 from core.settings import get_singles_dir, migrate_trash_to_per_user
 from core.utils import spawn_daemon_thread
 from downloads.staging import sweep_staging_dirs
@@ -99,6 +100,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Register middleware
 app.add_middleware(AuthMiddleware)
+app.add_middleware(PeopleFirst)  # MusicBrainz lookups for a page jump the background queue
 
 # The API, one router per area, each a module in routes/. FastAPI matches routes
 # in the order they were added, which only matters for two routes that can match

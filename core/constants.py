@@ -634,6 +634,18 @@ SILENCE_DETECT_NOISE = -50.0     # dB threshold below which audio counts as sile
 SILENCE_DETECT_MIN_START = 15.0  # Ignore silence that starts before this point (legitimate intros)
 SILENCE_DETECT_MAX_END_FRAC = 0.60  # Only scan the first 60% of the track, leaves hidden/secret tracks alone
 
+# The MusicBrainz queue (metadata/mbclient.py). MusicBrainz allows each IP about
+# one request a second on average and answers the rest with a 503. Every install
+# shares one User-Agent, and an application that misbehaves can be throttled as a
+# whole, so this is a promise kept on behalf of every MusicGrabber out there.
+MB_REQUEST_INTERVAL = 1.0        # Seconds between requests, across the whole process
+MB_BACKOFF_START = 2.0           # First pause for everyone after a 503 or 429
+MB_BACKOFF_MAX = 16.0            # Doubling stops here; the next success clears it
+MB_PERSON_MAX_WAIT = 5.0         # A person waits this long for a turn, then hears it is busy
+MB_CACHE_SECS = 600              # A search, its download, and its tagging ask the same things
+MB_CACHE_ENTRIES = 256           # Answers kept, oldest out first
+MB_CACHE_MAX_BYTES = 1_000_000   # A bigger answer (a 100-release browse) is not kept
+
 # Watched artists  -  MusicBrainz artist search and singles polling
 MB_ARTIST_SEARCH_LIMIT = 5       # Candidate results returned when searching by name
 TIMEOUT_MUSICBRAINZ_ARTIST = 10  # Artist search + singles listing HTTP timeout

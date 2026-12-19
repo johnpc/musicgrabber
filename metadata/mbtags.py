@@ -12,8 +12,9 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 
-from core.constants import AUDIO_EXTENSIONS, TIMEOUT_MUSICBRAINZ_ARTIST, VERSION
+from core.constants import AUDIO_EXTENSIONS, TIMEOUT_MUSICBRAINZ_ARTIST
 from core.settings import get_setting_bool
+from metadata.mbclient import MB_HEADERS
 from metadata.musicbrainz import MusicBrainzUnavailable, _mb_get_with_retry
 from metadata.tags import read_musicbrainz_album_id
 from toolkit.matching import normalise_string
@@ -43,7 +44,7 @@ def fetch_release_for_tags(release_mbid: str) -> dict | None:
         if release_mbid in _RELEASE_CACHE:
             _RELEASE_CACHE.move_to_end(release_mbid)
             return _RELEASE_CACHE[release_mbid]
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     try:
         response = _mb_get_with_retry(
             f"https://musicbrainz.org/ws/2/release/{release_mbid}",

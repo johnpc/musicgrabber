@@ -57,12 +57,10 @@ def _patch_httpx(monkeypatch, metadata, responses, sleep_calls=None):
     a fresh Client per attempt, so all instances must share one response queue
     or each retry would see the same first response.
 
-    Optionally capture sleep calls so we can assert backoff was applied without
-    actually waiting."""
+    Sleep calls are captured too: pacing belongs to the MusicBrainz queue, so
+    the retry helper itself should never be caught napping."""
     shared = list(responses)
     monkeypatch.setattr(metadata.httpx, "Client", lambda *a, **kw: _FakeClient(shared))
-    # The retry helper does a local `import time as _time`; stub its sleep so
-    # tests do not actually wait 1+3 seconds.
     import time
     if sleep_calls is None:
         sleep_calls = []
@@ -81,8 +79,17 @@ def test_retry_helper_returns_first_success(monkeypatch):
     assert sleeps == []  # No retries needed, no backoff
 
 
+def _count_slow_downs(monkeypatch):
+    from metadata import mbclient
+    slowed = []
+    real = mbclient._queue.slow_down
+    monkeypatch.setattr(mbclient._queue, "slow_down", lambda: slowed.append(1) or real())
+    return slowed
+
+
 def test_retry_helper_retries_on_503_then_succeeds(monkeypatch):
     metadata = _import_metadata_or_skip()
+    slowed = _count_slow_downs(monkeypatch)
     sleeps = _patch_httpx(monkeypatch, metadata, [
         _FakeResp(503), _FakeResp(200, {"ok": True}),
     ])
@@ -91,7 +98,8 @@ def test_retry_helper_retries_on_503_then_succeeds(monkeypatch):
         "https://example/", params={}, headers={}, timeout=1,
     )
     assert resp.status_code == 200
-    assert sleeps == [1]  # One backoff between two attempts
+    assert sleeps == []  # The queue paces the retry, not the helper
+    assert slowed == [1]  # ...and the 503 slowed the whole queue down
 
 
 def test_retry_helper_retries_on_timeout_then_succeeds(monkeypatch):
@@ -106,11 +114,12 @@ def test_retry_helper_retries_on_timeout_then_succeeds(monkeypatch):
         "https://example/", params={}, headers={}, timeout=1,
     )
     assert resp.status_code == 200
-    assert sleeps == [1]
+    assert sleeps == []
 
 
 def test_retry_helper_raises_unavailable_after_persistent_failures(monkeypatch):
     metadata = _import_metadata_or_skip()
+    slowed = _count_slow_downs(monkeypatch)
     sleeps = _patch_httpx(monkeypatch, metadata, [
         _FakeResp(503), _FakeResp(502), _FakeResp(504),
     ])
@@ -119,8 +128,9 @@ def test_retry_helper_raises_unavailable_after_persistent_failures(monkeypatch):
         metadata._mb_get_with_retry(
             "https://example/", params={}, headers={}, timeout=1,
         )
-    # Two backoffs (after attempts 1 and 2)
-    assert sleeps == [1, 3]
+    # Three attempts, all queued; only the 503 tells everyone to slow down
+    assert sleeps == []
+    assert slowed == [1]
 
 
 def test_retry_helper_does_not_swallow_unexpected_exceptions(monkeypatch):

@@ -2,8 +2,9 @@
 MusicGrabber - MusicBrainz recordings
 
 Finding the canonical recording for an artist and title (or an MBID, or an
-ISRC): the rate-limited client, recording search and scoring, release-group
-fallback, and the tag guesses offered in the Queue's tag editor.
+ISRC): the retrying wrapper over mbclient's queue, recording search and
+scoring, release-group fallback, and the tag guesses offered in the Queue's tag
+editor.
 """
 
 import math
@@ -14,13 +15,14 @@ from typing import Optional
 import httpx
 
 from core.constants import (
-    VERSION, TIMEOUT_HTTP_REQUEST, MIN_SONG_DURATION_SECS, TIMEOUT_MUSICBRAINZ_ARTIST,
+    TIMEOUT_HTTP_REQUEST, MIN_SONG_DURATION_SECS, TIMEOUT_MUSICBRAINZ_ARTIST,
     MB_RECORDING_SEARCH_LIMIT, MB_TEXT_SCORE_FLOOR, MB_RECORDING_SPREAD_WEIGHT,
     MB_ALT_TAKE_PENALTY, MB_TITLE_MISMATCH_PENALTY, MB_STUDIO_ALBUM_FILTER,
     MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES,
 )
 from core.settings import get_setting_bool
 from toolkit.matching import normalise_string
+from metadata.mbclient import MB_HEADERS, mb_get
 from metadata.acoustid import (
     _lookup_acoustid, _release_group_is_poor_album_context, _run_fpcalc, _score_release_group,
 )
@@ -38,18 +40,15 @@ def _mb_get_with_retry(url: str, *, params: dict, headers: dict, timeout: float,
     transient HTTP statuses (429/5xx). Returns the final httpx.Response on
     success, or raises MusicBrainzUnavailable if every attempt fails.
 
-    Backoff is 1s, then 3s -- gentle enough that we do not hammer MB's
-    one-request-per-second rate limit on the way back up.
+    Each attempt queues in mb_get like any other request, so a retry waits its
+    turn, and after a 503 or 429 it waits out the pause the queue gives everyone.
     """
-    import time as _time
-
     retriable_statuses = {429, 500, 502, 503, 504}
     last_error: Optional[str] = None
 
     for attempt in range(1, attempts + 1):
         try:
-            with httpx.Client(timeout=timeout) as client:
-                resp = client.get(url, params=params, headers=headers)
+            resp = mb_get(url, params=params, headers=headers, timeout=timeout)
             if resp.status_code in retriable_statuses:
                 last_error = f"HTTP {resp.status_code}"
             else:
@@ -59,9 +58,6 @@ def _mb_get_with_retry(url: str, *, params: dict, headers: dict, timeout: float,
         except Exception:
             # Anything weirder, let the caller decide -- do not swallow.
             raise
-
-        if attempt < attempts:
-            _time.sleep(1 if attempt == 1 else 3)
 
     raise MusicBrainzUnavailable(
         f"MusicBrainz unreachable after {attempts} attempts ({last_error or 'unknown error'})"
@@ -163,17 +159,17 @@ def _mb_search_recordings(query: str, headers: dict) -> list[dict]:
     """One recording search. Returns [] on any unhappiness, because a failed
     second opinion should not sink the whole lookup."""
     try:
-        with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
-            response = client.get(
-                "https://musicbrainz.org/ws/2/recording/",
-                params={
-                    "query": query,
-                    "fmt": "json",
-                    "limit": MB_RECORDING_SEARCH_LIMIT,
-                    "inc": "releases release-groups artist-credits",
-                },
-                headers=headers,
-            )
+        response = mb_get(
+            "https://musicbrainz.org/ws/2/recording/",
+            params={
+                "query": query,
+                "fmt": "json",
+                "limit": MB_RECORDING_SEARCH_LIMIT,
+                "inc": "releases release-groups artist-credits",
+            },
+            headers=headers,
+            timeout=TIMEOUT_HTTP_REQUEST,
+        )
         if response.status_code != 200:
             return []
         return response.json().get("recordings") or []
@@ -291,8 +287,6 @@ def _mb_resolve_recording_via_release_group(
     This is deliberately a fallback. It costs three more rate-limited requests,
     and songs without an eponymous single/EP simply keep the ordinary result.
     """
-    import time as _time
-
     try:
         group_response = _mb_get_with_retry(
             "https://musicbrainz.org/ws/2/release-group/",
@@ -324,7 +318,6 @@ def _mb_resolve_recording_via_release_group(
             int(item.get("score", 0)),
         ))
 
-        _time.sleep(1)
         group_releases_response = _mb_get_with_retry(
             "https://musicbrainz.org/ws/2/release/",
             params={
@@ -379,7 +372,6 @@ def _mb_resolve_recording_via_release_group(
 
         # The release-group leg identifies the take, but its releases are all
         # singles/EPs. One stable browse by recording restores album context.
-        _time.sleep(1)
         recording_releases_response = _mb_get_with_retry(
             "https://musicbrainz.org/ws/2/release/",
             params={
@@ -441,12 +433,9 @@ def _mb_find_best_recording(artist: str, title: str, headers: dict) -> Optional[
     editor, so a rehearsal bootleg getting mistaken for the studio single only
     ever needs fixing in one place.
     """
-    import time as _time
-
     base = f'artist:"{artist}" AND recording:"{title}"'
 
     plain = _mb_search_recordings(base, headers)
-    _time.sleep(1)  # MusicBrainz rate limit: 1 req/sec
     studio = _mb_search_recordings(base + MB_STUDIO_ALBUM_FILTER, headers)
     recordings = _mb_merge_recordings(plain, studio)
 
@@ -454,7 +443,6 @@ def _mb_find_best_recording(artist: str, title: str, headers: dict) -> Optional[
         # Nothing matched a recording title. Aliases carry transliterations, so
         # "Yoru ni Kakeru" can still find 夜に駆ける. Only worth a request when
         # we have nothing at all, since alias matching is looser.
-        _time.sleep(1)
         alias_query = f'artist:"{artist}" AND (recording:"{title}" OR alias:"{title}")'
         alias_hits = _mb_search_recordings(alias_query, headers)
         recordings = _mb_merge_recordings(alias_hits)
@@ -479,7 +467,6 @@ def _mb_find_best_recording(artist: str, title: str, headers: dict) -> Optional[
     # release group only in that weak-evidence case; the ordinary two-request
     # path stays quick for well-behaved catalogues.
     if len(recording.get("releases") or []) <= MB_RELEASE_GROUP_FALLBACK_MAX_RELEASES:
-        _time.sleep(1)
         group_recording = _mb_resolve_recording_via_release_group(
             artist, title, headers,
         )
@@ -499,7 +486,7 @@ def lookup_musicbrainz(artist: str, title: str) -> Optional[dict]:
         return None
 
     try:
-        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+        headers = MB_HEADERS
         recording = _mb_find_best_recording(artist, title, headers)
         if not recording:
             return None
@@ -602,12 +589,12 @@ def _build_musicbrainz_guess_for_release(
     if not release_id:
         return metadata
 
-    with httpx.Client(timeout=TIMEOUT_MUSICBRAINZ_ARTIST) as client:
-        release_resp = client.get(
-            f"https://musicbrainz.org/ws/2/release/{release_id}",
-            params={"inc": "recordings artists", "fmt": "json"},
-            headers=headers,
-        )
+    release_resp = mb_get(
+        f"https://musicbrainz.org/ws/2/release/{release_id}",
+        params={"inc": "recordings artists", "fmt": "json"},
+        headers=headers,
+        timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
+    )
     if release_resp.status_code != 200:
         return metadata
 
@@ -684,7 +671,7 @@ def guess_musicbrainz_tag_candidates(artist: str, title: str, file_path: Path = 
     if not artist or not title:
         return []
 
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     candidates: list[dict] = []
     seen_release_ids: set[str] = set()
     seen_album_keys: set[tuple[str, str]] = set()
@@ -757,8 +744,7 @@ def _mb_fetch_recording_with_releases(recording_id: str, headers: dict) -> Optio
     try:
         url = f"https://musicbrainz.org/ws/2/recording/{recording_id}"
         params = {"inc": "releases release-groups artist-credits media genres", "fmt": "json"}
-        with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
-            response = client.get(url, params=params, headers=headers)
+        response = mb_get(url, params=params, headers=headers, timeout=TIMEOUT_HTTP_REQUEST)
         if response.status_code != 200:
             return None
         return response.json()
@@ -773,7 +759,7 @@ def _lookup_musicbrainz_by_id(recording_id: str, expected_artist: str = "") -> O
     so we pop over to MusicBrainz to fill in that gap.
     """
     try:
-        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+        headers = MB_HEADERS
 
         data = _mb_fetch_recording_with_releases(recording_id, headers)
         if not data:
@@ -870,11 +856,10 @@ def lookup_musicbrainz_by_isrc(isrc: str, expected_artist: str = "", expected_ti
     if not isrc:
         return None
     try:
-        headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+        headers = MB_HEADERS
         url = f"https://musicbrainz.org/ws/2/isrc/{isrc}"
         params = {"inc": "artist-credits releases release-groups", "fmt": "json"}
-        with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
-            response = client.get(url, params=params, headers=headers)
+        response = mb_get(url, params=params, headers=headers, timeout=TIMEOUT_HTTP_REQUEST)
         if response.status_code != 200:
             return None
         data = response.json()
@@ -929,7 +914,7 @@ def recording_with_releases(recording_mbid: str = "", isrc: str = "", artist: st
     """
     if not get_setting_bool("enable_musicbrainz", True):
         return None
-    headers = {"User-Agent": f"MusicGrabber/{VERSION} (https://gitlab.com/g33kphr33k/musicgrabber)"}
+    headers = MB_HEADERS
     # Both come out of file tags and go into a URL path, so they must look the part.
     if not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", recording_mbid or ""):
         recording_mbid = ""
@@ -938,9 +923,9 @@ def recording_with_releases(recording_mbid: str = "", isrc: str = "", artist: st
         isrc = ""
     if not recording_mbid and isrc:
         try:
-            with httpx.Client(timeout=TIMEOUT_HTTP_REQUEST) as client:
-                response = client.get(f"https://musicbrainz.org/ws/2/isrc/{isrc}",
-                                      params={"inc": "artist-credits", "fmt": "json"}, headers=headers)
+            response = mb_get(f"https://musicbrainz.org/ws/2/isrc/{isrc}",
+                              params={"inc": "artist-credits", "fmt": "json"}, headers=headers,
+                              timeout=TIMEOUT_HTTP_REQUEST)
             recordings = (response.json().get("recordings") or []) if response.status_code == 200 else []
         except Exception as e:
             print(f"MusicBrainz ISRC lookup for retag failed for {isrc}: {e}")
@@ -960,12 +945,9 @@ def recording_with_releases(recording_mbid: str = "", isrc: str = "", artist: st
 
     # A recording lookup returns at most 25 linked releases, by ID. Browse by
     # recording so the original album is available even for popular recordings.
-    import time
-
     releases = []
     try:
         while True:
-            time.sleep(1)
             response = _mb_get_with_retry(
                 "https://musicbrainz.org/ws/2/release/",
                 params={"recording": recording_mbid, "inc": "media artist-credits release-groups",

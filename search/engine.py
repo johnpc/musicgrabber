@@ -7,6 +7,7 @@ Which sources exist, and how each one searches, is the registry's business
 (sources/); this module never names one.
 """
 
+import contextvars
 import re
 import threading
 import time
@@ -498,7 +499,8 @@ def search_source(source: str, query: str, limit: int,
         search_future = pool.submit(
             _run_source_search, registered, query, limit, slot_wait=slot_wait, deep=deep
         )
-        mb_future = pool.submit(_mb_duration_lookup, query)
+        # The copied context tells the MusicBrainz queue whether a person is waiting.
+        mb_future = pool.submit(contextvars.copy_context().run, _mb_duration_lookup, query)
         results = search_future.result()
         expected_dur = mb_future.result()
 
@@ -708,8 +710,9 @@ def _search_all_events(
             mb_future = None
             mb_settled = True
         else:
-            mb_future = pool.submit(_mb_duration_lookup, query)
-        mb_album_future = pool.submit(_mb_album_lookup, query)
+            mb_future = pool.submit(contextvars.copy_context().run, _mb_duration_lookup, query)
+        # The copied context tells the MusicBrainz queue whether a person is waiting.
+        mb_album_future = pool.submit(contextvars.copy_context().run, _mb_album_lookup, query)
 
         timed_out = False
         try:
