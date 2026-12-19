@@ -1096,3 +1096,87 @@ def test_the_tag_editor_reads_an_untagged_file_as_blank(tmp_path):
     assert metadata.read_editable_tags(_flac_with(tmp_path)) == {
         "album": "", "album_artist": "", "year": "", "track_number": None, "track_total": None,
     }
+
+
+# ---------------------------------------------------------------------------
+# The album artist is the album's, not the track's (GitLab #132)
+# ---------------------------------------------------------------------------
+# "tv off" is Kendrick Lamar & Lefty GunPlay on Kendrick Lamar's GNX. Tagged
+# with its own credit as album artist, Navidrome showed GNX as two albums.
+
+def test_deezer_names_the_albums_own_artist_not_the_one_searched_for(monkeypatch):
+    from metadata import lookup
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
+    monkeypatch.setattr(lookup.deezer, "search_tracks", lambda *a, **k: [
+        {"id": 7, "title": "tv off", "artist": {"name": "Kendrick Lamar"}, "album": {"id": 9, "title": "GNX"}}])
+    monkeypatch.setattr(lookup.deezer, "album", lambda album_id: {
+        "record_type": "album", "release_date": "2024-11-22", "artist": {"name": "Kendrick Lamar"},
+        "tracks": {"data": [{"id": 7}]}})
+
+    meta = lookup.lookup_deezer_album("Kendrick Lamar & Lefty GunPlay", "tv off")
+
+    assert meta["album"] == "GNX"
+    assert meta["album_artist"] == "Kendrick Lamar"
+
+
+def test_a_deezer_album_with_no_artist_names_no_album_artist(monkeypatch):
+    from metadata import lookup
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
+    monkeypatch.setattr(lookup.deezer, "search_tracks", lambda *a, **k: [
+        {"id": 7, "title": "tv off", "artist": {"name": "Kendrick Lamar"}, "album": {"id": 9, "title": "GNX"}}])
+    monkeypatch.setattr(lookup.deezer, "album", lambda album_id: {"record_type": "album"})
+
+    assert "album_artist" not in lookup.lookup_deezer_album("Kendrick Lamar & Lefty GunPlay", "tv off")
+
+
+def _gnx_recording():
+    return {"releases": [{
+        "id": "rel-gnx", "title": "GNX", "date": "2024-11-22",
+        "artist-credit": [{"name": "Kendrick Lamar"}],
+        "release-group": {"id": "rg-gnx", "primary-type": "Album", "secondary-types": []},
+    }]}
+
+
+def test_musicbrainz_by_id_names_the_releases_artist_as_album_artist(monkeypatch):
+    from metadata import musicbrainz
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases", lambda rid, headers: _gnx_recording())
+
+    result = musicbrainz._lookup_musicbrainz_by_id("rec-tv-off", expected_artist="Kendrick Lamar & Lefty GunPlay")
+
+    assert result["album"] == "GNX"
+    assert result["album_artist"] == "Kendrick Lamar"
+
+
+def test_a_compilation_gives_no_album_artist_with_no_album(monkeypatch):
+    from metadata import musicbrainz
+    recording = _gnx_recording()
+    recording["releases"][0]["release-group"]["secondary-types"] = ["Compilation"]
+    recording["releases"][0]["artist-credit"] = [{"name": "Various Artists"}]
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases", lambda rid, headers: recording)
+
+    result = musicbrainz._lookup_musicbrainz_by_id("rec-tv-off", expected_artist="Kendrick Lamar") or {}
+
+    assert "album" not in result and "album_artist" not in result
+
+
+@pytest.mark.parametrize("acoustid_album, expected", [
+    (None, "Kendrick Lamar"),   # the album came from MusicBrainz, so its artist does too
+    ("GNX", "Kendrick Lamar"),
+    ("Some Other Album", None),  # GNX's artist is not this album's
+])
+def test_a_fingerprinted_track_takes_the_album_artist_only_beside_its_album(
+        monkeypatch, tmp_path, acoustid_album, expected):
+    from metadata import lookup
+    audio = tmp_path / "tv off.flac"
+    audio.write_bytes(b"audio")
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
+    monkeypatch.setattr(lookup, "_run_fpcalc", lambda path: (220, "fingerprint"))
+    monkeypatch.setattr(lookup, "_lookup_acoustid", lambda *a, **k: {
+        "title": "tv off", "artist": "Kendrick Lamar & Lefty GunPlay", "lead_artist": "Kendrick Lamar",
+        "album": acoustid_album, "recording_id": "rec-tv-off"})
+    monkeypatch.setattr(lookup, "_lookup_musicbrainz_by_id", lambda rid, expected_artist="": {
+        "album": "GNX", "album_artist": "Kendrick Lamar", "release_mbid": "rel-gnx"})
+
+    meta = lookup._lookup_metadata_musicbrainz("Kendrick Lamar & Lefty GunPlay", "tv off", audio)
+
+    assert meta.get("album_artist") == expected

@@ -98,7 +98,13 @@ def lookup_deezer_album(artist: str, title: str) -> Optional[dict]:
         if _DEEZER_NONCANONICAL_ALBUM_RE.search(album_title):
             return None
 
-        meta = {"album": album_title, "album_artist": artist, "metadata_source": "deezer_album"}
+        meta = {"album": album_title, "metadata_source": "deezer_album"}
+        # The album's own artist, not the one we searched for: "tv off" by
+        # Kendrick Lamar & Lefty GunPlay is on Kendrick Lamar's GNX, and an album
+        # artist per guest splits the album in a music server (GitLab #132).
+        album_artist = ((album.get("artist") or {}).get("name") or "").strip()
+        if album_artist:
+            meta["album_artist"] = album_artist
         release_date = album.get("release_date") or ""
         if len(release_date) >= 4 and release_date[:4].isdigit():
             meta["year"] = release_date[:4]
@@ -208,6 +214,10 @@ def _lookup_metadata_musicbrainz(artist: str, title: str, file_path: Path = None
                             acoustid_meta["year"] = mb_extra["year"]
                         if mb_extra.get("album") and not acoustid_meta.get("album"):
                             acoustid_meta["album"] = mb_extra["album"]
+                        # Only beside its own album: another release's artist
+                        # would be a pairing nobody released.
+                        if mb_extra.get("album_artist") and acoustid_meta.get("album") == mb_extra.get("album"):
+                            acoustid_meta.setdefault("album_artist", mb_extra["album_artist"])
                         if mb_extra.get("track_number") and not acoustid_meta.get("track_number"):
                             acoustid_meta["track_number"] = mb_extra["track_number"]
                         if mb_extra.get("track_total") and not acoustid_meta.get("track_total"):

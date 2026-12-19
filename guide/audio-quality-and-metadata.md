@@ -99,6 +99,11 @@ text search. Every step is confidence-gated: no metadata is better than wrong
 metadata. Album downloads and repairs carry their release with them, which takes
 priority for the album artist, title, year and numbering.
 
+Whichever step finds the album, the album artist is the album's own, never the
+track's credit: "tv off" by Kendrick Lamar & Lefty GunPlay is tagged with Kendrick
+Lamar as the album artist, like the rest of GNX, so a music server shows one album
+rather than one per guest.
+
 A shared AcoustID key is built in, but it **may hit rate limits**. Register a free
 key at [acoustid.org](https://acoustid.org/login) and set it in Settings or with
 `ACOUSTID_API_KEY`; see [Integrations](integrations.md#acoustid).

@@ -553,6 +553,17 @@ def lead_credit(credits) -> str | None:
     return None
 
 
+def credit_name(credits) -> str:
+    """A MusicBrainz credit as one name: "Kendrick Lamar & Lefty GunPlay".
+
+    Joined with "", not " ": each entry's joinphrase brings its own separator.
+    """
+    return "".join(
+        (c.get("name") or (c.get("artist") or {}).get("name") or "") + (c.get("joinphrase") or "")
+        for c in credits or [] if isinstance(c, dict)
+    ).strip()
+
+
 def _build_musicbrainz_guess_for_release(
     recording: dict,
     release: dict | None,
@@ -817,6 +828,12 @@ def _lookup_musicbrainz_by_id(recording_id: str, expected_artist: str = "") -> O
         else:
             result["release_mbid"] = release.get("id")
             result["release_group_mbid"] = rg_for_context.get("id")
+            # The album's own artist, not the track's: GNX is Kendrick Lamar's,
+            # guest on "tv off" or not, and a music server files it as one album
+            # only if every track agrees (GitLab #132).
+            album_artist = credit_name(rg_for_context.get("artist-credit"))
+            if album_artist:
+                result["album_artist"] = album_artist
 
             date_str = release.get("date", "")
             if date_str:
