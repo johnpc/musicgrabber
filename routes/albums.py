@@ -573,6 +573,8 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
         )
     except AlbumTracklistUnavailable as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except MusicBrainzUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"MusicBrainz unreachable: {exc}. Try again in a moment.")
 
     # The stereo album is queued whatever becomes of this; an Atmos hiccup is a
     # line in the reply, not a failed download.

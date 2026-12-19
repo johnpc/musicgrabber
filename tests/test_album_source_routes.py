@@ -184,6 +184,22 @@ def test_a_source_that_cannot_list_the_album_is_a_404(monkeypatch, queued):
     assert caught.value.status_code == 404
 
 
+def test_musicbrainz_being_busy_is_a_503_to_retry_not_a_500(monkeypatch, queued):
+    """The album's tracklist comes from MusicBrainz; when it is refusing, the page says so."""
+    from metadata.musicbrainz import MusicBrainzUnavailable
+
+    def busy(*args, **kwargs):
+        raise MusicBrainzUnavailable("MusicBrainz is busy; gave up waiting for a turn")
+    monkeypatch.setattr(albums, "queue_album_download", busy)
+    body = AlbumDownloadRequest(artist="A", album_title="B", release_mbid="0f0f0f0f-0000-4000-8000-000000000000")
+
+    with pytest.raises(HTTPException) as caught:
+        albums.albums_download(body, _request())
+
+    assert caught.value.status_code == 503
+    assert "Try again" in caught.value.detail
+
+
 def test_atmos_is_only_asked_for_an_album_musicbrainz_knows(queued):
     """The Atmos offer looks the album up on MusicBrainz, which a source album has no entry on."""
     source_body = AlbumDownloadRequest(
