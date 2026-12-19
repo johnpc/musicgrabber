@@ -1,16 +1,29 @@
+# ==== Builder: python-зависимости в изолированный prefix ====
+# (multi-stage: в финальный слой уходит чистый site-packages без pip-кешей)
+FROM python:3.12-slim AS deps
+RUN pip install --prefix=/install --no-cache-dir \
+    fastapi~=0.128.0 \
+    uvicorn[standard]~=0.40.0 \
+    httpx~=0.28.1 \
+    pydantic~=2.12.5 \
+    mutagen~=1.47.0 \
+    playwright~=1.58.0 \
+    bcrypt~=4.2.0 \
+    pycryptodome~=3.23.0
+
+# ==== Runtime ====
 FROM python:3.12-slim
 
-# Install system dependencies
-# gosu is used for PUID/PGID support (running as non-root user)
+# curl — для автообновлений yt-dlp/obscura (apt-слой без списков; libchromaprint убран — тянул debian-ffmpeg, кодом не используется)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
-    curl \
-    gosu \
-    libchromaprint-tools \
-    tini \
+    curl gosu tini \
     && rm -rf /var/lib/apt/lists/*
 
-# Install yt-dlp (latest version); pick the right binary for the host arch
+# Static ffmpeg+ffprobe: раньше ffmpeg тянули из apt (~350МБ с библиотеками),
+# статическая сборка ~80МБ на оба бинарника (план облегчения 2026-12-12).
+COPY --from=mwader/static-ffmpeg:9.1 /ffmpeg /ffprobe /usr/local/bin/
+
+# yt-dlp (последний релиз, arch-aware)
 RUN ARCH=$(dpkg --print-architecture) && \
     if [ "$ARCH" = "arm64" ]; then \
         YT_DLP_BIN="yt-dlp_linux_aarch64"; \
@@ -21,26 +34,31 @@ RUN ARCH=$(dpkg --print-architecture) && \
         -o /usr/local/bin/yt-dlp && \
     chmod a+rx /usr/local/bin/yt-dlp
 
-# yt-dlp needs a JavaScript runtime to solve YouTube's player challenges. Without
-# one it still works, sort of, but YouTube hands back a reduced format list and
-# perfectly available tracks fail with "requested format is not available".
-# yt-dlp enables deno and only deno by default, so deno it is; having it on PATH
-# is the entire configuration. The official bin image is a single static binary
-# built for both our architectures, which beats unzipping release archives per
-# arch. 92MB on a 2.2GB image, and yt-dlp has deprecated going without.
+# deno для yt-dlp: JS-runtime для player-челленджей YouTube. 92MB, но
+# yt-dlp деградирует без него (усечённый список форматов).
 COPY --from=denoland/deno:bin-2.9.7 /deno /usr/local/bin/deno
 
-# Install Python dependencies
-RUN pip install --no-cache-dir \
-    fastapi~=0.128.0 \
-    uvicorn[standard]~=0.40.0 \
-    httpx~=0.28.1 \
-    pydantic~=2.12.5 \
-    mutagen~=1.47.0 \
-    playwright~=1.58.0 \
-    apprise~=1.9.3 \
-    bcrypt~=4.2.0 \
-    pycryptodome~=3.23.0
+# Obscura: лёгкий headless-браузер (~78MB бинарник, CDP-совместим).
+# Daemon стартует в entrypoint.sh на 127.0.0.1:9222 (OBSCURA_SERVE=false
+# отключает), Amazon/Spotify скрейперы подключаются через BROWSER_ENDPOINT.
+RUN ARCH=$(dpkg --print-architecture) && \
+    if [ "$ARCH" = "arm64" ]; then \
+        OBSCURA_TAR="obscura-aarch64-linux.tar.gz"; \
+    else \
+        OBSCURA_TAR="obscura-x86_64-linux.tar.gz"; \
+    fi && \
+    curl -L "https://github.com/h4ckf0r0day/obscura/releases/latest/download/${OBSCURA_TAR}" \
+        -o /tmp/obscura.tar.gz && \
+    tar xzf /tmp/obscura.tar.gz -C /usr/local/bin obscura && \
+    chmod a+rx /usr/local/bin/obscura && \
+    rm -f /tmp/obscura.tar.gz
+
+# Python-зависимости из builder (site-packages без pip-кешей)
+COPY --from=deps /install /usr/local
+
+# apprise НЕ входит в образ: ленивый импорт в notifications.py, нужен
+# только для Apprise-каналов (план облегчения 2026-12-12). Нужен —
+# верните строку apprise~=1.9.3 в builder.
 
 # Create app directory
 WORKDIR /app

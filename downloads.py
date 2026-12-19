@@ -575,7 +575,7 @@ def _validate_audio_integrity(file_path: Path) -> tuple[bool, str, float]:
         return False, "ffprobe returned invalid JSON", 0.0
 
     streams = info.get("streams") or []
-    audio_streams = [s for s in streams if (s.get("codec_type") == "audio" or s.get("codec_name"))]
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
     if not audio_streams:
         return False, "No audio stream found", 0.0
 
@@ -6418,3 +6418,5 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         # Whatever happened, this job's sandbox goes. A half-downloaded track
         # helps nobody, and leaving it would defeat the point of the isolation.
         _clear_staging_dir(staging)
+
+# lightening-scan-27

@@ -12,7 +12,7 @@ import httpx
 from pathlib import Path
 
 # Test configuration
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "8618035807:AAHYJEJUg-qAQvH5ZFjSvOw7CzGO8wTVFAw")
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TEST_CHAT_ID = os.getenv("TEST_CHAT_ID")  # Your chat ID for testing
 API_URL = "http://localhost:8080"
 
@@ -232,3 +232,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n\n⚠️ Tests interrupted")
         sys.exit(1)
+
+# lightening-scan-46
