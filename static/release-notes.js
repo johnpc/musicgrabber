@@ -22,6 +22,9 @@ const RELEASE_NOTES = {
             heading: "Mirror playlists that clean up",
             items: ["A song dropped off a Mirror playlist used to leave its file sitting in the playlist folder like a guest who missed the hint. Switch on Move departed to Singles on the playlist's card and it gets shown to Singles after each refresh. Anything another playlist still uses stays exactly where it is."]
         }, {
+            heading: "One folder per artist, guests and all",
+            items: ["Kendrick Lamar & Lefty GunPlay used to get a Singles folder all of their own, away from the rest of Kendrick. Pick {Lead Artist}/{Title} for Singles Naming in Settings, Library, Folders and a song with a guest goes in its lead artist's folder. Simon & Garfunkel stay together, as nature intended. Nothing you already have moves."]
+        }, {
             heading: "Polite to MusicBrainz",
             items: ["MusicBrainz, where MusicGrabber gets album names, years, and track numbers, asks every app to send it one question a second. MusicGrabber now queues them properly instead of shouting over itself, asks a question once instead of three times, and backs off when MusicBrainz says it is busy. You should see fewer lookups fail; a search you are waiting on still goes first."]
         }, {

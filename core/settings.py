@@ -737,15 +737,21 @@ def get_albums_dir(user_id: str | None = None) -> Path:
     return _safe_library_dir(music_dir, subdir, "Albums folder", "Albums")
 
 
-def get_download_dir(artist: str, user_id: str | None = None) -> Path:
+def get_download_dir(artist: str, user_id: str | None = None, lead: str | None = None) -> Path:
     """The artist's own folder in Singles, or Singles itself for a flat layout.
 
     /music/Singles/Artist Name/ when the singles naming template starts with an
-    {Artist} folder (the default), /music/Singles/ when it does not.
+    {Artist} folder (the default), /music/Singles/Lead Artist/ when it starts
+    with {Lead Artist}, and /music/Singles/ when it starts with neither. *lead*
+    is MusicBrainz's first credited artist, where the caller knows it; without
+    it the lead is read from the credit's text.
     """
-    from core.utils import sanitize_filename
+    from core.utils import lead_artist, sanitize_filename
     from downloads.name_templates import singles_artist_folder, singles_template
     base = get_singles_dir(user_id=user_id)
-    if singles_artist_folder(singles_template(user_id)):
+    folder = singles_artist_folder(singles_template(user_id))
+    if folder == "lead artist":
+        return base / sanitize_filename(lead or lead_artist(artist))
+    if folder:
         return base / sanitize_filename(artist)
     return base

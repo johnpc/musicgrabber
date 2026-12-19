@@ -23,6 +23,7 @@ from core.utils import cap_filename_stem, sanitize_filename
 # Every name a token answers to, lower case, mapped to the one it means.
 _ALIASES = {
     "artist": "artist", "artist name": "artist", "track artist": "artist", "track artist name": "artist",
+    "lead artist": "lead artist",
     "album artist": "album artist", "album artist name": "album artist",
     "album": "album", "album title": "album",
     "title": "title", "track title": "title",
@@ -49,6 +50,7 @@ SINGLES_MAX_SEGMENTS = 3
 
 SINGLES_PRESETS = [
     "{Artist}/{Title}",
+    "{Lead Artist}/{Title}",
     "{Artist} - {Title}",
     "{Artist}/{track} - {Title}",
     "{Artist}/{Album}/{track} - {Title}",
@@ -62,7 +64,7 @@ ALBUMS_PRESETS = [
 ]
 
 EXAMPLE_VALUES = {
-    "artist": "Radiohead", "album artist": "Radiohead", "album": "OK Computer",
+    "artist": "Radiohead", "lead artist": "Radiohead", "album artist": "Radiohead", "album": "OK Computer",
     "title": "Karma Police", "year": "1997", "track": 6, "track_total": 12,
     "disc": 1, "disc_total": 1,
 }
@@ -168,10 +170,10 @@ def _value(name: str, modifier: str | None, values: dict) -> str:
         if not number or (total or 1) <= 1:
             return ""
         return str(int(number)).zfill(len(modifier) if modifier is not None else 1)
-    if name in ("artist", "album artist"):
+    if name in ("artist", "lead artist", "album artist"):
         # As it always was: an artist who sanitises to nothing ("...") is
         # somebody, just not somebody with a usable name.
-        raw = values.get(name) or (values.get("artist") if name == "album artist" else "")
+        raw = values.get(name) or (values.get("artist") if name != "artist" else "")
         return sanitize_filename(str(raw or "")) or "Unknown Artist"
     return sanitize_filename(str(values.get(name) or ""))
 
@@ -241,8 +243,11 @@ def _before(file_template: str, name: str, prefix: str) -> str:
     return prefix + file_template
 
 
-def singles_artist_folder(template: str) -> bool:
-    """Does this singles template file each artist in a folder of their own?"""
+def singles_artist_folder(template: str) -> str | None:
+    """Which artist this singles template gives a folder of their own: "artist"
+    (the whole credit), "lead artist" (its first name), or None for neither."""
     segments = template.split("/")
-    return len(segments) > 1 and [_parse(t)[0] for t in _TOKEN_RE.findall(segments[0])] == ["artist"] \
-        and not _TOKEN_RE.sub("", segments[0]).strip()
+    if len(segments) < 2 or _TOKEN_RE.sub("", segments[0]).strip():
+        return None
+    tokens = [_parse(t)[0] for t in _TOKEN_RE.findall(segments[0])]
+    return tokens[0] if tokens in (["artist"], ["lead artist"]) else None

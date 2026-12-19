@@ -27,6 +27,10 @@ V = dict(nt.EXAMPLE_VALUES)
     ("{Artist Name}/{Album Title} ({Release Year})/{medium:00}-{track:00} {Track Title}", {},
      ["Radiohead", "OK Computer (1997)", "06 Karma Police"]),
     ("{ARTIST}/{title}", {}, ["Radiohead", "Karma Police"]),
+    # {Lead Artist} is the credit's first artist, and the whole credit when nobody said.
+    ("{Lead Artist}/{Artist} - {Title}", {"artist": "Daft Punk & Pharrell Williams", "lead artist": "Daft Punk"},
+     ["Daft Punk", "Daft Punk & Pharrell Williams - Karma Police"]),
+    ("{Lead Artist}/{Title}", {"lead artist": ""}, ["Radiohead", "Karma Police"]),
 ])
 def test_rendering(template, values, expected):
     assert nt.render(template, {**V, **values}) == expected
@@ -130,23 +134,28 @@ def test_a_repeated_title_is_numbered_just_before_its_title():
 
 def test_the_album_folder_and_artist_folder_questions():
     assert nt.album_folder("{Year} - {Album}/{Title}", V) == "1997 - OK Computer"
-    assert nt.singles_artist_folder("{Artist}/{Title}")
-    assert nt.singles_artist_folder("{Artist Name}/{Album}/{Title}")
+    assert nt.singles_artist_folder("{Artist}/{Title}") == "artist"
+    assert nt.singles_artist_folder("{Artist Name}/{Album}/{Title}") == "artist"
+    assert nt.singles_artist_folder("{Lead Artist}/{Title}") == "lead artist"
     assert not nt.singles_artist_folder("{Artist} - {Title}")
     assert not nt.singles_artist_folder("{Artist} ({Year})/{Title}")
+    assert not nt.singles_artist_folder("{Lead Artist} - {Title}")
+    assert not nt.singles_artist_folder("{Album Artist}/{Title}")
 
 
 # ── Through plan_final_path ─────────────────────────────────────────────
 
 @pytest.fixture
 def planner(tmp_path, monkeypatch):
-    from core.utils import sanitize_filename
+    from core import settings as core_settings
     toggles = {}
     # Through the package view, which patches every downloads module at once,
     # the template engine included.
     monkeypatch.setattr(nt, "get_setting", lambda key, default=None, user_id=None: toggles.get(key, default))
     music = tmp_path / "music"
-    monkeypatch.setattr(downloads, "get_download_dir", lambda artist, user_id=None: music / "Singles" / sanitize_filename(artist))
+    # The real get_download_dir, so the template (and {Lead Artist}) decides the folder.
+    monkeypatch.setattr(core_settings, "get_singles_dir", lambda user_id=None: music / "Singles")
+    monkeypatch.setattr(downloads, "get_download_dir", core_settings.get_download_dir)
     monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: music / "Singles")
     monkeypatch.setattr(downloads, "get_albums_dir", lambda user_id=None: music / "Albums")
     monkeypatch.setattr(downloads, "get_setting_bool", lambda key, default=False, user_id=None: toggles.get(key, default))
@@ -206,6 +215,60 @@ def test_an_album_track_takes_the_albums_template_in_its_own_folder(planner):
     assert final == folder / "Radiohead - 06 - Karma Police.flac"
 
 
+# ── {Lead Artist} (GitLab #132) ─────────────────────────────────────────
+
+def test_lead_artist_is_a_singles_preset_and_never_an_album_folder():
+    assert "{Lead Artist}/{Title}" in nt.SINGLES_PRESETS
+    assert nt.validate("singles", "{Lead Artist}/{Title}") is None
+    assert nt.validate("albums", "{Album}/{Lead Artist} - {Title}") is None
+    assert "can only use" in nt.validate("albums", "{Album} {Lead Artist}/{Title}")
+
+
+@pytest.mark.parametrize("credit, lead", [
+    ("Calvin Harris feat. Ellie Goulding", "Calvin Harris"),
+    ("Calvin Harris ft. Ellie Goulding", "Calvin Harris"),
+    ("Calvin Harris (feat. Ellie Goulding)", "Calvin Harris"),
+    # Text alone cannot tell a guest from a band: these stay whole.
+    ("Simon & Garfunkel", "Simon & Garfunkel"),
+    ("Tyler, The Creator", "Tyler, The Creator"),
+    ("Earth, Wind & Fire", "Earth, Wind & Fire"),
+    ("Kendrick Lamar & Lefty GunPlay", "Kendrick Lamar & Lefty GunPlay"),
+    ("", ""),
+])
+def test_lead_artist_from_text_drops_only_a_feat_guest(credit, lead):
+    from core.utils import lead_artist
+    assert lead_artist(credit) == lead
+
+
+def test_musicbrainz_names_the_lead_from_its_own_list_of_artists():
+    from metadata.musicbrainz import lead_credit
+    assert lead_credit([{"name": "Kendrick Lamar", "joinphrase": " & "}, {"name": "Lefty GunPlay"}]) == "Kendrick Lamar"
+    assert lead_credit([{"artist": {"name": "Simon & Garfunkel"}}]) == "Simon & Garfunkel"
+    assert lead_credit([]) is None and lead_credit(None) is None
+
+
+def test_a_lead_artist_template_files_the_track_under_musicbrainz_lead(planner):
+    planner.toggles["singles_template"] = "{Lead Artist}/{Title}"
+    final, _, _ = planner.plan(tag_artist="Kendrick Lamar & Lefty GunPlay", tag_title="tv off",
+                               lead_artist="Kendrick Lamar")
+    assert final == planner.music / "Singles" / "Kendrick Lamar" / "tv off.flac"
+
+
+def test_without_musicbrainz_the_lead_is_read_from_the_text(planner):
+    planner.toggles["singles_template"] = "{Lead Artist}/{Title}"
+    final, _, _ = planner.plan(tag_artist="Calvin Harris feat. Ellie Goulding", tag_title="Outside")
+    assert final == planner.music / "Singles" / "Calvin Harris" / "Outside.flac"
+    final, _, _ = planner.plan(tag_artist="Simon & Garfunkel", tag_title="America")
+    assert final == planner.music / "Singles" / "Simon & Garfunkel" / "America.flac"
+
+
+def test_the_artist_template_still_files_by_the_whole_credit(planner):
+    planner.toggles["singles_template"] = "{Artist}/{Title}"
+    final, _, _ = planner.plan(tag_artist="Kendrick Lamar & Lefty GunPlay", tag_title="tv off",
+                               lead_artist="Kendrick Lamar")
+    assert final == planner.music / "Singles" / "Kendrick Lamar & Lefty GunPlay" / "tv off.flac"
+
+
 def test_a_lidarr_style_album_folder_is_recognised_as_the_album(tmp_path, monkeypatch):
     from ingest import albums
     assert albums._folder_names_equivalent("OK Computer", "1997 - OK Computer", album=True)
@@ -233,6 +296,18 @@ def test_the_preview_shows_an_example_and_says_what_is_wrong(api, base_url):
     assert data["singles"]["error"] is None
     assert data["albums"]["example"] is None and "needs {Title}" in data["albums"]["error"]
     assert "{Artist}/{Title}" in data["presets"]["singles"]
+    assert data["singles"]["guest_example"] is None
+
+
+def test_the_preview_shows_where_a_guest_track_goes_under_lead_artist(api, base_url):
+    r = api.post(f"{base_url}/api/settings/naming-preview", json={
+        "singles_template": "{Lead Artist}/{Title}", "singles_subdir": "Singles", "albums_subdir": "Albums",
+    }, timeout=10)
+    assert r.status_code == 200
+    singles = r.json()["singles"]
+    assert singles["error"] is None
+    assert singles["guest_example"] == "Singles/Daft Punk/Get Lucky.flac"
+    assert "{Lead Artist}/{Title}" in r.json()["presets"]["singles"]
 
 
 def test_the_settings_page_opens_with_the_template_in_use(api, base_url):

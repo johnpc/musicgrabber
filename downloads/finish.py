@@ -584,9 +584,13 @@ def _finish_track(
     # now so that a rejection below can say where the track would have gone.
     forced_title = job.album.get("track_title")
     tag_album_artist = job.album.get("album_artist")
+    tag_lead_artist = None
     known = source_tags or {}
     if mb_metadata:
         tag_artist = job.album.get("track_artist") or mb_metadata.get("artist") or artist
+        # MusicBrainz lists a credit's artists one by one, so its first is the lead.
+        if tag_artist == mb_metadata.get("artist"):
+            tag_lead_artist = mb_metadata.get("lead_artist")
         tag_title = forced_title or mb_metadata.get("title") or title
         tag_album = job.album.get("album_name") or mb_metadata.get("album") or known.get("album") or fallback_album
         tag_album_artist = tag_album_artist or mb_metadata.get("album_artist")
@@ -621,7 +625,7 @@ def _finish_track(
         artist=artist, tag_artist=tag_artist, tag_title=tag_title,
         tag_album_artist=tag_album_artist, mb_metadata=None if different_album else mb_metadata,
         track_number=tag_track_num, track_total=tag_track_total,
-        stem_fallback=stem_fallback, tag_album=tag_album, year=year,
+        stem_fallback=stem_fallback, tag_album=tag_album, year=year, lead_artist=tag_lead_artist,
     )
 
     # Catches the wrong track that passed every integrity check but is wildly

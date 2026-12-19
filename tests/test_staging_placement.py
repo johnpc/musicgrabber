@@ -78,7 +78,7 @@ def lib(tmp_path, monkeypatch):
         return dest
 
     monkeypatch.setattr(downloads, "get_setting_bool", lambda key, default=False, user_id=None: settings.get(key, default))
-    monkeypatch.setattr(downloads, "get_download_dir", lambda artist, user_id=None: music / "Singles" / sanitize_filename(artist))
+    monkeypatch.setattr(downloads, "get_download_dir", lambda artist, user_id=None, lead=None: music / "Singles" / sanitize_filename(artist))
     monkeypatch.setattr(downloads, "get_singles_dir", lambda user_id=None: music / "Singles")
     monkeypatch.setattr(downloads, "get_albums_dir", lambda user_id=None: music / "Albums")
     monkeypatch.setattr(downloads, "_watched_playlist_m3u_disabled", lambda name, user_id: settings.get("m3u_disabled", False))
@@ -726,6 +726,23 @@ def test_a_finished_track_arrives_in_the_library_in_one_piece(finish_env):
     assert done.path == env.lib.music / "Singles" / "Oasis" / "Wonderwall.flac"
     assert done.path.read_bytes() == b"audio"
     assert not env.audio.exists()
+
+
+def test_a_lead_artist_template_files_a_guest_track_under_musicbrainz_lead(finish_env, monkeypatch):
+    """GitLab #132: the folder is MusicBrainz's first credited artist, the tag the whole credit."""
+    from core.utils import sanitize_filename
+    env = finish_env
+    monkeypatch.setattr(downloads, "get_setting", lambda key, default="", user_id=None:
+                        "{Lead Artist}/{Title}" if key == "singles_template" else default)
+    monkeypatch.setattr(downloads, "get_download_dir", lambda artist, user_id=None, lead=None:
+                        env.lib.music / "Singles" / sanitize_filename(lead))
+    env.mb["value"] = {"artist": "Kendrick Lamar & Lefty GunPlay", "lead_artist": "Kendrick Lamar",
+                       "title": "tv off", "album": "GNX", "metadata_source": "acoustid_fingerprint"}
+
+    done = env.run(artist="Kendrick Lamar, Lefty Gunplay", title="tv off", uploader="Kendrick Lamar")
+
+    assert done.path == env.lib.music / "Singles" / "Kendrick Lamar" / "tv off.flac"
+    assert env.calls["tags"][-1][0] == "Kendrick Lamar & Lefty GunPlay"
 
 
 def test_the_cover_files_are_written_only_after_the_track_is_placed(finish_env, monkeypatch):

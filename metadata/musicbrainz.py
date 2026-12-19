@@ -492,9 +492,11 @@ def lookup_musicbrainz(artist: str, title: str) -> Optional[dict]:
             return None
 
         # Extract metadata
+        lead = lead_credit(recording.get("artist-credit"))
         metadata = {
             "title": recording.get("title"),
-            "artist": recording["artist-credit"][0]["name"] if recording.get("artist-credit") else None,
+            "artist": lead,
+            "lead_artist": lead,
             "recording_id": recording.get("id"),
             "metadata_source": "musicbrainz_text",
         }
@@ -536,6 +538,19 @@ def lookup_musicbrainz(artist: str, title: str) -> Optional[dict]:
     except Exception:
         # If MusicBrainz lookup fails, just continue without it
         return None
+
+
+def lead_credit(credits) -> str | None:
+    """The first artist a MusicBrainz credit names, which is the lead.
+
+    MusicBrainz lists a credit's artists one by one, so "Kendrick Lamar & Lefty
+    GunPlay" is two entries and "Simon & Garfunkel" is one, with no guessing
+    about what an "&" means.
+    """
+    for credit in credits or []:
+        if isinstance(credit, dict):
+            return (credit.get("name") or (credit.get("artist") or {}).get("name") or "").strip() or None
+    return None
 
 
 def _build_musicbrainz_guess_for_release(
@@ -882,6 +897,7 @@ def lookup_musicbrainz_by_isrc(isrc: str, expected_artist: str = "", expected_ti
         metadata = {
             "title": recording.get("title"),
             "artist": artist_name,
+            "lead_artist": lead_credit(artist_credit),
             "recording_id": recording_id,
             "metadata_source": "musicbrainz_isrc",
         }

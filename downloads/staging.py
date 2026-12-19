@@ -18,7 +18,10 @@ from pathlib import Path
 
 from core.constants import AUDIO_EXTENSIONS, MUSIC_DIR, STAGING_DIR_NAME
 from core.settings import get_setting, get_setting_bool, get_download_dir, get_albums_dir, get_singles_dir
-from core.utils import album_variant_stem, duplicate_album_key, sanitize_filename, set_file_permissions, move_to_trash
+from core.utils import (
+    album_variant_stem, duplicate_album_key, lead_artist as lead_of, sanitize_filename, set_file_permissions,
+    move_to_trash,
+)
 from downloads import name_templates
 from downloads.m3u import _watched_playlist_m3u_disabled
 from downloads.naming import (
@@ -310,7 +313,7 @@ def plan_final_path(
     job, staged: Path, *,
     artist: str, tag_artist: str, tag_title: str, tag_album_artist: str | None,
     mb_metadata: dict | None, track_number: int | None, track_total: int | None,
-    stem_fallback: str, tag_album: str = "", year: str | None = None,
+    stem_fallback: str, tag_album: str = "", year: str | None = None, lead_artist: str | None = None,
 ) -> tuple[Path, Path | None, str | None]:
     """Work out where a staged track will live. Moves nothing and makes nothing.
 
@@ -323,7 +326,8 @@ def plan_final_path(
     belong and skip the routing; a playlist track only goes to its album when
     the playlist keeps an M3U, since the M3U is what remembers the playlist once
     the audio has gone to live with its album. Playlist folders keep their own
-    plain "Artist - Title" naming.
+    plain "Artist - Title" naming. *lead_artist* is MusicBrainz's first credited
+    artist, for {Lead Artist}; without it the lead is read from *tag_artist*.
 
     Returns (final_path, album_dir, album_artist); the last two are None unless
     the track was routed into an album folder.
@@ -332,7 +336,8 @@ def plan_final_path(
     suffix = staged.suffix.lower()
     disc_number, disc_total = job.album.get("disc_number"), job.album.get("disc_total")
     values = {
-        "artist": tag_artist, "album artist": tag_album_artist or tag_artist,
+        "artist": tag_artist, "lead artist": lead_artist or lead_of(tag_artist),
+        "album artist": tag_album_artist or tag_artist,
         "album": tag_album, "title": tag_title, "year": year,
         "track": track_number, "track_total": track_total,
         "disc": disc_number, "disc_total": disc_total,
@@ -356,7 +361,8 @@ def plan_final_path(
         template = name_templates.singles_template(user_id)
         parts = name_templates.render(template, values, stem_fallback)
         if name_templates.singles_artist_folder(template):
-            base, parts = get_download_dir(tag_artist, user_id=user_id), parts[1:]
+            base = get_download_dir(tag_artist, user_id=user_id, lead=values["lead artist"])
+            parts = parts[1:]
         else:
             base = get_singles_dir(user_id=user_id)
         final = base.joinpath(*parts[:-1]) / f"{parts[-1]}{suffix}"

@@ -59,7 +59,8 @@ too, so a format pasted from Lidarr does what it says.
 
 | Token | Lidarr's name also works | |
 |-------|------|---|
-| `{Artist}` | `{Artist Name}` | The track's artist |
+| `{Artist}` | `{Artist Name}` | The track's artist, guests and all |
+| `{Lead Artist}` | *(ours; Lidarr has none)* | The track's lead artist: the first one MusicBrainz credits, so `Kendrick Lamar & Lefty GunPlay` is `Kendrick Lamar`, and `Simon & Garfunkel`, one act, stays whole. A track MusicBrainz could not identify just loses any `feat.` guest |
 | `{Album Artist}` | `{Album Artist Name}` | The album's artist, or the track's when there is none |
 | `{Album}` | `{Album Title}` | The album |
 | `{Title}` | `{Track Title}` | The track's title. Every template needs it in the file name |
@@ -74,6 +75,7 @@ the tags MusicBrainz gave the track, so the spelling in the file name is the
 spelling in the tags.
 
 - **Singles** are named inside the Singles folder, and can be up to two folders deep: `{Artist}/{Title}` (the default), `{Artist} - {Title}` for one flat folder, or `{Artist}/{Album}/{track} - {Title}`
+- **`{Lead Artist}/{Title}`** keeps an artist's songs together when some have guests: with `{Artist}`, "Kendrick Lamar & Lefty GunPlay" gets a folder of their own beside `Kendrick Lamar`. The preview shows where a song with a guest would go. Only MusicBrainz's list of credited artists splits a credit at a comma or an "&", since text alone cannot tell a guest from Earth, Wind & Fire
 - **Albums** name the album folder and the file inside it, like `{Album} ({Year})/{track} - {Title}`. Each album artist always keeps a folder of their own above that, because the album browser, repairs, and rescues all know an album as `Albums/Artist/Album`. The album folder can use `{Album}`, `{Album Artist}`, and `{Year}`, since it is named before any track arrives
 - A track that would share a file name with another on its album (three "Interlude"s), or any track of a multi-disc album, gets its number, and its disc where there is more than one, whatever the template says
 - A single routed to its album by [auto-album routing](#auto-album-routing) is named by the albums template

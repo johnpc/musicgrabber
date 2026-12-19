@@ -831,7 +831,7 @@
 
         // The tokens a naming template offers as one-click chips. Lidarr's long
         // names ({Artist Name}, {Track Title}, {medium:00}) are understood too.
-        const NAMING_TOKENS = ['{Artist}', '{Album Artist}', '{Album}', '{Title}', '{Year}', '{track}', '{disc}'];
+        const NAMING_TOKENS = ['{Artist}', '{Lead Artist}', '{Album Artist}', '{Album}', '{Title}', '{Year}', '{track}', '{disc}'];
         let namingPresets = null;
         let namingPreviewTimer = null;
         let namingPreviewSeq = 0;
@@ -971,6 +971,7 @@
                     previewEl.hidden = Boolean(entry.error);
                     let text = entry.example ? 'Files saved to: ' + musicRoot + '/' + entry.example : '';
                     if (entry.multi_disc_example) text += '\nTwo discs: ' + musicRoot + '/' + entry.multi_disc_example;
+                    if (entry.guest_example) text += '\nWith a guest: ' + musicRoot + '/' + entry.guest_example;
                     previewEl.textContent = text;
                 }
             }

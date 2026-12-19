@@ -318,9 +318,16 @@ def naming_preview(body: NamingPreviewRequest, request: Request):
         subdir = getattr(body, f"{kind}_subdir")
         if subdir is None:
             subdir = get_setting(f"{kind}_subdir", "Singles" if kind == "singles" else "Albums", user_id=user_id)
-        entry = {"template": template, "error": problem, "example": None, "multi_disc_example": None}
+        entry = {"template": template, "error": problem, "example": None, "multi_disc_example": None,
+                 "guest_example": None}
         if not problem:
             entry["example"] = _example_path(kind, template, subdir, name_templates.EXAMPLE_VALUES)
+            if name_templates.uses(template, "lead artist"):
+                entry["guest_example"] = _example_path(kind, template, subdir, {
+                    **name_templates.EXAMPLE_VALUES, "album": "Random Access Memories", "title": "Get Lucky",
+                    "artist": "Daft Punk & Pharrell Williams", "lead artist": "Daft Punk",
+                    "album artist": "Daft Punk", "year": "2013", "track": 8, "track_total": 13,
+                })
             if kind == "albums" or name_templates.uses(template, "disc"):
                 entry["multi_disc_example"] = _example_path(kind, template, subdir, {
                     **name_templates.EXAMPLE_VALUES, "album": "The Wall", "title": "Comfortably Numb",

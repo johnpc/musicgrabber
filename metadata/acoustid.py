@@ -203,11 +203,11 @@ def _extract_recording_metadata(recording: dict, expected_artist: str = "") -> d
         "recording_id": recording.get("id"),
     }
 
-    artists = recording.get("artists", [])
-    if artists:
-        metadata["artist"] = " & ".join(
-            a.get("name", "") for a in artists if a.get("name")
-        )
+    # AcoustID lists the credit's artists one by one, lead first.
+    named = [a["name"] for a in recording.get("artists") or [] if a.get("name")]
+    if named:
+        metadata["artist"] = " & ".join(named)
+        metadata["lead_artist"] = named[0]
 
     artist_for_scoring = metadata["artist"] or expected_artist
 

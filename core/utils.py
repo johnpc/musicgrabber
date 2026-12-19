@@ -265,6 +265,18 @@ def artist_credit_lookup_variants(artist: str) -> list[str]:
     return variants
 
 
+def lead_artist(artist: str) -> str:
+    """The lead of a credit when all we have is its text: "Calvin Harris feat.
+    Ellie Goulding" is Calvin Harris.
+
+    Only a feat. guest is dropped. A comma or an "&" can sit inside one act's
+    name (Tyler, The Creator; Simon & Garfunkel), so splitting those is left to
+    MusicBrainz, which lists a credit's artists one by one.
+    """
+    original = re.sub(r"\s+", " ", (artist or "").strip())
+    return _FEATURED_ARTIST_SUFFIX_RE.sub("", original).strip(" ,;-") or original
+
+
 def _artist_credit_tokens(artist: str) -> set[str]:
     text = (artist or "").casefold()
     text = text.replace("’", "'").replace("‘", "'").replace("`", "'")

@@ -956,6 +956,33 @@ def test_acoustid_recording_album_skips_compilation_release_groups():
     assert metadata._extract_recording_metadata(recording, "Paramore")["album"] == "brand new eyes"
 
 
+def test_acoustid_keeps_the_lead_artist_beside_the_whole_credit():
+    metadata = _import_metadata_or_skip()
+    recording = {"id": "rec-1", "title": "tv off",
+                 "artists": [{"name": "Kendrick Lamar"}, {"name": "Lefty GunPlay"}]}
+
+    result = metadata._extract_recording_metadata(recording, "Kendrick Lamar")
+
+    assert result["artist"] == "Kendrick Lamar & Lefty GunPlay"
+    assert result["lead_artist"] == "Kendrick Lamar"
+
+
+def test_isrc_lookup_keeps_the_lead_artist_beside_the_whole_credit(monkeypatch):
+    metadata = _import_metadata_or_skip()
+    recording = {"id": "rec-tv-off", "title": "tv off", "artist-credit": [
+        {"name": "Kendrick Lamar", "joinphrase": " & "}, {"name": "Lefty GunPlay"}]}
+    _patch_httpx(monkeypatch, metadata, [
+        _FakeResp(200, {"recordings": [recording]}),
+        _FakeResp(200, {"releases": []}),
+    ])
+
+    result = metadata.lookup_musicbrainz_by_isrc("USUM72400001", expected_artist="Kendrick Lamar",
+                                                 expected_title="tv off")
+
+    assert result["artist"] == "Kendrick Lamar & Lefty GunPlay"
+    assert result["lead_artist"] == "Kendrick Lamar"
+
+
 def test_acoustid_recording_album_is_blank_when_every_option_is_a_compilation():
     metadata = _import_metadata_or_skip()
     recording = {
