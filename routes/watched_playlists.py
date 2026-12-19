@@ -485,6 +485,10 @@ def update_watched_playlist(playlist_id: str, request: WatchedPlaylistUpdate, ht
             updates.append("custom_subdir = ?")
             params.append((request.custom_subdir or "").strip() or None)
 
+        if request.auto_move_orphans is not None:
+            updates.append("auto_move_orphans = ?")
+            params.append(int(request.auto_move_orphans))
+
         if "redownload_missing_files" in request.model_fields_set:
             updates.append("redownload_missing_files = ?")
             params.append(

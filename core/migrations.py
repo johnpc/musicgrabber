@@ -623,6 +623,16 @@ def _v33_keep_existing_monochrome_default(conn):
 _UPGRADE_ONLY = {33}
 
 
+# GitLab #131: a mirror playlist may sweep its departed tracks into Singles
+# after each complete refresh. Off unless someone asks, per playlist.
+def _v34_watched_playlist_auto_move_orphans(conn):
+    try:
+        conn.execute("ALTER TABLE watched_playlists ADD COLUMN auto_move_orphans INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass  # Column already present
+    return "mirror playlists can move departed tracks to Singles"
+
+
 MIGRATIONS = (
     (1, _v1_multi_user_unique_constraints),
     (2, _v2_seed_monochrome_metadata_url),
@@ -654,4 +664,5 @@ MIGRATIONS = (
     (31, _v31_decode_watched_track_names),
     (32, _v32_retire_freemp3cloud),
     (33, _v33_keep_existing_monochrome_default),
+    (34, _v34_watched_playlist_auto_move_orphans),
 )

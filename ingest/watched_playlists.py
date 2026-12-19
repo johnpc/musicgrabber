@@ -588,6 +588,118 @@ def move_orphans_to_singles(files: list[str], playlists: list[dict]) -> dict:
     return {"moved": moved, "skipped": skipped, "errors": errors}
 
 
+def _referenced_elsewhere(path: pathlib.Path, playlist_id: str, user_id: str | None) -> str | None:
+    """Why a departed file must stay put, or None when nothing else uses it.
+
+    Another watched playlist counts if it still wants the file (append keeps
+    everything, mirror only what is still upstream), a watched artist counts
+    whenever it recorded the file, and so does any M3U at all, the playlist's
+    own included: a mirror rebuild has already dropped departed tracks from it,
+    so a stale copy still listing one is somebody's playlist we would break.
+    """
+    from library.upgrades import playlists_referencing_track
+
+    target = str(path)
+    with db_conn() as conn:
+        other = conn.execute(
+            """SELECT wp.name FROM watched_playlist_tracks wpt
+               JOIN watched_playlists wp ON wp.id = wpt.playlist_id
+               WHERE wpt.resolved_path = ? AND wpt.playlist_id != ?
+                 AND (COALESCE(wp.sync_mode, 'append') != 'mirror' OR wpt.removed_at IS NULL)
+               LIMIT 1""",
+            (target, playlist_id),
+        ).fetchone()
+        if other:
+            return f"still used by watched playlist '{other[0]}'"
+        artist = conn.execute(
+            "SELECT 1 FROM watched_artist_tracks WHERE resolved_path = ? LIMIT 1", (target,)
+        ).fetchone()
+        if artist:
+            return "still used by a watched artist"
+    listed = playlists_referencing_track(user_id, path)
+    if listed:
+        return f"still listed in {listed[0]['path']}"
+    return None
+
+
+def auto_move_departed_orphans(playlist: dict) -> dict:
+    """After a complete mirror refresh, rehome the files of tracks that left upstream.
+
+    Opt-in per playlist (auto_move_orphans). Only files belonging to this
+    playlist's departed tracks are candidates, never anything else sitting in
+    the folder: a file put there by hand is the user's business, and the manual
+    Housekeeping panel still offers it. Each candidate must also be an orphan by
+    find_orphaned_playlist_files' rules (no playlist sharing the folder claims
+    it) and referenced by nothing else. move_orphans_to_singles does the rest,
+    including never overwriting a file already in Singles.
+    """
+    folder = _playlist_track_dir(playlist)
+    if not folder or not folder.is_dir():
+        return {"moved": [], "skipped": [], "errors": []}
+    playlist_id = playlist["id"]
+    user_id = playlist.get("user_id")
+
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        departed = conn.execute(
+            """SELECT wpt.artist, wpt.title, wpt.resolved_path,
+                      j.artist AS job_artist, j.title AS job_title
+               FROM watched_playlist_tracks wpt
+               LEFT JOIN jobs j ON j.id = wpt.job_id
+               WHERE wpt.playlist_id = ? AND wpt.removed_at IS NOT NULL""",
+            (playlist_id,),
+        ).fetchall()
+        sharing = [dict(r) for r in conn.execute(
+            """SELECT id, name, user_id, use_playlists_dir, custom_subdir, sync_mode
+               FROM watched_playlists"""
+        ).fetchall()]
+    if not departed:
+        return {"moved": [], "skipped": [], "errors": []}
+
+    candidates: set[pathlib.Path] = set()
+    for row in departed:
+        rp = pathlib.Path(row["resolved_path"]) if row["resolved_path"] else None
+        if rp and rp.parent == folder and rp.is_file():
+            candidates.add(rp)
+            continue
+        for a, t in ((row["job_artist"], row["job_title"]), (row["artist"], row["title"])):
+            if a and t:
+                hit = _find_track_in_dir(folder, a, t)
+                if hit:
+                    candidates.add(hit)
+                    break
+    if not candidates:
+        return {"moved": [], "skipped": [], "errors": []}
+
+    same_folder = [p for p in sharing if _playlist_track_dir(p) == folder]
+    orphaned = {pathlib.Path(o["file"]) for o in find_orphaned_playlist_files(same_folder)}
+
+    to_move: list[str] = []
+    skipped: list[dict] = []
+    for path in sorted(candidates):
+        if path not in orphaned:
+            skipped.append({"file": str(path), "reason": "still claimed by a playlist in this folder"})
+            continue
+        reason = _referenced_elsewhere(path, playlist_id, user_id)
+        if reason:
+            skipped.append({"file": str(path), "reason": reason})
+            continue
+        to_move.append(str(path))
+
+    result = move_orphans_to_singles(to_move, same_folder) if to_move else {
+        "moved": [], "skipped": [], "errors": []}
+    result["skipped"] = skipped + result["skipped"]
+
+    name = playlist.get("custom_name") or playlist.get("name")
+    for m in result["moved"]:
+        print(f"Watched playlist '{name}': moved departed track to Singles: {m['file']} -> {m['to']}")
+    for s in result["skipped"]:
+        print(f"Watched playlist '{name}': left departed track in place ({s['reason']}): {s['file']}")
+    for e in result["errors"]:
+        print(f"Watched playlist '{name}': could not move departed track {e['file']}: {e['reason']}")
+    return result
+
+
 def detect_playlist_platform(url: str) -> tuple[str, str]:
     """Detect platform and extract ID from playlist URL
 
@@ -1128,6 +1240,17 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
                 custom_subdir=custom_subdir,
             )
 
+        # After the M3U rebuild on purpose: mirror has just dropped departed
+        # tracks from it, so its own M3U no longer counts as a reference.
+        # A partial read proves nothing left, so nothing moves on one.
+        orphans_moved = 0
+        if sync_mode == "mirror" and not partial and playlist.get("auto_move_orphans"):
+            set_refresh_stage("moving_orphans")
+            try:
+                orphans_moved = len(auto_move_departed_orphans(playlist)["moved"])
+            except Exception as e:
+                print(f"Watched playlist '{playlist['name']}': moving departed tracks to Singles failed: {e}")
+
         if unresolved_count:
             print(
                 f"Watched playlist '{playlist['name']}': {unresolved_count} downloaded track(s) "
@@ -1151,6 +1274,7 @@ def refresh_watched_playlist(playlist_id: str) -> dict:
             "healed_history_tracks": healed_history_count,
             "unresolved_tracks": unresolved_count,
             "removed_tracks": removed_count,
+            "orphans_moved": orphans_moved,
             "queued": queued_count,
             "import_id": import_id,
             "refresh_state": "idle",

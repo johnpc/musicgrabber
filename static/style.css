@@ -3693,6 +3693,7 @@ h1 {
 
 .settings-form[hidden],
 .settings-row[hidden] { display: none; }
+.watched-card-toggle[hidden] { display: none; }
 
 .settings-row label {
     font-size: 13px;

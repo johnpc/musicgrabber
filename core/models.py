@@ -215,6 +215,7 @@ class WatchedPlaylistUpdate(BaseModel):
     custom_subdir: Optional[str] = None  # Override destination folder (relative to music_dir)
     redownload_missing_files: Optional[bool] = None  # Explicit null restores global inheritance
     custom_name: Optional[str] = Field(None, max_length=200)  # Its own name for it; "" goes back to the source's
+    auto_move_orphans: Optional[bool] = None  # Mirror only: move departed tracks' files to Singles after a refresh
 
     _validate_custom_subdir = field_validator("custom_subdir")(_validate_subdir)
 

@@ -310,6 +310,13 @@
                                     <option value="append" ${(p.sync_mode || 'append') === 'append' ? 'selected' : ''}>Append</option>
                                     <option value="mirror" ${p.sync_mode === 'mirror' ? 'selected' : ''}>Mirror</option>
                                 </select>
+                            </label>
+                            <label class="watched-card-toggle" id="watchedAutoOrphans-${escapeAttr(p.id)}" ${p.sync_mode === 'mirror' ? '' : 'hidden'} title="After each complete refresh, move the files of tracks that left the upstream playlist into Singles. Only for playlists filed in their own folder. A file another playlist, watched artist, or M3U still uses stays put, and nothing in Singles is ever overwritten.">
+                                Move departed to Singles
+                                <div class="toggle-switch">
+                                    <input type="checkbox" ${p.auto_move_orphans ? 'checked' : ''} ${uiAction('updateWatchedPlaylistAutoOrphans', [p.id], 'change')}>
+                                    <span class="toggle-slider"></span>
+                                </div>
                             </label>`}
                             <label class="watched-card-toggle" title="Choose whether this playlist inherits the global missing-file policy, re-downloads vanished files, or leaves downloads alone after an external organiser moves them.">
                                 Missing files
@@ -408,6 +415,7 @@
                 queueing: 'Queueing downloads...',
                 finalizing: 'Finalizing...',
                 rebuilding_m3u: 'Rebuilding M3U...',
+                moving_orphans: 'Moving departed tracks...',
                 done: 'Done',
                 failed: 'Failed'
             };
@@ -801,6 +809,23 @@
                 showToast(makeM3u ? 'M3U generation enabled' : 'M3U generation disabled');
             } catch (error) {
                 showToast('Failed to update M3U setting', true);
+                loadWatchedPlaylists();
+            }
+        }
+
+        async function updateWatchedPlaylistAutoOrphans(playlistId, autoMove) {
+            try {
+                const response = await apiFetch(`/api/watched-playlists/${playlistId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ auto_move_orphans: autoMove })
+                });
+
+                if (!response.ok) throw new Error('Update failed');
+
+                showToast(autoMove ? 'Departed tracks will move to Singles after each refresh' : 'Departed tracks will stay in the playlist folder');
+            } catch (error) {
+                showToast('Failed to update the departed-tracks setting', true);
                 loadWatchedPlaylists();
             }
         }
@@ -1263,6 +1288,8 @@
                 if (!response.ok) throw new Error('Update failed');
 
                 showToast(syncMode === 'mirror' ? 'Sync mode: Mirror (M3U tracks upstream)' : 'Sync mode: Append (M3U grows over time)');
+                const orphanToggle = document.getElementById(`watchedAutoOrphans-${playlistId}`);
+                if (orphanToggle) orphanToggle.hidden = syncMode !== 'mirror';
             } catch (error) {
                 showToast('Failed to update sync mode', true);
                 loadWatchedPlaylists();

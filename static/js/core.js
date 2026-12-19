@@ -141,6 +141,7 @@
             updateWatchedPlaylistM3u: function(event, args) { updateWatchedPlaylistM3u(args[0], this.checked); },
             updateWatchedPlaylistUsePlaylists: function(event, args) { updateWatchedPlaylistUsePlaylists(args[0], this.checked); },
             updateWatchedPlaylistSyncMode: function(event, args) { updateWatchedPlaylistSyncMode(args[0], this.value); },
+            updateWatchedPlaylistAutoOrphans: function(event, args) { updateWatchedPlaylistAutoOrphans(args[0], this.checked); },
             updateWatchedPlaylistRedownloadMissing: function(event, args) { updateWatchedPlaylistRedownloadMissing(args[0], this.value); },
             updateWatchedPlaylistPrioritySource: function(event, args) { updateWatchedPlaylistPrioritySource(args[0], this.value); },
             moveOrphan: function(event, args) { moveOrphans([this.closest('.orphan-row').dataset.file]); },

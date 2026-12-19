@@ -106,7 +106,15 @@ over time. Use this to keep everything that was ever on the playlist.
 **Mirror:** the M3U follows the upstream playlist's current state. A track removed
 upstream drops out of the M3U on the next rebuild, and comes back if it reappears.
 The audio file itself is never deleted, only its M3U entry. Audio left behind this
-way can be swept into Singles; see [Playlist housekeeping](#playlist-housekeeping).
+way can be swept into Singles by hand; see [Playlist housekeeping](#playlist-housekeeping).
+Or switch on **Move departed to Singles** on a Mirror playlist's card and that happens
+on its own: after each complete refresh, the files of tracks that left upstream move to
+Singles. Only those files; anything you put in the folder yourself stays. A file is
+also left in place when another watched playlist, a watched artist, or any M3U still
+uses it, or when Singles already has a file of that name. A refresh that could only
+read part of the playlist moves nothing. Each move and skip is written to the log.
+It applies only to a playlist filed in its own folder (the Playlists folder or a
+custom one); a playlist saving into Singles has nothing to move.
 
 **Earlier versions:** with **Generate M3U** on, whenever a refresh is about to drop
 tracks from the M3U or change their order, MusicGrabber keeps what the file held
@@ -292,7 +300,7 @@ already own, or bin the file. See [Playlists (M3U files)](queue.md#playlists-m3u
 
 ## Playlist housekeeping
 
-- **Orphaned audio:** find audio left behind by Mirror-mode removals and move it safely into Singles
+- **Orphaned audio:** find audio left behind by Mirror-mode removals and move it safely into Singles. **Move departed to Singles** does the same for one Mirror playlist after every refresh; see [Append or Mirror](#append-or-mirror)
 - **Comment tags:** optionally stamp watched-playlist names into each track's Comment tag (`PLAYLIST_COMMENT_TAGGING`), for macOS Music smart playlists. To tag files you already have, call `POST /api/watched-playlists/tag-all-playlists-comment`
 
 ## Renaming a watched playlist
