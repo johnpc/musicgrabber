@@ -1559,6 +1559,16 @@ def test_email_notification(http_request: Request, body: TestEmailRequest = None
         supplied = getattr(body, key, None) if body else None
         return supplied if supplied is not None else _get_typed_setting(key, user_id=user_id)
 
+    # Exfil-guard (deep review 2026-12-12): смена адресата без явного пароля
+    # подтянула бы СОХРАНЁННЫЙ smtp_pass и отправила его на чужой сервер.
+    if body is not None:
+        conn_changed = any(
+            (getattr(body, k, None) or "") != ("" if (saved := _get_typed_setting(k, user_id=user_id)) is None else str(saved))
+            for k in ("smtp_host", "smtp_port", "smtp_tls")
+        )
+        if conn_changed and not (getattr(body, "smtp_pass", None) or "").strip():
+            raise HTTPException(status_code=400, detail="При смене SMTP-сервера укажите smtp_pass заново")
+
     success, message = send_test_email(
         smtp_host=supplied_or_saved("smtp_host"),
         smtp_port=supplied_or_saved("smtp_port"),
@@ -1895,6 +1905,9 @@ def accept_mismatch(mismatch_id: int, http_request: Request):
         ).fetchone()
         if not mismatch:
             raise HTTPException(status_code=404, detail="Mismatch not found")
+        # dict вместо sqlite3.Row: ниже используется mismatch.get() (deep review
+        # 2026-12-12: AttributeError на Row оставлял job навсегда queued)
+        mismatch = dict(mismatch)
 
         job_id = mismatch["job_id"]
         job = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -2019,7 +2032,10 @@ def get_score_rationale(job_id: str, http_request: Request):
         job = conn.execute("SELECT user_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        if not is_admin and job["user_id"] and job["user_id"] != user_id:
+        # NULL user_id = legacy admin-джоба: не-админ её не читает
+        # (deep review 2026-12-12: старое условие с `job["user_id"] and`
+        # пропускало NULL-строки для любого пользователя)
+        if not is_admin and (job["user_id"] or "") != user_id:
             raise HTTPException(status_code=403, detail="Not your job")
 
         row = conn.execute(
@@ -2056,6 +2072,13 @@ def get_preview_url(http_request: Request, video_id: str, source: str = "youtube
         if source in DIRECT_PREVIEW_SOURCES:
             if not url:
                 raise HTTPException(status_code=400, detail=f"{source.capitalize()} preview requires url parameter")
+            # Same trust boundary as the URL_BASED_SOURCES branch below:
+            # a client-supplied URL must pass the doorman even when we
+            # hand it straight to the browser (deep review 2026-12-12).
+            try:
+                validate_source_url(source, url)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
             return {"url": url, "video_id": video_id}
 
         if source in MONOCHROME_PREVIEW_SOURCES:
@@ -2250,6 +2273,7 @@ def search_stream(request: SearchRequest, http_request: Request):
     user_id = getattr(http_request.state, "user_id", None)
 
     def _event_lines():
+        total_results = 0
         try:
             for ev in _search_all_events(
                 request.query,
@@ -2261,12 +2285,14 @@ def search_stream(request: SearchRequest, http_request: Request):
             ):
                 if ev["type"] == "source" and ev["status"] == "done":
                     ev = {**ev, "results": [project_search_result(r) for r in ev["results"]]}
+                    total_results += len(ev["results"])
                 elif ev["type"] == "done":
                     search_token = None
                     try:
-                        # result_count is informational on the log row; the client
-                        # already counted what it rendered, so a rough total is fine.
-                        search_token = _log_search(request.query, 0, source=source, user_id=user_id)
+                        # Фактическое число результатов, отданных клиенту:
+                        # статистика считает успешными поиски с result_count > 0
+                        # (deep review 2026-12-12: всегда писался 0).
+                        search_token = _log_search(request.query, total_results, source=source, user_id=user_id)
                     except Exception as log_error:
                         print(f"search log error: {log_error}")
                     parked = [
@@ -2357,19 +2383,27 @@ def search_artwork(artist: str, title: str = "", album: str = ""):
 
 
 @app.get("/api/search/trending")
-def search_trending(limit: int = 10, hours: int = 168):
+def search_trending(limit: int = 10, hours: int = 168, http_request: Request = None):
     """Return the most popular search queries from search_logs.
 
     Aggregates by lowercased query and returns the top ``limit`` queries by
-    search count over the last ``hours`` hours.
+    search count over the last ``hours`` hours. Non-admins see only their own
+    queries (deep review 2026-12-12: без скоупа возвращались чужие запросы).
     """
+    user_id = getattr(http_request.state, "user_id", None) if http_request else None
+    is_admin = getattr(http_request.state, "is_admin", True) if http_request else True
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     with db_conn() as conn:
+        params: list = [cutoff]
+        scope_sql = ""
+        if not is_admin:
+            scope_sql = " AND user_id = ?"
+            params.append(user_id)
         rows = conn.execute(
             "SELECT query, COUNT(*) as cnt FROM search_logs "
-            "WHERE query IS NOT NULL AND query != '' AND created_at >= ? "
-            "GROUP BY lower(query) ORDER BY cnt DESC LIMIT ?",
-            (cutoff, limit),
+            "WHERE query IS NOT NULL AND query != '' AND created_at >= ?" + scope_sql +
+            " GROUP BY lower(query) ORDER BY cnt DESC LIMIT ?",
+            (*params, limit),
         ).fetchall()
     return {"trending": [{"query": r[0], "count": r[1]} for r in rows]}
 
@@ -3115,6 +3149,13 @@ def stream_job_file(job_id: str, http_request: Request):
         raise HTTPException(status_code=404, detail="Job not found")
 
     job = dict(row)
+    # Не отдавать файл для незавершённой/очищенной задачи: иначе
+    # check_duplicate ниже подберёт дубликат чужой загрузки
+    # (deep review 2026-12-12).
+    if job.get("file_deleted"):
+        raise HTTPException(status_code=410, detail="File has been deleted")
+    if job.get("status") not in ("completed", "completed_with_errors"):
+        raise HTTPException(status_code=409, detail="Job has no downloadable file yet")
     artist = job.get("artist", "")
     title = job.get("title", "")
     if not title:
@@ -7055,6 +7096,17 @@ def albums_download(body: AlbumDownloadRequest, http_request: Request):
     watch_artist_id = (body.watch_artist_id or "").strip()
     group_mbid = (body.release_group_mbid or "").strip() or release_mbid
     if watch_artist_id:
+        # Authz (deep review 2026-12-12): запись разрешена только в watched
+        # artist из скоупа вызывающего, иначе чужой id -> чужая история
+        with db_conn() as conn:
+            conn.row_factory = sqlite3.Row
+            _wa_scope, _wa_params = _user_scope(user_id, http_request.state.is_admin)
+            if not conn.execute(
+                f"SELECT 1 FROM watched_artists WHERE id = ? AND {_wa_scope}",
+                (watch_artist_id, *_wa_params),
+            ).fetchone():
+                raise HTTPException(status_code=403, detail="Watched artist not found in your scope")
+    if watch_artist_id:
         try:
             with db_conn() as conn:
                 conn.execute(
@@ -7083,3 +7135,5 @@ if __name__ == "__main__":
     host = os.getenv("LISTEN_ADDR", "0.0.0.0")
     port = int(os.getenv("LISTEN_PORT", "8080"))
     uvicorn.run(app, host=host, port=port)
+
+# lightening-scan-48

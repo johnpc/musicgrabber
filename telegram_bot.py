@@ -2207,7 +2207,7 @@ async def handle_search_query(update: Update, context: ContextTypes.DEFAULT_TYPE
     await context.bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
 
     # Send searching message
-    status_msg = await message.reply_text(f"🔍 Ищу: <b>{query}</b>...", parse_mode="HTML")
+    status_msg = await message.reply_text(f"🔍 Ищу: <b>{html.escape(query)}</b>...", parse_mode="HTML")
 
     # Get user settings
     settings = get_user_settings(chat_id)
@@ -3015,7 +3015,7 @@ async def callback_search_history(update: Update, context: ContextTypes.DEFAULT_
     if not isinstance(msg, Message):
         await query.answer("Ошибка: сообщение недоступно.")
         return
-    status_msg = await msg.reply_text(f"🔍 Ищу: <b>{query_text}</b>...", parse_mode="HTML")
+    status_msg = await msg.reply_text(f"🔍 Ищу: <b>{html.escape(query_text)}</b>...", parse_mode="HTML")
 
     cached = get_cached_search(query_text)
     if cached:
@@ -3156,9 +3156,14 @@ async def callback_retry(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
 
     conn = get_db_connection()
-    row = conn.execute("SELECT title FROM bot_jobs WHERE job_id = ?", (job_id,)).fetchone()
+    row = conn.execute("SELECT title, chat_id FROM bot_jobs WHERE job_id = ?", (job_id,)).fetchone()
     conn.close()
-    title = (row["title"] if row else None) or "Трек"
+    # Ownership: кнопка отвечает только в чате, куда джоба была доставлена
+    # (deep review 2026-12-12: чужой job_id позволял перезапуск и доставку)
+    if row is None or str(row["chat_id"]) != str(chat_id):
+        await query.edit_message_text("❌ Задание не найдено.")
+        return
+    title = row["title"] or "Трек"
 
     try:
         async with httpx.AsyncClient(timeout=30) as client:
@@ -3169,7 +3174,7 @@ async def callback_retry(update: Update, context: ContextTypes.DEFAULT_TYPE):
             response.raise_for_status()
     except Exception as e:
         logger.error(f"Retry error: {e}")
-        await query.edit_message_text(f"❌ Не удалось повторить: {format_error(str(e))}", parse_mode="HTML")
+        await query.edit_message_text(f"❌ Не удалось повторить: {html.escape(format_error(str(e)))}", parse_mode="HTML")
         return
 
     asyncio.create_task(_watch_job(job_id, chat_id, query.message, title))
@@ -3199,6 +3204,18 @@ async def callback_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     job_id = query.data.split("_", 1)[1]
     await query.answer()
 
+    # Allowlist + ownership: коллбэк отрабатывает только для разрешённого
+    # чата и только по его собственной джобе (deep review 2026-12-12)
+    if not is_user_allowed(chat_id):
+        await query.answer("⛔️ Нет доступа")
+        return
+    conn = get_db_connection()
+    row = conn.execute("SELECT chat_id FROM bot_jobs WHERE job_id = ?", (job_id,)).fetchone()
+    conn.close()
+    if row is None or str(row["chat_id"]) != str(chat_id):
+        await query.edit_message_text("❌ Задание не найдено.")
+        return
+
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
@@ -3208,7 +3225,7 @@ async def callback_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
             response.raise_for_status()
     except Exception as e:
         logger.error(f"Cancel error: {e}")
-        await query.edit_message_text(f"❌ Не удалось отменить: {e}", parse_mode="HTML")
+        await query.edit_message_text(f"❌ Не удалось отменить: {html.escape(str(e))}", parse_mode="HTML")
         return
 
     await query.edit_message_text(
@@ -3357,3 +3374,5 @@ def run_bot_process():
 
 if __name__ == "__main__":
     run_bot()
+
+# lightening-scan-14
