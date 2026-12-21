@@ -1819,6 +1819,10 @@
                 const type = bookmark ? 'monochrome_session' : 'zarz_grant';
                 if (bookmark && event.source !== popup) return;
                 if (event.data?.type !== type || typeof event.data.grant !== 'string') return;
+                if (bookmark) {
+                    if (el('FinishBtn').disabled) return;
+                    event.ports[0]?.postMessage('received');
+                }
                 finish(event.data.grant);
             });
 
@@ -1838,21 +1842,56 @@
                 alert('Use this bookmark on the Monochrome track tab.');
                 return;
             }
-            const grant = localStorage.getItem('playback-session');
+            const deadline = Date.now() + 120000;
+            let grant;
+            while (Date.now() < deadline) {
+                try {
+                    grant = localStorage.getItem('playback-session')?.trim();
+                } catch {
+                    alert('Monochrome cannot access browser storage. Allow site data and try again.');
+                    return;
+                }
+                if (grant) {
+                    if (!grant.startsWith('{')) break;
+                    try {
+                        const pass = JSON.parse(grant);
+                        if (pass.session && (pass.expires == null || pass.expires * 1000 > Date.now())) break;
+                    } catch { /* Wait for a fresh pass. */ }
+                    grant = null;
+                }
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
             if (!grant) {
-                alert('Press Play on Monochrome and complete any human check. Once the track starts, use this bookmark again.');
+                alert('No pass after two minutes. Press Play, complete any human check, and use the bookmark again.');
                 return;
             }
             if (window.opener && !window.opener.closed) {
-                window.opener.postMessage({ type: 'monochrome_session', grant }, musicGrabberOrigin);
-                alert('Return to MusicGrabber to see the result.');
-                return;
+                const { port1, port2 } = new MessageChannel();
+                const received = await new Promise(resolve => {
+                    const timer = setTimeout(() => resolve(false), 3000);
+                    port1.onmessage = event => {
+                        clearTimeout(timer);
+                        resolve(event.data === 'received');
+                    };
+                    try {
+                        window.opener.postMessage({ type: 'monochrome_session', grant }, musicGrabberOrigin, [port2]);
+                    } catch {
+                        clearTimeout(timer);
+                        resolve(false);
+                    }
+                });
+                port1.close();
+                if (received) {
+                    alert('MusicGrabber received the pass. Return to Settings for the verification result.');
+                    return;
+                }
             }
+            if (!confirm('No receipt from ' + musicGrabberOrigin + '. Copy the pass for manual pasting there?')) return;
             try {
                 await navigator.clipboard.writeText(grant);
                 alert('Pass copied. Return to MusicGrabber, open Paste a copied pass, and paste it there.');
             } catch {
-                alert('The browser could not copy the pass. Open Monochrome again from Verify in Your Browser and retry.');
+                prompt('Copy this private pass and paste it only into ' + musicGrabberOrigin + ' under Paste a copied pass.', grant);
             }
         }
 

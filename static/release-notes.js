@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.4": {
         title: "What's New in v4.7.4",
         sections: [{
+            heading: "Less bookmark juggling",
+            items: ["Replace your Send to MusicGrabber bookmark in Settings. It now waits for Monochrome to issue a pass and checks that MusicGrabber received it."]
+        }, {
             heading: "Pick up where you left off",
             items: ["Paused on your phone? Open the Native player and it offers to carry on from the same spot, queue and all. It asks first, so nothing suddenly blares out of the laptop."]
         }, {

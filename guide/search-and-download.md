@@ -204,10 +204,14 @@ desktop browser with the bookmarks bar visible.
 
 1. Drag **Send to MusicGrabber** to the bookmarks bar once. You can reuse it with
    this MusicGrabber address.
-2. In the Monochrome tab, press **Play**, complete any human check, and wait for
-   the track to start. If the tab did not open, use **Open Monochrome** in Settings.
+2. In the Monochrome tab, press **Play**, complete any human check, and leave
+   the tab open. If the tab did not open, use **Open Monochrome** in Settings.
 3. With the Monochrome tab active, choose the saved **Send to MusicGrabber**
-   bookmark. Return to Settings to see the result.
+   bookmark. You can also use it before pressing Play. It waits up to two minutes
+   for a pass. Replace older bookmarks to get this behaviour.
+4. Once MusicGrabber confirms receipt, return to Settings to check whether
+   Monochrome accepted the pass. If there is no receipt within three seconds,
+   the bookmark offers to copy the pass. Only paste it into your own MusicGrabber.
 
 If the bookmark says it copied the pass, open **Paste a copied pass** in Settings,
 paste it, and choose **Use It**. MusicGrabber checks the pass on a real recording

@@ -7,6 +7,7 @@
 - **The image scan moves to Trivy 0.77.0**, checksum checked against the one Aqua publishes.
 
 ### Added
+- **Monochrome bookmark** waits up to two minutes for a playback pass and offers manual copying if Settings does not confirm receipt. Replace the saved bookmark to update it.
 - **Carry on from another device**: the Native player keeps your place on MusicGrabber (track, position, and queue, per account) and, when you open it after listening somewhere else, offers to carry on from there. Offers, never insists: nothing plays until you say so, and just opening the page does not overwrite the other device's place. `GET`/`PUT /api/player/resume` for apps; MG Player, the Android app, uses it too.
 - **Library-only mixes**: switch off **Settings, Player, Find new music for Songs like this** (`MIX_FIND_NEW_MUSIC`, per user) and a mix sticks to music you already have, ready at once, with nothing downloaded. For when the disk is full, or you simply like what you have. On by default, so nothing changes until you say so.
 - **Mixes that stay in the queue**: `POST /api/player/similar-mixes` takes `save_playlist: false` to play a mix without saving a dated M3U, so MG Player, the Android app, can leave saving to the listener. New music is still fetched for it. The web players save as before.
