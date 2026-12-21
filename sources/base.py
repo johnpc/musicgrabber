@@ -143,6 +143,8 @@ class Source:
     # fails before any bytes arrive tries the same song there first, even
     # for a result somebody picked by hand.
     alternate_route: str = ""
+    # Original recording length in seconds, when known, before switching routes.
+    duration_of: Callable[[str], float] | None = None
     # The source this one is a road into, when it is not a source in its own
     # right (Amazon Music, a second route through the Zarz gateway). It shares
     # that source's on/off switch, chip and health light, and is left out of

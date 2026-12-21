@@ -444,3 +444,39 @@ def test_the_policy_speaks_process_downloads_keyword_names():
         "attempted_ids": {"a"}, "integrity_attempt": 2, "fallback_exclude_sources": {"x"},
         "fallback_allowed_sources": {"y"}, "allow_cross_source_fallback": True,
     }
+
+
+def test_route_switch_uses_the_downloaders_preference(env, monkeypatch):
+    monkeypatch.setattr(fallback, "get_setting", lambda key, default, user_id: "clean" if user_id == "u1" else "explicit")
+    _dead_route("zarz", allow_cross_source_fallback=True)
+    twin, wider = env.searches
+    assert twin["lyrics_preference"] == wider["lyrics_preference"] == "clean"
+    assert wider["exclude_sources"] == {"zarz", "amazon"}
+
+
+def test_route_rejects_wrong_length_before_downloading(monkeypatch):
+    from search import engine
+    song = dict(AMAZON_ALT, title="Song", channel="Band", quality="FLAC")
+    candidates = [dict(song, video_id=key, duration=duration, explicit=rating)
+                  for key, duration, rating in [("wrong", "4:00", False), ("explicit", "3:00", True),
+                                                ("clean", "3:05", False)]]
+    monkeypatch.setattr(engine, "search_all", lambda *a, **kw: (candidates, None))
+    result = fallback._find_alternate_search_candidate(
+        "Band - Song", set(), expected_artist="Band", expected_title="Song",
+        allowed_sources={"amazon"}, expected_seconds=180, lyrics_preference="clean")
+    assert result["video_id"] == "clean"
+
+
+def test_route_switch_uses_the_original_length(env, monkeypatch):
+    from sources import zarz
+    monkeypatch.setattr(zarz, "_track", lambda key: {"duration": 192})
+
+    def unavailable(url, path):
+        raise RuntimeError("provider offline")
+
+    worker_direct._process_direct_mp3_download(
+        "job-1", "zarz://tidal/123", "Band", "Song", convert_audio=False, source_label="zarz",
+        video_id="zarz_123", download_fn=unavailable,
+        job=TrackJob(job_id="job-1", convert_audio=False, user_id="u1"), user_id="u1",
+    )
+    assert env.searches[0]["expected_seconds"] == 192

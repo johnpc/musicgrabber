@@ -143,7 +143,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         # setting; off means the job fails loudly on this source.
         if download_failed_reason:
             if get_setting_bool("source_offline_fallback", True, user_id=user_id):
-                if _try_other_route(job, policy, source_id=source_label, artist=artist,
+                if _try_other_route(job, policy, source_id=source_label, handle=download_url, artist=artist,
                                     title=title, reason=download_failed_reason):
                     return
                 if _try_alternate(download_failed_reason, exclude_source=source_label):

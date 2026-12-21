@@ -8,6 +8,8 @@ it to the right worker, and parking a source that is failing.
 from dataclasses import dataclass, field, replace
 
 from core.constants import SEARCH_SLOT_WAIT_AUTOMATED
+from core.settings import get_setting
+from toolkit.scoring import parse_duration_string, within_length
 from downloads.finish import TrackJob
 from downloads.jobs import _normalise_source_allowlist, _update_job
 from ingest.acquisition import rank_automatic_candidates
@@ -69,6 +71,7 @@ def _find_alternate_search_candidate(
     allowed_sources: set[str] | None = None,
     priority_source: str | None = None,
     lyrics_preference: str | None = None,
+    expected_seconds: float = 0,
 ) -> dict | None:
     """Search across sources and return the best untried candidate.
 
@@ -126,6 +129,9 @@ def _find_alternate_search_candidate(
             # Keep this defensive check even though search_all() also enforces the
             # list: alternate sources are the last place an allow-list may escape.
             if allowed_sources is not None and cand_source not in allowed_sources:
+                continue
+            seconds = parse_duration_string(cand.get("duration"))
+            if expected_seconds and seconds and not within_length(seconds, expected_seconds, 5, 0.02):
                 continue
             return cand
     except Exception as e:
@@ -223,6 +229,10 @@ def _continue_with_alternate(job: TrackJob, alternate: dict, policy: FallbackPol
     )
 
 
+def _lyrics_preference(job):
+    return "none" if job.override_dir else get_setting("lyrics_preference", "none", user_id=job.user_id)
+
+
 def _try_alternate_candidate(job: TrackJob, policy: FallbackPolicy, *, artist: str, title: str,
                              source_label: str, reason: str,
                              exclude_source: str | None = None) -> bool:
@@ -252,7 +262,7 @@ def _try_alternate_candidate(job: TrackJob, policy: FallbackPolicy, *, artist: s
         exclude_sources=excluded or None,
         expected_artist=artist, expected_title=title,
         allowed_sources=policy.allowed_sources,
-        lyrics_preference="none" if job.override_dir else None,
+        lyrics_preference=_lyrics_preference(job),
     )
     if not alternate:
         return False
@@ -272,7 +282,7 @@ def _try_alternate_candidate(job: TrackJob, policy: FallbackPolicy, *, artist: s
     return True
 
 
-def _try_other_route(job: TrackJob, policy: FallbackPolicy, *, source_id: str,
+def _try_other_route(job: TrackJob, policy: FallbackPolicy, *, source_id: str, handle: str,
                      artist: str, title: str, reason: str) -> bool:
     """Same song, same quality, the source's other road: its alternate_route.
 
@@ -289,15 +299,25 @@ def _try_other_route(job: TrackJob, policy: FallbackPolicy, *, source_id: str,
         return False
     if policy.allowed_sources is not None and twin not in policy.allowed_sources:
         return False
+    expected_seconds = 0
+    if registered.duration_of:
+        try:
+            expected_seconds = registered.duration_of(handle)
+        except Exception:
+            # A failed catalogue lookup must not prevent the other route working.
+            pass
     excluded = policy.exclude_sources | {source_id}
     alternate = _find_alternate_search_candidate(
         f"{artist} - {title}".strip(" -"), policy.attempted_ids,
         exclude_sources=excluded,
         expected_artist=artist, expected_title=title,
         allowed_sources={twin},
-        lyrics_preference="none",
+        lyrics_preference=_lyrics_preference(job),
+        expected_seconds=expected_seconds,
     )
     if not alternate or not (alternate.get("video_id") or "").strip():
+        # A wider search must not bring back a recording just rejected for length.
+        policy.exclude_sources.add(twin)
         return False
     print(f"{source_id} fallback: {reason}; trying the same song via {twin} {alternate['video_id']}")
     _continue_with_alternate(

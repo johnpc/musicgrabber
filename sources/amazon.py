@@ -22,7 +22,7 @@ from core.constants import (
 )
 from toolkit import amazon_catalogue, deezer, zarz_amazon_session
 from toolkit.matching import words_only
-from toolkit.scoring import parse_duration, parse_duration_string, score_search_result_with_breakdown
+from toolkit.scoring import result_explicit, parse_duration, parse_duration_string, score_search_result_with_breakdown
 from toolkit.zarz_amazon import download_amazon
 from sources.base import Source, Verification
 
@@ -75,7 +75,7 @@ def _owns(handle):
 # Building a result the rest of the app understands
 # ---------------------------------------------------------------------------
 
-def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", query=""):
+def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", query="", explicit=None):
     score, breakdown = score_search_result_with_breakdown(
         f"{artist} - {title}", artist, query or f"{artist} {title}",
         duration_seconds=duration or None, view_count=None, catalogue=True)
@@ -83,7 +83,7 @@ def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", que
     breakdown += ["label_release=+70", f"source_quality=+{LOSSLESS_SOURCE_BONUS} (lossless)"]
     return {
         "video_id": f"amazon_{asin}", "title": title, "channel": artist,
-        "album": album, "duration": parse_duration(duration) if duration else "",
+        "album": album, "explicit": explicit, "duration": parse_duration(duration) if duration else "",
         "thumbnail": cover, "is_playlist": False, "video_count": None,
         "source": "amazon", "source_url": _handle(asin, isrc, duration),
         "quality": "FLAC", "relevance_score": score, "score_breakdown": breakdown,
@@ -143,7 +143,7 @@ def resolve_isrc(isrc, artist, title):
     except Exception:
         return None
     deezer_id = track.get("id")
-    if not deezer_id:
+    if not deezer_id or (track.get("isrc") and track["isrc"].upper() != isrc):
         return None
     asin = _amazon_asin_for_deezer(deezer_id)
     if not asin:
@@ -201,6 +201,27 @@ def _lengths(albums):
     return found
 
 
+def _rating(item):
+    """Amazon can put its E badge on the row or inside its text widget."""
+    clean = False
+    if isinstance(item, dict):
+        if "explicit" in _text(item.get("explicitAriaLabel")).casefold():
+            return True
+        if isinstance(item.get("tags"), list):
+            if "E" in item["tags"]:
+                return True
+            clean = not item["tags"]
+        item = item.values()
+    elif not isinstance(item, list):
+        return None
+    for child in item:
+        rating = _rating(child)
+        if rating is True:
+            return True
+        clean = clean or rating is False
+    return False if clean else None
+
+
 def search(query, limit):
     if limit <= 0 or not query.strip() or query.lstrip().lower().startswith(("https://", "http://")):
         return []
@@ -222,9 +243,13 @@ def search(query, limit):
         album = _album_of((item.get("primaryLink") or {}).get("deeplink"))
         tile = tiles.setdefault(asin, {
             "title": title, "artist": artist, "album": album, "duration": duration,
+            "explicit": result_explicit({"title": title}),
             "cover": cover if cover.startswith("https://") else "",
         })
         # The same track as a tile and as a table row: keep what each knows.
+        rating = _rating(item)
+        if rating is True or tile["explicit"] is None:
+            tile["explicit"] = rating
         tile["duration"] = tile["duration"] or duration
         tile["album"] = tile["album"] or album
     # Rank without lengths first, so only the albums of results we keep are fetched.
@@ -232,7 +257,7 @@ def search(query, limit):
         pair[0], pair[1]["title"], pair[1]["artist"], query=query)["relevance_score"], reverse=True)[:limit]
     lengths = _lengths(sorted({tile["album"] for asin, tile in ranked if tile["album"] and not tile["duration"]}))
     results = [_result(asin, tile["title"], tile["artist"], duration=tile["duration"] or lengths.get(asin, 0),
-                       cover=tile["cover"], query=query) for asin, tile in ranked]
+                       cover=tile["cover"], query=query, explicit=tile["explicit"]) for asin, tile in ranked]
     return sorted(results, key=lambda result: result["relevance_score"], reverse=True)
 
 
@@ -308,6 +333,7 @@ SOURCE = Source(
     max_per_search=SEARCH_MAX_PER_SOURCE_AMAZON,
     download=download, download_ext=".flac", preview=preview,
     alternate_route="zarz", route_of="zarz",
+    duration_of=lambda handle: _parse(handle)[2],
     resolve_isrc=resolve_isrc, resolve_link=resolve_link, isrc_of=isrc_of,
     expected_hosts="amazon://track/<ASIN>",
     verification=Verification(

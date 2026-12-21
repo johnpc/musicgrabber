@@ -1146,3 +1146,45 @@ def test_only_a_failed_browser_check_asks_for_a_person_until_verified(state, mon
 
     session._keep("test-install", {key: state[key] for key in ("session_id", "session_secret", "expires_at")})
     assert session.verification_status()["needs_person"] is False
+
+
+@pytest.mark.parametrize("path,status,code,retryable,missing", [
+    ("/dl/tid", 404, "TRACK_NOT_FOUND", False, True),
+    ("/dl/tid", 422, "TRACK_UNAVAILABLE", False, True),
+    ("/dl/tid", 400, "TRACK_NOT_AVAILABLE", False, True),
+    ("/dl/tid", 503, "TRACK_UNAVAILABLE", False, False),
+    ("/dl/tid", 404, "TRACK_NOT_FOUND", True, False),
+    ("/tickets", 404, "TRACK_NOT_FOUND", False, False),
+    ("/dl/tid", 404, "UNKNOWN", False, False),
+])
+def test_only_a_permanently_missing_release_allows_a_new_ticket(path, status, code, retryable, missing):
+    with pytest.raises(RuntimeError) as exc:
+        session._response(httpx.Response(status, json={"code": code, "retryable": retryable}), path)
+    assert isinstance(exc.value, session.TrackUnavailable) is missing
+
+
+@pytest.mark.parametrize("change", [
+    {"id": 1}, {"explicit": True}, {"explicit": None}, {"duration": 384},
+    {"isrc": "USABC1234567"}, {"version": "Live"}, {"title": "Different"},
+    {"artists": [{"name": "Other"}]}, {"audioQuality": "LOW"},
+])
+def test_missing_release_only_retries_a_verified_recording(monkeypatch, tmp_path, change):
+    track = dict(_track_on(1, "Song", 3, "Album"), isrc="GBDUW0000059", explicit=False)
+    monkeypatch.setattr(source, "_track", lambda key: track)
+    calls = []
+
+    def lookup(query, limit, **kwargs):
+        if query == track["isrc"]:
+            return [dict(track, id=2) | change], []
+        assert query == "Song Sade"
+        return [dict(track, id=4, duration=383)], []
+
+    def missing(key, path, duration):
+        calls.append((key, duration))
+        raise session.TrackUnavailable("missing")
+
+    monkeypatch.setattr(source, "_catalogue_items", lookup)
+    monkeypatch.setattr(source, "download_tidal", missing)
+    with pytest.raises(session.TrackUnavailable):
+        source.download("zarz://tidal/1", tmp_path / "song.flac")
+    assert calls == [("1", 381), ("4", 381)]

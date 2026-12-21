@@ -420,3 +420,22 @@ def test_the_amazon_road_reports_its_own_rate_limit(state):
         session._response(httpx.Response(429, headers={"Retry-After": "900"}), "/tickets")
     assert "about 15 minutes" in limited.value.plain
     assert session.verification_status()["rate_limited_until"] > time.time()
+
+
+@pytest.mark.parametrize("badge,rating", [
+    ({"tags": ["E"]}, True), ({"tags": []}, False), ({}, None),
+    ({"tags": [], "details": {"explicitAriaLabel": "Explicit Content"}}, True),
+])
+def test_amazon_search_reads_the_rating_from_the_row(monkeypatch, badge, rating):
+    row = {"interface": "Web.WidgetsInterface.DescriptiveRowItemElement",
+           "primaryText": "Song", "secondaryText": "Band",
+           "primaryTextLink": {"deeplink": "/tracks/B0TRACK00Y"}, **badge}
+    monkeypatch.setattr(amazon_catalogue, "search", lambda query: [row])
+    assert source.search("Band - Song", 1)[0]["explicit"] is rating
+
+
+
+def test_amazon_rejects_a_different_recording_code(monkeypatch):
+    monkeypatch.setattr(source.deezer, "get", lambda path: {"id": 123, "isrc": "GBDUW0000058"})
+    monkeypatch.setattr(source, "_amazon_asin_for_deezer", lambda key: pytest.fail("wrong recording"))
+    assert source.resolve_isrc("GBDUW0000059", "Daft Punk", "Song") is None

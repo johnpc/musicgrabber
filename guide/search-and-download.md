@@ -349,9 +349,16 @@ which route is working today rather than about quality. You rarely need to make
 it: when one route fails before any audio arrives (a rate limit, an outage, a
 verification that will not pass), MusicGrabber searches the other for the same
 song and downloads it from there, even for a result you picked by hand. The
-replacement must pass the usual artist and title check, the route that failed is
-not tried again for that job, and switching **Fallback** off in Settings turns
-this off too.
+replacement must pass the usual artist and title check. When both lengths are
+known, they must agree within five seconds or 2%, whichever is greater. The
+**Lyrics preference** setting favours the requested edition when a rating is
+available. A failed route is not tried again for that job. Switching **Fallback**
+off in Settings stops the switch between routes.
+
+If Tidal reports a specific release as unavailable, MusicGrabber first tries
+one other Tidal release, even with cross-source fallback off. It must match the
+recording code (ISRC), artist, title, version, and explicit rating, with a
+duration within two seconds. An outage or rate limit skips this extra search.
 
 The download is a single DRM-protected MP4. MusicGrabber transfers it, decrypts
 it to FLAC with the gateway's key, and then holds it to the usual length,

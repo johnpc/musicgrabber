@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.4": {
         title: "What's New in v4.7.4",
         sections: [{
+            heading: "Another copy, same song",
+            items: ["If a Tidal release disappears, Zarz looks for the same recording on another release. Switching between Tidal and Amazon also checks track lengths and takes your clean or explicit preference along."]
+        }, {
             heading: "Less bookmark juggling",
             items: ["Replace your Send to MusicGrabber bookmark in Settings. It now waits for Monochrome to issue a pass and checks that MusicGrabber received it."]
         }, {

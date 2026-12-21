@@ -200,11 +200,16 @@ def _artist(track):
     return ", ".join(item["name"] for item in track.get("artists") or [] if item.get("name")) or (track.get("artist") or {}).get("name", "")
 
 
-def _result(track, query):
+def _title(track):
     title = track.get("title", "")
     version = track.get("version", "")
     if version and version.casefold() not in title.casefold():
         title += f" ({version})"
+    return title
+
+
+def _result(track, query):
+    title = _title(track)
     artist = _artist(track)
     duration = int(track.get("duration") or 0)
     score, breakdown = score_search_result_with_breakdown(
@@ -421,9 +426,44 @@ def health():
     return False, "Tidal catalogue search is unavailable"
 
 
+def _alternate_release(track_id, track):
+    """Only a verified copy of this recording may stand in for a missing release."""
+    code = (track.get("isrc") or "").upper()
+    duration = float(track.get("duration") or 0)
+    title, artist = _title(track), _artist(track)
+    if (not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", code) or duration <= 0
+            or not title or not artist or not isinstance(track.get("explicit"), bool)):
+        return None
+    deadline = time.monotonic() + TIMEOUT_TIDAL_API_SEARCH + TIMEOUT_TIDAL_BROWSER_SEARCH
+    for query in (code, f"{title} {artist}"):
+        tracks, _ = _catalogue_items(query, 12, deadline=deadline)
+        for item in tracks[:12]:
+            other = str(item.get("id", ""))
+            if (other != track_id and re.fullmatch(r"[0-9]{1,20}", other) and _usable(item)
+                    and (item.get("isrc") or "").upper() == code
+                    and item.get("explicit") is track["explicit"]
+                    and abs(float(item["duration"]) - duration) <= 2
+                    and _title(item).casefold() == title.casefold()
+                    and _artist(item).casefold() == artist.casefold()):
+                return other
+    return None
+
+
 def download(handle, output_path, artist="", title=""):
     track_id = _track_id(handle)
-    download_tidal(track_id, output_path, float(_track(track_id).get("duration") or 0))
+    track = _track(track_id)
+    duration = float(track.get("duration") or 0)
+    try:
+        download_tidal(track_id, output_path, duration)
+    except zarz_session.TrackUnavailable:
+        try:
+            other = _alternate_release(track_id, track)
+        except (httpx.HTTPError, OSError, tidal_search.TidalSearchError, ValueError, TypeError, AttributeError, KeyError):
+            other = None
+        if not other:
+            raise
+        print(f"Zarz: Tidal release {track_id} unavailable, trying verified release {other}")
+        download_tidal(other, output_path, duration)
 
 
 def preview(video_id, source_url, artist="", title=""):
@@ -465,6 +505,7 @@ SOURCE = Source(
     max_per_search=SEARCH_MAX_PER_SOURCE_ZARZ,
     download=download, download_ext=".flac", preview=preview,
     alternate_route="amazon",
+    duration_of=lambda handle: float(_track(_track_id(handle)).get("duration") or 0),
     isrc_of=isrc_of, tags_of=tags_of,
     expected_hosts="zarz://tidal/<track id>",
     verification=Verification(

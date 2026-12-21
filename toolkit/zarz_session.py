@@ -30,7 +30,7 @@ from core.constants import (
     ZARZ_REFRESH_SKEW, TIMEOUT_ZARZ_AUTH, TIMEOUT_ZARZ_HTTP,
 )
 from toolkit.zarz_diagnostics import (
-    VERIFICATION_CODES, gateway_detail, gateway_request, gateway_stage,
+    MISSING_TRACK_CODES, VERIFICATION_CODES, gateway_detail, gateway_request, gateway_stage,
 )
 
 _lock = threading.RLock()
@@ -125,6 +125,10 @@ def _error_code(data):
     return str(data.get("code") or data.get("error") or "").upper()
 
 
+class TrackUnavailable(RuntimeError):
+    """The gateway rejected this release permanently."""
+
+
 def _response(response, path):
     global _retry_at, _rate_limited_until
     if response.status_code == 429:
@@ -150,7 +154,11 @@ def _response(response, path):
                          and within_backoff)
                 raise _ProviderUnavailable(detail, retry)
         detail = gateway_detail(path, response.status_code, code)
-        raise RuntimeError(f"{gateway_stage(path)} failed. Zarz refused the request ({detail})")
+        message = f"{gateway_stage(path)} failed. Zarz refused the request ({detail})"
+        if (path == "/dl/tid" and response.status_code in (400, 404, 410, 422)
+                and code in MISSING_TRACK_CODES and data.get("retryable", False) is False):
+            raise TrackUnavailable(message)
+        raise RuntimeError(message)
     try:
         data = response.json()
     except ValueError:
