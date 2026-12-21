@@ -2,14 +2,13 @@
 MusicGrabber - Deezer lookups
 
 Deezer is a lookup service here, never a source: nothing is ever downloaded
-from it. It identifies things (tracks with clean ISRCs, albums, artwork,
-related artists) and the modules that ask decide what to make of the answer:
+from it. It identifies things (tracks with clean ISRCs, albums, artwork) and the
+modules that ask decide what to make of the answer:
 
 - Monochrome uses it to find what to ask its own catalogue for, and to pin a
   whole album to one release.
 - metadata.py uses it to plug MusicBrainz's gaps on brand-new releases.
 - coverart.py uses it when iTunes has no picture.
-- discovery.py uses it for related artists and a taster of their top tracks.
 
 Every Deezer request goes through get(), so a change of address, headers or
 error shape is one edit here rather than four scattered ones. The judgement
@@ -62,7 +61,7 @@ def get(path: str, params: dict | None = None, timeout: float = TIMEOUT_DEEZER) 
 
 
 def data(path: str, params: dict | None = None, timeout: float = TIMEOUT_DEEZER) -> list[dict]:
-    """The `data` list from a Deezer list endpoint (searches, related, top)."""
+    """The `data` list from a Deezer list endpoint (searches)."""
     return get(path, params, timeout).get("data") or []
 
 
@@ -149,24 +148,3 @@ def album(album_id) -> dict:
 def track(track_id) -> dict:
     """Full track detail, ISRC included."""
     return get(f"/track/{track_id}")
-
-
-def search_artists(name: str, limit: int) -> list[dict]:
-    return data("/search/artist", {"q": name, "limit": limit})
-
-
-def related_artists(artist_id) -> list[dict]:
-    return data(f"/artist/{artist_id}/related")
-
-
-def artist_top_tracks(artist_id, limit: int) -> list[dict]:
-    return data(f"/artist/{artist_id}/top", {"limit": limit})
-
-
-def artist_radio(artist_id, limit: int) -> list[dict]:
-    """Deezer's artist radio: a mixed list of the artist and artists like them.
-
-    Track objects as in a top-tracks list (id, title, duration, preview,
-    artist, album), but no ISRC; ask track() for that.
-    """
-    return data(f"/artist/{artist_id}/radio", {"limit": limit})

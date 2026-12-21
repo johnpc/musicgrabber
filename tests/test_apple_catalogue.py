@@ -70,12 +70,20 @@ def test_an_artist_must_match_by_whole_name(apple):
     assert catalogue.find_artist(" ") is None
 
 
+def test_the_exact_name_beats_a_looser_match_listed_first(apple):
+    apple["body"] = {"results": {"artists": {"data": [
+        {"id": "99", "attributes": {"name": "Chemical Brothers"}},
+        {"id": "7", "attributes": {"name": "The Chemical Brothers"}}]}}}
+    assert catalogue.find_artist("The Chemical Brothers")["id"] == "7"
+
+
 def test_songs_carry_isrc_length_and_preview(apple):
     apple["body"] = {"data": [
         {"id": "5", "attributes": {"name": "Glue", "artistName": "Bicep", "albumName": "Bicep", "isrc": "GBCFB1700295",
-                                   "durationInMillis": 269840, "previews": [{"url": "https://audio-ssl.itunes.apple.com/g.m4a"}]}},
+                                   "durationInMillis": 269840, "artwork": {"url": "https://is1-ssl.mzstatic.com/g/{w}x{h}bb.jpg"}, "previews": [{"url": "https://audio-ssl.itunes.apple.com/g.m4a"}]}},
         {"id": "6", "attributes": {"name": "Bare", "artistName": "Bicep"}}]}
     first, bare = catalogue.top_songs("1", 5)
     assert first == {"id": "5", "title": "Glue", "artist": "Bicep", "album": "Bicep", "duration": 270,
-                     "isrc": "GBCFB1700295", "preview": "https://audio-ssl.itunes.apple.com/g.m4a"}
-    assert bare["isrc"] is None and bare["preview"] is None and bare["duration"] is None
+                     "isrc": "GBCFB1700295", "preview": "https://audio-ssl.itunes.apple.com/g.m4a",
+                     "cover": "https://is1-ssl.mzstatic.com/g/300x300bb.jpg"}
+    assert bare["isrc"] is None and bare["preview"] is None and bare["duration"] is None and bare["cover"] is None

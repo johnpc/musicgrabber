@@ -39,13 +39,12 @@ def test_every_call_goes_to_the_configured_address(monkeypatch):
     deezer.search_tracks("x", 5)
     deezer.search_albums("x")
     deezer.album(7)
-    deezer.related_artists(9)
+
 
     assert [url for url, _ in seen] == [
         f"{deezer.DEEZER_API_URL}/search",
         f"{deezer.DEEZER_API_URL}/search/album",
         f"{deezer.DEEZER_API_URL}/album/7",
-        f"{deezer.DEEZER_API_URL}/artist/9/related",
     ]
     assert seen[0][1] == {"q": "x", "limit": 5}
     assert seen[1][1] == {"q": "x"}  # no limit asked for, none sent

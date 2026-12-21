@@ -1,14 +1,14 @@
 """
 MusicGrabber - Apple Music catalogue lookups
 
-A lookup, never a source: nothing is downloaded from here but 30-second
-previews. Apple's own web player reads this catalogue with a token baked into
-its JavaScript, no account needed, and so do we. platforms/apple.py uses the
-same token to read playlists.
+A lookup, never a source: nothing is downloaded from here but preview clips of
+up to 90 seconds. Apple's own web player reads this catalogue with a token baked
+into its JavaScript, no account needed, and so do we. platforms/apple.py uses
+the same token to read playlists.
 
-Took over from Deezer for Songs like this one, because Deezer closes its public
-API in January 2027. Every song arrives with its ISRC and preview, so there is
-no second lookup for either.
+Took over from Deezer for Songs like this one, Made for you, and Find New
+Artists, because Deezer closes its public API in January 2027. Every song
+arrives with its ISRC and preview, so there is no second lookup for either.
 
 The token rotates, which is part of the game: the first request scrapes it, and
 a 401 or 403 scrapes a fresh one.
@@ -40,6 +40,7 @@ _REFUSED = (401, 403)
 _SCRAPE_COOLDOWN = 300
 # An artist answers to a name only when the whole credit matches.
 _NAME_MATCH = 1.0
+_ARTWORK_PIXELS = 300
 
 _lock = threading.Lock()
 _token = ""
@@ -162,24 +163,28 @@ def get(path: str, params: dict | None = None) -> dict:
 def find_artist(name: str) -> dict | None:
     """The artist a name refers to, as {"id", "name"}, or None.
 
-    Apple lists the best known first, so the first whole-name match wins.
+    Only a whole-name match will do, and the closest one wins; between equals,
+    Apple's own order decides, and it lists the best known first. Searching for
+    "Nirvana" gets the one you meant.
     """
     name = (name or "").strip()
     if not name:
         return None
     body = get("/search", {"term": name, "types": "artists", "limit": 10})
+    best, best_score = None, 0.0
     for item in ((body.get("results") or {}).get("artists") or {}).get("data") or []:
         found = (item.get("attributes") or {}).get("name") or ""
-        if item.get("id") and artist_credit_match_score(name, found) >= _NAME_MATCH:
-            return {"id": item["id"], "name": found}
-    return None
+        score = artist_credit_match_score(name, found)
+        if item.get("id") and score >= _NAME_MATCH and score > best_score:
+            best, best_score = {"id": item["id"], "name": found}, score
+    return best
 
 
 def similar_artists(artist_id: str, limit: int) -> list[dict]:
-    """Artists like this one, closest first, as {"id", "name"}."""
+    """Artists like this one, closest first, as {"id", "name", "picture"}. Apple stops at 20."""
     body = get(f"/artists/{artist_id}/view/similar-artists", {"limit": limit})
     return [
-        {"id": item["id"], "name": item["attributes"]["name"]}
+        {"id": item["id"], "name": item["attributes"]["name"], "picture": _artwork(item["attributes"])}
         for item in body.get("data") or []
         if item.get("id") and (item.get("attributes") or {}).get("name")
     ]
@@ -189,6 +194,12 @@ def top_songs(artist_id: str, limit: int) -> list[dict]:
     """An artist's most played songs, best known first."""
     body = get(f"/artists/{artist_id}/view/top-songs", {"limit": limit})
     return [_song(item) for item in body.get("data") or [] if item.get("id")]
+
+
+def _artwork(attrs: dict) -> str | None:
+    """Apple's picture address with its size filled in, or None."""
+    url = (attrs.get("artwork") or {}).get("url") or ""
+    return url.replace("{w}", str(_ARTWORK_PIXELS)).replace("{h}", str(_ARTWORK_PIXELS)) or None
 
 
 def _song(item: dict) -> dict:
@@ -202,4 +213,5 @@ def _song(item: dict) -> dict:
         "duration": round(millis / 1000) if isinstance(millis, (int, float)) else None,
         "isrc": attrs.get("isrc") or None,
         "preview": next((p.get("url") for p in attrs.get("previews") or [] if p.get("url")), None),
+        "cover": _artwork(attrs),
     }

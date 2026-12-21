@@ -75,11 +75,11 @@ def discover_weekly_dismiss(track_id: int, http_request: Request):
 
 
 @router.get("/api/discover/taster")
-def discover_taster(http_request: Request, artist: str, deezer_id: int | None = None):
+def discover_taster(http_request: Request, artist: str, apple_id: int | None = None):
     """One preview track to introduce an artist by, for hovering over a discovery card."""
     taster = discovery.artist_taster(
         artist,
-        deezer_id=deezer_id,
+        apple_id=str(apple_id) if apple_id else None,
         user_id=http_request.state.user_id,
     )
     if taster is None:

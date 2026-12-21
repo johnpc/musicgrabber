@@ -30,7 +30,7 @@
                 const card = _discoverTitleQueue.shift();
                 if (!card.isConnected || card._taster || card._taster404) continue;
                 _discoverTitleActive++;
-                discoverResolveTaster(card._artist.artist, card._artist.deezer_id, card)
+                discoverResolveTaster(card._artist.artist, card._artist.apple_id, card)
                     .catch(() => {})  // a title is a nicety; Preview still reports a real failure
                     .finally(() => {
                         _discoverTitleActive--;
@@ -565,11 +565,11 @@
 
             playBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                discoverPlayPreview(a.artist, a.deezer_id, wrap);
+                discoverPlayPreview(a.artist, a.apple_id, wrap);
             });
             dlBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                discoverDownload(a.artist, a.deezer_id, wrap);
+                discoverDownload(a.artist, a.apple_id, wrap);
             });
             nameBtn.addEventListener('click', () => discoverRabbitHole(a.artist));
 
@@ -579,17 +579,17 @@
         // Resolves (and caches on the card itself) the taster for one artist.
         // Returns null on a 404 (no preview available), which callers treat as
         // "nothing to play", not as an error worth shouting about.
-        async function discoverResolveTaster(artist, deezerId, cardEl) {
+        async function discoverResolveTaster(artist, appleId, cardEl) {
             if (cardEl._taster) return cardEl._taster;
             if (cardEl._taster404) return null;
 
-            // No Deezer id is not a dead end. Suggestions that came from
-            // ListenBrainz rather than Deezer arrive without one, and those are
-            // precisely the artists Deezer had never heard of, so refusing to
+            // No Apple id is not a dead end. Suggestions that came from
+            // ListenBrainz rather than Apple arrive without one, and those are
+            // precisely the artists Apple had never heard of, so refusing to
             // look them up would leave the most obscure finds unplayable. The
             // backend resolves by name when no id is given.
             let url = `/api/discover/taster?artist=${encodeURIComponent(artist)}`;
-            if (deezerId) url += `&deezer_id=${encodeURIComponent(deezerId)}`;
+            if (appleId) url += `&apple_id=${encodeURIComponent(appleId)}`;
             const resp = await apiFetch(url);
             if (resp.status === 404) {
                 cardEl._taster404 = true;
@@ -610,7 +610,7 @@
             return data;
         }
 
-        async function discoverPlayPreview(artist, deezerId, cardEl) {
+        async function discoverPlayPreview(artist, appleId, cardEl) {
             const playBtn = cardEl.querySelector('.discover-play-btn');
             if (!playBtn || playBtn.disabled) return;
 
@@ -621,7 +621,7 @@
 
             cardEl.classList.add('discover-card-loading');
             try {
-                const data = await discoverResolveTaster(artist, deezerId, cardEl);
+                const data = await discoverResolveTaster(artist, appleId, cardEl);
                 cardEl.classList.remove('discover-card-loading');
                 if (!data || !data.preview_url) {
                     playBtn.disabled = true;
@@ -646,7 +646,7 @@
         // for "{artist} - {title}", and hand the top result to the same download
         // call the main search results use. Same trick as exploreSimilar's
         // searchOne, just for one card instead of a whole batch.
-        async function discoverDownload(artist, deezerId, cardEl) {
+        async function discoverDownload(artist, appleId, cardEl) {
             const dlBtn = cardEl.querySelector('.discover-dl-btn');
             if (!dlBtn || dlBtn.disabled) return;
             const originalLabel = dlBtn.textContent;
@@ -656,7 +656,7 @@
             try {
                 let title = cardEl._taster?.title;
                 if (!title) {
-                    const resolved = await discoverResolveTaster(artist, deezerId, cardEl).catch(() => null);
+                    const resolved = await discoverResolveTaster(artist, appleId, cardEl).catch(() => null);
                     title = resolved?.title;
                 }
                 // Searching for a specific track rather than just a name is the
@@ -730,7 +730,7 @@
 
             try {
                 const lines = [];
-                // Five at a time, same as the Similar search. Deezer is free and
+                // Five at a time, same as the Similar search. Apple is free and
                 // we would quite like it to stay that way.
                 for (let i = 0; i < cards.length; i += 5) {
                     const batch = cards.slice(i, i + 5);
@@ -739,7 +739,7 @@
                         // Already queued from its own button, or the only track we
                         // could find is one you already own: either way, skip it.
                         if (card.querySelector('.discover-dl-btn')?.textContent === 'Queued') return null;
-                        const data = await discoverResolveTaster(a.artist, a.deezer_id, card).catch(() => null);
+                        const data = await discoverResolveTaster(a.artist, a.apple_id, card).catch(() => null);
                         if (!data || !data.title || data.owned) return null;
                         return `${a.artist} - ${data.title}`;
                     }));

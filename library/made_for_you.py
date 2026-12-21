@@ -28,7 +28,7 @@ Design notes:
 2. **Ownership is checked again on every read.** A track grabbed on Tuesday is
    in the library by Wednesday, and the list says so rather than offering it twice.
 
-3. **A failed build is not stored.** An empty answer, because Deezer was down or
+3. **A failed build is not stored.** An empty answer, because Apple was down or
    there was nothing to go on, is returned but not remembered, so the next visit
    tries again instead of showing a blank list for a week.
 
@@ -63,7 +63,6 @@ from core.db import db_conn
 from core.settings import get_setting
 from core.utils import artist_credit_lookup_variants, bare_title_key
 from library import discovery, library_index
-from toolkit import deezer
 
 KIND_NEW = "new_artist"
 KIND_MISSING = "missing"
@@ -242,10 +241,10 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
 
     def tops(seed):
         artist = discovery.resolve_artist(seed["artist"])
-        if not artist or not artist.get("id"):
+        if not artist:
             return seed, None, []
         try:
-            return seed, artist, deezer.artist_top_tracks(artist["id"], WEEKLY_PICKS_TOP_DEPTH)
+            return seed, artist, discovery.top_songs(artist, WEEKLY_PICKS_TOP_DEPTH)
         except Exception:
             return seed, artist, []
 
@@ -265,9 +264,7 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
         seen_artists.add(artist_key)
         taken = 0
         for track in tracks:
-            title = (track.get("title") or "").strip()
-            if not title or not track.get("preview"):
-                continue
+            title = track["title"]
             keys = dismissal_keys(name, title)
             if not all(keys) or keys in avoid.tracks:
                 continue
@@ -282,11 +279,9 @@ def _missing_tracks(seeds: list[dict], root: str, avoid: _Avoid, want: int) -> t
             row = _row(
                 KIND_MISSING, seed, name, title,
                 reason=f"You play {name}, but you have not got this one",
-                deezer_artist_id=artist.get("id"),
-                deezer_track_id=track.get("id"),
-                preview_url=track.get("preview") or None,
-                cover_url=(track.get("album") or {}).get("cover_medium"),
-                duration=track.get("duration"),
+                preview_url=track["preview"],
+                cover_url=track["cover"],
+                duration=track["duration"],
             )
             picked.append(row)
             avoid.remember(row)
@@ -335,13 +330,13 @@ def _new_artist_tracks(seeds: list[dict], user_id: str | None, root: str, avoid:
         _seed, entry, _key = item
         try:
             return discovery.artist_taster(
-                entry["artist"], deezer_id=entry.get("deezer_id"), user_id=user_id)
+                entry["artist"], apple_id=entry.get("apple_id"), user_id=user_id)
         except Exception:
             return None
 
     picked: list[dict] = []
     with ThreadPoolExecutor(max_workers=WEEKLY_PICKS_WORKERS) as pool:
-        # In waves, so a full list stops asking Deezer about artists nobody will see.
+        # In waves, so a full list stops asking Apple about artists nobody will see.
         for start in range(0, len(queue), WEEKLY_PICKS_WORKERS):
             wave = queue[start:start + WEEKLY_PICKS_WORKERS]
             for (seed, entry, _key), found in zip(wave, pool.map(taster, wave)):
@@ -353,8 +348,6 @@ def _new_artist_tracks(seeds: list[dict], user_id: str | None, root: str, avoid:
                 row = _row(
                     KIND_NEW, seed, name, found["title"].strip(),
                     reason=seed.get("reason") or f"Because you listen to {seed['artist']}",
-                    deezer_artist_id=found.get("deezer_id"),
-                    deezer_track_id=found.get("track_id"),
                     preview_url=found.get("preview_url"),
                     cover_url=found.get("cover"),
                     duration=found.get("duration"),
@@ -410,8 +403,7 @@ def _week_rows(user_id: str | None, week: str) -> tuple[bool, list[dict]]:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            """SELECT id, kind, artist, title, reason, seed, deezer_artist_id, deezer_track_id,
-                      preview_url, cover_url, duration, status
+            """SELECT id, kind, artist, title, reason, seed, preview_url, cover_url, duration, status
                 FROM made_for_you
                 WHERE user_id IS ? AND week = ? AND status IN ('live', 'dismissed')
                 ORDER BY position, id""",
@@ -437,12 +429,11 @@ def _store(user_id: str | None, week: str, rows: list[dict]) -> bool:
         conn.executemany(
             """INSERT INTO made_for_you
                (user_id, week, position, kind, artist, title, artist_key, title_key, reason, seed,
-                deezer_artist_id, deezer_track_id, preview_url, cover_url, duration)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                preview_url, cover_url, duration)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [
                 (user_id, week, position, r["kind"], r["artist"], r["title"], r["artist_key"],
-                 r["title_key"], r["reason"], r["seed"], r.get("deezer_artist_id"),
-                 r.get("deezer_track_id"), r.get("preview_url"), r.get("cover_url"), r.get("duration"))
+                 r["title_key"], r["reason"], r["seed"], r.get("preview_url"), r.get("cover_url"), r.get("duration"))
                 for position, r in enumerate(rows)
             ],
         )

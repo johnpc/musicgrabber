@@ -1310,8 +1310,6 @@ def init_db():
             title_key        TEXT NOT NULL DEFAULT '',
             reason           TEXT NOT NULL DEFAULT '',
             seed             TEXT NOT NULL DEFAULT '',
-            deezer_artist_id INTEGER,
-            deezer_track_id  INTEGER,
             preview_url      TEXT,
             cover_url        TEXT,
             duration         REAL,

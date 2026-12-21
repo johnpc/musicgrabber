@@ -91,7 +91,7 @@ otherwise Navidrome play counts if you use it, otherwise Plex's, otherwise your
 last week, otherwise what fills your library, otherwise what you have downloaded) and lays out rows of artists like
 them that you have not got, each row saying why it is there. The rows are drawn at random from the forty artists you play
 most, weighted towards your favourites, so no two visits give quite the same page.
-Every suggestion comes with a thirty-second preview, deliberately not their biggest
+Every suggestion comes with a preview of up to 90 seconds, deliberately not their biggest
 hit, since that is the one you most likely already own. Each card names that taster
 track as it scrolls into view. **Grab it** fetches it, and **Grab the lot** takes a
 whole row as a single playlist.
@@ -101,7 +101,7 @@ particular, name them in the box at the top and press **Find Similar**.
 
 <img src="../assets/FindNewArtists.png" alt="Find New Artists: rows of lookalikes for the artists you play most, each with a preview and Grab it" width="560">
 
-Deezer and ListenBrainz supply the suggestions and the previews, not the downloads;
+Apple Music's catalogue (no account needed) and ListenBrainz supply the suggestions and the previews, not the downloads;
 those come from your enabled sources like anything else. For lookalikes of an artist
 in your search results, use [Similar](search-and-download.md#similar-artists).
 
@@ -124,7 +124,7 @@ The list skips tracks the library index already knows about. It checks again eac
 time you open it, so something you grabbed on Tuesday reads **In library** on Wednesday.
 Nothing that was on your list in the last eight weeks comes round again.
 
-Each track has a 30-second preview and **Grab it**. **Not for me** (the cross) is for
+Each track has a preview and **Grab it**. **Not for me** (the cross) is for
 good: a dismissed new artist is never suggested again, and a dismissed gap rules out
 just that track. Dismissing every track leaves the list empty until the next week or
 until you rebuild. **Grab the lot** queues the remaining tracks as one playlist,

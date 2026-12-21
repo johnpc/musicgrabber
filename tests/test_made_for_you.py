@@ -1,7 +1,7 @@
 """The weekly "Made for you" list: a mix of new artists and gaps in artists you play,
 nothing already owned, nothing repeated, and "Not for me" meaning it.
 
-Deezer, the taste signal and the library index are stood in for by `World`, so
+Apple, the taste signal and the library index are stood in for by `World`, so
 the suite stays offline and deterministic, but the selection, the memory and
 the storage are the real thing, against a real (temporary) SQLite file.
 
@@ -60,7 +60,7 @@ def _id(name):
 
 
 class World:
-    """Deezer, the taste signal and the library, answering from plain dicts.
+    """Apple, the taste signal and the library, answering from plain dicts.
 
     Ten seeds, each with six lookalikes and five best-known tracks, none of it
     owned: enough that a list is never short unless a test makes it so.
@@ -71,7 +71,7 @@ class World:
         self.signal = "native"
         self.owned = set()          # lower-cased (artist, title); None = the index cannot answer
         self.fail = False           # the taste signal blows up
-        self.fail_tops = False      # Deezer's top tracks blow up
+        self.fail_tops = False      # Apple's top tracks blow up
         self.taster_owned = set()   # cached flags may be out of date
         self.seeds = [
             {"artist": f"Seed {i}", "reason": f"Because you have been playing Seed {i}", "weight": 100 - i}
@@ -84,7 +84,7 @@ class World:
         monkeypatch.setattr(discovery, "resolve_artist", self._resolve)
         monkeypatch.setattr(discovery, "similar_artists", self._similar)
         monkeypatch.setattr(discovery, "artist_taster", self._taster)
-        monkeypatch.setattr(made_for_you.deezer, "artist_top_tracks", self._top)
+        monkeypatch.setattr(discovery, "top_songs", self._top)
         monkeypatch.setattr(made_for_you.library_index, "find_by_tags", self._find)
         monkeypatch.setattr(made_for_you.library_index, "find_near_misses", self._near_misses)
         monkeypatch.setattr(made_for_you.library_index, "titles_by_credit", self._titles_by_credit)
@@ -93,7 +93,7 @@ class World:
         monkeypatch.setattr(made_for_you, "get_setting", lambda key, default=None, user_id=None: "/music")
 
     def upstream(self):
-        """Calls that went to Deezer or the taste signal, not to the local index."""
+        """Calls that went to Apple or the taste signal, not to the local index."""
         return len([c for c in self.calls if not c.startswith("find:")])
 
     def _taste_seeds(self, user_id=None, limit=12):
@@ -108,26 +108,25 @@ class World:
 
     def _similar(self, name, limit=25, *, user_id=None, exclude_owned=True):
         self.calls.append(f"similar:{name}")
-        return [{"artist": a, "deezer_id": _id(a), "picture": None}
+        return [{"artist": a, "apple_id": _id(a), "picture": None}
                 for a in self.similar.get(name, [])][:limit]
 
-    def _taster(self, name, *, deezer_id=None, user_id=None):
+    def _taster(self, name, *, apple_id=None, user_id=None):
         self.calls.append(f"taster:{name}")
         title = f"{name} taster"
         return {
-            "artist": name, "title": title, "preview_url": f"http://preview/{deezer_id}.mp3",
-            "deezer_id": deezer_id, "track_id": (deezer_id or 0) * 10, "duration": 201,
+            "artist": name, "title": title, "preview_url": f"http://preview/{apple_id}.mp3",
+            "apple_id": apple_id, "duration": 201,
             "cover": "http://cover/x",
             "owned": (name.lower(), title.lower()) in self.taster_owned,
         }
 
-    def _top(self, artist_id, limit):
-        self.calls.append(f"top:{artist_id}")
+    def _top(self, artist, limit):
+        self.calls.append(f"top:{artist['id']}")
         if self.fail_tops:
-            raise RuntimeError("deezer on fire")
-        name = next(n for n in self.tops if _id(n) == artist_id)
-        return [{"id": _id(t), "title": t, "preview": f"http://preview/{_id(t)}.mp3", "duration": 210,
-                 "album": {"cover_medium": "http://cover/y"}} for t in self.tops[name]]
+            raise RuntimeError("apple on fire")
+        return [{"title": t, "preview": f"http://preview/{_id(t)}.m4a", "duration": 210,
+                 "cover": "http://cover/y"} for t in self.tops[artist["name"]]]
 
     def _find(self, root, artists, title):
         self.calls.append(f"find:{artists}:{title}")
@@ -254,7 +253,7 @@ def test_a_track_you_already_own_is_never_offered(store, world):
 
 
 def test_a_remaster_or_edit_of_something_you_own_is_not_a_gap_but_a_live_version_is(store, world):
-    """Deezer says "Song - 2011 Remaster"; the library has "Song". Any studio cut
+    """Apple says "Song - 2011 Remaster"; the library has "Song". Any studio cut
     of a song counts as owning it. A live take is a different recording, and is
     still a fair thing to offer."""
     world.tops = {"Seed 0": ["Seed 0 hit 0 - 2011 Remaster", "Seed 0 hit 1 - Live Version",
@@ -393,14 +392,14 @@ def test_nothing_to_go_on_is_an_empty_list_and_is_not_stored(store, world):
         assert conn.execute("SELECT COUNT(*) FROM made_for_you").fetchone()[0] == 0
 
 
-def test_a_dead_deezer_is_a_shorter_list_not_an_error(store, world):
+def test_a_dead_apple_is_a_shorter_list_not_an_error(store, world):
     world.fail_tops = True
 
     data = made_for_you.weekly(None)
 
     assert len(data["tracks"]) == 25
     assert {t["kind"] for t in data["tracks"]} == {"new_artist"}
-    assert data["missing_skipped"] is False      # Deezer failing is not the index failing
+    assert data["missing_skipped"] is False      # Apple failing is not the index failing
 
 
 # ---------------------------------------------------------------------------

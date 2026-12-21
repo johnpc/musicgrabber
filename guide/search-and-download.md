@@ -481,8 +481,9 @@ route that keeps the album intact; see
 
 ## Similar artists
 
-Hover any result and click **Similar** to explore related artists, via Deezer first
-(no account, no key) and ListenBrainz Labs for the ones Deezer has never heard of.
+Hover any result and click **Similar** to explore related artists, via Apple Music's
+catalogue first (no account, no key), then the artists like *those* artists when you own
+most of the first lot, and ListenBrainz Labs for the ones Apple has never heard of.
 Artists already in your library are dropped, since a recommendation you own is not a
 recommendation. Download the lot in one go with "Download All", optionally saved as
 a playlist. For recommendations drawn from what you actually listen to, see

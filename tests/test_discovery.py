@@ -1,12 +1,12 @@
 """Discovery: does it find artists you do not already have, and the right ones?
 
 The identity cases here are not invented. Every one is a real failure observed
-against the live Deezer API while researching this, including the day discovery
-recommended Spanish-language worship music because a compilation credit called
-"Jay Burnett" was matched to "Marcos Brunet" on popularity alone.
+while researching this, including the day discovery recommended Spanish-language
+worship music because a compilation credit called "Jay Burnett" was matched to
+"Marcos Brunet" on popularity alone.
 
-HTTP is stubbed so the suite stays offline and deterministic, but the matching,
-ranking and de-duplication are the real thing.
+Apple's answers are stubbed so the suite stays offline and deterministic, but the
+matching, ranking and de-duplication are the real thing.
 """
 
 import os
@@ -38,25 +38,29 @@ class _Resp:
         return self._payload
 
 
-def _deezer(monkeypatch, *, search=None, related=None, top=None, status=200, owned=None):
-    """Stand in for Deezer and the library, recording what was asked for.
+def _apple(monkeypatch, *, search=None, related=None, top=None, fail=False, owned=None):
+    """Stand in for Apple and the library, recording what was asked for.
 
-    `owned` is the set of artist identities the library holds; None means the
-    index could not answer, which is a different thing entirely and is tested.
+    `related` is one list for everybody, or a dict of lists by artist id. `owned`
+    is the set of artist identities the library holds; None means the index could
+    not answer, which is a different thing entirely and is tested.
     """
     calls = []
 
-    def fake_get(url, params=None, timeout=None, headers=None, **_kwargs):
-        calls.append(url)
-        if "/search/artist" in url:
-            return _Resp({"data": search or []}, status)
-        if "/related" in url:
-            return _Resp({"data": related or []}, status)
-        if "/top" in url:
-            return _Resp({"data": top or []}, status)
-        return _Resp({}, 404)
+    def fake_get(path, params=None):
+        calls.append(path)
+        if fail:
+            raise discovery.apple_catalogue.AppleCatalogueError("Apple is having a day")
+        if path == "/search":
+            return {"results": {"artists": {"data": search or []}}}
+        if "/similar-artists" in path:
+            found = related.get(path.split("/")[2]) if isinstance(related, dict) else related
+            return {"data": found or []}
+        if "/top-songs" in path:
+            return {"data": top or []}
+        return {}
 
-    monkeypatch.setattr(discovery.httpx, "get", fake_get)
+    monkeypatch.setattr(discovery.apple_catalogue, "get", fake_get)
     monkeypatch.setattr(discovery, "_listenbrainz_related", lambda name: [])
     monkeypatch.setattr(discovery, "get_setting",
                         lambda key, default=None, user_id=None: "/music")
@@ -67,56 +71,47 @@ def _deezer(monkeypatch, *, search=None, related=None, top=None, status=200, own
     return calls
 
 
-def _artist(name, fans, id=1):
-    return {"id": id, "name": name, "nb_fan": fans, "picture_medium": f"http://img/{id}"}
+def _artist(name, id="1"):
+    return {"id": str(id), "attributes": {"name": name, "artwork": {"url": f"http://img/{id}/{{w}}x{{h}}.jpg"}}}
 
 
 def _names(entries):
     return [e["artist"] for e in entries]
 
 
-def _track(title, id=1, preview="http://preview/x.mp3"):
-    return {"id": id, "title": title, "preview": preview, "duration": 200,
-            "album": {"cover_medium": "http://cover/x"}}
+def _track(title, id="1", preview="http://preview/x.m4a", artist="X"):
+    return {"id": str(id), "attributes": {
+        "name": title, "artistName": artist, "durationInMillis": 200_000,
+        "previews": [{"url": preview}] if preview else [],
+        "artwork": {"url": "http://cover/{w}x{h}.jpg"}}}
 
 
 # ---------------------------------------------------------------------------
 # Identity: the bugs that made discovery embarrassing
 # ---------------------------------------------------------------------------
 
-def test_the_real_artist_wins_over_the_first_result(monkeypatch):
-    """Deezer returns the first match, not the best one.
+def test_the_best_known_of_two_equal_names_is_the_one_you_meant(monkeypatch):
+    """Apple lists the best known first, and nothing here may reshuffle that."""
+    _apple(monkeypatch, search=[
+        _artist("Pendulum", 118007099), _artist("Pendulum", 76981412), _artist("Gaias Pendulum", 582195)])
 
-    Searching Deezer for "Pendulum" really does put an 18-fan artist with no
-    related artists at all ahead of the 371,612-fan one.
-    """
-    _deezer(monkeypatch, search=[
-        _artist("Pendulum", 18, id=76981412),
-        _artist("Pendulum", 371612, id=281),
-        _artist("Gaias Pendulum", 2271, id=582195),
-    ])
-
-    assert discovery.resolve_artist("Pendulum")["id"] == 281
+    assert discovery.resolve_artist("Pendulum")["id"] == "118007099"
 
 
-def test_a_different_band_with_the_same_name_is_not_the_one_you_meant(monkeypatch):
-    """Deezer offers "Nirvana (UK)", a sixties band with 222 fans, first."""
-    _deezer(monkeypatch, search=[
-        _artist("Nirvana (UK)", 222, id=1),
-        _artist("Nirvana", 10067908, id=2),
-    ])
+def test_a_different_band_with_a_similar_name_is_not_the_one_you_meant(monkeypatch):
+    _apple(monkeypatch, search=[_artist("Nirvana Tribute Band", 1), _artist("Nirvana", 2)])
 
-    assert discovery.resolve_artist("Nirvana")["id"] == 2
+    assert discovery.resolve_artist("Nirvana")["id"] == "2"
 
 
 def test_a_name_nobody_has_is_refused_rather_than_guessed(monkeypatch):
     """The worship-music incident, pinned down.
 
-    "Jay Burnett" is a compilation producer with no Deezer presence. Picking the
+    "Jay Burnett" is a compilation producer with no presence to speak of. Picking the
     most popular near-miss gave Marcos Brunet, and from there an entire row of
     Spanish-language worship music off the back of one compilation credit.
     """
-    _deezer(monkeypatch, search=[
+    _apple(monkeypatch, search=[
         _artist("Marcos Brunet", 146114),
         _artist("Jay Bennett", 66),
         _artist("Haley Bennett", 239),
@@ -126,14 +121,14 @@ def test_a_name_nobody_has_is_refused_rather_than_guessed(monkeypatch):
 
 
 def test_a_leading_the_does_not_make_it_a_different_band(monkeypatch):
-    _deezer(monkeypatch, search=[_artist("Chemical Brothers", 1456602, id=7)])
+    _apple(monkeypatch, search=[_artist("Chemical Brothers", 7)])
 
-    assert discovery.resolve_artist("The Chemical Brothers")["id"] == 7
+    assert discovery.resolve_artist("The Chemical Brothers")["id"] == "7"
 
 
 def test_an_obscure_but_correct_match_beats_a_popular_wrong_one(monkeypatch):
     """Popularity only breaks ties between genuine matches; it never overrules."""
-    _deezer(monkeypatch, search=[
+    _apple(monkeypatch, search=[
         _artist("Gotan Project", 117850),
         _artist("PF Project", 144),
     ])
@@ -141,33 +136,8 @@ def test_an_obscure_but_correct_match_beats_a_popular_wrong_one(monkeypatch):
     assert discovery.resolve_artist("PF Project")["name"] == "PF Project"
 
 
-def test_an_exact_name_beats_a_looser_one_however_popular(monkeypatch):
-    """Popularity is the tie-break between equally good names, not a trump card.
-
-    Both of these clear the name floor, so the floor cannot decide it: one is the
-    name exactly, the other matches only as a token subset. Sorting on fans alone
-    would take the loose match purely for being bigger, which is the same class of
-    mistake as picking the first search hit.
-    """
-    _deezer(monkeypatch, search=[
-        _artist("Chemical Brothers", 5_000_000, id=99),        # subset match
-        _artist("The Chemical Brothers", 1_456_602, id=7),     # exact
-    ])
-
-    assert discovery.resolve_artist("The Chemical Brothers")["id"] == 7
-
-
-def test_popularity_still_settles_it_between_equal_names(monkeypatch):
-    _deezer(monkeypatch, search=[
-        _artist("Pendulum", 18, id=76981412),
-        _artist("Pendulum", 371612, id=281),
-    ])
-
-    assert discovery.resolve_artist("Pendulum")["id"] == 281
-
-
 def test_nothing_at_all_is_an_answer(monkeypatch):
-    _deezer(monkeypatch, search=[])
+    _apple(monkeypatch, search=[])
     assert discovery.resolve_artist("zzqqxx no such artist") is None
     assert discovery.resolve_artist("") is None
     assert discovery.resolve_artist(None) is None
@@ -178,38 +148,38 @@ def test_nothing_at_all_is_an_answer(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_similar_artists_returns_the_related_list(monkeypatch):
-    _deezer(monkeypatch,
-            search=[_artist("Pendulum", 371612, id=281)],
-            related=[_artist("The Qemists", 300, id=1), _artist("Camo & Krooked", 200, id=2),
-                     _artist("Sub Focus", 100, id=3)])
+    _apple(monkeypatch,
+            search=[_artist("Pendulum", 281)],
+            related=[_artist("The Qemists", 1), _artist("Camo & Krooked", 2),
+                     _artist("Sub Focus", 3)])
 
     assert _names(discovery.similar_artists("Pendulum")) == [
         "The Qemists", "Camo & Krooked", "Sub Focus"]
 
 
 def test_the_artist_you_asked_about_is_not_a_discovery(monkeypatch):
-    _deezer(monkeypatch,
-            search=[_artist("Orbital", 5000, id=9)],
-            related=[_artist("Orbital", 200, id=9), _artist("The Orb", 100, id=10)])
+    _apple(monkeypatch,
+            search=[_artist("Orbital", 9)],
+            related=[_artist("Orbital", 9), _artist("The Orb", 10)])
 
     assert _names(discovery.similar_artists("Orbital")) == ["The Orb"]
 
 
-def test_listenbrainz_fills_in_when_deezer_has_nothing(monkeypatch):
-    """The old source earns its keep on artists Deezer has never heard of."""
-    _deezer(monkeypatch, search=[])
+def test_listenbrainz_fills_in_when_apple_has_nothing(monkeypatch):
+    """The old source earns its keep on artists Apple has never heard of."""
+    _apple(monkeypatch, search=[])
     monkeypatch.setattr(discovery, "_listenbrainz_related",
-                        lambda name: [{"artist": "Some Obscure Act", "deezer_id": None, "picture": None},
-                                      {"artist": "Another One", "deezer_id": None, "picture": None}])
+                        lambda name: [{"artist": "Some Obscure Act", "apple_id": None, "picture": None},
+                                      {"artist": "Another One", "apple_id": None, "picture": None}])
 
     assert _names(discovery.similar_artists("Whoever")) == ["Some Obscure Act", "Another One"]
 
 
-def test_deezer_answering_saves_troubling_musicbrainz(monkeypatch):
+def test_enough_from_apple_saves_troubling_anybody_else(monkeypatch):
     """MusicBrainz asks for one request a second; do not spend that for nothing."""
-    _deezer(monkeypatch,
-            search=[_artist("Pendulum", 371612, id=281)],
-            related=[_artist(f"Act {i}", i) for i in range(30)])
+    calls = _apple(monkeypatch,
+                   search=[_artist("Pendulum", 281)],
+                   related=[_artist(f"Act {i}", i) for i in range(20)])
     called = []
     monkeypatch.setattr(discovery, "_listenbrainz_related",
                         lambda name: called.append(name) or [])
@@ -217,29 +187,47 @@ def test_deezer_answering_saves_troubling_musicbrainz(monkeypatch):
     discovery.similar_artists("Pendulum", limit=8)
 
     assert called == []
+    assert len([c for c in calls if "/similar-artists" in c]) == 1
+
+
+def test_a_short_list_is_filled_with_the_artists_like_those_artists(monkeypatch):
+    """The Prodigy's twenty lookalikes left one artist not already in the library.
+
+    Owned artists are still asked for theirs: they are a poor suggestion but a
+    perfectly good signpost.
+    """
+    _apple(monkeypatch,
+           search=[_artist("The Prodigy", 1)],
+           related={"1": [_artist("Orbital", 2), _artist("Overseer", 3)],
+                    "2": [_artist("The Prodigy", 1), _artist("Leftfield", 4), _artist("Underworld", 5)],
+                    "3": [_artist("Hybrid", 6), _artist("Leftfield", 4)]},
+           owned={"orbital"})
+
+    assert _names(discovery.similar_artists("The Prodigy")) == [
+        "Overseer", "Hybrid", "Leftfield", "Underworld"]
 
 
 def test_duplicates_across_sources_appear_once(monkeypatch):
-    _deezer(monkeypatch,
-            search=[_artist("Pendulum", 371612, id=281)],
+    _apple(monkeypatch,
+            search=[_artist("Pendulum", 281)],
             related=[_artist("Netsky", 100)])
     monkeypatch.setattr(discovery, "_listenbrainz_related",
-                        lambda name: [{"artist": "netsky", "deezer_id": None, "picture": None},
-                                      {"artist": "Sub Focus", "deezer_id": None, "picture": None}])
+                        lambda name: [{"artist": "netsky", "apple_id": None, "picture": None},
+                                      {"artist": "Sub Focus", "apple_id": None, "picture": None}])
 
     assert _names(discovery.similar_artists("Pendulum", limit=10)) == ["Netsky", "Sub Focus"]
 
 
 def test_the_limit_is_honoured(monkeypatch):
-    _deezer(monkeypatch,
-            search=[_artist("X", 100, id=1)],
+    _apple(monkeypatch,
+            search=[_artist("X", 1)],
             related=[_artist(f"Act {i}", i) for i in range(20)])
 
     assert len(discovery.similar_artists("X", limit=5)) == 5
 
 
 def test_a_cached_short_request_does_not_limit_a_later_larger_request(monkeypatch):
-    _deezer(monkeypatch, search=[_artist("Pendulum", 100)], related=[_artist("Netsky", 100)])
+    _apple(monkeypatch, search=[_artist("Pendulum", 100)], related=[_artist("Netsky", 100)])
     monkeypatch.setattr(discovery, "_listenbrainz_related", lambda name: [{"artist": "Sub Focus"}])
 
     assert _names(discovery.similar_artists("Pendulum", limit=1)) == ["Netsky"]
@@ -251,26 +239,18 @@ def test_a_cached_short_request_does_not_limit_a_later_larger_request(monkeypatc
 # ---------------------------------------------------------------------------
 
 def test_an_upstream_on_fire_is_an_empty_list_not_an_exception(monkeypatch):
-    def exploding_get(*a, **k):
-        raise RuntimeError("Deezer is having a day")
-
-    monkeypatch.setattr(discovery.httpx, "get", exploding_get)
-    monkeypatch.setattr(discovery, "_listenbrainz_related", lambda name: [])
-    discovery.reset_cache()
+    _apple(monkeypatch, fail=True)
 
     assert discovery.resolve_artist("Pendulum") is None
     assert discovery.similar_artists("Pendulum") == []
-
-
-def test_an_upstream_error_status_is_not_treated_as_data(monkeypatch):
-    _deezer(monkeypatch, search=[_artist("X", 1)], status=503)
-    assert discovery.resolve_artist("X") is None
+    assert discovery.artist_taster("Pendulum") is None
+    assert discovery.artist_taster("Pendulum", apple_id="281") is None
 
 
 def test_a_second_ask_does_not_hit_the_network_again(monkeypatch):
     """The whole point is clicking artist to artist; do not pay each time."""
-    calls = _deezer(monkeypatch,
-                    search=[_artist("Pendulum", 371612, id=281)],
+    calls = _apple(monkeypatch,
+                    search=[_artist("Pendulum", 281)],
                     related=[_artist("Netsky", 1)])
 
     discovery.similar_artists("Pendulum")
@@ -292,10 +272,10 @@ def test_artists_already_in_the_library_are_not_offered_as_new(monkeypatch):
     real seeds, 61% of raw suggestions were already owned, rising to 90% for
     Taylor Swift.
     """
-    _deezer(monkeypatch,
-            search=[_artist("Therapy?", 15418, id=1)],
-            related=[_artist("Nirvana", 400, id=2), _artist("Life of Agony", 300, id=3),
-                     _artist("Faith No More", 200, id=4), _artist("L7", 100, id=5)],
+    _apple(monkeypatch,
+            search=[_artist("Therapy?", 1)],
+            related=[_artist("Nirvana", 2), _artist("Life of Agony", 3),
+                     _artist("Faith No More", 4), _artist("L7", 5)],
             owned={"nirvana", "faith no more"})
 
     assert _names(discovery.similar_artists("Therapy?")) == ["Life of Agony", "L7"]
@@ -308,18 +288,18 @@ def test_an_index_that_cannot_answer_does_not_empty_the_page(monkeypatch):
     at them or, here, filter everything away and show a blank page. Showing a few
     familiar names is the better failure.
     """
-    _deezer(monkeypatch,
-            search=[_artist("Therapy?", 15418, id=1)],
-            related=[_artist("Nirvana", 200, id=2), _artist("L7", 100, id=3)],
+    _apple(monkeypatch,
+            search=[_artist("Therapy?", 1)],
+            related=[_artist("Nirvana", 2), _artist("L7", 3)],
             owned=None)
 
     assert _names(discovery.similar_artists("Therapy?")) == ["Nirvana", "L7"]
 
 
 def test_ownership_filtering_can_be_turned_off(monkeypatch):
-    _deezer(monkeypatch,
-            search=[_artist("Therapy?", 15418, id=1)],
-            related=[_artist("Nirvana", 200, id=2), _artist("L7", 100, id=3)],
+    _apple(monkeypatch,
+            search=[_artist("Therapy?", 1)],
+            related=[_artist("Nirvana", 2), _artist("L7", 3)],
             owned={"nirvana"})
 
     assert _names(discovery.similar_artists("Therapy?", exclude_owned=False)) == ["Nirvana", "L7"]
@@ -332,9 +312,9 @@ def test_owning_a_collaboration_counts_as_owning_the_artist(monkeypatch):
     `known_artists` expands credits to identities so this lines up. Real cases:
     Duke Dumont and The Qemists were both hiding inside collaborations.
     """
-    _deezer(monkeypatch,
-            search=[_artist("Sub Focus", 5000, id=1)],
-            related=[_artist("Pendulum", 200, id=2), _artist("Netsky", 100, id=3)],
+    _apple(monkeypatch,
+            search=[_artist("Sub Focus", 1)],
+            related=[_artist("Pendulum", 2), _artist("Netsky", 3)],
             owned={"pendulum"})     # as expanded from "Pendulum feat. Jasmine Yee"
 
     assert _names(discovery.similar_artists("Sub Focus")) == ["Netsky"]
@@ -351,8 +331,8 @@ def test_the_taster_skips_a_track_you_already_have(monkeypatch):
     they own is a wasted introduction. Real case: Radiohead moves off "Creep",
     which was in the library, onto "Let Down", which was not.
     """
-    _deezer(monkeypatch,
-            search=[_artist("Radiohead", 900000, id=1)],
+    _apple(monkeypatch,
+            search=[_artist("Radiohead", 1)],
             top=[_track("Creep", id=10), _track("Let Down", id=11)])
     have = {"creep"}
     monkeypatch.setattr(discovery.library_index, "find_by_tags",
@@ -361,7 +341,7 @@ def test_the_taster_skips_a_track_you_already_have(monkeypatch):
     taster = discovery.artist_taster("Radiohead")
 
     assert taster["title"] == "Let Down"
-    assert taster["preview_url"] == "http://preview/x.mp3"
+    assert taster["preview_url"] == "http://preview/x.m4a"
 
 
 def test_owning_the_whole_top_ten_still_gets_you_a_track(monkeypatch):
@@ -370,8 +350,8 @@ def test_owning_the_whole_top_ten_still_gets_you_a_track(monkeypatch):
     At that point digging for an obscurity nobody chose is worse than saying
     plainly that they have it.
     """
-    _deezer(monkeypatch,
-            search=[_artist("Nirvana", 10067908, id=1)],
+    _apple(monkeypatch,
+            search=[_artist("Nirvana", 1)],
             top=[_track("Smells Like Teen Spirit", id=10), _track("Lithium", id=11)])
     monkeypatch.setattr(discovery.library_index, "find_by_tags",
                         lambda root, artist, title: ["/x"])
@@ -383,39 +363,49 @@ def test_owning_the_whole_top_ten_still_gets_you_a_track(monkeypatch):
 
 
 def test_a_track_without_a_preview_is_no_use_for_hovering(monkeypatch):
-    _deezer(monkeypatch,
-            search=[_artist("X", 100, id=1)],
+    _apple(monkeypatch,
+            search=[_artist("X", 1)],
             top=[_track("Silent One", id=10, preview=""), _track("Audible One", id=11)])
 
     assert discovery.artist_taster("X")["title"] == "Audible One"
 
 
-def test_a_known_deezer_id_skips_the_lookup(monkeypatch):
+def test_a_known_apple_id_skips_the_lookup(monkeypatch):
     """The rabbit hole already has the id; do not pay to find it again."""
-    calls = _deezer(monkeypatch, top=[_track("Run You")])
+    calls = _apple(monkeypatch, top=[_track("Run You")])
 
-    taster = discovery.artist_taster("The Qemists", deezer_id=4242)
+    taster = discovery.artist_taster("The Qemists", apple_id="4242")
 
     assert taster["title"] == "Run You"
-    assert not any("/search/artist" in c for c in calls)
+    assert taster["cover"] == "http://cover/300x300.jpg" and taster["duration"] == 200
+    assert "/search" not in calls
+
+
+def test_a_guest_spot_is_not_an_introduction(monkeypatch):
+    """Apple files Ed Sheeran's "Bad Habits" among Bring Me The Horizon's own."""
+    _apple(monkeypatch, top=[
+        _track("Bad Habits (feat. Bring Me The Horizon)", artist="Ed Sheeran"),
+        _track("Kingslayer", artist="Bring Me The Horizon & BABYMETAL")])
+
+    assert discovery.artist_taster("Bring Me The Horizon", apple_id="1")["title"] == "Kingslayer"
 
 
 def test_an_artist_with_no_tracks_is_no_taster(monkeypatch):
-    _deezer(monkeypatch, search=[_artist("X", 100, id=1)], top=[])
+    _apple(monkeypatch, search=[_artist("X", 1)], top=[])
     assert discovery.artist_taster("X") is None
 
 
 def test_a_taster_is_not_fetched_twice(monkeypatch):
-    calls = _deezer(monkeypatch, top=[_track("Run You")])
-    discovery.artist_taster("Q", deezer_id=7)
+    calls = _apple(monkeypatch, top=[_track("Run You")])
+    discovery.artist_taster("Q", apple_id="7")
     first = len(calls)
-    discovery.artist_taster("Q", deezer_id=7)
+    discovery.artist_taster("Q", apple_id="7")
     assert len(calls) == first
 
 
 def test_resolving_the_same_name_twice_does_not_ask_twice(monkeypatch):
     """The rabbit hole resolves the same artists over and over."""
-    calls = _deezer(monkeypatch, search=[_artist("Pendulum", 371612, id=281)])
+    calls = _apple(monkeypatch, search=[_artist("Pendulum", 281)])
     discovery.resolve_artist("Pendulum")
     first = len(calls)
     discovery.resolve_artist("Pendulum")
@@ -424,7 +414,7 @@ def test_resolving_the_same_name_twice_does_not_ask_twice(monkeypatch):
 
 def test_a_name_that_resolves_to_nobody_is_remembered_as_such(monkeypatch):
     """"No such artist" is an answer worth caching too."""
-    calls = _deezer(monkeypatch, search=[_artist("Marcos Brunet", 146114)])
+    calls = _apple(monkeypatch, search=[_artist("Marcos Brunet", 146114)])
     assert discovery.resolve_artist("Jay Burnett") is None
     first = len(calls)
     assert discovery.resolve_artist("Jay Burnett") is None
@@ -433,7 +423,7 @@ def test_a_name_that_resolves_to_nobody_is_remembered_as_such(monkeypatch):
 
 def test_a_failing_upstream_is_not_cached_as_an_answer(monkeypatch):
     """A 503 is a bad moment, not a fact about the artist."""
-    calls = _deezer(monkeypatch, search=[_artist("Pendulum", 371612, id=281)], status=503)
+    calls = _apple(monkeypatch, search=[_artist("Pendulum", 281)], fail=True)
     discovery.resolve_artist("Pendulum")
     first = len(calls)
     discovery.resolve_artist("Pendulum")
@@ -861,7 +851,7 @@ def test_discovery_rows_skips_a_seed_whose_suggestions_are_all_filtered_out(monk
     def fake_similar(name, limit=25, *, user_id=None, exclude_owned=True):
         if name == "Fully Owned Artist":
             return []          # everything on offer was already in the library
-        return [{"artist": "The Qemists", "deezer_id": 1, "picture": None}]
+        return [{"artist": "The Qemists", "apple_id": "1", "picture": None}]
 
     monkeypatch.setattr(discovery, "similar_artists", fake_similar)
 
@@ -870,7 +860,7 @@ def test_discovery_rows_skips_a_seed_whose_suggestions_are_all_filtered_out(monk
     assert signal == "navidrome"
     assert [r["seed"] for r in rows] == ["Pendulum"]
     assert rows[0]["reason"] == "Because you listen to Pendulum"
-    assert rows[0]["artists"] == [{"artist": "The Qemists", "deezer_id": 1, "picture": None}]
+    assert rows[0]["artists"] == [{"artist": "The Qemists", "apple_id": "1", "picture": None}]
 
 
 def test_discovery_rows_honours_the_limit(monkeypatch):
@@ -883,7 +873,7 @@ def test_discovery_rows_honours_the_limit(monkeypatch):
     monkeypatch.setattr(
         discovery, "similar_artists",
         lambda name, limit=25, *, user_id=None, exclude_owned=True:
-            [{"artist": f"{name} fan", "deezer_id": 1, "picture": None}],
+            [{"artist": f"{name} fan", "apple_id": "1", "picture": None}],
     )
 
     rows, signal = discovery.discovery_rows(limit=3)
@@ -908,26 +898,6 @@ def test_the_rows_report_where_their_seeds_came_from(monkeypatch):
 
     assert rows == []
     assert signal == "none"
-
-
-def test_a_row_leads_with_the_artists_people_have_heard_of(monkeypatch):
-    """Deezer's own order is neither similarity nor popularity.
-
-    Asking it about Shaboozey really does return Gareth (971 fans) ahead of
-    Jelly Roll (227,785), and Gareth's biggest track is a cover of somebody
-    else's song off an album called "Covers (From Across The Pond)". A row is a
-    shelf you scroll along, so whoever is on the far left decides whether anyone
-    trusts the rest of it. The obscure ones are kept, just further along.
-    """
-    _deezer(monkeypatch,
-            search=[_artist("Shaboozey", 50000, id=1)],
-            related=[_artist("Gareth", 971, id=2),
-                     _artist("Warren Zeiders", 32372, id=3),
-                     _artist("Jelly Roll", 227785, id=4),
-                     _artist("Josh Ross", 406, id=5)])
-
-    assert _names(discovery.similar_artists("Shaboozey")) == [
-        "Jelly Roll", "Warren Zeiders", "Gareth", "Josh Ross"]
 
 
 # --- ListenBrainz weekly top artists ------------------------------------------

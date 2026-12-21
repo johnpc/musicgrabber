@@ -11,7 +11,8 @@ const RELEASE_NOTES = {
         title: "What's New in v4.7.4",
         sections: [{
             heading: "Mixes with a new record shop",
-            items: ["Songs like this one now finds its new music through Apple Music's catalogue, because Deezer is shutting its doors to us in January. No account needed and nothing to set up. A few artists who used to come back empty-handed, Green Day and Eminem among them, now get new songs too."]
+            items: ["Songs like this one now finds its new music through Apple Music's catalogue, because Deezer is shutting its doors to us in January. No account needed and nothing to set up. A few artists who used to come back empty-handed, Green Day and Eminem among them, now get new songs too.",
+                "Made for you, Find New Artists, and Similar shop there as well now. If you already own nearly everyone like your favourite band, they look one step further out for somebody new. The previews are longer too: up to a minute and a half."]
         }, {
             heading: "Another copy, same song",
             items: ["If a Tidal release disappears, Zarz looks for the same recording on another release. Switching between Tidal and Amazon also checks track lengths and takes your clean or explicit preference along."]

@@ -6,27 +6,26 @@ which is already 6,600 lines and did not need the company.
 
 Design notes, because the measurements behind them are not obvious from the code:
 
-1. **Deezer leads, ListenBrainz fills in.** Measured over eight of a real
-   library's most-played artists, ListenBrainz Labs answered three of them and
-   returned nothing at all for the other five, silently. Deezer answered seven,
-   needs no API key, no auth and no account, and produced the highest proportion
-   of artists the user did not already own. It is the better horse; ListenBrainz
-   stays because it occasionally knows about artists Deezer has never heard of.
+1. **Apple Music leads, ListenBrainz fills in.** Deezer led until it announced
+   the end of its public API for January 2027. Apple's web catalogue
+   (`toolkit/apple_catalogue.py`) needs no account either and answered for every
+   seed tried, two of which Deezer drew a blank on. Its lists stop at twenty
+   artists, and in a big library most of the twenty are already owned: The
+   Prodigy left one new name, Nine Inch Nails two. So when a list comes up short,
+   the artists like *those* artists are asked for as well, which left 30 and 44
+   to choose from. ListenBrainz stays for whoever Apple has never heard of.
 
-2. **Resolving the artist is where the real bugs live.** Deezer's search returns
-   the *first* match, not the best one. Searching for "Pendulum" gives an artist
-   with 18 fans and no related artists at all, while the real Pendulum, 371,612
-   fans, sits second. "Nirvana" gives a 222-fan band from the sixties ahead of
-   the ten-million-fan one. So we take the ten best hits and pick by name match
-   first, fan count only as a tie-break.
+2. **Resolving the artist is where the real bugs live.** The first search result
+   is not always the artist you meant, so the catalogue client takes the closest
+   whole-name match, and Apple's own order, best known first, settles ties.
 
 3. **Name matching is `artist_credit_match_score`, not a fresh normaliser.** It
-   already understands "feat." and collaborator presentation, and on the real
-   failures it scores "Jay Burnett" against Deezer's suggested "Marcos Brunet" at
-   0.00 while still scoring "The Chemical Brothers" against "Chemical Brothers"
-   at 1.00. Hence the floor at 1.0. Without this, discovery cheerfully
-   recommended Spanish-language worship music off the back of a compilation
-   credit, which is a memorable way to lose someone's trust.
+   already understands "feat." and collaborator presentation, and on real
+   failures it scores "Jay Burnett" against a suggested "Marcos Brunet" at 0.00
+   while still scoring "The Chemical Brothers" against "Chemical Brothers" at
+   1.00. Hence the floor at 1.0. Without this, discovery cheerfully recommended
+   Spanish-language worship music off the back of a compilation credit, which is
+   a memorable way to lose someone's trust.
 
 4. **A suggestion you already own is not a discovery.** Measured before this
    was added: 61% of raw suggestions were already in the library, rising to 90%
@@ -51,7 +50,7 @@ Design notes, because the measurements behind them are not obvious from the code
    floor underneath them, and download history is a distant last, on one real
    box actively led by `jawed`, a YouTube test video, not a taste. Averaging
    signals on different scales would be inventing a ranking none
-   of them gave us, the same objection as merging Deezer with ListenBrainz
+   of them gave us, the same objection as merging Apple with ListenBrainz
    above, so the first source that answers wins outright. "Various Artists" is
    dropped from every one of them; it is not a taste, it is 128 compilation
    albums on one real library alone.
@@ -60,11 +59,12 @@ Design notes, because the measurements behind them are not obvious from the code
 import random
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 
-from toolkit import deezer, listenbrainz
+from toolkit import apple_catalogue, listenbrainz
 from library import library_index, play_history
 from core.constants import (
     MUSIC_DIR,
@@ -84,8 +84,11 @@ from metadata.mbclient import mb_get
 # score 0.50 or below.
 NAME_MATCH_FLOOR = 1.0
 
-# Deezer hands back ten candidates cheaply, and the right one is not always first.
-_SEARCH_CANDIDATES = 10
+# Apple's most, and how many of the closest are asked in turn when that is not enough.
+_RELATED_LIMIT = 20
+_FURTHER_ARTISTS = 6
+_FURTHER_WORKERS = 3
+_ROW_WORKERS = 5
 
 # Related artists change on a timescale of months. An hour is plenty, and it
 # matters because the point of this feature is clicking through artist after
@@ -129,15 +132,10 @@ def reset_cache() -> None:
         _cache.clear()
 
 
-# ── Deezer ──────────────────────────────────────────────────────────────
+# ── Apple Music ─────────────────────────────────────────────────────────
 
 def resolve_artist(name: str) -> dict | None:
-    """Find the Deezer artist a name actually refers to, or None.
-
-    Name match first, popularity only to break ties between genuine matches.
-    Picking by popularity alone is how "Jay Burnett" becomes "Marcos Brunet";
-    picking the first hit is how "Pendulum" becomes an artist with 18 fans.
-    """
+    """The Apple artist a name actually refers to, as {"id", "name"}, or None."""
     name = (name or "").strip()
     if not name:
         return None
@@ -145,55 +143,57 @@ def resolve_artist(name: str) -> dict | None:
     if cached is not None:
         return cached[0]
     try:
-        candidates = deezer.search_artists(name, _SEARCH_CANDIDATES)
+        artist = apple_catalogue.find_artist(name)
     except Exception:
         return None          # a transient upstream is not worth remembering
-
-    scored = [
-        (artist_credit_match_score(name, c.get("name") or ""), c.get("nb_fan", 0), c)
-        for c in candidates
-    ]
-    plausible = [s for s in scored if s[0] >= NAME_MATCH_FLOOR]
     # A name nothing matches is cached too. "No such artist" is a real answer and
-    # re-asking Deezer about it on every hop through the rabbit hole is rude.
-    best = max(plausible, key=lambda s: (s[0], s[1]))[2] if plausible else None
-    _remember("resolve", name, [best])
-    return best
+    # re-asking about it on every hop through the rabbit hole is rude.
+    _remember("resolve", name, [artist])
+    return artist
 
 
-def _deezer_related(name: str) -> list[dict]:
-    """Related artists, keeping the Deezer id we have already paid to look up.
-
-    Throwing the id away and resolving the same artist again by name later is a
-    whole extra round trip per suggestion, and this feature's entire shape is
-    clicking from one artist to the next.
-    """
-    artist = resolve_artist(name)
-    if not artist or not artist.get("id"):
-        return []
+def _related_to(artist_id: str) -> list[dict]:
+    """Apple's artists like this one, closest first. [] when it cannot say."""
+    cached = _cached("related", artist_id)
+    if cached is not None:
+        return cached
     try:
-        related = [
-            {
-                "artist": a["name"],
-                "deezer_id": a.get("id"),
-                "picture": a.get("picture_medium"),
-                "fans": a.get("nb_fan", 0),
-            }
-            for a in deezer.related_artists(artist["id"])
-            if a.get("name")
-        ]
-        # Ordered by how many people have heard of them, because Deezer's own
-        # order is neither similarity nor popularity: Shaboozey came back as
-        # Gareth (971 fans), Warren Zeiders (32k), Jelly Roll (228k), Corey Kent
-        # (1.7k). A row is a shelf you scroll along, so the first card sets
-        # whether anyone trusts the rest of it, and that first card was a covers
-        # act with 971 fans whose big number is somebody else's song. The obscure
-        # ones are still all there, just further along, which is the right way
-        # round for something you are meant to browse.
-        related.sort(key=lambda a: a["fans"], reverse=True)
-        return related
+        found = apple_catalogue.similar_artists(artist_id, _RELATED_LIMIT)
     except Exception:
         return []
+    # The id comes along because resolving the same artist by name later is a
+    # whole extra round trip, and this feature's entire shape is clicking from
+    # one artist to the next.
+    return _remember("related", artist_id, [
+        {"artist": a["name"], "apple_id": a["id"], "picture": a["picture"]} for a in found
+    ])
+
+
+def _apple_related(name: str) -> list[dict]:
+    artist = resolve_artist(name)
+    return _related_to(artist["id"]) if artist else []
+
+
+def _apple_related_further(name: str) -> list[dict]:
+    """Artists like the closest few, everyone's best match first."""
+    nearest = _apple_related(name)[:_FURTHER_ARTISTS]
+    if not nearest:
+        return []
+    with ThreadPoolExecutor(max_workers=_FURTHER_WORKERS) as pool:
+        lists = list(pool.map(lambda a: _related_to(a["apple_id"]), nearest))
+    return [found[depth] for depth in range(_RELATED_LIMIT) for found in lists if depth < len(found)]
+
+
+def top_songs(artist: dict, limit: int) -> list[dict]:
+    """An artist's best-known songs that can be previewed, best known first.
+
+    Songs they only guest on are left out while there are others: Apple counts
+    "Bad Habits (feat. Bring Me the Horizon)" as one of theirs, and an Ed Sheeran
+    single is a strange way to introduce anybody.
+    """
+    songs = [s for s in apple_catalogue.top_songs(artist["id"], limit) if s["title"] and s["preview"]]
+    name = artist["name"].casefold()
+    return [s for s in songs if name in s["artist"].casefold()] or songs
 
 
 # ── ListenBrainz ────────────────────────────────────────────────────────
@@ -219,7 +219,7 @@ def _listenbrainz_related(name: str) -> list[dict]:
             if lb.status_code != 200:
                 return []
             return [
-                {"artist": e["name"], "deezer_id": None, "picture": None}
+                {"artist": e["name"], "apple_id": None, "picture": None}
                 for e in lb.json() if e.get("name")
             ]
     except Exception:
@@ -262,10 +262,10 @@ def similar_artists(
 ) -> list[dict]:
     """Artists resembling `name` that the user does not already have.
 
-    Deezer's answers lead because they were measurably both more available and
-    more likely to be something new. ListenBrainz is appended rather than merged
-    by rank: the two score on different scales and pretending otherwise would be
-    inventing a ranking neither of them gave us.
+    Apple's closest artists lead, then the artists like those, and ListenBrainz
+    only when both leave the list short. Each is appended rather than merged by
+    rank: they score on different scales, and pretending otherwise would be
+    inventing a ranking none of them gave us.
 
     `exclude_owned` is the difference between discovery and a list of records
     already on the shelf. It is skipped, deliberately and silently, when the
@@ -288,7 +288,8 @@ def similar_artists(
 
     seen: set[str] = set()
     ordered: list[dict] = []
-    for source in (_deezer_related, _listenbrainz_related):
+    sources = (_apple_related, _apple_related_further, _listenbrainz_related)
+    for source in sources:
         for entry in source(name):
             artist = entry["artist"]
             key = artist.casefold()
@@ -300,20 +301,20 @@ def similar_artists(
                     continue      # they have this one already
             seen.add(key)
             ordered.append(entry)
-        if source is _deezer_related and len(ordered) >= limit:
-            break                 # Deezer answered; no need to trouble MusicBrainz
+        if len(ordered) >= limit:
+            break                 # enough; no need to trouble anybody else
 
-    _remember("similar", cache_key, [ordered, source is _listenbrainz_related])
+    _remember("similar", cache_key, [ordered, source is sources[-1]])
     return ordered[:limit]
 
 
 def artist_taster(
     name: str,
     *,
-    deezer_id: int | None = None,
+    apple_id: str | None = None,
     user_id: str | None = None,
 ) -> dict | None:
-    """One track to introduce an artist by, with a 30-second preview.
+    """One track to introduce an artist by, with a preview.
 
     Not simply their biggest hit. The whole premise is that the listener does not
     know this artist, so a track they already own is a wasted introduction, and
@@ -324,24 +325,21 @@ def artist_taster(
     point the honest thing is to say "you have this" rather than dig for an
     obscurity nobody chose.
 
-    Deezer's preview is a 30-second MP3 on its own CDN, needs no key and no
+    Apple's preview is an AAC clip of up to 90 seconds on its own CDN, needs no key and no
     account, and is what makes hovering to listen possible at all.
     """
-    if deezer_id is None:
-        artist = resolve_artist(name)
-        if not artist:
-            return None
-        deezer_id = artist.get("id")
-        name = artist.get("name") or name
-    if deezer_id is None:
+    artist = {"id": apple_id, "name": name} if apple_id else resolve_artist(name)
+    if not artist:
         return None
+    name = artist["name"]
 
-    cached = _cached("taster", f"{deezer_id}\x00{user_id or ''}")
+    cache_key = f"{artist['id']}\x00{user_id or ''}"
+    cached = _cached("taster", cache_key)
     if cached is not None:
         return cached[0]
 
     try:
-        tracks = [t for t in deezer.artist_top_tracks(deezer_id, 10) if t.get("preview")]
+        tracks = top_songs(artist, 10)
     except Exception:
         return None
     if not tracks:
@@ -351,7 +349,7 @@ def artist_taster(
     chosen = tracks[0]
     for track in tracks:
         try:
-            hits = library_index.find_by_tags(root, name, track.get("title") or "")
+            hits = library_index.find_by_tags(root, name, track["title"])
         except Exception:
             hits = None
         if hits is not None and not hits:
@@ -360,15 +358,14 @@ def artist_taster(
 
     taster = {
         "artist": name,
-        "title": chosen.get("title"),
-        "preview_url": chosen.get("preview"),
-        "deezer_id": deezer_id,
-        "track_id": chosen.get("id"),
-        "duration": chosen.get("duration"),
-        "cover": (chosen.get("album") or {}).get("cover_medium"),
-        "owned": chosen is tracks[0] and _owns(root, name, tracks[0].get("title") or ""),
+        "title": chosen["title"],
+        "preview_url": chosen["preview"],
+        "apple_id": artist["id"],
+        "duration": chosen["duration"],
+        "cover": chosen["cover"],
+        "owned": chosen is tracks[0] and _owns(root, name, tracks[0]["title"]),
     }
-    _remember("taster", f"{deezer_id}\x00{user_id or ''}", [taster])
+    _remember("taster", cache_key, [taster])
     return taster
 
 
@@ -680,18 +677,23 @@ def discovery_rows(
     already owns comes back empty and is skipped rather than shown as a row
     with nothing in it, which is why more seeds are asked for than rows are
     needed: `taste_seeds`'s own default of up to twelve gives this room to
-    skip a few duds and still fill the page.
+    skip a few duds and still fill the page. They are asked for a pageful at a
+    time, side by side, because somebody is watching a spinner.
     """
     seeds, signal = taste_seeds(user_id=user_id)
-    rows: list[dict] = []
-    for seed in seeds:
+
+    def row(seed):
         try:
             artists = similar_artists(seed["artist"], limit=per_row, user_id=user_id)
         except Exception:
             artists = []
-        if not artists:
-            continue          # every suggestion was already owned, or nobody answered
-        rows.append({"seed": seed["artist"], "reason": seed["reason"], "artists": artists})
-        if len(rows) >= limit:
-            break
-    return rows, signal
+        return {"seed": seed["artist"], "reason": seed["reason"], "artists": artists}
+
+    rows: list[dict] = []
+    with ThreadPoolExecutor(max_workers=_ROW_WORKERS) as pool:
+        for start in range(0, len(seeds), limit):
+            # An empty row was all owned already, or nobody answered.
+            rows += [r for r in pool.map(row, seeds[start:start + limit]) if r["artists"]]
+            if len(rows) >= limit:
+                break
+    return rows[:limit], signal

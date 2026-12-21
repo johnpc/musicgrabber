@@ -712,8 +712,8 @@ WEEKLY_PICKS_SEEDS = 14         # taste seeds drawn to build a list from
 WEEKLY_PICKS_MISSING_SEEDS = 10 # most seeds whose own catalogue is checked for gaps
 WEEKLY_PICKS_SIMILAR = 6        # similar artists asked for per seed
 WEEKLY_PICKS_PER_ARTIST = 2     # most missing tracks taken from one artist
-WEEKLY_PICKS_TOP_DEPTH = 25     # how far down an artist's Deezer top tracks to look for a gap
-WEEKLY_PICKS_WORKERS = 5        # parallel Deezer lookups, as many as the UI uses
+WEEKLY_PICKS_TOP_DEPTH = 25     # how far down an artist's top songs to look for a gap
+WEEKLY_PICKS_WORKERS = 5        # parallel Apple lookups, as many as the UI uses
 WEEKLY_PICKS_REMEMBER_DAYS = 56 # eight weeks of "already offered", so lists do not repeat
 
 # Cover art fallback chain  -  we try really hard to get proper album art
@@ -760,8 +760,8 @@ TIMEOUT_APPLE_CATALOGUE = 10
 
 # Deezer public API: no key, no auth, no CAPTCHA, and remarkably typo-tolerant.
 # A lookup, never a source; every call goes through deezer.py. Monochrome uses it
-# as its ISRC oracle and album pinner, and metadata, cover art and discovery lean
-# on it too. Overriding the URL now moves all of them, not just Monochrome.
+# as its ISRC oracle and album pinner, and metadata and cover art lean on it too.
+# Overriding the URL now moves all of them, not just Monochrome.
 DEEZER_API_URL = os.getenv("DEEZER_API_URL", "https://api.deezer.com")
 TIMEOUT_DEEZER = int(os.getenv("TIMEOUT_DEEZER", "10"))
 

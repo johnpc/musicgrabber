@@ -8,7 +8,7 @@ own Python environment so its numpy never meets ours) and keeps what it hears
 in the library index database, in two side tables:
 
 - track_sound, one row per library file;
-- preview_sound, the same measurements for Apple Music's 30 second previews.
+- preview_sound, the same measurements for Apple Music's previews.
 
 They are side tables, like lossless_checks, because an index rebuild drops only
 library_files and library_roots. Hours of analysis on a Pi should not be lost
