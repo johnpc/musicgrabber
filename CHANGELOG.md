@@ -2,6 +2,10 @@
 
 ## v4.7.4 (DEV)
 
+### Security
+- **4.7.3 gets a fresh coat of Debian**: the Monday scan of `:latest` on 21 December found CVE-2026-150246, a HIGH-rated local privilege escalation in shadow-utils (`passwd` and `login.defs`), which Debian fixed in `1:4.17.5-0+deb13u1` a few days after 4.7.3 was built. The attack as published goes through AccountsService, which the image does not have, so the risk was slim; but a fixable HIGH gets fixed, not debated. The 4.7.3 image was rebuilt from its tag, same code on a patched OS, and pushed again as `:latest` and `:4.7.3`. Pull it and recreate the container. 4.7.4 carries the fix from the start.
+- **The image scan moves to Trivy 0.77.0**, checksum checked against the one Aqua publishes.
+
 ### Added
 - **Carry on from another device**: the Native player keeps your place on MusicGrabber (track, position, and queue, per account) and, when you open it after listening somewhere else, offers to carry on from there. Offers, never insists: nothing plays until you say so, and just opening the page does not overwrite the other device's place. `GET`/`PUT /api/player/resume` for apps; MG Player, the Android app, uses it too.
 - **Library-only mixes**: switch off **Settings, Player, Find new music for Songs like this** (`MIX_FIND_NEW_MUSIC`, per user) and a mix sticks to music you already have, ready at once, with nothing downloaded. For when the disk is full, or you simply like what you have. On by default, so nothing changes until you say so.

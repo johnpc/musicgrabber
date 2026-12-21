@@ -12,9 +12,9 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-TRIVY_VERSION="0.76.2"
+TRIVY_VERSION="0.77.0"
 # Verified against the checksum Aqua publishes for that release.
-TRIVY_SHA256="bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+TRIVY_SHA256="c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/musicgrabber-trivy"
 TRIVY="$CACHE/trivy-$TRIVY_VERSION"
 
