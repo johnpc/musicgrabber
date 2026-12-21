@@ -3853,7 +3853,7 @@ h1 {
     gap: var(--space-0-5);
 }
 
-.input-action-btn {
+.input-icon-btn {
     width: 34px;
     height: 34px;
     display: inline-flex;
@@ -3869,14 +3869,14 @@ h1 {
     transition: color 0.2s, background-color 0.2s;
 }
 
-.input-action-btn:hover,
-.input-action-btn:focus-visible {
+.input-icon-btn:hover,
+.input-icon-btn:focus-visible {
     color: var(--text-primary);
     background: var(--bg-secondary);
 }
 
-.input-action-btn.setting-clear-btn:hover,
-.input-action-btn.setting-clear-btn:focus-visible {
+.input-icon-btn.setting-clear-btn:hover,
+.input-icon-btn.setting-clear-btn:focus-visible {
     color: var(--error);
 }
 

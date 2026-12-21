@@ -108,6 +108,22 @@ def test_inside_button_inputs_reserve_only_what_their_button_can_take_on_a_phone
     assert reserve < _px(base_input, "padding-right"), "A phone should reserve less than a desktop"
 
 
+def test_inside_button_class_is_only_styled_inside_its_input():
+    """The Settings Show/Clear icons once borrowed .input-action-btn for a bare
+    34px rule, and every inside-button on every tab shrank to match: "Find
+    Artist" became "nd Art". Anything styling the class must go through
+    .input-action, or take a name of its own."""
+    selectors = [
+        selector.strip()
+        for head in re.findall(r"([^{}]+)\{", _css())
+        for selector in head.split(",")
+        if re.search(r"\.input-action-btn\b", selector)
+    ]
+    assert selectors, ".input-action-btn has gone missing from style.css"
+    stray = [selector for selector in selectors if ".input-action >" not in selector]
+    assert not stray, f"These style .input-action-btn outside an .input-action wrapper: {stray}"
+
+
 class _InsideButtonInputs(HTMLParser):
     """Placeholders of the inputs sitting inside an .input-action, anywhere on the page."""
 

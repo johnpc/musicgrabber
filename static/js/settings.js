@@ -996,7 +996,7 @@
 
                 const clearBtn = document.createElement('button');
                 clearBtn.type = 'button';
-                clearBtn.className = 'input-action-btn setting-clear-btn';
+                clearBtn.className = 'input-icon-btn setting-clear-btn';
                 clearBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
                 const labelText = row.querySelector('label')?.textContent.trim();
                 clearBtn.title = 'Clear';
@@ -1985,7 +1985,7 @@
         document.querySelectorAll('.password-toggle').forEach(btn => {
             const input = document.getElementById(btn.dataset.target);
             if (!input) return;
-            btn.classList.add('input-action-btn');
+            btn.classList.add('input-icon-btn');
             setPasswordToggle(btn, false);
             inputActionsFor(input).prepend(btn);  // the eye before the cross
             btn.addEventListener('click', () => {
