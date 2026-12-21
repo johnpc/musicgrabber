@@ -1,0 +1,205 @@
+"""
+MusicGrabber - Apple Music catalogue lookups
+
+A lookup, never a source: nothing is downloaded from here but 30-second
+previews. Apple's own web player reads this catalogue with a token baked into
+its JavaScript, no account needed, and so do we. platforms/apple.py uses the
+same token to read playlists.
+
+Took over from Deezer for Songs like this one, because Deezer closes its public
+API in January 2027. Every song arrives with its ISRC and preview, so there is
+no second lookup for either.
+
+The token rotates, which is part of the game: the first request scrapes it, and
+a 401 or 403 scrapes a fresh one.
+"""
+
+import base64
+import json
+import re
+import threading
+import time
+from urllib.parse import urljoin
+
+import httpx
+
+from core.constants import APPLE_CATALOGUE_STOREFRONT, TIMEOUT_APPLE_CATALOGUE
+from core.utils import artist_credit_match_score
+
+WEB_ORIGIN = "https://music.apple.com"
+API_ORIGIN = "https://amp-api.music.apple.com"
+_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "en-GB,en;q=0.9",
+}
+_REFUSED = (401, 403)
+# After a scrape finds nothing that works, leave Apple alone for this long.
+_SCRAPE_COOLDOWN = 300
+# An artist answers to a name only when the whole credit matches.
+_NAME_MATCH = 1.0
+
+_lock = threading.Lock()
+_token = ""
+_scrape_after = 0.0
+
+
+class AppleCatalogueError(RuntimeError):
+    """Apple could not be asked, or refused every token we could find."""
+
+
+# ── The web player's token ──────────────────────────────────────────────
+
+def web_bundle_url(page_url: str, html: str) -> str:
+    script_match = re.search(
+        r'<script[^>]+type="module"[^>]+src="([^"]*assets/index[^"]+\.js)"',
+        html,
+    )
+    if not script_match:
+        raise RuntimeError("Could not find Apple Music web bundle URL")
+    return urljoin(page_url, script_match.group(1))
+
+
+def _jwt_issuer(token: str) -> str:
+    """Return a JWT's `iss` claim, or "" if it will not decode.
+
+    No signature checking; we only want to know which Apple service minted it
+    so we can guess which one amp-api will actually answer to.
+    """
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return str(json.loads(base64.urlsafe_b64decode(payload)).get("iss", ""))
+    except Exception:
+        return ""
+
+
+def tokens_in(js: str) -> list[str]:
+    """Return every plausible developer token in the bundle, best guess first.
+
+    Apple ships several JWTs in that bundle and only some of them mean anything
+    to amp-api. Taking the first one we found was the whole of GitLab #94: the
+    one our regex happened to land on (`iss` M62YD85FTQ) answers every catalog
+    request with a bare 401, while the web player's own (`iss` AMPWebPlay) and
+    one other hand over the entire playlist quite happily. Nothing in the file
+    says which is which, so we order by how likely each is to be the right one
+    and let the caller try them in turn.
+    """
+    named = []
+    for pattern in (r'developerToken:"([^"]+)"', r"developerToken:`([^`]+)`"):
+        named.extend(re.findall(pattern, js))
+
+    loose = re.findall(
+        r'(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})', js
+    )
+    # The web player's own token first among the unnamed ones. It is the one
+    # the browser uses, so it is the one most likely to still work next month.
+    web_player = [t for t in loose if _jwt_issuer(t) == "AMPWebPlay"]
+
+    ordered = list(dict.fromkeys(t for t in [*named, *web_player, *loose] if t))
+    if not ordered:
+        raise RuntimeError("Could not extract Apple Music web token")
+    return ordered
+
+
+def _scrape_tokens() -> list[str]:
+    def text(url: str) -> str:
+        response = httpx.get(url, headers=_HEADERS, timeout=TIMEOUT_APPLE_CATALOGUE, follow_redirects=True)
+        response.raise_for_status()
+        return response.text
+
+    return tokens_in(text(web_bundle_url(WEB_ORIGIN, text(WEB_ORIGIN))))
+
+
+# ── Requests ────────────────────────────────────────────────────────────
+
+def _ask(path: str, params: dict, token: str) -> httpx.Response:
+    return httpx.get(
+        f"{API_ORIGIN}/v1/catalog/{APPLE_CATALOGUE_STOREFRONT}{path}", params=params,
+        headers={**_HEADERS, "Authorization": f"Bearer {token}", "Origin": WEB_ORIGIN},
+        timeout=TIMEOUT_APPLE_CATALOGUE,
+    )
+
+
+def get(path: str, params: dict | None = None) -> dict:
+    """One catalogue GET. {} when Apple has no such thing; raises on anything worse."""
+    global _token, _scrape_after
+    params = params or {}
+    used = _token
+    response = _ask(path, params, used) if used else None
+    if response is None or response.status_code in _REFUSED:
+        # One caller at a time goes looking; the rest find its answer waiting.
+        with _lock:
+            if _token and _token != used:
+                response = _ask(path, params, _token)
+            else:
+                if time.monotonic() < _scrape_after:
+                    raise AppleCatalogueError("Apple refused its web token a moment ago; waiting before trying again")
+                try:
+                    candidates = _scrape_tokens()
+                except (httpx.HTTPError, RuntimeError) as exc:
+                    _scrape_after = time.monotonic() + _SCRAPE_COOLDOWN
+                    raise AppleCatalogueError(f"Could not find Apple's web token: {exc}") from exc
+                for token in candidates:
+                    response = _ask(path, params, token)
+                    if response.status_code not in _REFUSED:
+                        _token = token
+                        break
+                else:
+                    _scrape_after = time.monotonic() + _SCRAPE_COOLDOWN
+    if response.status_code == 404:
+        return {}
+    if response.status_code != 200:
+        raise AppleCatalogueError(f"Apple HTTP {response.status_code} for {path}")
+    body = response.json()
+    return body if isinstance(body, dict) else {}
+
+
+# ── Lookups ─────────────────────────────────────────────────────────────
+
+def find_artist(name: str) -> dict | None:
+    """The artist a name refers to, as {"id", "name"}, or None.
+
+    Apple lists the best known first, so the first whole-name match wins.
+    """
+    name = (name or "").strip()
+    if not name:
+        return None
+    body = get("/search", {"term": name, "types": "artists", "limit": 10})
+    for item in ((body.get("results") or {}).get("artists") or {}).get("data") or []:
+        found = (item.get("attributes") or {}).get("name") or ""
+        if item.get("id") and artist_credit_match_score(name, found) >= _NAME_MATCH:
+            return {"id": item["id"], "name": found}
+    return None
+
+
+def similar_artists(artist_id: str, limit: int) -> list[dict]:
+    """Artists like this one, closest first, as {"id", "name"}."""
+    body = get(f"/artists/{artist_id}/view/similar-artists", {"limit": limit})
+    return [
+        {"id": item["id"], "name": item["attributes"]["name"]}
+        for item in body.get("data") or []
+        if item.get("id") and (item.get("attributes") or {}).get("name")
+    ]
+
+
+def top_songs(artist_id: str, limit: int) -> list[dict]:
+    """An artist's most played songs, best known first."""
+    body = get(f"/artists/{artist_id}/view/top-songs", {"limit": limit})
+    return [_song(item) for item in body.get("data") or [] if item.get("id")]
+
+
+def _song(item: dict) -> dict:
+    attrs = item.get("attributes") or {}
+    millis = attrs.get("durationInMillis")
+    return {
+        "id": item["id"],
+        "title": (attrs.get("name") or "").strip(),
+        "artist": (attrs.get("artistName") or "").strip(),
+        "album": attrs.get("albumName") or "",
+        "duration": round(millis / 1000) if isinstance(millis, (int, float)) else None,
+        "isrc": attrs.get("isrc") or None,
+        "preview": next((p.get("url") for p in attrs.get("previews") or [] if p.get("url")), None),
+    }

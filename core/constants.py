@@ -754,6 +754,10 @@ MONOCHROME_STREAM_CACHE_SIZE = 256
 # and staying everywhere. Keep it to something no catalogue is likely to lose.
 MONOCHROME_TEST_QUERY = os.getenv("MONOCHROME_TEST_QUERY", "Radiohead - Creep")
 
+# Apple Music's public catalogue (toolkit/apple_catalogue.py): a lookup, never a source.
+APPLE_CATALOGUE_STOREFRONT = "gb"
+TIMEOUT_APPLE_CATALOGUE = 10
+
 # Deezer public API: no key, no auth, no CAPTCHA, and remarkably typo-tolerant.
 # A lookup, never a source; every call goes through deezer.py. Monochrome uses it
 # as its ISRC oracle and album pinner, and metadata, cover art and discovery lean

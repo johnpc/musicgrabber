@@ -11,7 +11,6 @@ HTML scraping is kept as a last-resort fallback for short public playlists if
 the API path fails.
 """
 
-import base64
 import json
 import re
 import urllib.error
@@ -23,6 +22,7 @@ from fastapi import HTTPException
 from core.constants import TIMEOUT_HTTP_SPOTIFY
 from core.settings import get_setting
 from platforms.base import Platform, PlaylistRead, first_track_artist, length_item, read_scraped
+from toolkit import apple_catalogue
 from toolkit.scoring import positive_seconds
 
 _TIMEOUT = TIMEOUT_HTTP_SPOTIFY
@@ -138,7 +138,7 @@ def _fetch_library_playlist(url: str, music_user_token: str) -> dict:
 def _fetch_web_tokens_for_library() -> list[str]:
     """Candidate Apple Music web bearer tokens, via the public homepage."""
     html = _fetch_html(_WEB_ORIGIN)
-    bundle_url = _extract_web_bundle_url(_WEB_ORIGIN, html)
+    bundle_url = apple_catalogue.web_bundle_url(_WEB_ORIGIN, html)
     return _extract_web_tokens(bundle_url)
 
 
@@ -203,7 +203,7 @@ def _fetch_via_api(
     music_user_token: str | None = None,
 ) -> dict:
     storefront, item_type, item_id, language = _extract_catalog_context(url, html)
-    bundle_url = _extract_web_bundle_url(url, html)
+    bundle_url = apple_catalogue.web_bundle_url(url, html)
 
     # Try each candidate token until amp-api stops slamming the door. A wrong
     # token answers with a bare 401, which is indistinguishable from "computer
@@ -267,62 +267,9 @@ def _extract_catalog_context(url: str, html: str) -> tuple[str, str, str, str | 
     return storefront, item_type, item_id, language
 
 
-def _extract_web_bundle_url(page_url: str, html: str) -> str:
-    script_match = re.search(
-        r'<script[^>]+type="module"[^>]+src="([^"]*assets/index[^"]+\.js)"',
-        html,
-    )
-    if not script_match:
-        raise RuntimeError("Could not find Apple Music web bundle URL")
-    return urllib.parse.urljoin(page_url, script_match.group(1))
-
-
-def _jwt_issuer(token: str) -> str:
-    """Return a JWT's `iss` claim, or "" if it will not decode.
-
-    No signature checking; we only want to know which Apple service minted it
-    so we can guess which one amp-api will actually answer to.
-    """
-    try:
-        payload = token.split(".")[1]
-        payload += "=" * (-len(payload) % 4)
-        return str(json.loads(base64.urlsafe_b64decode(payload)).get("iss", ""))
-    except Exception:
-        return ""
-
-
 def _extract_web_tokens(bundle_url: str) -> list[str]:
-    """Return every plausible developer token in the bundle, best guess first.
-
-    Apple ships several JWTs in that bundle and only some of them mean anything
-    to amp-api. Taking the first one we found was the whole of GitLab #94: the
-    one our regex happened to land on (`iss` M62YD85FTQ) answers every catalog
-    request with a bare 401, while the web player's own (`iss` AMPWebPlay) and
-    one other hand over the entire playlist quite happily. Nothing in the file
-    says which is which, so we order by how likely each is to be the right one
-    and let the caller try them in turn.
-    """
-    js = _fetch_text(bundle_url)
-
-    named = []
-    for pattern in (r'developerToken:"([^"]+)"', r"developerToken:`([^`]+)`"):
-        named.extend(re.findall(pattern, js))
-
-    loose = re.findall(
-        r'(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})', js
-    )
-    # The web player's own token first among the unnamed ones. It is the one
-    # the browser uses, so it is the one most likely to still work next month.
-    web_player = [t for t in loose if _jwt_issuer(t) == "AMPWebPlay"]
-
-    ordered = []
-    for token in [*named, *web_player, *loose]:
-        if token and token not in ordered:
-            ordered.append(token)
-
-    if not ordered:
-        raise RuntimeError("Could not extract Apple Music web token")
-    return ordered
+    """Every token in the web player's bundle worth trying, best guess first."""
+    return apple_catalogue.tokens_in(_fetch_text(bundle_url))
 
 
 def _fetch_all_tracks(

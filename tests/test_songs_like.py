@@ -410,70 +410,80 @@ def test_cache_follows_new_analyses(lib):
 
 
 # =============================================================================
-# New tracks, with Deezer stubbed
+# New tracks, with Apple's catalogue stubbed
 # =============================================================================
 
-def _deezer(track_id, artist, title, duration=210, preview=True):
-    return {"id": track_id, "title": title, "duration": duration, "artist": {"name": artist},
-            "album": {"title": f"{title} LP"},
-            "preview": f"https://cdnt-preview.dzcdn.net/{track_id}.mp3" if preview else ""}
+def _apple(track_id, artist, title, duration=210, preview=True):
+    return {"id": str(track_id), "title": title, "duration": duration, "artist": artist,
+            "album": f"{title} LP", "isrc": f"ISRC{track_id}",
+            "preview": f"https://audio-ssl.itunes.apple.com/{track_id}.m4a" if preview else None}
 
 
 @pytest.fixture
-def deezer(lib, monkeypatch):
-    calls = {"radio": [], "related": [], "listenbrainz": [], "previews": []}
-    radios = {
-        "Massive Attack": [_deezer(i, f"Radio Artist {i}", f"Radio Song {i}") for i in range(1, 15)],
-        "Dark Artist 0": [_deezer(100, "Neighbour One", "Near")],
+def apple(lib, monkeypatch):
+    calls = {"names": [], "listenbrainz": [], "previews": []}
+    suggested = {
+        "Massive Attack": [_apple(i, f"Radio Artist {i}", f"Radio Song {i}") for i in range(1, 15)],
+        "Dark Artist 0": [_apple(100, "Neighbour One", "Near")],
     }
 
-    def radio(name):
-        calls["radio"].append(name)
-        return radios.get(name, [])
+    def suggestions(name, similar, deadline):
+        calls["names"].append(name)
+        return suggested.get(name, [])
 
-    def related(name, deadline, *, listenbrainz=False):
-        if listenbrainz:
-            calls["listenbrainz"].append(name)
-            return [[_deezer(501, "ListenBrainz Act", "ListenBrainz Pick")]]
-        calls["related"].append(name)
-        return [[_deezer(500, "Related Act", "Related Hit")]]
+    def listenbrainz(name, deadline):
+        calls["listenbrainz"].append(name)
+        return [_apple(501, "ListenBrainz Act", "ListenBrainz Pick")]
 
-    monkeypatch.setattr(songs_like, "_radio", radio)
-    monkeypatch.setattr(songs_like, "_related_tops", related)
+    monkeypatch.setattr(songs_like, "_suggestions", suggestions)
+    monkeypatch.setattr(songs_like, "_listenbrainz_suggestions", listenbrainz)
     monkeypatch.setattr(songs_like, "get_private_account_settings", lambda user_id, *keys: ("", "", ""))
     monkeypatch.setattr(songs_like, "_owned_check", lambda root, artist, title: title == "Radio Song 2")
     monkeypatch.setattr(songs_like, "_recently_suggested", lambda user_id, seed: set())
     monkeypatch.setattr(songs_like, "_preview_rows", lambda ids: {})
     monkeypatch.setattr(songs_like, "_analyse_previews",
                         lambda previews, budget: calls["previews"].append((list(previews), budget)) or 0)
-    monkeypatch.setattr(songs_like, "_isrc", lambda deezer_id: f"ISRC{deezer_id}")
-    return {"calls": calls, "radios": radios}
+    return {"calls": calls, "suggested": suggested}
 
 
 def _owned_result(*artists):
     return {"owned": [{"path": f"{a}.flac", "artist": a, "title": f"{a} song"} for a in artists]}
 
 
-def test_connected_public_listenbrainz_can_widen_a_full_radio(deezer, monkeypatch):
+def test_connected_public_listenbrainz_adds_its_own(apple, monkeypatch):
     connection = ("token", "", "https://api.listenbrainz.org/")
     monkeypatch.setattr(songs_like, "get_private_account_settings", lambda user_id, *keys: connection)
     items = songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), budget_s=0)
     assert "ListenBrainz Pick" in [item["title"] for item in items]
-    assert deezer["calls"]["listenbrainz"] == ["Massive Attack"]
-    assert not deezer["calls"]["related"]
+    assert apple["calls"]["listenbrainz"] == ["Massive Attack"]
 
 
 @pytest.mark.parametrize("connection", [("", "", ""), ("token", "", "https://maloja.example.org")])
-def test_small_artist_only_uses_deezer_without_public_listenbrainz(deezer, monkeypatch, connection):
+def test_listenbrainz_stays_out_unless_publicly_connected(apple, monkeypatch, connection):
     monkeypatch.setattr(songs_like, "get_private_account_settings", lambda user_id, *keys: connection)
-    deezer["radios"]["Massive Attack"] = []
-    items = songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), budget_s=0)
-    assert [item["title"] for item in items] == ["Related Hit"]
-    assert deezer["calls"]["related"] == ["Massive Attack"]
-    assert not deezer["calls"]["listenbrainz"]
+    apple["suggested"]["Massive Attack"] = []
+    assert songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), budget_s=0) == []
+    assert not apple["calls"]["listenbrainz"]
 
 
-def test_new_candidates_from_radio_filtered(deezer, monkeypatch):
+def test_suggestions_go_round_the_artists_and_keep_joint_credits_under_the_lead(monkeypatch):
+    from toolkit import apple_catalogue
+    monkeypatch.setattr(apple_catalogue, "find_artist", lambda name: {"id": "1", "name": "Daft Punk"})
+    monkeypatch.setattr(apple_catalogue, "similar_artists",
+                        lambda artist_id, limit: [{"id": "2", "name": "Justice"}, {"id": "3", "name": "Broken"}])
+    songs = {"1": [_apple(1, "Daft Punk", "One More Time"), _apple(2, "Daft Punk & Julian Casablancas", "Instant Crush"),
+                   _apple(3, "The Weeknd", "Starboy (feat. Daft Punk)")],
+             "2": [_apple(4, "Justice", "D.A.N.C.E.")]}
+    monkeypatch.setattr(apple_catalogue, "top_songs", lambda artist_id, limit: songs[artist_id])
+    found = songs_like._suggestions("Daft Punk", 8, time.monotonic() + 5)
+    assert [(s["artist"], s["title"]) for s in found] == [
+        ("Daft Punk", "One More Time"), ("Justice", "D.A.N.C.E."),
+        ("Daft Punk", "Instant Crush"), ("The Weeknd", "Starboy (feat. Daft Punk)")]
+    monkeypatch.setattr(apple_catalogue, "find_artist", lambda name: None)
+    assert songs_like._suggestions("Nobody", 8, time.monotonic() + 5) == []
+
+
+def test_new_candidates_from_radio_filtered(apple, monkeypatch):
     _quiet_history(monkeypatch, dismissed=({"radio artist 3"}, {("radio artist 4", "radio song 4")}))
     owned = _owned_result("Massive Attack", "Dark Artist 0", "Radio Artist 5", "Radio Artist 5")
     items = songs_like.new_candidates(None, "seed.flac", owned, limit=8, budget_s=4)
@@ -483,31 +493,22 @@ def test_new_candidates_from_radio_filtered(deezer, monkeypatch):
     assert "Radio Song 3" not in titles and "Radio Song 4" not in titles   # dismissed
     assert "Radio Song 5" not in titles               # artist already twice in the mix
     # The seed artist and the owned picks' other artists, asked in parallel.
-    assert sorted(deezer["calls"]["radio"]) == ["Dark Artist 0", "Massive Attack", "Radio Artist 5"]
-    assert deezer["calls"]["related"] == []           # plenty of radio: not a small artist
+    assert sorted(apple["calls"]["names"]) == ["Dark Artist 0", "Massive Attack", "Radio Artist 5"]
     for item in items:
-        assert set(item) == {"artist", "title", "album", "duration", "isrc", "deezer_id", "reasons", "confidence"}
-        assert item["isrc"] == f"ISRC{item['deezer_id']}"
-    previews, budget = deezer["calls"]["previews"][0]
-    assert budget == 4 and previews[0][1].startswith("https://")
+        assert set(item) == {"artist", "title", "album", "duration", "isrc", "apple_id", "reasons", "confidence"}
+        assert item["isrc"] == f"ISRC{item['apple_id']}"
+    previews, budget = apple["calls"]["previews"][0]
+    assert budget == 4 and previews[0][0].startswith("apple:") and previews[0][1].startswith("https://")
 
 
-def test_small_artist_falls_back_to_related_top_tracks(deezer, monkeypatch):
-    deezer["radios"]["Massive Attack"] = deezer["radios"]["Massive Attack"][:2]
-    items = songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), budget_s=0)
-    assert deezer["calls"]["related"] == ["Massive Attack"]
-    assert "Related Hit" in [i["title"] for i in items]
+def test_network_failure_returns_what_it_has(apple, monkeypatch):
+    def broken(name, similar, deadline):
+        raise OSError("no route to Apple")
 
-
-def test_network_failure_returns_what_it_has(deezer, monkeypatch):
-    def broken(name):
-        raise OSError("no route to Deezer")
-
-    monkeypatch.setattr(songs_like, "_radio", broken)
-    monkeypatch.setattr(songs_like, "_related_tops", lambda *a: (_ for _ in ()).throw(OSError("still none")))
+    monkeypatch.setattr(songs_like, "_suggestions", broken)
     assert songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack")) == []
 
-    monkeypatch.setattr(songs_like, "_radio", lambda name: deezer["radios"].get(name, []))
+    monkeypatch.setattr(songs_like, "_suggestions", lambda name, *a: apple["suggested"].get(name, []))
 
     def preview_trouble(ids):
         raise sqlite3.OperationalError("database is locked")
@@ -517,12 +518,12 @@ def test_network_failure_returns_what_it_has(deezer, monkeypatch):
     assert [i["title"] for i in items] == ["Radio Song 1", "Radio Song 3", "Radio Song 4"]
 
 
-def test_analysed_previews_rank_by_sound(deezer, monkeypatch):
+def test_analysed_previews_rank_by_sound(apple, monkeypatch):
     close = {"status": "ok", "tempo": 100.0, "tempo_conf": 0.9, "loudness": -10.0, "onset_rate": 2.0,
              "intensity": 0.3, "mood": 0.2, "heads_json": json.dumps(HEADS_DARK), "embedding": _vector(DARK, 42)}
     far = {**close, "heads_json": json.dumps(HEADS_BRIGHT), "embedding": _vector(BRIGHT, 43),
            "tempo": 128.0, "loudness": -5.0, "onset_rate": 4.5, "intensity": 0.9, "mood": 0.9}
-    monkeypatch.setattr(songs_like, "_preview_rows", lambda ids: {"9": close, "1": far})
+    monkeypatch.setattr(songs_like, "_preview_rows", lambda ids: {"apple:9": close, "apple:1": far})
     items = songs_like.new_candidates(None, "seed.flac", _owned_result("Massive Attack"), limit=14)
     titles = [i["title"] for i in items]
     assert titles[0] == "Radio Song 9"
@@ -563,7 +564,7 @@ def test_analyse_previews_respects_its_budget(monkeypatch, tmp_path):
     monkeypatch.setattr(sound_analysis, "_download_preview", download)
     monkeypatch.setattr(sound_analysis, "_Engine", SlowEngine)
     began = time.monotonic()
-    stored = sound_analysis.analyse_previews([(str(i), f"https://x.dzcdn.net/{i}.mp3") for i in range(10)], 1.0)
+    stored = sound_analysis.analyse_previews([(str(i), f"https://x.itunes.apple.com/{i}.m4a") for i in range(10)], 1.0)
     assert time.monotonic() - began < 1.5
     assert 1 <= stored <= 3 and killed
     rows = sound_analysis.preview_rows([str(i) for i in range(10)])
@@ -571,9 +572,23 @@ def test_analyse_previews_respects_its_budget(monkeypatch, tmp_path):
     library_index.reset_for_tests()
 
 
-def test_preview_urls_only_from_deezer():
-    assert sound_analysis._preview_url_ok("https://cdnt-preview.dzcdn.net/api/1/x.mp3")
-    assert not sound_analysis._preview_url_ok("http://cdnt-preview.dzcdn.net/x.mp3")
+def test_a_three_megabyte_preview_is_kept_and_a_huge_one_is_not(monkeypatch, tmp_path):
+    """Apple's clips are often a little over 3 MB, and the old cap dropped them unheard."""
+    from contextlib import nullcontext
+
+    import httpx
+    url, size = "https://audio-ssl.itunes.apple.com/x.m4a", [3_300_000]
+    monkeypatch.setattr(sound_analysis.httpx, "stream",
+                        lambda *a, **k: nullcontext(httpx.Response(200, content=b"x" * size[0])))
+    kept = sound_analysis._download_preview(url, tmp_path / "a.m4a", time.monotonic() + 5)
+    assert kept and kept.stat().st_size == size[0]
+    size[0] = 20_000_000
+    assert sound_analysis._download_preview(url, tmp_path / "b.m4a", time.monotonic() + 5) is None
+
+
+def test_preview_urls_only_from_apple():
+    assert sound_analysis._preview_url_ok("https://audio-ssl.itunes.apple.com/a/x.m4a")
+    assert not sound_analysis._preview_url_ok("http://audio-ssl.itunes.apple.com/x.m4a")
     assert not sound_analysis._preview_url_ok("https://evil.example/x.mp3")
     assert not sound_analysis._preview_url_ok("file:///etc/passwd")
 

@@ -11,7 +11,7 @@ pool SEED_PATH
     Writes /data/songs-like-eval/<seed-slug>.md: a shuffled checklist of owned
     candidates from a deliberately wide pool (the current top picks, the top
     few by each single signal, so a good track the blend misses still gets a
-    label, and the closest few the floor turns away), and with --new the new tracks Deezer suggests as well. Nothing
+    label, and the closest few the floor turns away), and with --new the new tracks Apple Music suggests as well. Nothing
     says where a track ranked. Beside it, <seed-slug>.key.json maps each
     opaque id back to its track; do not peek while labelling.
 
@@ -131,9 +131,9 @@ def cmd_pool(args) -> int:
     if args.new:
         mix = songs_like.owned_mix(args.user, args.seed) or {"owned": []}
         for item in songs_like.new_candidates(args.user, args.seed, mix, limit=NEW_POOL, budget_s=NEW_BUDGET_S):
-            identity = f"deezer:{item['deezer_id']}"
+            identity = f"new:{item['apple_id']}"
             items[opaque_id(args.seed, identity)] = {
-                "kind": "new", "deezer_id": item["deezer_id"],
+                "kind": "new", "apple_id": item["apple_id"],
                 "artist": item["artist"], "title": item["title"]}
     order = list(items)
     random.shuffle(order)
@@ -167,7 +167,7 @@ def read_labels(checklist: Path) -> dict[str, str]:
 
 def score_seed(key: dict, labels: dict[str, str]) -> dict:
     seed, user = key["seed"], key.get("user")
-    label_of = {f"{item['kind']}:{item.get('path') or item.get('deezer_id')}": labels.get(i)
+    label_of = {f"{item['kind']}:{item.get('path') or item.get('apple_id') or item.get('deezer_id')}": labels.get(i)
                 for i, item in key["items"].items()}
     mix = songs_like.owned_mix(user, seed, new_slots=0)
     if mix is None:
@@ -244,7 +244,7 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     pool = commands.add_parser("pool", help="write a blind checklist for one seed")
     pool.add_argument("seed", help="the seed's path relative to the music folder")
-    pool.add_argument("--new", action="store_true", help="add new tracks from Deezer (slow)")
+    pool.add_argument("--new", action="store_true", help="add new tracks from Apple Music (slow)")
     score = commands.add_parser("score", help="score every labelled checklist")
     score.add_argument("--holdout", nargs="*", default=[], help="seeds held back from tuning")
     score.add_argument("--exclude", nargs="+", default=[], help="seeds to leave out of the scores")

@@ -8,7 +8,7 @@ own Python environment so its numpy never meets ours) and keeps what it hears
 in the library index database, in two side tables:
 
 - track_sound, one row per library file;
-- preview_sound, the same measurements for Deezer's 30 second previews.
+- preview_sound, the same measurements for Apple Music's 30 second previews.
 
 They are side tables, like lossless_checks, because an index rebuild drops only
 library_files and library_roots. Hours of analysis on a Pi should not be lost
@@ -364,8 +364,8 @@ def record_failure(item: dict, error: str) -> None:
     record(item, {"status": "failed", "error": error})
 
 
-def record_preview(deezer_track_id: str, response: dict, duration: float | None = None) -> str:
-    """Store the analysis of a Deezer preview. Kept for PREVIEW_KEEP_DAYS."""
+def record_preview(track_key: str, response: dict, duration: float | None = None) -> str:
+    """Store the analysis of a preview. Kept for PREVIEW_KEEP_DAYS."""
     if not _ensure_tables():
         return "failed"
     item = {"size": 0, "mtime_ns": 0, "duration": duration}
@@ -373,7 +373,7 @@ def record_preview(deezer_track_id: str, response: dict, duration: float | None 
         values = _stored_values(item, response)
     except ValueError as exc:
         values = _stored_values(item, {"status": "failed", "error": str(exc)})
-    _write_row("preview_sound", {"deezer_track_id": str(deezer_track_id)}, values)
+    _write_row("preview_sound", {"deezer_track_id": str(track_key)}, values)
     return values["status"]
 
 
@@ -942,24 +942,24 @@ def _run_pass(roots: list[str]) -> None:
 
 
 # =============================================================================
-# Deezer previews (for Songs like this one's new tracks)
+# Previews (for Songs like this one's new tracks)
 # =============================================================================
 
 PREVIEW_DOWNLOAD_WORKERS = 4
 PREVIEW_DOWNLOAD_TIMEOUT_SECONDS = 8.0
-PREVIEW_MAX_BYTES = 3_000_000
-# Previews come from Deezer's CDN and nowhere else.
-_PREVIEW_HOSTS = (".dzcdn.net", ".deezer.com")
+PREVIEW_MAX_BYTES = 6_000_000  # Apple's clips commonly run past 3 MB
+# Previews come from Apple's CDN and nowhere else.
+_PREVIEW_HOSTS = (".itunes.apple.com",)
 
 
-def preview_rows(deezer_ids) -> dict[str, dict]:
-    """Stored preview analyses by Deezer track ID, as dicts of the measurement columns.
+def preview_rows(track_keys) -> dict[str, dict]:
+    """Stored preview analyses by track key (the column still says Deezer), as dicts of the measurement columns.
 
     Only analyses by the engine now installed, and not a basic one when the
     full models are in place (it is worth hearing again). Empty if the table
     cannot be read.
     """
-    ids = list(dict.fromkeys(str(i) for i in deezer_ids if i))
+    ids = list(dict.fromkeys(str(i) for i in track_keys if i))
     if not ids or not _ensure_tables():
         return {}
     full = models_ready()
@@ -988,7 +988,7 @@ def _preview_url_ok(url) -> bool:
 
 
 def _download_preview(url: str, dest: Path, deadline: float) -> Path | None:
-    """One preview MP3 to `dest`, or None. Never past the deadline, never huge."""
+    """One preview clip to `dest`, or None. Never past the deadline, never huge."""
     timeout = min(PREVIEW_DOWNLOAD_TIMEOUT_SECONDS, deadline - time.monotonic())
     if timeout <= 0 or not _preview_url_ok(url):
         return None
@@ -1009,9 +1009,9 @@ def _download_preview(url: str, dest: Path, deadline: float) -> Path | None:
 
 
 def analyse_previews(previews: list[tuple[str, str]], budget_s: float) -> int:
-    """Hear as many Deezer previews as `budget_s` seconds allow, in the order given.
+    """Hear as many previews as `budget_s` seconds allow, in the order given.
 
-    `previews` is [(deezer_track_id, preview_url)]. Downloads them to a
+    `previews` is [(track key, preview_url)]. Downloads them to a
     temporary folder (a few at once) while one engine process starts, then
     analyses them one by one and stores each with record_preview, so the next
     mix finds it cached. Stops the moment the budget runs out, kills the engine
@@ -1032,7 +1032,7 @@ def analyse_previews(previews: list[tuple[str, str]], budget_s: float) -> int:
     with tempfile.TemporaryDirectory(prefix="mg-previews-", ignore_cleanup_errors=True) as tmp:
         try:
             futures = [
-                (track_id, pool.submit(_download_preview, url, Path(tmp) / f"{i}.mp3", deadline))
+                (track_id, pool.submit(_download_preview, url, Path(tmp) / f"{i}.m4a", deadline))
                 for i, (track_id, url) in enumerate(previews)
             ]
             engine = _Engine(basic=not full, ready_timeout=max(0.1, deadline - time.monotonic()))

@@ -5,8 +5,8 @@ library/similar_mix_acquisition.py), with return shapes that are fixed:
 
 - owned_mix(): local only, no network, fast. Scores every owned track against
   the seed, applies the mix rules, and orders the picks as a journey.
-- new_candidates(): the background job's half. Deezer artist radio and optional
-  ListenBrainz related artists, with previews measured within a budget and
+- new_candidates(): the background job's half. Apple Music's similar
+  artists and top songs, and optional ListenBrainz related artists, with previews measured within a budget and
   scored by the same scorer.
 
 How a track is scored against the seed. Each signal gives a strength from 0
@@ -67,11 +67,11 @@ W_MOOD = 0.20       # mood heads, themes, and the two dials
 W_GENRE = 0.15      # shared genres and styles, weighted by rarity
 W_ENERGY = 0.10     # loudness and onset rate
 W_TEMPO = 0.10      # octave-folded tempo, scaled by its confidence
-W_DEEZER = 0.05     # Deezer radio position (new tracks only)
+W_POSITION = 0.05   # how high Apple's suggestions put it (new tracks only)
 _WEIGHTS = {"sound": W_SOUND, "mood": W_MOOD, "genre": W_GENRE,
-            "energy": W_ENERGY, "tempo": W_TEMPO, "deezer": W_DEEZER}
+            "energy": W_ENERGY, "tempo": W_TEMPO, "position": W_POSITION}
 _OWNED_TOTAL = W_SOUND + W_MOOD + W_GENRE + W_ENERGY + W_TEMPO
-_NEW_TOTAL = _OWNED_TOTAL + W_DEEZER
+_NEW_TOTAL = _OWNED_TOTAL + W_POSITION
 
 # How the journey judges a step from one track to the next (Part B, section 6).
 JOURNEY_SOUND = 0.50
@@ -859,17 +859,15 @@ def owned_mix(
 # New tracks (the background job)
 # =============================================================================
 
-# How long the Deezer lookups may take, on top of the preview budget.
+# How long the Apple lookups may take, on top of the preview budget.
 NEW_FETCH_BUDGET_S = 15.0
-NEW_ISRC_BUDGET_S = 5.0
-RADIO_LIMIT = 40
-# Fewer radio tracks than this and the seed artist counts as small: related
-# artists' top tracks are added, as Find New Artists does.
-SMALL_ARTIST_RADIO = 10
+SEED_SIMILAR = 8            # similar artists asked about for the seed's artist
+NEIGHBOUR_SIMILAR = 4       # and for each of the closest owned picks' artists
+SONGS_PER_ARTIST = 10       # deep enough that a second mix is not the first again
 RELATED_ARTISTS = 5
-RELATED_TOP_TRACKS = 5
 NEIGHBOUR_ARTISTS = 3
-# Considered for ownership checks and previews, in Deezer order.
+LOOKUP_WORKERS = 3          # per name, so a mix never asks Apple for much at once
+# Considered for ownership checks and previews, in the order found.
 NEW_POOL = 60
 RECENT_MIXES = 3
 
@@ -894,29 +892,41 @@ def _gather(calls: list, deadline: float, workers: int = 4) -> list:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def _radio(name: str) -> list[dict]:
-    from library import discovery
-    from toolkit import deezer
-    artist = discovery.resolve_artist(name)
-    if not artist or not artist.get("id"):
+def _top_songs(artist: dict) -> list[dict]:
+    """An artist's top songs. "Daft Punk & Julian Casablancas" is still Daft Punk
+    to the artist rules, so a joint credit led by this artist becomes theirs."""
+    from toolkit import apple_catalogue
+    songs = apple_catalogue.top_songs(artist["id"], SONGS_PER_ARTIST)
+    name = artist["name"]
+    for song in songs:
+        if song["artist"].casefold().startswith((f"{name} & ".casefold(), f"{name}, ".casefold())):
+            song["artist"] = name
+    return songs
+
+
+def _suggestions(name: str, similar: int, deadline: float) -> list[dict]:
+    """Songs by an artist and by artists like them: everyone's best known first."""
+    from toolkit import apple_catalogue
+    artist = apple_catalogue.find_artist(name)
+    if not artist:
         return []
-    return deezer.artist_radio(artist["id"], RADIO_LIMIT)
+    artists = [artist, *apple_catalogue.similar_artists(artist["id"], similar)]
+    found = _gather([lambda a=a: _top_songs(a) for a in artists], deadline, LOOKUP_WORKERS)
+    return _round_robin([songs or [] for songs in found])
 
 
-def _related_tops(name: str, deadline: float, *, listenbrainz: bool = False) -> list[list[dict]]:
+def _listenbrainz_suggestions(name: str, deadline: float) -> list[dict]:
+    """The same, with ListenBrainz naming the artists."""
     from library import discovery
-    from toolkit import deezer
-    lookup = discovery._listenbrainz_related if listenbrainz else discovery._deezer_related
-    related = lookup(name)[:RELATED_ARTISTS]
+    from toolkit import apple_catalogue
 
     def tops(entry):
-        artist_id = entry.get("deezer_id")
-        if not artist_id:
-            resolved = discovery.resolve_artist(entry["artist"])
-            artist_id = resolved and resolved.get("id")
-        return deezer.artist_top_tracks(artist_id, RELATED_TOP_TRACKS) if artist_id else []
+        artist = apple_catalogue.find_artist(entry["artist"])
+        return _top_songs(artist) if artist else []
 
-    return [found or [] for found in _gather([lambda e=e: tops(e) for e in related], deadline)]
+    related = discovery._listenbrainz_related(name)[:RELATED_ARTISTS]
+    found = _gather([lambda e=e: tops(e) for e in related], deadline, LOOKUP_WORKERS)
+    return _round_robin([songs or [] for songs in found])
 
 
 def _listenbrainz_configured(user_id: str | None) -> bool:
@@ -959,6 +969,11 @@ def _owned_check(root: str, artist: str, title: str) -> bool | None:
     return _owned(root, artist, title)
 
 
+def _preview_id(track: dict) -> str:
+    """Its key in preview_sound, where older rows are bare Deezer IDs."""
+    return f"apple:{track['id']}"
+
+
 def _preview_rows(ids: list[str]) -> dict[str, dict]:
     from library import sound_analysis
     return sound_analysis.preview_rows(ids)
@@ -967,11 +982,6 @@ def _preview_rows(ids: list[str]) -> dict[str, dict]:
 def _analyse_previews(previews: list[tuple[str, str]], budget_s: float) -> int:
     from library import sound_analysis
     return sound_analysis.analyse_previews(previews, budget_s)
-
-
-def _isrc(deezer_id) -> str | None:
-    from toolkit import deezer
-    return deezer.track(deezer_id).get("isrc") or None
 
 
 def new_candidates(
@@ -985,7 +995,7 @@ def new_candidates(
     """New tracks worth fetching for this mix, best first. The background job
     calls the discovery providers within a time budget.
 
-    Each item: {"artist", "title", "album", "duration", "isrc", "deezer_id",
+    Each item: {"artist", "title", "album", "duration", "isrc", "apple_id",
     "reasons", "confidence"}, already filtered against the library, Made for
     you dismissals, and the mix's artist rules. Never raises: a network failure
     or a timeout returns whatever had been found by then (possibly nothing).
@@ -1002,9 +1012,9 @@ def _new_item(c: dict, reasons: list[str], confidence: float) -> dict:
     track = c["track"]
     return {
         "artist": c["artist_name"], "title": c["title"],
-        "album": (track.get("album") or {}).get("title") or "",
+        "album": track.get("album") or "",
         "duration": track.get("duration"), "isrc": track.get("isrc") or None,
-        "deezer_id": track.get("id"), "reasons": reasons, "confidence": round(confidence, 2),
+        "apple_id": track.get("id"), "reasons": reasons, "confidence": round(confidence, 2),
     }
 
 
@@ -1019,7 +1029,7 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
         return
     fetch_deadline = time.monotonic() + NEW_FETCH_BUDGET_S
 
-    # Who to ask Deezer about: the seed artist and the artists of the closest
+    # Who to ask Apple about: the seed artist and the artists of the closest
     # owned picks by somebody else.
     seed_artist = _artist_key(seed.get("artist"), seed.get("artist_key"))
     owned = mix.get("owned") or []
@@ -1032,19 +1042,11 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
             neighbours.append(track["artist"])
         if len(neighbours) >= NEIGHBOUR_ARTISTS:
             break
-    names = [seed["artist"], *neighbours]
-    calls = [lambda n=n: _radio(n) for n in names]
-    use_listenbrainz = _listenbrainz_configured(user_id)
-    if use_listenbrainz:
-        calls.append(lambda: _related_tops(seed["artist"], fetch_deadline, listenbrainz=True))
-    results = _gather(calls, fetch_deadline, workers=len(calls))
-    public_tops = results.pop() if use_listenbrainz else None
-    lists = [tracks or [] for tracks in results]
-    if len(lists[0]) < SMALL_ARTIST_RADIO:
-        # In its own thread too, so a slow related-artists lookup cannot outlast the deadline.
-        related = _gather([lambda: _related_tops(seed["artist"], fetch_deadline)], fetch_deadline)
-        lists += related[0] or []
-    lists += public_tops or []
+    calls = [lambda: _suggestions(seed["artist"], SEED_SIMILAR, fetch_deadline)]
+    calls += [lambda n=n: _suggestions(n, NEIGHBOUR_SIMILAR, fetch_deadline) for n in neighbours]
+    if _listenbrainz_configured(user_id):
+        calls.append(lambda: _listenbrainz_suggestions(seed["artist"], fetch_deadline))
+    lists = [songs or [] for songs in _gather(calls, fetch_deadline, workers=len(calls))]
     merged = _round_robin(lists)
 
     # The rules, against the owned picks.
@@ -1063,7 +1065,7 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
     ids_seen: set = set()
     pool: list[dict] = []
     for position, track in enumerate(merged):
-        artist_name = ((track.get("artist") or {}).get("name") or "").strip()
+        artist_name = (track.get("artist") or "").strip()
         title = (track.get("title") or "").strip()
         track_id = track.get("id")
         if not artist_name or not title or not track_id or track_id in ids_seen:
@@ -1071,7 +1073,7 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
         ids_seen.add(track_id)
         if 0 < float(track.get("duration") or 0) < MIN_SECONDS:
             continue
-        if _gated(_takes(title, (track.get("album") or {}).get("title")), seed_takes):
+        if _gated(_takes(title, track.get("album")), seed_takes):
             continue
         keys = _dismissal_keys(artist_name, title)
         bare = _song(title)[0]
@@ -1093,10 +1095,10 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
     found[:] = _pick_new(pool, counts, songs, limit, scored=False)
 
     # Previews: cached ones first, then as many fresh ones as the budget allows.
-    ids = [str(c["track"]["id"]) for c in pool]
+    ids = [_preview_id(c["track"]) for c in pool]
     analysed = _preview_rows(ids)
-    todo = [(str(c["track"]["id"]), c["track"].get("preview")) for c in pool
-            if str(c["track"]["id"]) not in analysed and c["track"].get("preview")]
+    todo = [(_preview_id(c["track"]), c["track"]["preview"]) for c in pool
+            if _preview_id(c["track"]) not in analysed and c["track"].get("preview")]
     if todo and budget_s > 0:
         _analyse_previews(todo, budget_s)
         analysed = _preview_rows(ids)
@@ -1113,7 +1115,7 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
     sound = _sound_library(root)
     total = max(1, len(merged))
     for c in pool:
-        row = analysed.get(str(c["track"]["id"]))
+        row = analysed.get(_preview_id(c["track"]))
         feat = sound_features(row) if row else {}
         if sound.get("mean") is not None and "emb" in feat:
             _centre_one(sound, feat)
@@ -1122,7 +1124,7 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
         if terms:
             feat["terms"] = terms
         parts = _compare(seed_feat, feat, ctx)
-        parts["deezer"] = (1 - c["position"] / total, 1.0)
+        parts["position"] = (1 - c["position"] / total, 1.0)
         score, confidence, rank = _blend(parts, _NEW_TOTAL)
         c.update(feat=feat, parts=parts, score=score, confidence=confidence, rank=rank,
                  analysed=bool(row))
@@ -1130,16 +1132,8 @@ def _find_new(user_id, seed_rel_path, mix, limit, budget_s, found: list) -> None
             if not (c["analysed"] and c["confidence"] >= MIN_EVIDENCE and c["score"] < _floor(c["confidence"]))]
     pool.sort(key=lambda c: (-c["rank"], c["position"]))
     for c in pool:
-        c["reasons"] = _reasons(seed_feat, c["feat"], {k: v for k, v in c["parts"].items() if k != "deezer"}, ctx)
+        c["reasons"] = _reasons(seed_feat, c["feat"], {k: v for k, v in c["parts"].items() if k != "position"}, ctx)
     found[:] = _pick_new(pool, counts, songs, limit, scored=True)
-
-    # ISRCs help Bulk Import find the exact recording; worth a short wait, no more.
-    missing = [item for item in found if not item.get("isrc") and item.get("deezer_id")]
-    isrcs = _gather([lambda i=item["deezer_id"]: _isrc(i) for item in missing],
-                    time.monotonic() + NEW_ISRC_BUDGET_S)
-    for item, isrc in zip(missing, isrcs):
-        if isrc:
-            item["isrc"] = isrc
 
 
 def _pick_new(pool: list[dict], counts: dict, songs: set, limit: int, *, scored: bool) -> list[dict]:

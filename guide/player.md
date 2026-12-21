@@ -396,9 +396,10 @@ better as the analysis gets further.
 - Your own plays in Native only settle a close call: of two equally good
   matches, the one you have not heard lately goes first. They never push a
   better match out.
-- New tracks come from Deezer's suggestions for your chosen artist and for the
-  artists of your closest matches. MusicGrabber listens to their 30 second
-  previews where there is time, and the same rules apply.
+- New tracks come from Apple Music's public catalogue, with no account needed:
+  top songs by your chosen artist, by similar artists, and by the artists of your
+  closest matches. MusicGrabber listens to their short previews where there is
+  time, and the same rules apply.
 
 The short reasons beside a pick ("sounds close", "melancholic, acoustic",
 "about 78 BPM", "shares trip hop") appear only when MusicGrabber is sure of
