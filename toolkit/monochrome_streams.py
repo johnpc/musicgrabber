@@ -20,7 +20,7 @@ class RecordingMismatch(ValueError):
 
 
 def check_duration(actual: float, expected: float) -> None:
-    # Deezer rounds to whole seconds. More slack than this invites radio edits
+    # Lengths come rounded to whole seconds. More slack than this invites radio edits
     # and thirty-second tasters to impersonate the album recording.
     if expected <= 0 or actual <= 0 or abs(actual - expected) > max(2, expected * 0.01):
         raise RecordingMismatch(f"Audio duration {actual:.1f}s does not match {expected:.1f}s")

@@ -147,14 +147,15 @@ normal cross-source fallback. Each new resolution prefers the official API, so
 it returns to FLAC automatically when the primary recovers. Indiachrome can refuse guest requests,
 leaving no backup. The primary remains usable in that case. MusicGrabber does not support Indiachrome accounts.
 
-MusicGrabber searches Deezer for recording metadata. The official catalogue is
+MusicGrabber searches Apple Music's catalogue for recording metadata; no Apple
+account is needed. The official catalogue is
 searched by artist and title and must provide an exact, playable ISRC match.
-Indiachrome instead matches Deezer's title, artist, album, duration, and explicit
+Indiachrome instead matches Apple's title, artist, album, duration, and explicit
 flag; it does not disclose its matched ISRC. Its audio encoding, bitrate,
 and complete advertised size are checked before offering a result. Matching
 metadata and length cannot prove that two same-length masters are identical.
-Monochrome's own catalogue search can also work during a Deezer outage; the
-Indiachrome route and album identification still need Deezer.
+Monochrome's own catalogue search can also work when Apple's does not
+answer; the Indiachrome route and album identification still need Apple's.
 
 Automatic ranking treats a confirmed primary catalogue match as lossless.
 The backup and unverified candidates rank at the 320 kbps tier. With conversion
@@ -182,8 +183,8 @@ health and the playback check, downloads and verifies a complete recording
 through the available route, then deletes its temporary file. A failed standby
 is shown as a warning when the primary is working.
 
-Hovering over a Monochrome result or pressing **Preview** plays Deezer’s
-30-second clip when its ISRC matches the recording. If the lookup fails or
+Hovering over a Monochrome result or pressing **Preview** plays Apple
+Music's clip, up to 90 seconds, when its ISRC matches the recording. If the lookup fails or
 there’s no matching clip, MusicGrabber tries the usual Monochrome stream,
 which can take longer to start. Downloads still use the full recording.
 

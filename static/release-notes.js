@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.7.4",
         sections: [{
             heading: "A new home for previews",
-            items: ["Apple Music now supplies Amazon previews, fills gaps in new album details, and lends a hand with missing covers. No Apple account needed."]
+            items: ["Apple Music now supplies Amazon and Monochrome previews, helps Monochrome find the right song and album, fills gaps in new album details, and lends a hand with missing covers. No Apple account needed."]
         }, {
             heading: "Mixes with a new record shop",
             items: ["Songs like this one now finds its new music through Apple Music's catalogue, because Deezer is shutting its doors to us in January. No account needed and nothing to set up. A few artists who used to come back empty-handed, Green Day and Eminem among them, now get new songs too.",

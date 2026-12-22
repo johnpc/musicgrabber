@@ -210,7 +210,8 @@ Album links from Spotify, Apple Music, YouTube Music (the auto-generated `OLAK5u
 album playlists), Amazon Music, Beatport releases, Tidal, Monochrome and Qobuz are
 recognised too, and go down the same album pipeline. Monochrome album links work on
 `indiachrome.pages.dev`, `monochrome.st`, and the older `monochrome.tf`. Indiachrome
-Tidal album links are named by Tidal, and its `/album/d:ID` links by Deezer. Older
+Tidal album links are named by Tidal, and its `/album/d:ID` links by Deezer, until
+Deezer closes its public API in January 2027. Older
 `.st` links to Monochrome’s own catalogue still need that catalogue’s original
 tracks API to answer; Indiachrome cannot translate those catalogue release IDs. Unlike a
 MusicBrainz link there is no MBID in the URL, so MusicGrabber reads the artist and

@@ -86,24 +86,24 @@ def test_songs_carry_isrc_length_and_preview(apple):
     assert first == {"id": "5", "title": "Glue", "artist": "Bicep", "album": "Bicep", "duration": 270,
                      "isrc": "GBCFB1700295", "preview": "https://audio-ssl.itunes.apple.com/g.m4a",
                      "cover": "https://is1-ssl.mzstatic.com/g/300x300bb.jpg",
-                     "album_id": None, "track_number": None, "disc_number": None, "genre": None, "release_date": None}
+                     "album_id": None, "track_number": None, "disc_number": None, "genre": None, "explicit": None, "release_date": None}
     assert bare["isrc"] is None and bare["preview"] is None and bare["duration"] is None and bare["cover"] is None
 
 
 SONG = {"id": "1737990264", "type": "songs", "attributes": {
     "name": "Starburster", "artistName": "Fontaines D.C.", "trackNumber": 2, "discNumber": 1,
-    "genreNames": ["Music", "Alternative"], "releaseDate": "2024-04-17",
+    "genreNames": ["Music", "Alternative"], "releaseDate": "2024-04-17", "contentRating": "clean",
     "url": "https://music.apple.com/gb/album/starburster/1737990072?i=1737990264"}}
 ALBUM = {"id": "1737990072", "type": "albums", "attributes": {
     "name": "Romance", "artistName": "Fontaines D.C.", "trackCount": 11, "isSingle": False, "isCompilation": False,
-    "genreNames": ["Alternative", "Music"], "releaseDate": "2024-08-23"}}
+    "genreNames": ["Alternative", "Music"], "releaseDate": "2024-08-23", "contentRating": "explicit"}}
 
 
 def test_song_search_and_isrc_lookup_know_the_album_and_the_place_on_it(apple):
     apple["body"] = {"results": {"songs": {"data": [SONG]}}}
     [found] = catalogue.search_songs("starburster", 5)
     assert (found["album_id"], found["track_number"], found["disc_number"]) == ("1737990072", 2, 1)
-    assert (found["genre"], found["release_date"]) == ("Alternative", "2024-04-17")
+    assert (found["genre"], found["release_date"], found["explicit"]) == ("Alternative", "2024-04-17", False)
     apple["body"] = {"data": [SONG]}
     assert catalogue.songs_by_isrc("gbbks2400090") == [found]
 
@@ -112,7 +112,8 @@ def test_albums_carry_their_own_date_and_artist(apple):
     apple["body"] = {"results": {"albums": {"data": [ALBUM]}}}
     [found] = catalogue.search_albums("romance", 5)
     assert found == {"id": "1737990072", "title": "Romance", "artist": "Fontaines D.C.", "release_date": "2024-08-23",
-                     "track_count": 11, "is_single": False, "is_compilation": False, "genre": "Alternative", "cover": None}
+                     "track_count": 11, "is_single": False, "is_compilation": False, "genre": "Alternative",
+                     "explicit": True, "cover": None}
     apple["body"] = {"data": [ALBUM]}
     assert catalogue.album_by_id("1737990072") == found
     apple["status"] = 404

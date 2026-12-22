@@ -262,3 +262,35 @@ def test_primary_aac_checks_quality_and_identity_before_renaming(tmp_path, monke
         with pytest.raises(tracks.RecordingMismatch):
             tracks.validate_download(target, expected)
         assert not target.with_suffix(".m4a").exists()
+
+
+def _stocked(**changes):
+    return {"trackId": "7", "isrc": "GBBKS2400079", "title": "Starburster", "artistNames": ["Fontaines D.C."],
+            "duration": 221450, "playable": True, "explicit": True, **changes}
+
+
+def _find_starburster(monkeypatch, track, **kwargs):
+    from toolkit import monochrome_tracks as tracks
+    tracks._streams.clear()
+    monkeypatch.setattr(tracks, "search_tracks", lambda *a: [track])
+    return tracks.find_track("GBBKS2400090", "Fontaines D.C.", "Starburster", **kwargs)
+
+
+def test_the_same_recording_answers_for_another_isrc_only_when_its_length_is_known(monkeypatch):
+    found = _find_starburster(monkeypatch, _stocked(), duration=221, explicit=True)
+    assert found["isrc"] == "GBBKS2400079" and found["_quality"] == "LOSSLESS"
+    assert _find_starburster(monkeypatch, _stocked()) is None
+
+
+@pytest.mark.parametrize("changes", [
+    {"title": "Starburster (Live)"}, {"title": "Starburster (Originally Performed by Fontaines D.C.)"},
+    {"artistNames": ["Hit The Button Karaoke"]}, {"duration": 224000}, {"explicit": False}, {"isrc": "junk"},
+    {"playable": False},
+])
+def test_a_near_miss_is_not_the_same_recording(monkeypatch, changes):
+    assert _find_starburster(monkeypatch, _stocked(**changes), duration=221, explicit=True) is None
+
+
+def test_a_guest_credit_does_not_make_it_another_recording(monkeypatch):
+    track = _stocked(title="Starburster (feat. Somebody)", artistNames=["Fontaines D.C.", "Somebody"])
+    assert _find_starburster(monkeypatch, track, duration=221, explicit=None)["isrc"] == "GBBKS2400079"

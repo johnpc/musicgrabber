@@ -12,9 +12,8 @@ from toolkit import monochrome_streams
 ISRC = "GBAYE9200070"
 PROBE = "USGF19942505"  # what health() asks the relay for
 TRACK = {
-    "id": 138547415, "isrc": ISRC, "title": "Creep", "duration": 238,
-    "artist": {"name": "Radiohead"}, "album": {"title": "Pablo Honey"},
-    "explicit_lyrics": True,
+    "id": "138547415", "isrc": ISRC, "title": "Creep", "duration": 238,
+    "artist": "Radiohead", "album": "Pablo Honey", "explicit": True, "cover": None,
 }
 
 
@@ -37,7 +36,7 @@ def isolate(monkeypatch, request):
         return
     monkeypatch.setattr(tracks, "MONOCHROME_RELAY_API_URL", "https://relay.test")
     monkeypatch.setattr(tracks.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(tracks.deezer, "get", lambda path: {**TRACK, "isrc": path.rsplit(":", 1)[-1]})
+    monkeypatch.setattr(tracks.apple_catalogue, "songs_by_isrc", lambda isrc: [{**TRACK, "isrc": isrc}])
 
 
 class Stream:
@@ -111,8 +110,8 @@ def test_isrc_metadata_drives_full_recording_match(monkeypatch):
     assert all(call[2]["headers"]["X-Relay-Client"] == "relay/2" for call in calls)
 
 
-def test_deezer_isrc_mismatch_never_reaches_the_relay(monkeypatch):
-    monkeypatch.setattr(tracks.deezer, "get", lambda path: {**TRACK, "isrc": "GBZZZ9900001"})
+def test_an_isrc_mismatch_never_reaches_the_relay(monkeypatch):
+    monkeypatch.setattr(tracks.apple_catalogue, "songs_by_isrc", lambda isrc: [{**TRACK, "isrc": "GBZZZ9900001"}])
     calls = relay(monkeypatch)
     assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
     assert calls == []
@@ -126,9 +125,7 @@ def test_invalid_lookup_is_a_clean_miss(monkeypatch, code, title):
 
 
 def test_unknown_isrc_is_a_clean_miss(monkeypatch):
-    def missing(path):
-        raise tracks.deezer.DeezerError("Deezer API error: {'code': 800, 'message': 'no data'}")
-    monkeypatch.setattr(tracks.deezer, "get", missing)
+    monkeypatch.setattr(tracks.apple_catalogue, "songs_by_isrc", lambda isrc: [])
     assert tracks.find_track(ISRC, "Radiohead", "Creep") is None
 
 
@@ -228,7 +225,7 @@ def test_cache_is_bounded(monkeypatch):
     relay(monkeypatch)
     tracks.find_track(ISRC, "Radiohead", "Creep")
     second = "GBZZZ9900001"
-    monkeypatch.setattr(tracks.deezer, "get", lambda _: {**TRACK, "isrc": second})
+    monkeypatch.setattr(tracks.apple_catalogue, "songs_by_isrc", lambda _: [{**TRACK, "isrc": second}])
     tracks.find_track(second, "Radiohead", "Creep")
     assert list(tracks._streams) == [second]
 
@@ -302,10 +299,9 @@ def test_complete_download_accepts_matching_isrc(monkeypatch, tmp_path):
     tracks.validate_download(target, tracks.stream_recording(url))
 
 
-def test_search_without_inline_isrc_fetches_detail(monkeypatch):
+def test_search_skips_songs_without_an_isrc(monkeypatch):
     relay(monkeypatch)
-    monkeypatch.setattr(tracks.deezer, "search_tracks", lambda *a: [{"id": TRACK["id"], "title": "Creep"}])
-    monkeypatch.setattr(tracks.deezer, "track", lambda _: TRACK)
+    monkeypatch.setattr(tracks.apple_catalogue, "search_songs", lambda *a: [{**TRACK, "isrc": None}, TRACK])
     found = tracks.search_tracks("Radiohead Creep", 1)
     assert found[0]["isrc"] == ISRC
     assert found[0]["duration"] == 238000
@@ -337,11 +333,11 @@ def test_indiachrome_downloads_a_complete_real_recording_when_available(tmp_path
     assert decoded.returncode == 0, decoded.stderr.decode(errors="replace")
 
 
-def test_deezer_outage_is_not_mistaken_for_a_missing_isrc(monkeypatch):
-    def outage(_path):
-        raise tracks.deezer.DeezerError("Deezer HTTP 503")
-    monkeypatch.setattr(tracks.deezer, "get", outage)
-    with pytest.raises(tracks.deezer.DeezerError, match="503"):
+def test_an_apple_outage_is_not_mistaken_for_a_missing_isrc(monkeypatch):
+    def outage(_isrc):
+        raise tracks.apple_catalogue.AppleCatalogueError("Apple HTTP 503")
+    monkeypatch.setattr(tracks.apple_catalogue, "songs_by_isrc", outage)
+    with pytest.raises(tracks.apple_catalogue.AppleCatalogueError, match="503"):
         tracks.find_track(ISRC, "Radiohead", "Creep")
 
 

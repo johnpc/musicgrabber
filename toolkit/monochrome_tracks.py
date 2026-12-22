@@ -22,6 +22,8 @@ from core.constants import (
     TIMEOUT_MONOCHROME_SEARCH,
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
+from core.utils import artist_credit_match_score
+from toolkit.matching import words_only
 from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_aac, check_duration as _check_duration
 from toolkit import monochrome_session
 
@@ -77,26 +79,62 @@ def track_id(track: dict) -> str:
     return value if re.fullmatch(r"[0-9]+", value) else ""
 
 
-def find_track(isrc: str, artist: str, title: str) -> dict | None:
-    """Only an exact, playable ISRC match counts; outages raise rather than miss."""
+_FEAT_RE = re.compile(r"\s*(?:[(\[]\s*(?:feat|ft|featuring)\b[^)\]]*[)\]]|\b(?:feat|ft|featuring)\b\.?\s.*$)", re.I)
+
+
+def _same_recording(track: dict, artist: str, title: str, duration: float, explicit: bool | None) -> bool:
+    """The one recording under a second ISRC: same title, same artist, same length.
+
+    Stores disagree about ISRCs more than they should. Apple has Starburster as
+    GBBKS2400090 and Monochrome as GBBKS2400079, both 221.45 seconds long. The
+    clean and explicit cuts can match on all three, so their labels get a say.
+    """
+    def name(text: str) -> str:
+        return words_only(_FEAT_RE.sub("", text or "")).casefold()
+
+    names = track.get("artistNames") or []
+    if isinstance(explicit, bool) and isinstance(track.get("explicit"), bool) and track["explicit"] is not explicit:
+        return False
+    return (abs(track["duration"] / 1000 - duration) <= 1
+            and name(track.get("title")) == name(title)
+            and any(artist_credit_match_score(artist, credit) >= 1 for credit in (" & ".join(names), *names[:1])))
+
+
+def find_track(isrc: str, artist: str, title: str, *, duration: float | None = None,
+               explicit: bool | None = None) -> dict | None:
+    """The playable track with this exact ISRC; outages raise rather than miss.
+
+    Given the recording's length in seconds as well, the same recording under
+    another ISRC will do when the exact one is not stocked. The answer carries
+    the ISRC Monochrome uses, so a download that asks for that gets it exactly.
+    """
     isrc = (isrc or "").strip().upper()
     if not (_ISRC_RE.fullmatch(isrc) and title):
         return None
     if cached := _streams.get(isrc):
         return cached
+    twin = None
     for query in _query_variants(artist, title):
         for track in search_tracks(query):
-            if ((track.get("isrc") or "").strip().upper() != isrc
-                    or track.get("playable") is False or not track_id(track)
+            code = (track.get("isrc") or "").strip().upper()
+            if (track.get("playable") is False or not track_id(track)
                     or not isinstance(track.get("duration"), (int, float))
                     or track["duration"] <= 0):
                 continue
-            result = {**track, "isrc": isrc,
-                      "_stream_url": f"{api_base()}/track/{track_id(track)}",
-                      "_quality": "LOSSLESS", "_provider": "tracks"}
-            _streams.put(isrc, result)
-            return dict(result)
-    return None
+            if code == isrc:
+                return _remember(track, code)
+            if (twin is None and duration and _ISRC_RE.fullmatch(code)
+                    and _same_recording(track, artist, title, duration, explicit)):
+                twin = _remember(track, code)
+    return twin
+
+
+def _remember(track: dict, isrc: str) -> dict:
+    result = {**track, "isrc": isrc,
+              "_stream_url": f"{api_base()}/track/{track_id(track)}",
+              "_quality": "LOSSLESS", "_provider": "tracks"}
+    _streams.put(isrc, result)
+    return dict(result)
 
 
 def resolve_stream_url(isrc: str, artist: str, title: str) -> str | None:

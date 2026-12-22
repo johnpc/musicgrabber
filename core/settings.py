@@ -250,7 +250,7 @@ SETTINGS_SCHEMA = {
     # Release details (label, catalogue number, barcode, original date, sort
     # names and friends) alongside the MusicBrainz IDs every download gets.
     "musicbrainz_full_tags": {"type": "bool", "default": False, "env": "MUSICBRAINZ_FULL_TAGS"},
-    # A genre tag on each download, from what the MusicBrainz or Deezer lookup
+    # A genre tag on each download, from what the MusicBrainz or Apple Music lookup
     # already found, and never over a genre the file already has. "Songs like
     # this one" ranks on genre, so this is on unless someone says otherwise.
     "write_genre_tag": {"type": "bool", "default": True, "env": "WRITE_GENRE_TAG"},

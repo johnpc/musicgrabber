@@ -1,7 +1,7 @@
 """
 Unit tests for monochrome.resolve_album_tracks.
 
-Fast, no-network tests: the Deezer calls and the tracks API ISRC lookup are mocked,
+Fast, no-network tests: the Apple calls and the tracks API ISRC lookup are mocked,
 so nothing leaves the building.
 
 The bug that prompted all this: RAYE released two albums four years apart, both
@@ -45,36 +45,25 @@ _HOPE_TRACKS = [
 ]
 
 
-def _album_search_body(albums):
-    return {"data": [
-        {"id": aid, "title": title, "artist": {"name": artist}, "nb_tracks": nb}
-        for aid, title, artist, nb in albums
-    ]}
+def _songs(tracks):
+    return [{"id": str(tid), "title": title, "artist": "RAYE", "isrc": isrc, "duration": 200,
+             "cover": None, "explicit": None} for tid, title, isrc in tracks]
 
 
-def _album_detail_body(album_id, title, tracks):
-    return {
-        "id": album_id,
-        "title": title,
-        "cover_big": "https://cover.test/big.jpg",
-        "tracks": {"data": [
-            {"id": tid, "title": ttl, "duration": 200} for tid, ttl, _isrc in tracks
-        ]},
-    }
+class _FakeApple:
+    """Apple's album search and tracklists, from canned (id, title, artist, count) rows."""
 
+    def __init__(self, albums, tracks, explicit=None):
+        self.albums, self.tracks, self.explicit, self.asked = albums, tracks, explicit or {}, []
 
-def _fake_deezer(albums, detail_map, track_map):
-    """Build a deezer.get stand-in that serves canned album/track payloads."""
-    def _get(path, params=None, timeout=None):
-        if path == "/search/album":
-            return _album_search_body(albums)
-        if path.startswith("/album/"):
-            return detail_map[int(path.split("/")[-1])]
-        if path.startswith("/track/"):
-            tid = int(path.split("/")[-1])
-            return {"id": tid, "isrc": track_map[tid], "artist": {"name": "RAYE"}}
-        raise AssertionError(f"unexpected Deezer path {path}")
-    return _get
+    def search_albums(self, term, limit):
+        self.asked.append(term)
+        return [{"id": str(aid), "title": title, "artist": artist, "track_count": count,
+                 "explicit": self.explicit.get(aid), "cover": "https://cover.test/big.jpg"}
+                for aid, title, artist, count in self.albums]
+
+    def album_tracks(self, album_id):
+        return _songs(self.tracks[int(album_id)])
 
 
 def _blues_and_hope():
@@ -83,25 +72,20 @@ def _blues_and_hope():
         (_BLUES_ID, "My 21st Century Blues", "RAYE", 15),
         (_HOPE_ID, "THIS MUSIC MAY CONTAIN HOPE.", "RAYE", 17),
     ]
-    detail_map = {
-        _BLUES_ID: _album_detail_body(_BLUES_ID, "My 21st Century Blues", _BLUES_TRACKS),
-        _HOPE_ID: _album_detail_body(_HOPE_ID, "THIS MUSIC MAY CONTAIN HOPE.", _HOPE_TRACKS),
-    }
-    track_map = {tid: isrc for tid, _t, isrc in _BLUES_TRACKS + _HOPE_TRACKS}
-    return _fake_deezer(albums, detail_map, track_map)
+    return _FakeApple(albums, {_BLUES_ID: _BLUES_TRACKS, _HOPE_ID: _HOPE_TRACKS})
 
 
-def _patched(monochrome, deezer_get, lookup=(None, True)):
+def _patched(monochrome, apple, lookup=(None, True)):
     """Patch the network edges. Default tracks API answer is 'lookup unavailable'."""
     return (
-        patch.object(monochrome.deezer, "get", side_effect=deezer_get),
+        patch.multiple(monochrome.apple_catalogue, search_albums=apple.search_albums, album_tracks=apple.album_tracks),
         patch.object(monochrome, "_tracks_isrc_lookup", return_value=lookup),
         patch.object(monochrome, "monochrome_enabled", return_value=True),
     )
 
 
-def _run(monochrome, artist, album, titles, deezer_get, lookup=(None, True)):
-    p1, p2, p3 = _patched(monochrome, deezer_get, lookup)
+def _run(monochrome, artist, album, titles, apple, lookup=(None, True)):
+    p1, p2, p3 = _patched(monochrome, apple, lookup)
     with p1, p2, p3:
         return monochrome.resolve_album_tracks(artist, album, titles)
 
@@ -140,7 +124,7 @@ def test_the_other_album_gets_its_own_fin():
 # ---------------------------------------------------------------------------
 
 def test_feature_credits_and_case_do_not_block_a_match():
-    """MusicBrainz says "Click Clack Symphony.", Deezer bolts a feat. on the end."""
+    """MusicBrainz says "Click Clack Symphony.", a catalogue bolts a feat. on the end."""
     monochrome = _import_monochrome_or_skip()
 
     resolved = _run(monochrome, "RAYE", "this music may contain hope",
@@ -161,7 +145,7 @@ def test_unmatched_titles_are_left_for_the_per_track_fallback():
 
 
 def test_album_text_matches_across_scripts():
-    """MusicBrainz names this album "Этажи" and Deezer may list it romanised;
+    """MusicBrainz names this album "Этажи" and a catalogue may list it romanised;
     album mode has to pair the two rather than give up on the album."""
     monochrome = _import_monochrome_or_skip()
 
@@ -171,7 +155,7 @@ def test_album_text_matches_across_scripts():
     assert monochrome._normalise_album_text("Этажи") != monochrome._normalise_album_text("Фильмы")
 
 
-def test_a_deezer_track_is_never_handed_out_twice():
+def test_an_album_track_is_never_handed_out_twice():
     """Ask for the same title twice and only one copy may be claimed."""
     monochrome = _import_monochrome_or_skip()
 
@@ -213,17 +197,32 @@ def test_track_count_only_breaks_ties_between_real_title_matches():
         (deluxe_id, "My 21st Century Blues", "RAYE", 22),
         (_BLUES_ID, "My 21st Century Blues", "RAYE", 15),
     ]
-    detail_map = {
-        deluxe_id: _album_detail_body(deluxe_id, "My 21st Century Blues", _HOPE_TRACKS),
-        _BLUES_ID: _album_detail_body(_BLUES_ID, "My 21st Century Blues", _BLUES_TRACKS),
-    }
-    track_map = {tid: isrc for tid, _t, isrc in _BLUES_TRACKS + _HOPE_TRACKS}
+    apple = _FakeApple(albums, {deluxe_id: _HOPE_TRACKS, _BLUES_ID: _BLUES_TRACKS})
 
     resolved = _run(monochrome, "RAYE", "My 21st Century Blues",
-                    ["Introduction.", "Black Mascara.", "Fin."] + [""] * 12,
-                    _fake_deezer(albums, detail_map, track_map))
+                    ["Introduction.", "Black Mascara.", "Fin."] + [""] * 12, apple)
 
     assert "isrc=QMDA62229989" in resolved[2]["source_url"]
+
+
+def test_the_bleeped_copy_loses_to_the_real_one():
+    """Apple lists clean and explicit editions side by side, same title, same count."""
+    monochrome = _import_monochrome_or_skip()
+    clean_id = 5
+    apple = _FakeApple([(clean_id, "My 21st Century Blues", "RAYE", 3), (_BLUES_ID, "My 21st Century Blues", "RAYE", 3)],
+                       {clean_id: _HOPE_TRACKS, _BLUES_ID: _BLUES_TRACKS}, {clean_id: False, _BLUES_ID: True})
+
+    resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Introduction.", "Black Mascara.", "Fin."], apple)
+
+    assert "isrc=QMDA62229989" in resolved[2]["source_url"]
+
+
+@pytest.mark.parametrize("on_apple", ["Escapism. - Single", "Escapism. - EP"])
+def test_apples_single_and_ep_labels_are_not_part_of_the_title(on_apple):
+    monochrome = _import_monochrome_or_skip()
+    apple = _FakeApple([(9, on_apple, "RAYE", 1)], {9: [(91, "Escapism.", "QMDA62229999")]})
+
+    assert len(_run(monochrome, "RAYE", "Escapism.", ["Escapism."], apple)) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -269,7 +268,7 @@ def test_lookup_asks_by_the_albums_own_spelling():
     with p1, p2 as lookup, p3:
         monochrome.resolve_album_tracks("RAYE", "My 21st Century Blues", ["fin"])
 
-    lookup.assert_called_once_with("QMDA62229989", "RAYE", "Fin.")
+    lookup.assert_called_once_with("QMDA62229989", "RAYE", "Fin.", duration=200, explicit=None)
 
 
 def test_album_picks_use_competitive_scores_for_their_lossy_quality():
@@ -286,14 +285,19 @@ def test_album_picks_use_competitive_scores_for_their_lossy_quality():
 # Not making a fuss
 # ---------------------------------------------------------------------------
 
-def test_deezer_falling_over_is_an_empty_answer_not_an_exception():
+def test_apple_falling_over_is_an_empty_answer_not_an_exception():
     """The caller has a fallback; a raised exception would skip it."""
     monochrome = _import_monochrome_or_skip()
 
-    def _boom(path, params=None):
-        raise RuntimeError("Deezer is having a lie down")
+    apple = _blues_and_hope()
 
-    resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."], _boom)
+    def _boom(*args):
+        raise RuntimeError("Apple is having a lie down")
+
+    apple.album_tracks = _boom
+    assert _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."], apple) == {}
+    apple.search_albums = _boom
+    resolved = _run(monochrome, "RAYE", "My 21st Century Blues", ["Fin."], apple)
 
     assert resolved == {}
 
@@ -311,43 +315,31 @@ def test_missing_inputs_short_circuit(artist, album, titles):
 
 def test_a_compilation_is_found_by_its_title_under_various_artists():
     """MusicBrainz credits Deep & Chilled Euphoria to Red Jerry, who mixed it;
-    Deezer to Various Artists. Asked for by the DJ, it would never match."""
+    Apple to Various Artists. Asked for by the DJ, it would never match."""
     monochrome = _import_monochrome_or_skip()
     tracks = [(11, "Melt", "GBAAA0100001"), (12, "Jabberwock (chillout mix)", "GBAAA0100002")]
     albums = [(77, "Deep & Chilled Euphoria", "Various Artists", 29)]
-    asked = []
-
-    def deezer_get(path, params=None, timeout=None):
-        if path == "/search/album":
-            asked.append(params["q"])
-        return _fake_deezer(albums, {77: _album_detail_body(77, "Deep & Chilled Euphoria", tracks)},
-                            {tid: isrc for tid, _t, isrc in tracks})(path, params, timeout)
+    apple = _FakeApple(albums, {77: tracks})
 
     titles = ["Melt", "Jabberwock (chillout mix)"]
-    p1, p2, p3 = _patched(monochrome, deezer_get)
+    p1, p2, p3 = _patched(monochrome, apple)
     with p1, p2, p3:
         assert monochrome.resolve_album_tracks("Red Jerry", "Deep & Chilled Euphoria", titles) == {}
         assert len(monochrome.resolve_album_tracks("Red Jerry", "Deep & Chilled Euphoria", titles, various=True)) == 2
-    assert asked[-1] == 'album:"Deep & Chilled Euphoria"'
+    assert apple.asked[-1] == "Deep & Chilled Euphoria"
 
 
 def test_an_album_with_another_name_is_found_under_that():
-    """MusicBrainz files Computer World as Computerwelt; Deezer has Computer World."""
+    """MusicBrainz files Computer World as Computerwelt; Apple has Computer World."""
     monochrome = _import_monochrome_or_skip()
     tracks = [(21, "Pocket Calculator", "DEAAA8100001"), (22, "Computer Love", "DEAAA8100002")]
     albums = [(81, "Computer World", "Kraftwerk", 7)]
-    asked = []
-
-    def deezer_get(path, params=None, timeout=None):
-        if path == "/search/album":
-            asked.append(params["q"])
-        return _fake_deezer(albums, {81: _album_detail_body(81, "Computer World", tracks)},
-                            {tid: isrc for tid, _t, isrc in tracks})(path, params, timeout)
+    apple = _FakeApple(albums, {81: tracks})
 
     titles = ["Pocket Calculator", "Computer Love"]
-    p1, p2, p3 = _patched(monochrome, deezer_get)
+    p1, p2, p3 = _patched(monochrome, apple)
     with p1, p2, p3:
         assert monochrome.resolve_album_tracks("Kraftwerk", "Computerwelt", titles) == {}
         found = monochrome.resolve_album_tracks("Kraftwerk", "Computerwelt", titles, other_titles=("Computer World",))
     assert len(found) == 2
-    assert any("Computer World" in q for q in asked)
+    assert any("Computer World" in q for q in apple.asked)

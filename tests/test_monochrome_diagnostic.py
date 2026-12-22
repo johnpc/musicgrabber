@@ -226,7 +226,7 @@ def test_resolver_records_each_leg_it_tries(monkeypatch):
         "toolkit.monochrome_tracks.resolve_stream_url",
         lambda *a: (_ for _ in ()).throw(RuntimeError("tracks API not reachable")),
     )
-    monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "GBNEW2500001")
+    monkeypatch.setattr(monochrome, "_apple_isrc_rescue", lambda *a: "GBNEW2500001")
 
     trace = []
     with pytest.raises(RuntimeError, match="no stream available"):
@@ -237,7 +237,7 @@ def test_resolver_records_each_leg_it_tries(monkeypatch):
     assert legs == [
         ("Monochrome tracks API", False),
         ("Indiachrome backup", False),
-        ("Deezer ISRC rescue", True),
+        ("Apple ISRC rescue", True),
         ("Monochrome tracks API", False),
         ("Indiachrome backup", False),
     ]

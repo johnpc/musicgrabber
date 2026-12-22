@@ -37,7 +37,7 @@ def test_download_leg_health_is_the_tracks_api(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Stream ladder: tracks API, then a Deezer ISRC rescue
+# Stream ladder: tracks API, then an Apple ISRC rescue
 # ---------------------------------------------------------------------------
 
 def test_preview_uses_the_tracks_api(monkeypatch):
@@ -48,7 +48,7 @@ def test_preview_uses_the_tracks_api(monkeypatch):
         lambda isrc, artist, title: calls.append((isrc, artist, title)) or "https://tracks.test/track/1",
     )
     url = monochrome.get_monochrome_preview_url(
-        "monochrome://123?isrc=GBAYE9200070&quality=LOSSLESS&src=deezer",
+        "monochrome://123?isrc=GBAYE9200070&quality=LOSSLESS&src=apple",
         artist_hint="Radiohead", title_hint="Creep",
     )
     assert url == "https://tracks.test/track/1"
@@ -62,7 +62,7 @@ def test_bare_isrc_preview_has_nothing_to_search_by(monkeypatch):
         "toolkit.monochrome_tracks.resolve_stream_url",
         lambda *a: (_ for _ in ()).throw(AssertionError("tracks API needs a title")),
     )
-    monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "")
+    monkeypatch.setattr(monochrome, "_apple_isrc_rescue", lambda *a: "")
     with pytest.raises(RuntimeError, match="no stream available"):
         monochrome.get_monochrome_preview_url("GBAYE9200070")
 
@@ -74,9 +74,9 @@ def test_preview_rescues_isrc_with_artist_and_title(monkeypatch):
         tracks_calls.append(isrc)
         return "https://tracks.test/track/2" if isrc == "GBNEW2500001" else None
     monkeypatch.setattr("toolkit.monochrome_tracks.resolve_stream_url", fake_tracks)
-    monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "GBNEW2500001")
+    monkeypatch.setattr(monochrome, "_apple_isrc_rescue", lambda *a: "GBNEW2500001")
     url = monochrome.get_monochrome_preview_url(
-        "monochrome://123?isrc=GBOLD2500001&quality=LOSSLESS&src=deezer",
+        "monochrome://123?isrc=GBOLD2500001&quality=LOSSLESS&src=apple",
         artist_hint="Artist", title_hint="Track",
     )
     assert url == "https://tracks.test/track/2"
@@ -86,7 +86,7 @@ def test_preview_rescues_isrc_with_artist_and_title(monkeypatch):
 def test_download_fails_cleanly_when_the_tracks_api_has_nothing(monkeypatch, tmp_path):
     from sources import monochrome
     monkeypatch.setattr("toolkit.monochrome_tracks.resolve_stream_url", lambda *a: None)
-    monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "")
+    monkeypatch.setattr(monochrome, "_apple_isrc_rescue", lambda *a: "")
     output = tmp_path / "track.flac"
     with pytest.raises(RuntimeError, match="no stream available"):
         monochrome.download_monochrome_track(
@@ -103,7 +103,7 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
         "toolkit.monochrome_tracks.resolve_stream_url",
         lambda *a: (_ for _ in ()).throw(httpx.ConnectError("tracks API down")),
     )
-    monkeypatch.setattr(monochrome, "_deezer_isrc_rescue", lambda *a: "")
+    monkeypatch.setattr(monochrome, "_apple_isrc_rescue", lambda *a: "")
     trace = []
     with pytest.raises(RuntimeError, match="no stream available"):
         monochrome._resolve_monochrome_stream_url(
@@ -116,7 +116,7 @@ def test_tracks_api_outage_is_reported_not_raised_mid_ladder(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Tracks API search leg (tops up a light Deezer page, or stands in for Deezer)
+# Tracks API search leg (tops up a light Apple page, or stands in for Apple)
 # ---------------------------------------------------------------------------
 
 def _make_tracks_item(track_id="155142501534011392", isrc="USQX91300108",
@@ -193,7 +193,7 @@ def test_tracks_search_leg_shrugs_off_an_outage(monkeypatch):
 
 def test_search_monochrome_uses_plain_search_when_structured_results_are_empty(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr(monochrome, "_deezer_search_leg", lambda q, limit: [])
+    monkeypatch.setattr(monochrome, "_apple_search_leg", lambda q, limit: [])
     monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda q, limit: [_make_tracks_item()])
 
     results = monochrome.search_monochrome("daft punk get lucky", 5)
@@ -204,23 +204,15 @@ def test_search_monochrome_uses_plain_search_when_structured_results_are_empty(m
 
 
 # ---------------------------------------------------------------------------
-# Deezer ISRC leg (v2.9.4): search and rescue
+# Apple ISRC leg (v2.9.4): search and rescue
 # ---------------------------------------------------------------------------
 
-def _make_deezer_item(track_id=62847142, isrc="GB28K1100036", title="Titanium (feat. Sia)",
-                      artist="David Guetta", album="Nothing but the Beat",
-                      duration=245, rank=956365, title_version=""):
-    """A minimal Deezer /search track item, shaped like the real API."""
-    return {
-        "id": track_id,
-        "isrc": isrc,
-        "title": title,
-        "title_version": title_version,
-        "artist": {"name": artist},
-        "album": {"title": album, "cover_big": "https://img.test/cover.jpg"},
-        "duration": duration,
-        "rank": rank,
-    }
+def _make_apple_song(track_id="62847142", isrc="GB28K1100036", title="Titanium (feat. Sia)",
+                     artist="David Guetta", album="Nothing but the Beat", duration=245, explicit=None,
+                     preview=None):
+    """One song as toolkit.apple_catalogue hands it over."""
+    return {"id": track_id, "isrc": isrc, "title": title, "artist": artist, "album": album,
+            "duration": duration, "explicit": explicit, "preview": preview, "cover": "https://img.test/cover.jpg"}
 
 
 def test_isrc_valid():
@@ -242,14 +234,13 @@ def test_monochrome_flac_outranks_jiosaavn_and_its_backup_does_not(monkeypatch, 
     from ingest.acquisition import rank_automatic_candidates
     from search.engine import quality_tier_of_result
 
-    item = _make_deezer_item(isrc="GBAYE9200070", artist="Radiohead", title="Creep", duration=238,
-                             rank=1000000)
+    item = _make_apple_song(isrc="GBAYE9200070", artist="Radiohead", title="Creep", duration=238)
     track = _make_tracks_item(isrc="GBAYE9200070", title="Creep", artists=("Radiohead",))
     track["duration"] = 238000
     track["_quality"] = quality
     monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
-    monkeypatch.setattr(monochrome.deezer, "search_tracks", lambda *a: [item])
-    monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda *a: (track, False))
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs", lambda *a: [item])
+    monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda *a, **kw: (track, False))
     monkeypatch.setattr("toolkit.monochrome_tracks.search_tracks", lambda *a: [track])
     monkeypatch.setattr(jiosaavn, "_api", lambda *a, **kw: {"results": [{
         "id": "creep", "title": "Creep", "more_info": {
@@ -258,7 +249,7 @@ def test_monochrome_flac_outranks_jiosaavn_and_its_backup_does_not(monkeypatch, 
     }]})
     monkeypatch.setattr(jiosaavn, "_stream_url", lambda *a: ("https://aac.saavncdn.com/creep.mp4", 320))
     js, = jiosaavn.search_jiosaavn("Radiohead - Creep", 1)
-    mono_picks = [monochrome._deezer_search_leg("Radiohead - Creep", 1)[0],
+    mono_picks = [monochrome._apple_search_leg("Radiohead - Creep", 1)[0],
                   monochrome._tracks_search_leg("Radiohead - Creep", 1)[0],
                   monochrome.resolve_by_isrc("GBAYE9200070", "Radiohead", "Creep")]
 
@@ -270,106 +261,114 @@ def test_monochrome_flac_outranks_jiosaavn_and_its_backup_does_not(monkeypatch, 
         assert ranked[0]["source"] == winner
 
 
-def test_deezer_search_leg_verifies_against_the_tracks_api(monkeypatch):
+def test_apple_search_leg_verifies_against_the_tracks_api(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr(monochrome.deezer, "search_tracks",
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs",
                         lambda q, limit: [
-                            _make_deezer_item(),
-                            _make_deezer_item(track_id=2, isrc="GB28K1100170", title="Titanium (Radio Edit)"),
-                            _make_deezer_item(track_id=3, isrc="GB28K1100999", title="Titanium (not stocked)"),
+                            _make_apple_song(),
+                            _make_apple_song(track_id="2", isrc="GB28K1100170", title="Titanium (Radio Edit)"),
+                            _make_apple_song(track_id="3", isrc="GB28K1100999", title="Titanium (not stocked)"),
                         ])
     asked = []
 
-    def fake_lookup(isrc, artist, title):
+    def fake_lookup(isrc, artist, title, **kw):
         asked.append((isrc, artist, title))
         if isrc in ("GB28K1100036", "GB28K1100170"):
             return {"trackId": "1", "isrc": isrc}, False
         return None, False  # clean miss: the tracks API does not stock it
     monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", fake_lookup)
 
-    results = monochrome._deezer_search_leg("david guetta titanium", 5)
+    results = monochrome._apple_search_leg("david guetta titanium", 5)
 
     assert len(results) == 2  # the clean miss was dropped
     assert {r["quality"] for r in results} == {"FLAC"}
-    assert all("src=deezer" in r["source_url"] for r in results)
+    assert all("src=apple" in r["source_url"] for r in results)
     assert all(r["source"] == "monochrome" for r in results)
-    assert all(any("via=deezer-isrc" in b for b in r["score_breakdown"]) for r in results)
+    assert all(any("via=apple-isrc" in b for b in r["score_breakdown"]) for r in results)
     assert not any("unverified" in b for r in results for b in r["score_breakdown"])
-    # Asked by Deezer's own artist and title, since the tracks API only searches by name.
+    # Asked by Apple's own artist and title, since the tracks API only searches by name.
     assert ("GB28K1100036", "David Guetta", "Titanium (feat. Sia)") in asked
 
 
-def test_deezer_search_leg_keeps_unverified_when_the_tracks_api_is_down(monkeypatch):
+def test_apple_search_leg_keeps_unverified_when_the_tracks_api_is_down(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr(monochrome.deezer, "search_tracks",
-                        lambda q, limit: [_make_deezer_item()])
-    monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda isrc, artist, title: (None, True))
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs",
+                        lambda q, limit: [_make_apple_song()])
+    monkeypatch.setattr(monochrome, "_tracks_isrc_lookup", lambda isrc, artist, title, **kw: (None, True))
 
-    results = monochrome._deezer_search_leg("david guetta titanium", 5)
+    results = monochrome._apple_search_leg("david guetta titanium", 5)
 
     assert len(results) == 1
     assert results[0]["quality"] == "MP3 320kbps"
     assert any("unverified" in b for b in results[0]["score_breakdown"])
 
 
-def test_deezer_search_leg_skips_junk_isrcs(monkeypatch):
+def test_apple_search_leg_skips_junk_isrcs(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr(monochrome.deezer, "search_tracks",
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs",
                         lambda q, limit: [
-                            _make_deezer_item(isrc="QT&JC2622262", title="Junk ISRC"),
-                            _make_deezer_item(isrc=""),
+                            _make_apple_song(isrc="QT&JC2622262", title="Junk ISRC"),
+                            _make_apple_song(isrc=""),
                         ])
     monkeypatch.setattr(monochrome, "_tracks_isrc_lookup",
-                        lambda isrc, artist, title: ({"trackId": "1", "isrc": isrc}, False))
+                        lambda isrc, artist, title, **kw: ({"trackId": "1", "isrc": isrc}, False))
 
-    assert monochrome._deezer_search_leg("whatever", 5) == []
+    assert monochrome._apple_search_leg("whatever", 5) == []
 
 
-def test_deezer_isrc_rescue_prefers_studio_version(monkeypatch):
+def test_apple_isrc_rescue_prefers_studio_version(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr(monochrome.deezer, "search_tracks",
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs",
                         lambda q, limit: [
-                            _make_deezer_item(isrc="GBCEE0300050", title="Titanium (Live At Wembley)",
-                                              title_version="(Live At Wembley)"),
-                            _make_deezer_item(isrc="GB28K1100036", title="Titanium (feat. Sia)"),
+                            _make_apple_song(isrc="GBCEE0300050", title="Titanium (Live At Wembley)"),
+                            _make_apple_song(isrc="GB28K1100036", title="Titanium (feat. Sia)"),
                         ])
 
-    rescued = monochrome._deezer_isrc_rescue("David Guetta", "Titanium", "QT&JC2622262")
+    rescued = monochrome._apple_isrc_rescue("David Guetta", "Titanium", "QT&JC2622262")
 
     assert rescued == "GB28K1100036"
 
 
-def test_deezer_isrc_rescue_returns_empty_on_weak_match(monkeypatch):
+@pytest.mark.parametrize("title, version", [
+    ("Creep", ""), ("Creep (Live)", "Live"), ("Titanium (feat. Sia)", ""), ("Glue [Remix]", "Remix"),
+    ("Wonderwall - Live at Knebworth", "Live at Knebworth"), ("Re-Rewind", ""), ("Song (with Live Band)", ""),
+])
+def test_the_version_is_read_out_of_the_title(title, version):
     from sources import monochrome
-    monkeypatch.setattr(monochrome.deezer, "search_tracks",
+    assert monochrome._title_version(title) == version
+
+
+def test_apple_isrc_rescue_returns_empty_on_weak_match(monkeypatch):
+    from sources import monochrome
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs",
                         lambda q, limit: [
-                            _make_deezer_item(isrc="FRXXX9900001", title="Entirely Different Song",
+                            _make_apple_song(isrc="FRXXX9900001", title="Entirely Different Song",
                                               artist="Someone Else"),
                         ])
 
-    assert monochrome._deezer_isrc_rescue("David Guetta", "Titanium", "") == ""
+    assert monochrome._apple_isrc_rescue("David Guetta", "Titanium", "") == ""
 
 
-def test_deezer_isrc_rescue_no_hints_no_network(monkeypatch):
+def test_apple_isrc_rescue_no_hints_no_network(monkeypatch):
     from sources import monochrome
 
     def boom(*a, **k):
-        raise AssertionError("should not search Deezer without hints")
-    monkeypatch.setattr(monochrome.deezer, "search_tracks", boom)
+        raise AssertionError("should not search Apple without hints")
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs", boom)
 
-    assert monochrome._deezer_isrc_rescue("", "", "QT&JC2622262") == ""
+    assert monochrome._apple_isrc_rescue("", "", "QT&JC2622262") == ""
 
 
-def test_search_monochrome_skips_the_tracks_leg_when_deezer_delivers(monkeypatch):
+def test_search_monochrome_skips_the_tracks_leg_when_apple_delivers(monkeypatch):
     from sources import monochrome
     fake_results = [
-        {"relevance_score": 100 - i, "source_url": f"monochrome://x{i}?isrc=GBABC123456{i}&src=deezer"}
+        {"relevance_score": 100 - i, "source_url": f"monochrome://x{i}?isrc=GBABC123456{i}&src=apple"}
         for i in range(5)
     ]
-    monkeypatch.setattr(monochrome, "_deezer_search_leg", lambda q, limit: fake_results)
+    monkeypatch.setattr(monochrome, "_apple_search_leg", lambda q, limit: fake_results)
 
     def boom(*a, **k):
-        raise AssertionError("tracks leg should not run when Deezer fills the limit")
+        raise AssertionError("tracks leg should not run when Apple fills the limit")
     monkeypatch.setattr(monochrome, "_tracks_search_leg", boom)
 
     results = monochrome.search_monochrome("query", 5)
@@ -378,12 +377,12 @@ def test_search_monochrome_skips_the_tracks_leg_when_deezer_delivers(monkeypatch
 
 def test_search_monochrome_tops_up_from_the_tracks_api_and_dedupes(monkeypatch):
     from sources import monochrome
-    deezer = [{"relevance_score": 90, "source_url": "monochrome://1?isrc=GB28K1100036&src=deezer"}]
+    apple = [{"relevance_score": 90, "source_url": "monochrome://1?isrc=GB28K1100036&src=apple"}]
     tracks = [
         {"relevance_score": 80, "source_url": "monochrome://2?isrc=GB28K1100036&src=tracks"},  # dupe
         {"relevance_score": 70, "source_url": "monochrome://3?isrc=USUM71703861&src=tracks"},
     ]
-    monkeypatch.setattr(monochrome, "_deezer_search_leg", lambda q, limit: deezer)
+    monkeypatch.setattr(monochrome, "_apple_search_leg", lambda q, limit: apple)
     monkeypatch.setattr(monochrome, "_tracks_search_leg", lambda q, limit: tracks)
 
     results = monochrome.search_monochrome("query", 5)
@@ -391,6 +390,58 @@ def test_search_monochrome_tops_up_from_the_tracks_api_and_dedupes(monkeypatch):
     assert len(results) == 2
     assert results[0]["source_url"].startswith("monochrome://1")
     assert results[1]["source_url"].startswith("monochrome://3")
+
+
+def test_a_recording_stocked_under_another_isrc_keeps_its_flac(monkeypatch):
+    """Apple's Starburster is GBBKS2400090, Monochrome's GBBKS2400079: ask for theirs."""
+    from sources import monochrome
+    monkeypatch.setattr(monochrome.apple_catalogue, "search_songs", lambda *a: [
+        _make_apple_song(isrc="GBBKS2400090"), _make_apple_song(isrc="GBBKS2400091")])
+    monkeypatch.setattr(monochrome, "_tracks_isrc_lookup",
+                        lambda *a, **kw: ({"trackId": "1", "isrc": "GBBKS2400079"}, False))
+
+    only, = monochrome._apple_search_leg("Fontaines D.C. - Starburster", 5)
+
+    assert only["quality"] == "FLAC"
+    assert "isrc=GBBKS2400079" in only["source_url"]
+
+
+def test_a_lossy_page_still_asks_monochrome_for_the_flac(monkeypatch):
+    from sources import monochrome
+
+    def result(isrc, quality, score):
+        return monochrome._build_monochrome_result("1", isrc, quality, "apple", "Creep", "Radiohead", 238, "", score, [])
+    monkeypatch.setattr(monochrome, "_apple_search_leg", lambda *a: [result("GBAYE9200071", "MP3 320kbps", 210)])
+    monkeypatch.setattr(monochrome, "_tracks_search_leg", lambda *a: [result("GBAYE9200070", "LOSSLESS", 290)])
+
+    assert monochrome.search_monochrome("Radiohead - Creep", 1)[0]["quality"] == "FLAC"
+
+
+@pytest.mark.parametrize("have_the_real_one, first", [(True, "BUNT. & JBS"), (False, "Krass Bunt")])
+def test_a_song_that_merely_contains_the_title_comes_second(monkeypatch, have_the_real_one, first):
+    from sources import monochrome
+
+    def result(isrc, artist, title, quality, score):
+        return monochrome._build_monochrome_result("1", isrc, quality, "apple", title, artist, 180, "", score, [])
+    page = [result("CH7812410087", "Krass Bunt", "Ich Liebe Dich", "LOSSLESS", 290)]
+    if have_the_real_one:
+        page.append(result("USAR12600212", "BUNT. & JBS", "LIEBE", "AAC 320kbps", 210))
+    monkeypatch.setattr(monochrome, "_apple_search_leg", lambda *a: page)
+    monkeypatch.setattr(monochrome, "_tracks_search_leg", lambda *a: [])
+
+    assert monochrome.search_monochrome("BUNT. - LIEBE", 5)[0]["channel"] == first
+
+
+def test_a_tribute_act_comes_after_the_band(monkeypatch):
+    from sources import monochrome
+
+    def result(isrc, artist, quality, score):
+        return monochrome._build_monochrome_result("1", isrc, quality, "apple", "Don't Stop Me Now", artist, 210, "", score, [])
+    monkeypatch.setattr(monochrome, "_apple_search_leg", lambda *a: [
+        result("GBCEE0300018", "Killer Queen", "LOSSLESS", 285), result("GBUM71029610", "Queen", "AAC 320kbps", 230)])
+    monkeypatch.setattr(monochrome, "_tracks_search_leg", lambda *a: [])
+
+    assert monochrome.search_monochrome("Queen - Don't Stop Me Now", 5)[0]["channel"] == "Queen"
 
 
 class _FakeStreamResponse:
@@ -413,11 +464,11 @@ class _FakeStreamResponse:
         yield self._payload
 
 
-def test_download_rescues_malformed_isrc_via_deezer(monkeypatch, tmp_path):
+def test_download_rescues_malformed_isrc_via_apple(monkeypatch, tmp_path):
     from sources import monochrome
     rescue_calls = []
     monkeypatch.setattr(
-        monochrome, "_deezer_isrc_rescue",
+        monochrome, "_apple_isrc_rescue",
         lambda artist, title, bad_isrc: rescue_calls.append((artist, title, bad_isrc)) or "GB28K1100036",
     )
     stream_calls = []
@@ -570,7 +621,7 @@ def test_refused_download_is_not_retried(monkeypatch, tmp_path):
 
 def test_backup_is_not_asked_when_the_primary_has_the_recording(monkeypatch):
     from sources import monochrome
-    monkeypatch.setattr("toolkit.monochrome_tracks.find_track", lambda *a: _make_tracks_item())
+    monkeypatch.setattr("toolkit.monochrome_tracks.find_track", lambda *a, **kw: _make_tracks_item())
     def unexpected(*args):
         pytest.fail("a working primary must not ask the backup")
     monkeypatch.setattr("toolkit.monochrome_relay.find_track", unexpected)
@@ -581,7 +632,7 @@ def test_backup_is_not_asked_when_the_primary_has_the_recording(monkeypatch):
 def test_backup_result_has_lossy_quality_and_ranks_below_jiosaavn(monkeypatch):
     from sources import monochrome
     from core.constants import TIER_LOSSY_320
-    monkeypatch.setattr("toolkit.monochrome_tracks.find_track", lambda *a: None)
+    monkeypatch.setattr("toolkit.monochrome_tracks.find_track", lambda *a, **kw: None)
     backup = {**_make_tracks_item(), "_quality": "MP3 320kbps", "_provider": "indiachrome"}
     monkeypatch.setattr("toolkit.monochrome_relay.find_track", lambda *a: backup)
     monkeypatch.setattr(monochrome, "monochrome_enabled", lambda: True)
@@ -751,31 +802,32 @@ def test_hover_prefers_matching_clip_without_opening_a_session(monkeypatch):
     from sources import monochrome
     clip = "https://cdn.example/clip.mp3"
 
-    def lookup(path, timeout):
-        assert path == "/track/isrc:GBAYE9200070"
-        return {"isrc": "GBAYE9200070", "preview": clip}
+    def lookup(isrc):
+        assert isrc == "GBAYE9200070"
+        return [_make_apple_song(isrc=isrc), _make_apple_song(isrc=isrc, preview=clip)]
 
-    monkeypatch.setattr(monochrome.deezer, "get", lookup)
+    monkeypatch.setattr(monochrome.apple_catalogue, "songs_by_isrc", lookup)
     monkeypatch.setattr(monochrome, "get_monochrome_preview_url",
                         lambda *a, **kw: pytest.fail("unexpected full stream"))
     assert monochrome.SOURCE.preview("mono_1", "monochrome://123?isrc=gbaye9200070") == clip
 
 
 @pytest.mark.parametrize("reply", [
-    {"isrc": "GBAYE9200071", "preview": "https://cdn.example/wrong.mp3"},
-    {"isrc": "GBAYE9200070", "preview": ""},
-    {"isrc": "GBAYE9200070", "preview": "http://cdn.example/insecure.mp3"},
+    [_make_apple_song(isrc="GBAYE9200071", preview="https://cdn.example/wrong.mp3")],
+    [_make_apple_song(isrc="GBAYE9200070", preview=None)],
+    [_make_apple_song(isrc="GBAYE9200070", preview="http://cdn.example/insecure.mp3")],
+    [],
     httpx.ReadTimeout("slow lookup"),
 ])
 def test_hover_keeps_stream_fallback_when_clip_unavailable(monkeypatch, reply):
     from sources import monochrome
 
-    def lookup(path, timeout):
+    def lookup(isrc):
         if isinstance(reply, Exception):
             raise reply
         return reply
 
-    monkeypatch.setattr(monochrome.deezer, "get", lookup)
+    monkeypatch.setattr(monochrome.apple_catalogue, "songs_by_isrc", lookup)
     monkeypatch.setattr(monochrome, "get_monochrome_preview_url",
                         lambda url, artist_hint, title_hint: (url, artist_hint, title_hint))
     url = "monochrome://123?isrc=GBAYE9200070"

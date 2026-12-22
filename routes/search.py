@@ -473,7 +473,7 @@ def search_artwork(artist: str, title: str = "", album: str = ""):
     Pass ``album`` for a per-album cover; Soulseek results carry one parsed out
     of the shared file's path, so a page of results costs one lookup per album
     rather than one per row. Falls back to the track lookup when there is no
-    album. Tries iTunes then Deezer, and the result is cached, so the second
+    album. Tries iTunes then Apple Music, and the result is cached, so the second
     result from the same album is free.
 
     Returns the remote URL so the browser loads it directly; no image bytes are

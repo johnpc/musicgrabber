@@ -6,8 +6,8 @@ up to 90 seconds. Apple's own web player reads this catalogue with a token baked
 into its JavaScript, no account needed, and so do we. platforms/apple.py uses
 the same token to read playlists.
 
-Took over from Deezer for Songs like this one, Made for you, and Find New
-Artists, because Deezer closes its public API in January 2027. Every song
+Took over from Deezer for Songs like this one, Made for you, Find New Artists,
+and finding what to ask Monochrome for, because Deezer closes its public API in January 2027. Every song
 arrives with its ISRC and preview, so there is no second lookup for either.
 
 The token rotates, which is part of the game: the first request scrapes it, and
@@ -248,6 +248,11 @@ def _genre(attrs: dict) -> str | None:
     return next((g for g in attrs.get("genreNames") or [] if g and g != "Music"), None)
 
 
+def _explicit(attrs: dict) -> bool | None:
+    """True for explicit, False for the bleeped copy, None when Apple marks neither."""
+    return {"explicit": True, "clean": False}.get(attrs.get("contentRating"))
+
+
 def _album_id(attrs: dict) -> str | None:
     """The album a song's own web address sits under, which saves asking for it."""
     found = re.search(r"/album/(?:[^/?]+/)?(\d+)", attrs.get("url") or "")
@@ -276,6 +281,7 @@ def _song(item: dict) -> dict:
         "track_number": attrs.get("trackNumber"),
         "disc_number": attrs.get("discNumber"),
         "genre": _genre(attrs),
+        "explicit": _explicit(attrs),
         # Can be the single's date; the album's own is on _album().
         "release_date": attrs.get("releaseDate") or None,
     }
@@ -292,5 +298,6 @@ def _album(item: dict) -> dict:
         "is_single": bool(attrs.get("isSingle")),
         "is_compilation": bool(attrs.get("isCompilation")),
         "genre": _genre(attrs),
+        "explicit": _explicit(attrs),
         "cover": _artwork(attrs),
     }

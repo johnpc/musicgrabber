@@ -3,23 +3,23 @@ MusicGrabber - Monochrome Source
 
 The resolution ladder, in order of preference:
 
-  Search:   Deezer (clean ISRCs, typo-tolerant, machine-readable version labels),
-            each result checked against the tracks API
-            -> tracks API search when Deezer comes back light or unavailable
+  Search:   Apple Music's catalogue (clean ISRCs, typo-tolerant), each result
+            checked against the tracks API
+            -> tracks API search when Apple comes back light or unavailable
   Download: Monochrome tracks API -> Indiachrome guest relay (AAC, then MP3)
-            -> Deezer ISRC rescue -> fail honestly
+            -> Apple ISRC rescue -> fail honestly
 
 Quality: the tracks API usually serves FLAC, occasionally AAC. From 2026-11-20 most of it was lossy masters
 in a FLAC box, so it ranked at the 320 tier; by 2026-12-14 the same ISRCs came back
 genuinely lossless, so it ranks as lossless again, level with Zarz and Amazon. The
 lossless check still judges every FLAC as it lands, should the waistcoat return.
 
-Deezer:      a lookup, not a source; see deezer.py (ISRCs arrive inline, free of charge)
+Apple:       a lookup, not a source; see apple_catalogue.py (ISRCs arrive inline)
 Tracks API:  see monochrome_tracks.py (exact ISRC matching and FLAC validation)
 
-source_url format: monochrome://track_id?isrc=ISRC&quality=LOSSLESS&src=deezer
-The download keys off the ISRC alone; the netloc and `src` (deezer/tracks, or
-tidal/qbdlx on jobs from older releases) only record where a result came from.
+source_url format: monochrome://track_id?isrc=ISRC&quality=LOSSLESS&src=apple
+The download keys off the ISRC alone; the netloc and `src` (apple/tracks, or
+deezer/tidal/qbdlx on jobs from older releases) only record where a result came from.
 """
 
 import hashlib
@@ -35,7 +35,7 @@ from urllib.parse import urlencode, urlparse, parse_qs
 
 import httpx
 
-from toolkit import deezer, monochrome_session
+from toolkit import apple_catalogue, monochrome_session
 from toolkit.monochrome_tracks import primary_suffix
 from core.constants import (
     LOSSLESS_SOURCE_BONUS, MONOCHROME_SPEED_WINDOW, MONOCHROME_TRANSFER_ATTEMPTS,
@@ -43,6 +43,7 @@ from core.constants import (
     TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
+from core.utils import artist_credit_match_score
 from toolkit.matching import compute_match_confidence, fold_script, words_only
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
 from sources.base import Source, Verification, scheme
@@ -173,8 +174,12 @@ def _album_edition_penalty(album_title: str, query: str) -> tuple[int, str | Non
     return _apply_penalty_set(album_title, query.lower(), _ALBUM_PENALTIES)
 
 
-def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None, bool]:
-    """Try an exact catalogue ISRC first, then the backup's metadata match.
+def _tracks_isrc_lookup(isrc: str, artist: str, title: str, *, duration: float | None = None,
+                        explicit: bool | None = None) -> tuple[dict | None, bool]:
+    """Try the official catalogue first, then the backup's metadata match.
+
+    A length lets the catalogue answer with the same recording under another
+    ISRC, so use the ISRC on the track that comes back, not the one asked for.
 
     Returns (track, transport_failure). A clean "not stocked" is (None, False);
     (None, True) means the API could not be asked, so absence proves nothing.
@@ -183,9 +188,9 @@ def _tracks_isrc_lookup(isrc: str, artist: str, title: str) -> tuple[dict | None
         return None, False
     from toolkit import monochrome_tracks, monochrome_relay
     failed = False
-    for client in (monochrome_tracks, monochrome_relay):
+    for client, extra in ((monochrome_tracks, {"duration": duration, "explicit": explicit}), (monochrome_relay, {})):
         try:
-            track = client.find_track(isrc, artist, title)
+            track = client.find_track(isrc, artist, title, **extra)
             if track:
                 return track, False
         except Exception as exc:
@@ -198,7 +203,7 @@ def _tracks_result_fields(track: dict) -> dict:
     """Title, primary artist, cover and duration (seconds) from a tracks API entry.
 
     The first listed artist is the primary one; features already sit in the
-    title, the same way Deezer's primary artist does.
+    title.
     """
     names = track.get("artistNames") or []
     return {
@@ -209,14 +214,15 @@ def _tracks_result_fields(track: dict) -> dict:
     }
 
 
-def _deezer_rank_bonus(rank: int | None) -> tuple[int, str | None]:
-    """Deezer rank (0 to ~1M) squeezed into a small 0 to +10 tiebreaker."""
-    if not rank:
-        return 0, None
-    bonus = min(10, max(0, int(rank) // 100_000))
-    if not bonus:
-        return 0, None
-    return bonus, f"deezer_rank=+{bonus}"
+def _title_version(title: str) -> str:
+    """The version label in an Apple title: "Live" from "Creep (Live)", "" for a plain title.
+
+    Apple has no field for it, so it comes from the brackets, or from after a
+    dash. A feature credit is not a version, whatever the guest is called.
+    """
+    labels = re.findall(r"[(\[]([^)\]]*)[)\]]", title) + re.findall(r"\s[-\u2013]\s([^(\[]+)", title)
+    return " ".join(label.strip() for label in labels
+                    if not re.match(r"\s*(?:feat\.?|ft\.?|featuring|with)\b", label, re.I))
 
 
 def _build_monochrome_result(track_id, isrc: str, quality: str, src: str,
@@ -264,7 +270,7 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
     Deliberately conservative when the tracks API is unavailable: we return
     None rather than gambling on a maybe-dead ISRC. The fallback search
     is safer than blindly queueing a recording we could not confirm exists. This
-    differs on purpose from _deezer_search_leg's optimistic "label it and hope"
+    differs on purpose from _apple_search_leg's optimistic "label it and hope"
     behaviour; here we have a clean fallback waiting, so we use it.
 
     A disabled source is a None too. The callers skip the search fan-out on a
@@ -316,7 +322,7 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
 #
 # Resolving an album one track at a time is how you end up with a "Fin." off the
 # wrong record: an artist can easily use the same song title twice, and a
-# free-text search has nothing to tell the two apart. Asking Deezer for the
+# free-text search has nothing to tell the two apart. Asking Apple for the
 # album instead pins every track to a single release, in the right order, and
 # trades N chances of catching a provider mid-wobble for two.
 # ---------------------------------------------------------------------------
@@ -324,7 +330,7 @@ def resolve_by_isrc(isrc: str, artist: str = "", title: str = "") -> dict | None
 def _normalise_album_text(text: str) -> str:
     """Squash a title down to bare letters and digits for comparison.
 
-    RAYE ends half her song titles with a full stop and Deezer Title Cases The
+    RAYE ends half her song titles with a full stop and Apple Title Cases The
     Lot, so anything fussier than this only invents disagreements. Bracketed
     asides and feature credits go too, since one side almost always has them and
     the other almost always doesn't.
@@ -335,13 +341,13 @@ def _normalise_album_text(text: str) -> str:
     t = re.sub(r"\s*[\(\[].*?[\)\]]", " ", t)
     t = re.sub(r"\b(?:feat\.?|ft\.?|featuring)\b.*$", " ", t, flags=re.IGNORECASE)
     # Folded as well as squashed: MusicBrainz names this album "Этажи" and
-    # Deezer often lists the same release romanised, and album mode should pair
+    # a catalogue may list the same release romanised, and album mode should pair
     # them rather than fall back to searching track by track.
     return fold_script(words_only(t.lower()))
 
 
-def _pick_deezer_album(artist: str, album_title: str, expected_count: int, various: bool = False) -> dict | None:
-    """Find the Deezer album that matches this MusicBrainz release, or None.
+def _pick_apple_album(artist: str, album_title: str, expected_count: int, various: bool = False) -> dict | None:
+    """Find the Apple album that matches this MusicBrainz release, or None.
 
     Deliberately fussy. A wrong album here would poison every track on it, which
     is far worse than falling back to the per-track search, so the artist must
@@ -349,8 +355,8 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int, vario
     breaks ties: deluxe editions and bonus discs mean the counts often differ
     legitimately, and refusing on that alone would reject a lot of good albums.
 
-    A compilation (various) is looked for by its title, and Deezer credits most
-    of them to Various Artists rather than to the DJ MusicBrainz names.
+    A compilation (various) is looked for by its title, since catalogues credit
+    most of them to Various Artists rather than to the DJ MusicBrainz names.
     """
     want_artist = _normalise_album_text(artist)
     want_title = _normalise_album_text(album_title)
@@ -358,29 +364,28 @@ def _pick_deezer_album(artist: str, album_title: str, expected_count: int, vario
         return None
     want_artists = {want_artist, _normalise_album_text("Various Artists")} if various else {want_artist}
 
-    query = (f'album:"{deezer.phrase(album_title)}"' if various
-             else f'artist:"{deezer.phrase(artist)}" album:"{deezer.phrase(album_title)}"')
     try:
-        found = deezer.search_albums(query, 10)
+        found = apple_catalogue.search_albums(album_title if various else f"{artist} {album_title}", 25)
     except Exception as exc:
-        print(f"Monochrome: Deezer album search failed for {artist} - {album_title}: {exc}")
+        print(f"Monochrome: Apple album search failed for {artist} - {album_title}: {exc}")
         return None
 
     scored = []
     for item in found:
-        if _normalise_album_text((item.get("artist") or {}).get("name") or "") not in want_artists:
+        if _normalise_album_text(item["artist"]) not in want_artists:
             continue
-        if _normalise_album_text(item.get("title") or "") != want_title:
+        # Apple says what kind of release it is in the title: "Gone - Single".
+        title = re.sub(r"\s+-\s+(?:Single|EP)$", "", item["title"])
+        if want_title not in (_normalise_album_text(title), _normalise_album_text(item["title"])):
             continue
-        # Closest track count first, then the biggest edition, so a deluxe only
-        # wins when nothing matches the count we were expecting.
-        nb = int(item.get("nb_tracks") or 0)
-        scored.append((abs(nb - expected_count) if expected_count else 0, -nb, item))
+        # Closest track count first, then anything but the bleeped copy, then the
+        # biggest edition, so a deluxe only wins when nothing matches the count
+        # we were expecting.
+        count = int(item.get("track_count") or 0)
+        scored.append((abs(count - expected_count) if expected_count else 0,
+                       item.get("explicit") is False, -count, item))
 
-    if not scored:
-        return None
-    scored.sort(key=lambda row: (row[0], row[1]))
-    return scored[0][2]
+    return min(scored, key=lambda row: row[:3])[3] if scored else None
 
 
 def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, various: bool = False,
@@ -388,36 +393,31 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
     """Resolve a whole album's tracklist to downloadable Monochrome results.
 
     Takes the track titles in MusicBrainz order and returns {index: result} for
-    however many could be pinned to a single Deezer album. Anything not returned
+    however many could be pinned to a single Apple album. Anything not returned
     is the caller's cue to fall back to the ordinary per-track search; a partial
     answer is perfectly useful, and the fallback is right there.
 
     Returns {} whenever the album can't be identified, which is a normal outcome
-    rather than an error: plenty of releases simply aren't on Deezer. An album
-    with another name (other_titles) is looked for under that too.
+    rather than an error: plenty of releases simply aren't on Apple Music. An
+    album with another name (other_titles) is looked for under that too.
     """
     if not (monochrome_enabled() and artist and album_title and titles):
         return {}
 
     album = next((
         found for title in (album_title, *other_titles)
-        if (found := _pick_deezer_album(artist, title, len(titles), various))
+        if (found := _pick_apple_album(artist, title, len(titles), various))
     ), None)
     if not album:
         return {}
 
     try:
-        detail = deezer.album(album.get("id"))
+        album_tracks = apple_catalogue.album_tracks(album["id"])
     except Exception as exc:
-        print(f"Monochrome: Deezer album {album.get('id')} fetch failed: {exc}")
+        print(f"Monochrome: Apple album {album['id']} fetch failed: {exc}")
         return {}
 
-    album_tracks = (detail.get("tracks") or {}).get("data") or []
-    if not album_tracks:
-        return {}
-    cover = detail.get("cover_big") or detail.get("cover") or ""
-
-    # Match on normalised title, claiming each Deezer track at most once so a
+    # Match on normalised title, claiming each album track at most once so a
     # hidden reprise can't be handed out twice. Position is the tiebreak for
     # albums that genuinely repeat a title (interludes love doing this).
     claimed: set[int] = set()
@@ -427,51 +427,31 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
         if not want:
             continue
         best = None
-        for pos, dz in enumerate(album_tracks):
-            if pos in claimed or _normalise_album_text(dz.get("title") or "") != want:
+        for pos, song in enumerate(album_tracks):
+            if pos in claimed or _normalise_album_text(song["title"]) != want:
                 continue
             if best is None or abs(pos - idx) < abs(best[0] - idx):
-                best = (pos, dz)
+                best = (pos, song)
         if best:
             claimed.add(best[0])
-            pairs.append((idx, best[1]))
+            # Taking Apple's ISRC rather than MusicBrainz's is the whole point:
+            # it is the cut that sits on this album.
+            if _isrc_valid(best[1]["isrc"]):
+                pairs.append((idx, best[1]))
 
     if not pairs:
         return {}
 
-    # Deezer's album payload omits ISRCs, and the download leg keys off the ISRC,
-    # so each matched track needs its own lookup. Taking Deezer's ISRC rather
-    # than MusicBrainz's is the whole point: it is guaranteed to be the cut that
-    # sits on this album, which is exactly the guarantee we were missing.
-    def _detail(dz: dict) -> dict | None:
-        try:
-            return deezer.track(dz.get("id"))
-        except Exception as exc:
-            print(f"Monochrome: Deezer track {dz.get('id')} fetch failed: {exc}")
-            return None
-
     with ThreadPoolExecutor(max_workers=min(4, len(pairs))) as pool:
-        details = list(pool.map(lambda pair: _detail(pair[1]), pairs))
-
-    isrcs = [((d or {}).get("isrc") or "").strip().upper() for d in details]
-
-    def _stocked(row) -> tuple[dict | None, bool]:
-        (idx, dz), detail_body, code = row
-        if not _isrc_valid(code):
-            return None, False
-        track_artist = ((detail_body or {}).get("artist") or {}).get("name") or artist
-        return _tracks_isrc_lookup(code, track_artist, dz.get("title") or titles[idx])
-
-    with ThreadPoolExecutor(max_workers=min(4, len(pairs))) as pool:
-        lookups = list(pool.map(_stocked, zip(pairs, details, isrcs)))
+        lookups = list(pool.map(lambda pair: _tracks_isrc_lookup(
+            pair[1]["isrc"].strip().upper(), pair[1]["artist"] or artist, pair[1]["title"],
+            duration=pair[1]["duration"], explicit=pair[1]["explicit"]), pairs))
 
     resolved: dict[int, dict] = {}
-    for (idx, dz), detail_body, isrc, (track, transport_failure) in zip(pairs, details, isrcs, lookups):
-        if not _isrc_valid(isrc):
-            continue
+    for (idx, song), (track, transport_failure) in zip(pairs, lookups):
         if not track and not transport_failure:
             continue  # The tracks API answered and does not stock it; let the per-track search try.
-        breakdown = [f"via=deezer-album:{album.get('id')}"]
+        breakdown = [f"via=apple-album:{album['id']}"]
         quality = _track_quality(track)
         if not track:
             # Same bargain the search leg strikes: unverifiable is not the same
@@ -480,47 +460,45 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
 
         bonus = _QUALITY_BONUS[quality]
         breakdown.append(f"source_quality=+{bonus}")
-        track_artist = ((detail_body or {}).get("artist") or {}).get("name") or artist
-        track_title = (dz.get("title") or titles[idx]).strip()
+        track_artist = song["artist"] or artist
         score, _ = score_search_result_with_breakdown(
-            f"{track_artist} - {track_title}", track_artist, f"{track_artist} - {track_title}",
-            duration_seconds=dz.get("duration") or None, view_count=None, catalogue=True,
+            f"{track_artist} - {song['title']}", track_artist, f"{track_artist} - {song['title']}",
+            duration_seconds=song["duration"], view_count=None, catalogue=True,
         )
         resolved[idx] = _build_monochrome_result(
-            track_id=dz.get("id", ""),
-            isrc=isrc,
+            track_id=song["id"],
+            isrc=(track or song)["isrc"].strip().upper(),
             quality=quality,
-            src="deezer",
+            src="apple",
             # Prefer the album's own spelling of the title and artist; it is the
             # pressing we are actually downloading from.
-            title=track_title,
+            title=song["title"],
             artist=track_artist,
-            duration=dz.get("duration") or 0,
-            cover=cover,
+            duration=song["duration"] or 0,
+            cover=song["cover"] or album["cover"] or "",
             relevance_score=score + bonus,
             score_breakdown=breakdown,
+            explicit=song["explicit"],
         )
 
     print(
-        f"Monochrome: album '{artist} - {album_title}' matched Deezer album "
-        f"{album.get('id')} ({album.get('title')}), resolved {len(resolved)}/{len(titles)} tracks"
+        f"Monochrome: album '{artist} - {album_title}' matched Apple album "
+        f"{album['id']} ({album['title']}), resolved {len(resolved)}/{len(titles)} tracks"
     )
     return resolved
 
 
-def _deezer_search_leg(query: str, limit: int) -> list[dict]:
-    """Primary Monochrome search leg: Deezer finds the track, the tracks API confirms it.
+def _apple_search_leg(query: str, limit: int) -> list[dict]:
+    """Primary Monochrome search leg: Apple finds the track, the tracks API confirms it.
 
-    Deezer's catalogue search is far more forgiving of typos than the hifi-api,
-    every result carries a clean ISRC, and `title_version` flags live/karaoke
-    versions explicitly instead of making us guess from punctuation. Each
-    candidate ISRC is then checked against Monochrome's tracks API so we only
-    show tracks we can actually download.
+    Apple's search is far more forgiving of typos than Monochrome's own, and
+    every result carries a clean ISRC. Each candidate is then checked against
+    Monochrome's tracks API, so we only show tracks we can actually download.
     """
     try:
-        raw_items = deezer.search_track_candidates(query, limit * 3)
+        raw_items = apple_catalogue.search_songs(query, min(limit * 3, 50))
     except Exception as exc:
-        print(f"Monochrome: Deezer search leg errored: {exc}")
+        print(f"Monochrome: Apple search leg errored: {exc}")
         return []
     if not raw_items:
         return []
@@ -529,48 +507,40 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
     seen_isrcs = set()
     for item in raw_items:
         isrc = (item.get("isrc") or "").strip().upper()
-        title = (item.get("title") or "").strip()
-        artist = ((item.get("artist") or {}).get("name") or "").strip()
+        title, artist, album = item["title"], item["artist"], item["album"]
         if not (_isrc_valid(isrc) and title and artist):
             continue
         if isrc in seen_isrcs:
             continue
         seen_isrcs.add(isrc)
 
-        album = ((item.get("album") or {}).get("title") or "")
-        cover = ((item.get("album") or {}).get("cover_big") or
-                 (item.get("album") or {}).get("cover") or "")
-        duration = item.get("duration") or 0
-        version = item.get("title_version") or ""
-
         combined = f"{artist} - {title}"
         relevance_score, score_breakdown = score_search_result_with_breakdown(
             combined, artist, query,
-            duration_seconds=duration or None,
+            duration_seconds=item["duration"],
             view_count=None,
             album=album,
             catalogue=True,
         )
         for delta, reason in (
-            _version_penalty(version, query),
+            _version_penalty(_title_version(title), query),
             _album_edition_penalty(album, query),
-            _deezer_rank_bonus(item.get("rank")),
         ):
             if delta:
                 relevance_score += delta
                 score_breakdown.append(reason)
 
         candidates.append({
-            "deezer_id": item.get("id", ""),
+            "apple_id": item["id"],
             "isrc": isrc,
             "title": title,
             "artist": artist,
             "album": album,
-            "cover": cover,
-            "duration": duration,
+            "cover": item["cover"] or "",
+            "duration": item["duration"] or 0,
             "relevance_score": relevance_score,
             "score_breakdown": score_breakdown,
-            "explicit": item.get("explicit_lyrics"),
+            "explicit": item["explicit"],
         })
 
     if not candidates:
@@ -583,14 +553,20 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
 
     with ThreadPoolExecutor(max_workers=min(4, len(candidates))) as pool:
         lookups = list(pool.map(
-            lambda c: _tracks_isrc_lookup(c["isrc"], c["artist"], c["title"]), candidates
+            lambda c: _tracks_isrc_lookup(c["isrc"], c["artist"], c["title"],
+                                          duration=c["duration"], explicit=c["explicit"]), candidates
         ))
 
     results = []
+    offered = set()
     for cand, (track, transport_failure) in zip(candidates, lookups):
         if not track and not transport_failure:
-            # The tracks API answered and does not stock this ISRC: not downloadable.
+            # The tracks API answered and does not stock this recording: not downloadable.
             continue
+        isrc = (track or cand)["isrc"]
+        if isrc in offered:
+            continue  # two of Apple's ISRCs, one recording at Monochrome
+        offered.add(isrc)
         quality_str = _track_quality(track)
         if not track:
             # Could not ask, which is not the same as absent. Label it honestly
@@ -599,13 +575,13 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
 
         bonus = _QUALITY_BONUS[quality_str]
         relevance_score = cand["relevance_score"] + bonus
-        breakdown = cand["score_breakdown"] + [f"source_quality=+{bonus}", "via=deezer-isrc"]
+        breakdown = cand["score_breakdown"] + [f"source_quality=+{bonus}", "via=apple-isrc"]
 
         results.append(_build_monochrome_result(
-            track_id=cand["deezer_id"],
-            isrc=cand["isrc"],
+            track_id=cand["apple_id"],
+            isrc=isrc,
             quality=quality_str,
-            src="deezer",
+            src="apple",
             title=cand["title"],
             artist=cand["artist"],
             duration=cand["duration"],
@@ -619,8 +595,8 @@ def _deezer_search_leg(query: str, limit: int) -> list[dict]:
     return results
 
 
-def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
-    """Find the canonical studio ISRC for artist/title via Deezer.
+def _apple_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
+    """Find the canonical studio ISRC for artist/title via Apple.
 
     Used when the ISRC we were handed (usually by Tidal's metadata) is either
     malformed or unknown to the tracks API. Returns "" rather than guessing: a confident
@@ -632,9 +608,9 @@ def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
         return ""
     query = f"{artist} {title}".strip()
     try:
-        raw_items = deezer.search_tracks(query, 10)
+        raw_items = apple_catalogue.search_songs(query, 10)
     except Exception as exc:
-        print(f"Monochrome: Deezer ISRC rescue search failed: {exc}")
+        print(f"Monochrome: Apple ISRC rescue search failed: {exc}")
         return ""
 
     best_isrc, best_conf = "", 0.0
@@ -644,15 +620,14 @@ def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
             continue
         # The whole point is escaping live/karaoke/remix variants, so any
         # penalised version label disqualifies the candidate outright.
-        version = item.get("title_version") or ""
-        penalty, _reason = _version_penalty(version, query)
+        penalty, _reason = _version_penalty(_title_version(item["title"]), query)
         if penalty:
             continue
         confidence, _bd = compute_match_confidence(
             artist or None,
             title or None,
-            item.get("title") or "",
-            ((item.get("artist") or {}).get("name")) or None,
+            item["title"],
+            item["artist"] or None,
         )
         if confidence > best_conf:
             best_conf, best_isrc = confidence, isrc
@@ -664,7 +639,7 @@ def _deezer_isrc_rescue(artist: str, title: str, bad_isrc: str) -> str:
 def _tracks_search_leg(query: str, limit: int) -> list[dict]:
     """Top up structured results from Monochrome's own catalogue.
 
-    This leg also works when Deezer metadata is unavailable.
+    This leg also works when Apple cannot be asked.
     """
     try:
         from toolkit.monochrome_tracks import search_tracks, track_id
@@ -730,13 +705,15 @@ def _result_isrc(result: dict) -> str:
         return ""
 
 
-_DEEZER_CONFIDENT_MATCH_FLOOR = 0.8
+_CONFIDENT_MATCH_FLOOR = 0.8
+# More than the 80 points between a FLAC and the backup's 320 kbps.
+_LOOKALIKE_PENALTY = 100
 
 
 def _has_confident_match(results: list[dict], query: str) -> bool:
     """True if any result is a confident artist/title match for the query.
 
-    Used to decide whether a full Deezer page is good enough to skip the tracks
+    Used to decide whether a full Apple page is good enough to skip the tracks
     API search. Needs a clean 'Artist - Title' split to judge against; without
     one we can't fairly score, so we keep the old "a full page is fine" behaviour.
     """
@@ -751,31 +728,57 @@ def _has_confident_match(results: list[dict], query: str) -> bool:
             r.get("channel") or None,
             query=query,
         )
-        if confidence >= _DEEZER_CONFIDENT_MATCH_FLOOR:
+        if confidence >= _CONFIDENT_MATCH_FLOOR:
             return True
     return False
+
+
+def _credited(artist: str, credit: str) -> bool:
+    """True when the credit names this artist, alone or with others, not merely the word: BUNT. in "BUNT. & JBS"."""
+    names = re.split(r"\s*(?:,|&|\bfeat\.?|\band\b)\s*", credit, flags=re.I)
+    wanted = _normalise_album_text(artist)
+    return (artist_credit_match_score(artist, credit) >= 1
+            or any(_normalise_album_text(name) == wanted for name in names))
+
+
+def _demote_lookalikes(results: list[dict], query: str) -> None:
+    """Put near-namesakes below the song itself, when we have it.
+
+    "Ich Liebe Dich" by Krass Bunt holds every word of "BUNT. - LIEBE", and
+    Killer Queen do play "Don't Stop Me Now". As FLACs, both outranked the real
+    one in 320 kbps. The penalty beats that gap.
+    """
+    artist, title = _parse_query_artist_title(query)
+    wanted = _normalise_album_text(title)
+    if not (artist and wanted):
+        return
+    others = [r for r in results if _normalise_album_text(r["title"]) != wanted
+              or not _credited(artist, r["channel"])]
+    if len(others) == len(results):
+        return
+    for r in others:
+        r["relevance_score"] -= _LOOKALIKE_PENALTY
+        r["score_breakdown"].append(f"another_song=-{_LOOKALIKE_PENALTY}")
 
 
 def search_monochrome(query: str, limit: int) -> list[dict]:
     """Search the Monochrome ladder and return normalised result dicts.
 
-    Deezer is the primary leg (clean ISRCs, typo-tolerant, each result checked
-    against the tracks API). A tracks API search tops it up when the structured query comes back light,
-    unconvincing, or unavailable.
+    Apple is the primary leg (clean ISRCs, typo-tolerant, each result checked
+    against the tracks API). A tracks API search tops it up when that comes back
+    light, unconvincing, or not at all.
     """
-    deezer_results = _deezer_search_leg(query, limit)
-    # A full page of Deezer hits is only worth trusting if one of them actually
-    # matches what was asked for. Deezer loves to return a tidy ten fuzzy
-    # near-misses, and those would otherwise short-circuit the one catalogue
-    # that might hold the track Deezer's ranking buried. So: full page AND a
-    # confident match before we call it a day.
-    if len(deezer_results) >= limit and _has_confident_match(deezer_results, query):
-        return deezer_results[:limit]
-
-    seen = {_result_isrc(r) for r in deezer_results}
-    merged = deezer_results + [
-        r for r in _tracks_search_leg(query, limit) if _result_isrc(r) not in seen
-    ]
+    apple_results = _apple_search_leg(query, limit)
+    # A full page of hits is only worth trusting if one of them is the FLAC of
+    # what was asked for. A tidy ten fuzzy near-misses would otherwise
+    # short-circuit the one catalogue that might hold the track Apple's ranking
+    # buried. So: full page AND a confident lossless match before we call it a day.
+    lossless = [r for r in apple_results if r.get("quality") == _QUALITY_LABEL[_QUALITY]]
+    merged = list(apple_results)
+    if len(apple_results) < limit or not _has_confident_match(lossless, query):
+        seen = {_result_isrc(r) for r in apple_results}
+        merged += [r for r in _tracks_search_leg(query, limit) if _result_isrc(r) not in seen]
+    _demote_lookalikes(merged, query)
     merged.sort(key=lambda x: x["relevance_score"], reverse=True)
     return merged[:limit]
 
@@ -787,7 +790,7 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
     """Resolve to primary FLAC, falling back to Indiachrome's guest MP3 route.
 
     Monochrome's tracks API does the work; if it has nothing under the ISRC
-    we were handed, a Deezer ISRC rescue gives it a second go with the right one.
+    we were handed, an Apple ISRC rescue gives it a second go with the right one.
 
     Pass ``trace`` (a list) to collect a per-leg record of what was tried and
     what it said. The Settings diagnostic uses it to tell a user which leg
@@ -807,13 +810,13 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
 
     # Tidal occasionally ships ISRCs that fail the most basic format check
     # (ampersands, really?). Monochrome will not resolve those, so
-    # ask Deezer for the real one before trying the playback ladder.
+    # ask Apple for the real one before trying the playback ladder.
     rescued = False
     if not _isrc_valid(isrc):
-        print(f"Monochrome: ISRC {isrc!r} is malformed; asking Deezer for the real one")
-        rescue_isrc = _deezer_isrc_rescue(artist_hint, title_hint, isrc)
+        print(f"Monochrome: ISRC {isrc!r} is malformed; asking Apple for the real one")
+        rescue_isrc = _apple_isrc_rescue(artist_hint, title_hint, isrc)
         if rescue_isrc:
-            print(f"Monochrome: Deezer rescue swapped ISRC {isrc!r} -> {rescue_isrc}")
+            print(f"Monochrome: Apple rescue swapped ISRC {isrc!r} -> {rescue_isrc}")
             isrc = rescue_isrc
             rescued = True
 
@@ -845,20 +848,20 @@ def _resolve_monochrome_stream_url(source_url: str, artist_hint: str = "",
     cdn_url = _resolve_via_tracks_api()
 
     # The tracks API genuinely has nothing under this ISRC. Before giving up,
-    # ask Deezer whether the ISRC we were handed is simply wrong for the
+    # ask Apple whether the ISRC we were handed is simply wrong for the
     # recording (Tidal metadata strikes again) and retry with the real one.
     if not cdn_url and not rescued:
-        rescue_isrc = _deezer_isrc_rescue(artist_hint, title_hint, isrc)
+        rescue_isrc = _apple_isrc_rescue(artist_hint, title_hint, isrc)
         if rescue_isrc and rescue_isrc != isrc.upper():
-            print(f"Monochrome: tracks API had nothing for ISRC {isrc}; retrying with Deezer's {rescue_isrc}")
-            _note("Deezer ISRC rescue", True, f"swapped ISRC {isrc} -> {rescue_isrc}, retrying")
+            print(f"Monochrome: tracks API had nothing for ISRC {isrc}; retrying with Apple's {rescue_isrc}")
+            _note("Apple ISRC rescue", True, f"swapped ISRC {isrc} -> {rescue_isrc}, retrying")
             isrc = rescue_isrc
             cdn_url = _resolve_via_tracks_api()
 
     if not cdn_url:
         raise RuntimeError(
             f"Monochrome: no stream available for ISRC {isrc} "
-            f"(tracks API, then Deezer ISRC rescue)"
+            f"(tracks API, then Apple ISRC rescue)"
         )
     return cdn_url
 
@@ -1235,18 +1238,18 @@ def _preview(video_id: str, source_url: str, artist: str = "", title: str = "") 
     # long after the listener has moved on. Prefer a clip of this exact cut.
     if _isrc_valid(isrc):
         try:
-            track = deezer.get(f"/track/isrc:{isrc}", timeout=2.0)
-        except (deezer.DeezerError, httpx.HTTPError, ValueError):
-            track = {}
-        clip = track.get("preview")
-        if (str(track.get("isrc") or "").strip().upper() == isrc
-                and isinstance(clip, str) and clip.startswith("https://")):
-            return clip
+            songs = apple_catalogue.songs_by_isrc(isrc)
+        except Exception as exc:
+            print(f"Monochrome: Apple preview lookup failed for {isrc}: {type(exc).__name__}")
+            songs = []
+        for song in songs:
+            if (song["isrc"] or "").upper() == isrc and (song["preview"] or "").startswith("https://"):
+                return song["preview"]
     return get_monochrome_preview_url(source_url, artist_hint=artist, title_hint=title)
 
 
 def _download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> Path:
-    # The hints feed the Deezer ISRC rescue when Tidal's ISRC is junk.
+    # The hints feed the Apple ISRC rescue when Tidal's ISRC is junk.
     return download_monochrome_track(source_url, output_path, artist_hint=artist, title_hint=title)
 
 

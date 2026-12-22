@@ -1,6 +1,6 @@
 """Monochrome audio through Indiachrome's fixed relay protocol.
 
-Deezer identifies the requested ISRC. The relay matches its title, artist,
+Apple's catalogue identifies the requested ISRC. The relay matches its title, artist,
 album, duration, and explicit flag, then issues a temporary stream URL. Unlike
 the retired tracks API, it does not expose the matched recording's ISRC, so
 we also check the real audio header, bitrate, and duration before offering the
@@ -25,7 +25,7 @@ from core.constants import (
     TIMEOUT_MONOCHROME_SEARCH,
     TIMEOUT_MONOCHROME_STREAM_PROBE,
 )
-from toolkit import deezer
+from toolkit import apple_catalogue
 from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_aac, check_duration as _check_duration
 
 _HEADERS = {
@@ -124,14 +124,12 @@ def _probe(url: str, duration: float, required: int = 65536, fmt: str = "mp3") -
     return received, time.monotonic() - started
 
 
-def _normalise(track: dict, url: str, fmt: str = "mp3") -> dict:
-    album = track.get("album") or {}
+def _normalise(song: dict, url: str, fmt: str = "mp3") -> dict:
     return {
-        "id": str(track.get("id") or ""), "isrc": track["isrc"].strip().upper(),
-        "title": track["title"], "artistNames": [track["artist"]["name"]],
-        "explicit": track.get("explicit_lyrics"),
-        "artwork": album.get("cover_big") or album.get("cover") or "",
-        "duration": track["duration"] * 1000, "playable": True, "_stream_url": url, "_quality": f"{fmt.upper()} 320kbps", "_provider": "indiachrome", "_format": fmt,
+        "id": song["id"], "isrc": song["isrc"].strip().upper(),
+        "title": song["title"], "artistNames": [song["artist"]],
+        "explicit": song["explicit"], "artwork": song["cover"] or "",
+        "duration": song["duration"] * 1000, "playable": True, "_stream_url": url, "_quality": f"{fmt.upper()} 320kbps", "_provider": "indiachrome", "_format": fmt,
     }
 
 
@@ -148,16 +146,12 @@ def _resolve_aac(track: dict, payload: dict) -> dict | None:
 
 def _resolve_track(track: dict) -> dict | None:
     """Request anonymous 320 kbps AAC, then MP3, trying the secondary match when necessary."""
-    artist = (track.get("artist") or {}).get("name") or ""
-    duration = track.get("duration") or 0
-    if not (track.get("title") and artist and duration > 0):
+    if not (track["title"] and track["artist"] and track["duration"]):
         return None
-    payload = {
-        "title": track["title"], "artist": artist,
-        "album": (track.get("album") or {}).get("title") or "", "duration": duration,
-    }
-    if isinstance(track.get("explicit_lyrics"), bool):
-        payload["explicit"] = track["explicit_lyrics"]
+    duration = track["duration"]
+    payload = {"title": track["title"], "artist": track["artist"], "album": track["album"], "duration": duration}
+    if track["explicit"] is not None:
+        payload["explicit"] = track["explicit"]
     failure = None
     try:
         aac = _resolve_aac(track, payload)
@@ -204,17 +198,9 @@ def find_track(isrc: str, artist: str, title: str) -> dict | None:
         return None
     if cached := _streams.get(isrc):
         return cached
-    try:
-        track = deezer.get(f"/track/isrc:{isrc}")
-    except deezer.DeezerError as exc:
-        # Deezer's DataException 800 means an unknown recording. A catalogue
-        # outage is different and must reach the source as a transport failure.
-        if re.search(r"['\"]code['\"]:\s*800\b", str(exc)):
-            return None
-        raise
-    if str(track.get("isrc") or "").strip().upper() != isrc:
-        return None
-    result = _resolve_track(track)
+    # An outage raises, and must: it is not the same as Apple never having heard of it.
+    song = next((s for s in apple_catalogue.songs_by_isrc(isrc) if (s["isrc"] or "").strip().upper() == isrc), None)
+    result = _resolve_track(song) if song else None
     if result:
         _streams.put(isrc, result)
     return dict(result) if result else None
@@ -226,17 +212,10 @@ def track_id(track: dict) -> str:
 
 
 def search_tracks(query: str, limit: int = 25) -> list[dict]:
-    """A plain Deezer search, with the relay checking each recording's audio."""
-    results = []
-    for item in deezer.search_tracks(query, max(1, min(limit, 50))):
-        isrc = item.get("isrc") or ""
-        if not isrc and item.get("id"):
-            item = deezer.track(item["id"])
-            isrc = item.get("isrc") or ""
-        found = find_track(isrc, "", item.get("title") or "")
-        if found:
-            results.append(found)
-    return results
+    """A plain Apple search, with the relay checking each recording's audio."""
+    found = (find_track(song["isrc"], song["artist"], song["title"])
+             for song in apple_catalogue.search_songs(query, max(1, min(limit, 50))))
+    return [track for track in found if track]
 
 
 def resolve_stream_url(isrc: str, artist: str, title: str) -> str | None:

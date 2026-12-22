@@ -246,7 +246,7 @@
                         artworkTargets.push({ thumbEl: albumBtn.querySelector('.album-list-thumb'), title: album.title });
                     }
                     // Text is on screen already; covers trickle in behind it so a
-                    // slow iTunes/Deezer lookup never holds up the album list.
+                    // slow Apple lookup never holds up the album list.
                     fetchAlbumListArtwork(artworkTargets, a.name);
                     return albums;
                 } catch (e) {

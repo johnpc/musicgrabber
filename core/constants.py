@@ -283,7 +283,7 @@ AMAZON_MUSIC_URL = "https://music.amazon.com"
 AMAZON_CATALOGUE_URL = "https://na.mesk.skill.music.a2z.com/api"
 AMAZON_CATALOGUE_TIMEOUT = 5
 AMAZON_CATALOGUE_SESSION_SECONDS = 900
-AMAZON_PREVIEW_LENGTH_SLACK = 2  # Seconds a Deezer clip's track may differ from Amazon's and still be the same recording
+AMAZON_PREVIEW_LENGTH_SLACK = 2  # Seconds an Apple clip's track may differ from Amazon's and still be the same recording
 AMAZON_PREVIEW_NAMED_SLACK = 6  # The same, when its title and artist match exactly: stores trim silence differently, radio edits differ by far more
 AMAZON_ALBUM_CACHE_SIZE = 512  # Albums whose track lengths we remember; a few dozen bytes each
 AMAZON_MUSIC_HOST_RE = (
@@ -758,17 +758,15 @@ MONOCHROME_TEST_QUERY = os.getenv("MONOCHROME_TEST_QUERY", "Radiohead - Creep")
 APPLE_CATALOGUE_STOREFRONT = "gb"
 TIMEOUT_APPLE_CATALOGUE = 10
 
-# Deezer public API: no key, no auth, no CAPTCHA, and remarkably typo-tolerant.
-# A lookup, never a source; every call goes through deezer.py. Monochrome uses it
-# as its ISRC oracle and album pinner, and metadata and cover art lean on it too.
-# Overriding the URL now moves all of them, not just Monochrome.
+# Deezer public API, until it closes in January 2027: playlist import, and naming
+# Indiachrome's /album/d:ID links. Every call goes through toolkit/deezer.py.
 DEEZER_API_URL = os.getenv("DEEZER_API_URL", "https://api.deezer.com")
 TIMEOUT_DEEZER = int(os.getenv("TIMEOUT_DEEZER", "10"))
 
-# Deezer-as-metadata-fallback: MusicBrainz is canonical but slow to ingest new
-# releases, so fresh singles come back album-less and never leave Singles/. When
-# MB gives us no album we ask Deezer, but only trust it if it is confident it's
-# the same track. The floor keeps us from routing a track into the wrong album.
+# Album details when MusicBrainz has none: it is slow to ingest new releases, so
+# fresh singles come back album-less and never leave Singles/. Apple's catalogue
+# is asked instead, and trusted only when it is confidently the same track. Deezer
+# did this first; the names stay, since people have them in their compose files.
 DEEZER_METADATA_MATCH_FLOOR = float(os.getenv("DEEZER_METADATA_MATCH_FLOOR", "0.65"))
 DEEZER_METADATA_SEARCH_LIMIT = int(os.getenv("DEEZER_METADATA_SEARCH_LIMIT", "5"))
 

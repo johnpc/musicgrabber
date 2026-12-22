@@ -317,7 +317,7 @@ def retag_pressings(request: Request, release_group: str = "", url: str = ""):
 @router.get("/api/retag/cover")
 def retag_cover(release_mbid: str, request: Request):
     """The front cover a retag would embed for this release, to show beside the
-    current one. Cover Art Archive first, then iTunes and Deezer; 404 for none."""
+    current one. Cover Art Archive first, then Apple Music; 404 for none."""
     _forbid_peons(request, _NOT_FOR_PEONS)
     if not _UUID_RE.match(release_mbid.strip().lower()):
         raise HTTPException(status_code=400, detail="Invalid release")
