@@ -98,20 +98,26 @@ def _same_act(one: str, other: str) -> bool:
     return core_string(one) == core_string(other) != "" or artist_within(one, other)
 
 
+_FILE_NUMBER_RE = re.compile(r"^\d{1,3}[.\s]+(?:-\s+)?")
+
+
 def _filed_as(stem: str, artist: str, title: str) -> bool:
     """Whether an "Artist - Title" file name is this track, allowing for a track
     number or the artist's name in front of the title."""
-    f_artist, f_title = re.sub(r"^0\d\s+", "", stem).split(" - ", 1)
-    if not _same_act(artist, f_artist):
-        return False
-    f_title = re.sub(r"^\d{1,3}\s+-\s+", "", f_title)
-    titles = [f_title]
-    head, dash, tail = f_title.partition("- ")
-    if dash and _same_act(artist, head):
-        titles.append(tail)
-    if f_title.casefold().startswith(f_artist.casefold() + " "):
-        titles.append(f_title[len(f_artist):])
-    return any(file_title_answers(title, name) for name in titles)
+    # With the number and without: "10 Oasis - Wonderwall", but also "50 Cent - Candy Shop".
+    for name in dict.fromkeys((stem, _FILE_NUMBER_RE.sub("", stem))):
+        f_artist, dash, f_title = name.partition(" - ")
+        if not dash or not _same_act(artist, f_artist):
+            continue
+        titles = [f_title, re.sub(r"^\d{1,3}\s+-\s+", "", f_title)]
+        head, dash, tail = titles[1].partition("- ")
+        if dash and _same_act(artist, head):
+            titles.append(tail)
+        if titles[1].casefold().startswith(f_artist.casefold() + " "):
+            titles.append(titles[1][len(f_artist):])
+        if any(file_title_answers(title, name) for name in titles):
+            return True
+    return False
 
 
 def _find_track_in_dir(track_dir: pathlib.Path, artist: str, title: str) -> pathlib.Path | None:
@@ -131,8 +137,6 @@ def _find_track_in_dir(track_dir: pathlib.Path, artist: str, title: str) -> path
         return None
     for ext in AUDIO_EXTENSIONS:
         for p in track_dir.glob(f"*{ext}"):
-            if " - " not in p.stem:
-                continue
             if _filed_as(p.stem, artist, title):
                 return p
     return None

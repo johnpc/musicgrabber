@@ -29,6 +29,11 @@ def test_another_version_or_act_is_not_the_track(tmp_path, stem, artist, title):
     ("Incubus - Drive (Live)", "Incubus", "Drive (Live at the Fillmore)"),
     ("Mt. Joy - Jenny Jenkins", "Mt. Joy", "Jenny Jenkins (Acoustic)"),  # the label often goes missing
     ("Avicii - Wake Me Up", "Avicii", "Wake Me Up - Radio Edit"),
+    ("10 Oasis - Wonderwall", "Oasis", "Wonderwall"),
+    ("01. Oasis - Wonderwall", "Oasis", "Wonderwall"),
+    ("12 - Oasis - Wonderwall", "Oasis", "Wonderwall"),
+    ("50 Cent - Candy Shop", "50 Cent", "Candy Shop"),
+    ("10cc - Dreadlock Holiday", "10cc", "Dreadlock Holiday"),
     ("Prospa, Cloonee - 6 - Free Your Mind", "Prospa, Cloonee, Sybil", "Free Your Mind"),
     ("ILLENIUM - ILLENIUM and iann dior- First Time", "ILLENIUM, iann dior", "First Time"),
     ("Paramore - Paramore Hard Times", "Paramore", "Hard Times"),
