@@ -35,6 +35,8 @@ def _missing(release, files):
     ([_file("One"), _file("Two"), _file("Four")], ["Three"]),                       # no numbers
     ([_file("One", 1), _file("Two", 2), _file("Drei", 3), _file("Four", 4)], []),   # another language
     ([_file("One", 1), _file("Two", 2), _file("Drei"), _file("Four", 4)], []),      # and no number
+    ([_file("One", 1), _file("One", 1), _file("Two", 2), _file("Three", 3)], ["Four"]),  # one of them twice
+    ([_file("Drei", 3, recording="r3"), _file("Trois", 3, recording="r3"), _file("One", 1), _file("Two", 2)], ["Four"]),
     ([_file("One (2011 Remaster)", 1), _file("Two", 2), _file("Four", 4)], ["Three"]),
     ([_file("One", 1), _file("Two", 2), _file("Xyz", 9, recording="r3"), _file("Four", 4)], []),
 ])
@@ -43,10 +45,17 @@ def test_what_is_missing(files, missing):
     assert _missing(release, files) == missing
 
 
-def test_a_title_the_album_repeats_needs_a_file_each():
-    release = _release(_track("Interlude", 1), _track("Song", 2), _track("Interlude", 3))
-    assert [t["track_number"] for t in gaps._missing(
-        gaps._wanted_tracks(release), [_file("Interlude", 1), _file("Song", 2)])] == [3]
+def test_a_title_the_album_repeats_is_not_fetched_twice():
+    """The Cure's third disc is the album again without the singing, and its titles do not say so."""
+    release = _release(_track("Alone", 1), _track("Warsong", 2), _track("Alone", 1, 2, 2), _track("Endsong", 3))
+    assert _missing(release, [_file("Alone", 1), _file("Warsong", 2)]) == ["Endsong"]
+
+
+def test_songs_joined_in_one_file_are_all_here():
+    release = _release(_track("Hard Feelings", 1), _track("Loveless", 2), _track("Supercut", 3), _track("Pig / [silence]", 4),
+                       _track("Liability", 5))
+    files = [_file("Hard Feelings/Loveless", 1), _file("Supercut", 2), _file("Pig")]
+    assert _missing(release, files) == ["Liability"]
 
 
 def test_videos_and_data_tracks_are_not_missing_songs():

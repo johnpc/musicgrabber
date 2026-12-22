@@ -99,6 +99,7 @@ in. Nothing downloads until you press it, and an album leaves the list once it i
 - **Singles and Playlists are not looked at**, being loose songs that happen to name an album
 - **It goes by the exact release in your files' tags**, so a deluxe edition is held to the deluxe tracklist. Files with no MusicBrainz release ID are counted but cannot be checked; **Manage, Retag** gives them one
 - **Videos do not count**: a bonus DVD you never ripped is not a gap
+- **When in doubt, you have it.** A bonus track with the same title as one you own, often an instrumental or another session, is not listed, because Fill could only guess at it and might fetch the song you already have. Nor are two songs filed as one, such as "Hard Feelings/Loveless"
 - **Songs you own on another album** count as missing, unless **Albums as individual tracks** is on
 - **Lidarr's folders are included.** The new track lands beside the others under MusicGrabber's own file naming
 

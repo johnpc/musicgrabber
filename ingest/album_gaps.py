@@ -113,7 +113,13 @@ def _missing(tracks: list[dict], files: list[dict]) -> list[dict]:
     Each file answers for one track: by recording ID, then title and place, then
     title, then place alone (a title filed in another alphabet, say). If as many
     files are left over as tracks, they are most likely those tracks under names
-    we cannot read, and nothing is missing.
+    we cannot read, and nothing is missing. A second copy of a song we did place
+    is not one of those.
+
+    Two kinds of doubt are left out. A song filed joined to its neighbour ("Hard
+    Feelings/Loveless") is here. And a title the release repeats, once we have one
+    of them, is an instrumental or another session that nothing in the title tells
+    apart: fetching it would bring a second copy of the song already here.
     """
     left = list(files)
     open_tracks = list(tracks)
@@ -132,11 +138,26 @@ def _missing(tracks: list[dict], files: list[dict]) -> list[dict]:
     def same_place(track, file) -> bool:
         return (file["disc_no"] or 1, file["track_no"]) == (track["disc_number"], track["track_number"])
 
-    settle(lambda t, f: bool(t.get("recording_mbid")) and t["recording_mbid"] == f["recording_mbid"])
+    def same_recording(track, file) -> bool:
+        return bool(track.get("recording_mbid")) and track["recording_mbid"] == file["recording_mbid"]
+
+    settle(same_recording)
     settle(lambda t, f: same_place(t, f) and same_title(t, f))
     settle(same_title)
     settle(same_place)
-    return [] if len(left) >= len(open_tracks) else open_tracks
+    unread = [f for f in left if not any(same_recording(t, f) or same_title(t, f) for t in tracks)]
+    if len(unread) >= len(open_tracks):
+        return []
+
+    def parts(title) -> set[str]:
+        return {core_string(part) for part in (title or "").split("/")} - {""}
+
+    joined = set().union(*(parts(f["title"]) for f in files if "/" in (f["title"] or "")))
+    whole = {core_string(f["title"] or "") for f in files}
+    placed = {core_string(t["title"]) for t in tracks if t not in open_tracks}
+    return [t for t in open_tracks
+            if core_string(t["title"]) not in joined | placed
+            and not ("/" in t["title"] and parts(t["title"]) & whole)]
 
 
 def _wanted_tracks(release: dict) -> list[dict]:
