@@ -39,6 +39,8 @@
 - **The search list holds still while you use it**: results arrive over several seconds, and each batch re-sorted the list, so a click could download a different song from the one you were pointing at. While your mouse is on the results or a preview is playing, new arrivals wait behind a **Show more results** button, and a press that lands just as a card moves is ignored with a note saying so.
 - **Previews play on a phone tap again**: some browsers report the mouse leaving straight after a tap, which stopped the preview it had just started.
 - **Minimum quality stays on Tracks** rather than following you to Watched and Manage after a search, and rows without a tooltip no longer show a tiny empty one.
+- **A single restored from the bin is back in the Queue too**: its download stayed marked **Binned**, with no Play, Edit Tags, or Save to device, although the file was safely home. Only albums were put right.
+- **Tidier on small things**: the Winamp skins window opens in the middle rather than the corner, and files in the Bin have room for their names on a phone.
 - **Native player tidying**: the Saved view lines up with everything around it, **Playlists** is no longer cut short on the library tabs, and opening the equaliser or lyrics on a phone brings them into view instead of leaving them somewhere up the page.
 - **Audit and the Queue say Bin**, like everywhere else, instead of Trash.
 - **The README and guide mention MG Player** where they still said playback stopped at the browser, and the README no longer denies having the naming templates it advertises.

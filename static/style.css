@@ -2166,6 +2166,21 @@ h1 {
     flex-shrink: 0;
 }
 
+/* On a phone the bin's buttons go under the name, which needs the width more. */
+@media (max-width: 600px) {
+    #trashList .job-item {
+        flex-wrap: wrap;
+    }
+
+    #trashList .job-item .job-info {
+        flex: 1 1 70%;
+    }
+
+    #trashList .job-item .trash-actions {
+        margin-left: auto;
+    }
+}
+
 /* Manage, Library (GitLab #122): the bin's rows, plus an artist row that is a
    button, a tick box per track, and an album heading with its two bin buttons. */
 #libraryManageSearch { width: 100%; box-sizing: border-box; }

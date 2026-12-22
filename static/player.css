@@ -549,6 +549,7 @@ body.player-page > .webamp-desktop canvas {
 
 /* Winamp skins: a small dialog off the header's palette button. */
 .player-skins {
+    margin: auto;
     width: min(420px, 92vw);
     padding: var(--space-5);
     border: 1px solid var(--border);

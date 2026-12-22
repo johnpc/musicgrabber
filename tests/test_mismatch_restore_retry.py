@@ -239,3 +239,15 @@ def test_restoring_from_the_trash_pill_settles_the_log_too(fresh_db, tmp_path, m
     assert path.exists()
     assert _row(fresh_db, "SELECT status FROM jobs WHERE id = 'job-1'") == ("completed",)
     assert _row(fresh_db, "SELECT COUNT(*) FROM watched_match_mismatches") == (0,)
+
+
+def test_a_single_restored_from_the_bin_is_a_download_you_can_use_again(fresh_db, tmp_path):
+    _, path, trashed = _seed(fresh_db, tmp_path, "job-1", "Second Thoughts", status="completed", where="trash")
+    with fresh_db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET file_deleted = 1, error = NULL WHERE id = 'job-1'")
+        conn.commit()
+
+    trash_routes.restore_trash_file(ALICE, path=str(trashed.relative_to(settings.get_trash_dir("alice"))))
+
+    assert path.exists()
+    assert _row(fresh_db, "SELECT status, file_deleted FROM jobs WHERE id = 'job-1'") == ("completed", 0)

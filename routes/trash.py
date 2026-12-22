@@ -203,15 +203,17 @@ def restore_trash_file(http_request: Request, path: str = ""):
     except Exception as e:
         print(f"Restore COMMENT re-tag failed for {restored}: {e}")
 
+    # The file is back, so its downloads get Play, Edit Tags, and the rest again.
+    with db_conn() as conn:
+        conn.execute("UPDATE jobs SET file_deleted = 0 WHERE final_path = ? AND user_id IS ?", (str(restored), user_id))
+        conn.commit()
+
     # Abandoning an album repair must put the old copy back into its M3Us too.
     try:
         album_relative = restored.parent.resolve().relative_to(get_albums_dir(user_id=user_id).resolve())
     except ValueError:
         album_relative = None
     if album_relative is not None and len(album_relative.parts) == 2:
-        with db_conn() as conn:
-            conn.execute("UPDATE jobs SET file_deleted = 0 WHERE final_path = ? AND user_id IS ?", (str(restored), user_id))
-            conn.commit()
         _refresh_album_m3u_if_present(str(restored.parent))
 
     return {"restored": str(restored.name), "path": str(restored), "job_id": restored_job_id}
