@@ -429,7 +429,7 @@
         let heldListTimer = null;
 
         function resultsInUse() {
-            return !!(currentPreviewKey || previewRequestKey) || heldResultsBtn.matches(':hover')
+            return listPressed || !!(currentPreviewKey || previewRequestKey) || heldResultsBtn.matches(':hover')
                 || performance.now() - listPointedAt < LIST_POINTING_MS;
         }
 
@@ -465,6 +465,17 @@
         resultsTab.addEventListener('pointermove', event => {
             if (event.pointerType === 'mouse' && event.target.closest('.result-item')) listPointedAt = performance.now();
         });
+        // A finger has no hover, so its press holds the list from touching down until
+        // just after it lifts, when the click arrives.
+        let listPressed = false;
+        resultsTab.addEventListener('pointerdown', () => { listPressed = true; });
+        for (const lifted of ['pointerup', 'pointercancel']) {
+            window.addEventListener(lifted, () => {
+                if (!listPressed) return;
+                listPressed = false;
+                listPointedAt = Math.max(listPointedAt, performance.now() - LIST_POINTING_MS + 300);
+            });
+        }
         resultsTab.addEventListener('pointerleave', () => { listPointedAt = -Infinity; });
         resultsTab.addEventListener('click', event => {
             if (performance.now() - listMovedAt >= LIST_SETTLE_MS) return;

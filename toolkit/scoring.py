@@ -361,7 +361,8 @@ def _score_search_result_with_breakdown(
     # Penalties for fan uploads or unofficial - no cell phone video, thanks
     if re.search(r'\b(fan|unofficial|tribute)\b', title_lower):
         _bump(-30, "unofficial_title")
-    if re.search(r'\b(fan|fanpage|tribute|covers?|karaoke)\b', channel_lower):
+    unofficial_channel = re.search(r'\b(fan|fanpage|tribute|covers?|karaoke)\b', channel_lower)
+    if unofficial_channel:
         _bump(-25, "unofficial_channel")
 
     # Copyright-filtered uploads: audio muted, pitch-shifted, or otherwise butchered
@@ -375,7 +376,7 @@ def _score_search_result_with_breakdown(
 
     # Official to do with this search, that is: "Official Sound Studio" is nobody's
     # official anything. VEVO runs the name in ("KendrickLamarVEVO"), hence no spaces.
-    if re.search(r'\bofficial\b|vevo\b', channel_lower):
+    if not unofficial_channel and re.search(r'\bofficial\b|vevo\b', channel_lower):
         channel_run = re.sub(r'[\W_]', '', strip_accents(channel_lower))
         if any(len(word) > 2 and word in channel_run
                for word in re.findall(r'\w+', strip_accents(query_lower)) if word != "official"):
@@ -424,7 +425,7 @@ def _score_search_result_with_breakdown(
             # alike, so it reorders nothing.
             # The one word worth reading in brackets is the version they asked for.
             missing = sum(1 for t in query_tokens
-                          if t not in combined_norm and strip_accents(t) not in unaccented
+                          if strip_accents(t) not in unaccented
                           and not _version_kinds(t) & versions_offered)
             if not missing:
                 _bump(20, "query_full_coverage")

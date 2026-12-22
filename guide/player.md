@@ -14,6 +14,22 @@ friends are still the people to see.
 
 <img src="../assets/WinampPlayer.png" alt="Winamp in the MusicGrabber skin: the main window, equaliser, and playlist beside a Milkdrop visualisation, with the library on the right" width="560">
 
+## A quick tour of Native
+
+1. **Open it.** Press the **headphones** button at the top of MusicGrabber (on a phone, **Player** in the menu). On a computer it opens in its own window, so the music carries on whatever you do in the main app
+2. **Find a song.** In the library panel, choose **Search** and type a few words: an artist, a title, or a line of the lyrics. Tap the song to play it, or **+** to put it at the end of the queue
+
+   <img src="../assets/NativePlayerFind.png" alt="Searching the library for Everlong: each match with save, more, and add buttons, and a Find Everlong to download row at the end" width="300">
+
+3. **Don't have it?** The last row, **Find "..." to download**, searches for it in MusicGrabber. Pick a result there, and it joins the end of your queue once it has downloaded
+4. **Do more with it.** The **⋯** button beside a song has **Songs like this one**, which starts a mix from it, **Fix this track**, for a dodgy copy, and **Add to playlist**. The list button above **Up next** saves the whole queue as a playlist
+5. **Make it yours.** The buttons along the top show or hide the **Equaliser**, **Visuals**, **Lyrics**, **Queue**, and **Library**, and the quality list beside them sends smaller copies when the connection is slow
+6. **Take it with you.** On a phone it all stacks into one page. **Install** puts the player on your home screen, and the download button on a song, folder, or playlist saves it to play with no signal. Both need MusicGrabber on `https://`; see [Installing the player](#installing-the-player-and-listening-offline)
+
+<img src="../assets/NativePlayerPhone.png" alt="Native on a phone, three views: a song playing, searching the library, and the graphic equaliser" width="720">
+
+The rest of this page is the detail, for when you want it.
+
 ## Opening it
 
 On supported Android devices, **Player** offers **MG Player** the first time

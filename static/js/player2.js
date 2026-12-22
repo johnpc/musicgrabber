@@ -1516,6 +1516,7 @@ function setLyricsOpen(open) {
     $('nativeFullscreen').setAttribute('aria-label', fullscreen);
     if (open) {
         lyrics.show(queue.current, isOffline());
+        $('nativeDisplay').scrollIntoView({ block: 'center', behavior: 'smooth' });
     } else {
         lyrics.hide();
         if (visualEnabled && visualMode === 'milkdrop' && !audio.paused) prepareMilkdrop().then(syncVisuals);
@@ -1862,6 +1863,8 @@ $('nativeEqToggle').addEventListener('click', () => {
     const visible = $('nativeEqualiser').hidden;
     $('nativeEqualiser').hidden = !visible;
     $('nativeEqToggle').setAttribute('aria-expanded', String(visible));
+    // On a phone the button stays in reach while the page scrolls, and the panel does not.
+    if (visible) $('nativeEqualiser').scrollIntoView({ block: 'center', behavior: 'smooth' });
 });
 $('nativeEqBypass').addEventListener('click', () => { eqEnabled = !eqEnabled; updateEQ(); });
 $('nativeEqPreset').addEventListener('change', () => {

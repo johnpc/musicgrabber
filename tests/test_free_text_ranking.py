@@ -14,6 +14,8 @@ def _best(query, *results):
     ("Beyonce Halo", ("Beyonc\u00e9", "Halo"), ("Filipe Labre, Beyonce, Bogart", "Halo (Remix)")),
     ("Bjork Army of Me", ("Bj\u00f6rk", "Army of Me"), ("Helmet", "Army of Me")),
     ("DEL\u00c1 Dreamscape", ("DEL\u00c1", "Dreamscape"), ("Glenn DeLaune", "Dreamscape")),
+    ("dela dreamscape", ("DEL\u00c1", "Dreamscape"), ("Glenn DeLaune", "Dreamscape")),
+    ("Adele Hello", ("Adele", "Hello"), ("Official Hello Covers", "Hello")),
     ("Kevin MacLeod Monkeys Spinning Monkeys", ("Kevin MacLeod", "Monkeys Spinning Monkeys"),
      ("Official Sound Studio", "Monkeys Spinning Monkeys")),
     ("Foo Fighters Everlong acoustic", ("Foo Fighters", "Everlong (Acoustic Version)"), ("Foo Fighters", "Everlong"),

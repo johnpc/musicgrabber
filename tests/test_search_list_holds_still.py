@@ -26,7 +26,7 @@ const card = { dataset: { videoId: 'v' }, getBoundingClientRect: () => ({ top })
 const element = () => ({ on: {}, hidden: true, matches: () => false, querySelector: () => hasCards ? {} : null,
     querySelectorAll: () => hasCards ? [card] : [],
     addEventListener(name, fn) { this.on[name] = fn; } });
-const resultsTab = element(), button = element(), document = { getElementById: () => button };
+const resultsTab = element(), button = element(), window = element(), document = { getElementById: () => button };
 const showToast = text => toasts.push(text), stopPreview = () => { currentPreviewKey = null; };
 const point = () => resultsTab.on.pointermove({ pointerType: 'mouse', target: { closest: () => ({}) } });
 const press = (on = '.result-item') => { let stopped = false; resultsTab.on.click({
@@ -84,4 +84,14 @@ def test_a_new_search_drops_what_was_waiting():
     _run("""
         point(); updateResultsWhenIdle('results', 1, () => shown.push('old'));
         currentSearchToken = 2; now += 1600; tick(); assert.deepEqual(shown, []);
+    """)
+
+
+def test_a_finger_down_holds_the_list_until_its_tap_has_landed():
+    _run("""
+        resultsTab.on.pointerdown({ pointerType: 'touch' });
+        updateResultsWhenIdle('results', 1, () => shown.push('a'));
+        now += 5000; tick(); assert.deepEqual(shown, []);
+        window.on.pointerup(); tick(); assert.deepEqual(shown, [], 'the click comes after the finger lifts');
+        now += 400; tick(); assert.deepEqual(shown, ['a']);
     """)

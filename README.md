@@ -96,6 +96,19 @@ attempt, source and decision written down, in case you ever want to know why.
 
 The full tour is in [the guide](guide/README.md).
 
+## Playing it
+
+Your library plays in the browser, with nothing else to install.
+
+<img src="assets/NativePlayer.png" alt="The native player: a spectrum analyser over the playing track, the queue beside it, and a library search on the right" width="720">
+
+1. Press the **headphones** button at the top of MusicGrabber
+2. **Search** your library, and tap a song to play it or **+** to queue it
+3. Not there? **Find "..." to download** fetches it and adds it to the queue when it lands
+4. On a phone, install the player and save music for when there is no signal
+
+The [player guide](guide/player.md#a-quick-tour-of-native) has the full tour, phone pictures included.
+
 ## What this project is not
 
 MusicGrabber does more than it used to, but finding and downloading one track comes first. It is **not**:

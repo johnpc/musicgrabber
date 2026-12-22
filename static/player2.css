@@ -173,7 +173,7 @@
 .native-page .player-bar { padding-top: max(var(--space-3), env(safe-area-inset-top)); padding-left: max(var(--space-5), env(safe-area-inset-left)); padding-right: max(var(--space-5), env(safe-area-inset-right)); }
 .native-page .player-shell { padding-bottom: env(safe-area-inset-bottom); }
 /* Five views share the library's width: a little less padding each so the names fit. */
-.native-page .player-library .pill { padding-left: var(--space-1); padding-right: var(--space-1); }
+.native-page .player-library .pill { flex-basis: auto; padding-left: var(--space-1); padding-right: var(--space-1); }
 /* Offline: a chip in the header, and anything that needs the server greyed until it is back. */
 .np-offline { display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); font: 10px var(--font-mono); letter-spacing: .12em; color: var(--warning); }
 body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; pointer-events: none; }
@@ -200,6 +200,8 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
 /* Saved copies whose files have changed or left the library, and what to do about it. */
 .np-saved-updates { display: grid; gap: var(--space-2); margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 6%, var(--bg-secondary)); font-size: 12px; }
 .np-saved-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* In line with the buttons and list either side of them. */
+.np-saved-summary, .np-saved-settings, .np-saved-note, .np-saved-updates { margin-left: var(--space-3); margin-right: var(--space-3); }
 .np-saved-updates[hidden], .np-saved-update[hidden] { display: none; }
 .np-signin-dialog #playerSignInSso { width: 100%; }
 .np-install-body ol { margin: 0 0 var(--space-3); padding-left: var(--space-5); display: grid; gap: var(--space-2); }
