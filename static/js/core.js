@@ -12,7 +12,7 @@
             changePasswordOnEnter: function(event, args) { if(event.key==='Enter') doChangePassword(); },
             doChangePassword: function(event, args) { doChangePassword(); },
             doLogout: function(event, args) { doLogout(); },
-            openPlayer: function(event, args) { openPlayer(); },
+            openPlayer: function(event, args) { launchPlayer(); },
             openTabFromMenu: function(event, args) { document.querySelector(`.tabs .tab[data-tab="${args[0]}"]`)?.click(); },
             goHome: function(event, args) {
                 event.preventDefault();
@@ -480,6 +480,8 @@
         function showLoginScreen() {
             // A modal dialog sits above the sign-in screen and blocks its controls.
             const watchedNameDialog = document.getElementById('watchedNameDialog');
+            document.getElementById('androidOffer')?.close();
+            androidRelease = null;
             if (watchedNameDialog?.open) watchedNameDialog.close();
             document.getElementById('loginScreen').style.display = 'flex';
             document.getElementById('app').style.display = 'none';
@@ -817,6 +819,48 @@
             if (launch) launch.hidden = off;
             document.body.classList.toggle('player-off', off);
         }
+
+        // Only the headphones button offers the app. A request to play a track
+        // or playlist must go straight through, including on the first visit.
+        let androidRelease = null;
+        const androidOffer = document.getElementById('androidOffer');
+        const androidDownload = document.getElementById('androidOfferDownload');
+
+        async function androidVersion() {
+            const hints = navigator.userAgentData;
+            if (hints?.platform === 'Android' && hints.getHighEntropyValues) {
+                try {
+                    const info = await hints.getHighEntropyValues(['platformVersion']);
+                    if (info.platformVersion) return parseInt(info.platformVersion, 10);
+                } catch { /* fall back to the browser's reported version */ }
+            }
+            return Number(/\bAndroid (\d+)/i.exec(navigator.userAgent)?.[1] || 0);
+        }
+
+        function launchPlayer(webOnly = false) {
+            if (!webOnly && androidRelease && androidOffer?.showModal) {
+                const key = userStorageKey('androidOfferSeen');
+                try {
+                    const last = Number(localStorage.getItem(key));
+                    const now = Date.now();
+                    if (!last || now < last || now - last >= 30 * 86400000) {
+                        androidDownload.href = androidRelease.url;
+                        androidDownload.textContent = 'Download APK · v' + androidRelease.version;
+                        localStorage.setItem(key, String(now));
+                        androidOffer.showModal();
+                        return;
+                    }
+                } catch { /* Storage unavailable: keep the web player accessible. */ }
+            }
+            openPlayer();
+        }
+
+        androidDownload.addEventListener('click', () => androidOffer.close());
+        document.getElementById('androidOfferClose').addEventListener('click', () => androidOffer.close());
+        document.getElementById('androidOfferWeb').addEventListener('click', () => {
+            androidOffer.close();
+            launchPlayer(true);
+        });
 
         function openPlayer(playlistPath = '', track = null) {
             const params = new URLSearchParams();
@@ -1473,9 +1517,11 @@
         // Dismissing hides it until the next release rather than forever.
         async function checkForUpdate() {
             try {
-                const resp = await apiFetch('/api/update-check');
+                const android = await androidVersion();
+                const resp = await apiFetch(android >= 14 ? '/api/update-check?android=true' : '/api/update-check');
                 if (!resp.ok) return;
                 const status = await resp.json();
+                androidRelease = status.android?.min_android <= android ? status.android : null;
                 if (!status.update_available) return;
                 if (localStorage.getItem('dismissed_update_version') === status.latest) return;
 

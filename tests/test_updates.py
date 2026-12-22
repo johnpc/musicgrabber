@@ -94,3 +94,40 @@ def test_disabled_never_asks_gitlab(monkeypatch):
     assert status["enabled"] is False
     assert status["update_available"] is False
     assert calls == []
+
+
+def test_android_manifest_is_cached_and_obeys_opt_out(monkeypatch):
+    monkeypatch.setattr(updates, "_player_cache", {"release": None, "expires_at": 0.0})
+    release = {"version": "0.1.0", "min_android": 14, "sha256": "a" * 64,
+               "url": updates._PLAYER_PACKAGE + "0.1.0/mg-player.apk"}
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(200, json=release, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(updates.httpx, "get", get)
+    assert updates.android_release() == updates.android_release() == release
+    monkeypatch.setattr(updates, "get_setting_bool", lambda *a: False)
+    assert updates.android_release() is None
+    assert calls == [updates._PLAYER_PACKAGE + "latest/latest.json"]
+
+
+@pytest.mark.parametrize("change", [
+    {"url": "https://example.com/other.apk"}, {"url": updates._PLAYER_PACKAGE + "0.1.0/../x.apk"},
+    {"min_android": "14"}, {"sha256": ""}, {"version": "latest"},
+])
+def test_invalid_android_release_stays_hidden(monkeypatch, change):
+    release = {"version": "0.1.0", "min_android": 14, "sha256": "a" * 64,
+               "url": updates._PLAYER_PACKAGE + "0.1.0/mg-player.apk"} | change
+    monkeypatch.setattr(updates.httpx, "get", lambda url, **kw: httpx.Response(
+        200, json=release, request=httpx.Request("GET", url)))
+    assert updates._fetch_android_release() is None
+
+
+def test_unpublished_apk_is_a_cached_miss(monkeypatch):
+    monkeypatch.setattr(updates, "_player_cache", {"release": None, "expires_at": 0.0})
+    calls = _serve(monkeypatch, [], status=404)
+    assert updates.android_release() is None
+    assert updates.android_release() is None
+    assert len(calls) == 1

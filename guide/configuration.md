@@ -166,7 +166,7 @@ enjoy finding out why they were set that way.
 | `MUSIC_DIR` | `/music` | Music library root inside container |
 | `DB_PATH` | `/data/music_grabber.db` | Main SQLite database path. Nightly snapshots go into the `backups` directory alongside this file |
 | `ROOT_PATH` | *(empty)* | URL prefix when serving behind a reverse proxy subpath, e.g. `/musicgrabber`. Your proxy should strip this prefix before forwarding to MusicGrabber |
-| `UPDATE_CHECK_ENABLED` | `true` | Check GitLab's public release tags and show a banner when a newer release is out. Successful answers are cached for 12 hours; failures for one hour. `false` means MusicGrabber never asks |
+| `UPDATE_CHECK_ENABLED` | `true` | Check GitLab's public release tags and show a banner when a newer release is out. On Android 14 and later, also check for an [MG Player APK](player.md#opening-it). Successful answers are cached for 12 hours; failures for one hour. `false` means MusicGrabber never asks |
 | `PLAYER_ENABLED` | `true` | Show the headphones button in the header. `false` hides it and the other Play buttons that open the player, and nothing else changes: `/player` and `/player2` still answer. Locks Settings, System, Show the player when set; otherwise each account can choose |
 | `PLAYER_TYPE` | `native` | Player opened by the headphones button: `native` (`/player2`) or `winamp` (`/player`). Locks Settings, System, Player when set; otherwise each account can choose |
 

@@ -7,6 +7,7 @@
 - **The image scan moves to Trivy 0.77.0**, checksum checked against the one Aqua publishes.
 
 ### Added
+- **MG Player on Android**. When a compatible APK is published, the Player button offers the download on Android 14 or later, at most once every 30 days per account and browser. The server checks the public GitLab package manifest only on request, with the existing update opt-out and cache intervals.
 - **Zarz gets a second chance at a missing Tidal release**. One verified copy of the recording can stand in before Amazon takes over. Switching between the two routes now checks known lengths and respects lyrics preferences. Amazon search also reads explicit badges.
 - **Monochrome bookmark** waits up to two minutes for a playback pass and offers manual copying if Settings does not confirm receipt. Replace the saved bookmark to update it.
 - **Carry on from another device**: the Native player keeps your place on MusicGrabber (track, position, and queue, per account) and, when you open it after listening somewhere else, offers to carry on from there. Offers, never insists: nothing plays until you say so, and just opening the page does not overwrite the other device's place. `GET`/`PUT /api/player/resume` for apps; MG Player, the Android app, uses it too.

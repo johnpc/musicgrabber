@@ -18,7 +18,7 @@ from core.constants import VERSION, MUSIC_DIR
 from core.db import db_conn
 from core.middleware import CONTENT_SECURITY_POLICY
 from core.settings import get_setting, get_setting_bool, get_singles_dir, get_playlists_dir
-from core.updates import get_update_status
+from core.updates import android_release, get_update_status
 from routes.common import _app_path, _request_root_path
 
 
@@ -236,6 +236,9 @@ def get_config(request: Request):
 
 
 @router.get("/api/update-check")
-def update_check():
+def update_check(android: bool = False):
     """Is there a newer release than the one running? Cached; see updates.py."""
-    return get_update_status()
+    status = get_update_status()
+    if android:
+        status["android"] = android_release()
+    return status

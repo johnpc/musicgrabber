@@ -85,3 +85,47 @@ def get_update_status() -> dict:
     # A :dev build always carries the next version, so it is never behind a release.
     status["update_available"] = bool(latest and current and _version_tuple(latest) > current)
     return status
+
+
+_PLAYER_PACKAGE = "https://gitlab.com/api/v4/projects/g33kphr33k%2Fmusicgrabber/packages/generic/mg-player/"
+_player_lock = threading.Lock()
+_player_cache = {"release": None, "expires_at": 0.0}
+
+
+def _fetch_android_release() -> dict | None:
+    """Only offer a versioned APK from our own registry, never a general redirect."""
+    try:
+        response = httpx.get(_PLAYER_PACKAGE + "latest/latest.json", timeout=TIMEOUT_UPDATE_CHECK)
+        response.raise_for_status()
+        release = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(release, dict):
+        return None
+    version = release.get("version")
+    minimum = release.get("min_android")
+    url = release.get("url")
+    digest = release.get("sha256")
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return None
+    if not isinstance(minimum, int) or minimum < 14:
+        return None
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+        return None
+    prefix = _PLAYER_PACKAGE + version + "/"
+    if not isinstance(url, str) or not url.startswith(prefix) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*\.apk", url[len(prefix):]):
+        return None
+    return {"version": version, "min_android": minimum, "url": url, "sha256": digest}
+
+
+def android_release() -> dict | None:
+    """Cache independently of the web app so desktop visits never check for an APK."""
+    if not get_setting_bool("update_check_enabled", True):
+        return None
+    with _player_lock:
+        now = time.monotonic()
+        if now >= _player_cache["expires_at"]:
+            release = _fetch_android_release()
+            _player_cache.update(release=release, expires_at=now + (UPDATE_CHECK_INTERVAL if release else UPDATE_CHECK_RETRY))
+        return _player_cache["release"]

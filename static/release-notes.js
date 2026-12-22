@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.4": {
         title: "What's New in v4.7.4",
         sections: [{
+            heading: "MG Player for Android",
+            items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
+        }, {
             heading: "A new home for previews",
             items: ["Apple Music now supplies Amazon and Monochrome previews, helps Monochrome find the right song and album, fills gaps in new album details, and lends a hand with missing covers. No Apple account needed."]
         }, {

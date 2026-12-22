@@ -2496,6 +2496,23 @@
     </dialog>
 
     <!-- Binning a track a watched playlist or artist looks after: ask what should happen next (GitLab #122) -->
+    <dialog id="androidOffer" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="androidOfferTitle" aria-describedby="androidOfferBody">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="androidOfferTitle" class="modal-title">MG Player for Android</h3>
+                <button type="button" class="modal-close-btn" id="androidOfferClose" aria-label="Close">&#x2715;</button>
+            </div>
+            <div class="modal-body" id="androidOfferBody">
+                <p>Play your library with the screen off and save music for offline listening.</p>
+                <p>Download the APK from GitLab and open it to install. You can also keep listening in your browser.</p>
+            </div>
+            <div class="library-bin-choices">
+                <a class="btn btn-primary" id="androidOfferDownload" target="_blank" rel="noopener noreferrer">Download APK</a>
+                <button type="button" class="btn btn-ghost" id="androidOfferWeb">Open web player</button>
+            </div>
+        </div>
+    </dialog>
+
     <dialog id="libraryBinDialog" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="libraryBinTitle" aria-describedby="libraryBinBody">
         <div class="modal-card">
             <div class="modal-header">

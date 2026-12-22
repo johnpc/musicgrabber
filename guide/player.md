@@ -15,6 +15,17 @@ smart speaker, Navidrome, Jellyfin and friends are still the people to see.
 
 ## Opening it
 
+On supported Android devices, **Player** offers **MG Player** the first time
+you open it after a compatible APK becomes available. Choose **Download APK**
+to get the Android app from GitLab, or **Open web player** to carry on in the
+browser. Nothing installs automatically. The offer can appear again after
+30 days, per account and browser. Clearing site data resets that timer.
+
+The offer needs Android 14 or later, a browser that reports a compatible version,
+and **Check for Updates** enabled. If the release check is still running or fails,
+the web player opens as usual. iPhones, iPads, and desktop browsers skip the
+offer, as do direct track and playlist actions.
+
 The **headphones** button in the header (on a phone, **Player** in the menu at the
 top right) opens Native. If you would rather not see it, turn off **Show the player**
 in **Settings, System, Player** and press **Save Settings**: the button disappears
