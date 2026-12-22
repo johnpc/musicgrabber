@@ -129,3 +129,11 @@ def test_a_long_album_is_read_to_the_end_without_its_videos(monkeypatch):
     pages = {0: {"data": [SONG, {"id": "8", "type": "music-videos"}], "next": "/more"}, 2: {"data": [SONG]}}
     monkeypatch.setattr(catalogue, "get", lambda path, params: pages[params["offset"]])
     assert len(catalogue.album_tracks("1737990072")) == 2
+
+
+def test_the_same_page_over_and_over_is_read_once(monkeypatch):
+    page = {"data": [{"id": "1", "type": "songs", "attributes": {"name": "Again"}}], "next": "/more"}
+    calls = []
+    monkeypatch.setattr(catalogue, "get", lambda path, params: calls.append(1) or page)
+    assert len(catalogue.album_tracks("9")) == 1
+    assert len(calls) == 2

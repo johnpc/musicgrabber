@@ -224,12 +224,14 @@ def album_by_id(album_id: str) -> dict | None:
 
 def album_tracks(album_id: str) -> list[dict]:
     """Every song on an album, in order. Music videos are left out."""
-    songs, offset = [], 0
+    songs, offset, last = [], 0, None
     while True:
         body = get(f"/albums/{album_id}/tracks", {"limit": _ALBUM_PAGE, "offset": offset})
         items = body.get("data") or []
+        if items == last:
+            return songs  # the same page again, and it always would be
         songs += [_song(item) for item in items if item.get("id") and item.get("type") == "songs"]
-        offset += len(items)
+        offset, last = offset + len(items), items
         if not items or not body.get("next"):
             return songs
 

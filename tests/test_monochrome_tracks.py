@@ -294,3 +294,25 @@ def test_a_near_miss_is_not_the_same_recording(monkeypatch, changes):
 def test_a_guest_credit_does_not_make_it_another_recording(monkeypatch):
     track = _stocked(title="Starburster (feat. Somebody)", artistNames=["Fontaines D.C.", "Somebody"])
     assert _find_starburster(monkeypatch, track, duration=221, explicit=None)["isrc"] == "GBBKS2400079"
+
+
+@pytest.mark.parametrize("version", [" feat. Somebody - Live", " feat. Somebody (Acoustic)", " (feat. Somebody) - Remix"])
+def test_a_version_named_after_the_guest_is_still_another_recording(monkeypatch, version):
+    track = _stocked(title="Starburster" + version, artistNames=["Fontaines D.C.", "Somebody"])
+    assert _find_starburster(monkeypatch, track, duration=221, explicit=None) is None
+
+
+def test_a_twin_already_found_survives_the_next_search_failing(monkeypatch):
+    from toolkit import monochrome_tracks as tracks
+    tracks._streams.clear()
+    answers = iter([[_stocked()]])
+
+    def search(query):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise RuntimeError("gateway having a lie down") from None
+
+    monkeypatch.setattr(tracks, "search_tracks", search)
+    found = tracks.find_track("GBBKS2400090", "Fontaines D.C.", "Starburster", duration=221)
+    assert found["isrc"] == "GBBKS2400079"

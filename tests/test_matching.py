@@ -734,6 +734,7 @@ def test_mentioning_the_artist_is_not_being_the_artist():
     ("RAYE", "Need Me", "You Don't Need Me", "Misha Raye"),
     ("Falling in Reverse", "Bad Guy", "Good Girls Bad Guys", "Falling in Reverse"),
     ("RAYE", "Introduction.", "Introduction", "Sheila Raye Charles"),
+    ("Coldplay", "Yellow", "Yellow Submarine Sandwich", "Music"),
 ])
 def test_containing_the_words_is_not_being_the_song(artist, title, found, by):
     """Real search results that all used to score 0.87 or more, on a 0.70 pass mark."""
@@ -754,6 +755,12 @@ def test_containing_the_words_is_not_being_the_song(artist, title, found, by):
 def test_a_longer_credit_or_title_can_still_be_the_song(artist, title, found, by):
     conf, breakdown = compute_match_confidence(artist, title, found, by)
     assert conf >= 0.85, breakdown
+
+
+def test_a_channel_called_only_music_is_not_every_artist():
+    generic, breakdown = compute_match_confidence("U2", "Hello", "Hello", "Music")
+    real, _ = compute_match_confidence("U2", "Hello", "Hello", "U2 Music")
+    assert generic < 0.70 < real, breakdown
 
 
 def test_title_credits_still_count_for_uploaders():

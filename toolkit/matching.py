@@ -715,13 +715,18 @@ def _artist_within(one: str, other: str) -> bool:
     wanted = [w for w in shorter.split() if w != "and"]
     wanted = [w for w in wanted if w not in _BRANDING_WORDS] or wanted
     for start in range(len(names)):
-        for end in range(start + 1, len(names) + 1):
-            words = " ".join(names[start:end]).split()
-            if words == wanted or [w for w in words if w not in _BRANDING_WORDS] == wanted:
+        every: list[str] = []
+        telling: list[str] = []  # the same without "official" and friends
+        for name in names[start:]:
+            every += name.split()
+            telling = [w for w in every if w not in _BRANDING_WORDS]
+            if wanted in (every, telling):
                 return True
+            if len(telling) > len(wanted):
+                break
     # "coldplayofficial" is the same channel with the space left out.
-    rest = longer.replace(" ", "").replace(shorter.replace(" ", ""), "", 1)
-    return rest in _BRANDING_WORDS
+    before, found, after = longer.replace(" ", "").partition(shorter.replace(" ", ""))
+    return bool(found) and before + after in _BRANDING_WORDS
 
 
 def _title_within(expected_title: str, candidate_title: str, *artists: str) -> bool:
@@ -736,10 +741,15 @@ def _title_within(expected_title: str, candidate_title: str, *artists: str) -> b
     wanted = core_string(expected_title)
     candidate_title = _QUOTED_RE.sub(r"|\1|", _HASHTAG_RE.sub("", candidate_title))
     parts = [clean_title(part) for part in _TITLE_BREAK_RE.split(candidate_title) if part]
-    for start in range(len(parts)):
-        for end in range(start + 1, len(parts) + 1):
-            if core_string(" ".join(parts[start:end])) == wanted:
+    cores = [core_string(part) for part in parts]
+    for start in range(len(cores)):
+        joined = ""
+        for core in cores[start:]:
+            joined += core
+            if joined == wanted:
                 return True
+            if not wanted.startswith(joined):
+                break
     known = _UPLOAD_WORDS.union(*(clean_artist(artist or "").split() for artist in artists))
     for part in parts:
         before, found, after = f" {part} ".partition(f" {expected} ")

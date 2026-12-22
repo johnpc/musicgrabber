@@ -79,7 +79,10 @@ def track_id(track: dict) -> str:
     return value if re.fullmatch(r"[0-9]+", value) else ""
 
 
-_FEAT_RE = re.compile(r"\s*(?:[(\[]\s*(?:feat|ft|featuring)\b[^)\]]*[)\]]|\b(?:feat|ft|featuring)\b\.?\s.*$)", re.I)
+# Stops at a dash or bracket: in "Drive feat. Guest - Live" the last word matters.
+_FEAT_RE = re.compile(
+    r"\s*(?:[(\[]\s*(?:feat|ft|featuring)\b[^)\]]*[)\]]"
+    r"|\b(?:feat|ft|featuring)\b\.?\s(?:(?!\s[-\u2013]\s|\s*[(\[]).)*)", re.I)
 
 
 def _same_recording(track: dict, artist: str, title: str, duration: float, explicit: bool | None) -> bool:
@@ -115,7 +118,13 @@ def find_track(isrc: str, artist: str, title: str, *, duration: float | None = N
         return cached
     twin = None
     for query in _query_variants(artist, title):
-        for track in search_tracks(query):
+        try:
+            found = search_tracks(query)
+        except Exception:
+            if twin:
+                break  # the exact ISRC might be there, but this will play
+            raise
+        for track in found:
             code = (track.get("isrc") or "").strip().upper()
             if (track.get("playable") is False or not track_id(track)
                     or not isinstance(track.get("duration"), (int, float))
@@ -125,8 +134,8 @@ def find_track(isrc: str, artist: str, title: str, *, duration: float | None = N
                 return _remember(track, code)
             if (twin is None and duration and _ISRC_RE.fullmatch(code)
                     and _same_recording(track, artist, title, duration, explicit)):
-                twin = _remember(track, code)
-    return twin
+                twin = track
+    return _remember(twin, twin["isrc"].strip().upper()) if twin else None
 
 
 def _remember(track: dict, isrc: str) -> dict:
