@@ -681,6 +681,73 @@ def _title_credits_artist(candidate_title: str, expected_artist_norm: str) -> bo
     return bool(by and clean_artist(by.group(1)).startswith(expected_artist_norm))
 
 
+# What separates one credited act from the next.
+_CREDIT_SEPARATOR_RE = re.compile(
+    r"\s*[,;&+/\u00d7|()\[\]]\s*|\s+-\s+|\s+(?:and|x|vs\.?|with|pres\.?|presents|feat\.?|ft\.?|featuring)\s+", re.I)
+# Words a channel adds to a name without becoming somebody else.
+_BRANDING_WORDS = frozenset({
+    "the", "official", "vevo", "topic", "music", "band", "channel", "tv", "records", "hd", "hq",
+})
+# Words an uploader adds to a title without naming another song.
+_UPLOAD_WORDS = _BRANDING_WORDS | frozenset({
+    "audio", "video", "lyric", "lyrics", "visualizer", "visualiser", "4k", "1080p", "720p", "full",
+    "song", "version", "original", "album", "remaster", "remastered", "with", "by", "on", "screen",
+    "explicit", "clean", "clip", "mp3", "mv", "m", "v", "new", "single",
+})
+_TITLE_BREAK_RE = re.compile(r"\s*[()\[\]{}|/:;~\"\u201c\u201d\u300c\u300d\u3010\u3011\u2018]\s*|\s*[-\u2013\u2014]+\s+|,\s+")
+# A title in single quotes, as opposed to an apostrophe.
+_QUOTED_RE = re.compile(r"(?<!\w)['\u2018]([^'\u2018\u2019]+)['\u2019](?!\w)")
+_HASHTAG_RE = re.compile(r"\s#\w+")
+
+
+def _artist_within(one: str, other: str) -> bool:
+    """Is the shorter name a whole act in the longer credit?
+
+    "BUNT." is in "BUNT. & JBS" and "BUNT. Official", but not in "Krass Bunt",
+    who is somebody else with a longer name.
+    """
+    one_norm, other_norm = clean_artist(one), clean_artist(other)
+    shorter, longer, longer_raw = (
+        (one_norm, other_norm, other) if len(one_norm) <= len(other_norm) else (other_norm, one_norm, one))
+    if not shorter:
+        return False
+    names = [n for n in map(normalise_string, _CREDIT_SEPARATOR_RE.split(longer_raw)) if n]
+    wanted = [w for w in shorter.split() if w != "and"]
+    wanted = [w for w in wanted if w not in _BRANDING_WORDS] or wanted
+    for start in range(len(names)):
+        for end in range(start + 1, len(names) + 1):
+            words = " ".join(names[start:end]).split()
+            if words == wanted or [w for w in words if w not in _BRANDING_WORDS] == wanted:
+                return True
+    # "coldplayofficial" is the same channel with the space left out.
+    rest = longer.replace(" ", "").replace(shorter.replace(" ", ""), "", 1)
+    return rest in _BRANDING_WORDS
+
+
+def _title_within(expected_title: str, candidate_title: str, *artists: str) -> bool:
+    """Is the expected title a phrase of its own in the longer candidate title?
+
+    "Hello" is in "Adele - Hello (Official Video)" and "Adele Hello lyrics", but
+    "Liebe" is only a word of "Ich Liebe Dich".
+    """
+    expected = clean_title(expected_title)
+    if _has_cjk(expected):
+        return True  # no spaces, so no telling where a word ends
+    wanted = core_string(expected_title)
+    candidate_title = _QUOTED_RE.sub(r"|\1|", _HASHTAG_RE.sub("", candidate_title))
+    parts = [clean_title(part) for part in _TITLE_BREAK_RE.split(candidate_title) if part]
+    for start in range(len(parts)):
+        for end in range(start + 1, len(parts) + 1):
+            if core_string(" ".join(parts[start:end])) == wanted:
+                return True
+    known = _UPLOAD_WORDS.union(*(clean_artist(artist or "").split() for artist in artists))
+    for part in parts:
+        before, found, after = f" {part} ".partition(f" {expected} ")
+        if found and all(word in known or word.isdigit() for word in (before + " " + after).split()):
+            return True
+    return False
+
+
 def compute_match_confidence(
     expected_artist: str | None,
     expected_title: str | None,
@@ -747,14 +814,14 @@ def compute_match_confidence(
     expected_core = core_string(expected_title or "")
     variant_cores = [core_string(variant) for variant in title_variants]
 
+    contains_title = len(expected_core) >= 4 and any(expected_core in core for core in variant_cores)
     if expected_core and expected_core in variant_cores:
         title_score = 1.0
     elif (
-        expected_core
-        and len(expected_core) >= 4
-        and any(expected_core in core for core in variant_cores)
+        contains_title
+        and _title_within(expected_title, candidate_title, expected_artist, candidate_artist)
     ):
-        # Expected title appears verbatim inside a longer candidate title
+        # Expected title is a phrase of its own in a longer candidate title
         # (typical "Artist - Title (Official Audio)" shape).
         title_score = 0.92
     else:
@@ -795,10 +862,7 @@ def compute_match_confidence(
             # "nearly the right band" is still the wrong band.
             artist_score = 0.0
             breakdown.append("artist_namesake")
-        elif (expected_artist_norm in candidate_artist_norm
-                or candidate_artist_norm in expected_artist_norm
-                or expected_squashed in candidate_squashed
-                or candidate_squashed in expected_squashed):
+        elif _artist_within(expected_artist or "", candidate_artist or ""):
             artist_score = 0.95
         else:
             sim = similarity(expected_artist_norm, candidate_artist_norm)
@@ -847,7 +911,7 @@ def compute_match_confidence(
     # Wrong-version demotion: only when query is plain and similarity()
     # didn't already catch the version suffix structurally.
     plain_query = not query_requests_variant(query or expected_title or "")
-    if plain_query and title_score >= 0.6:
+    if plain_query and (title_score >= 0.6 or contains_title):
         # similarity() already scored remix/live cases low; this branch
         # catches cases where the version word sits in a position
         # similarity() did not detect (e.g. infix, or the candidate title

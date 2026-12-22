@@ -727,6 +727,35 @@ def test_mentioning_the_artist_is_not_being_the_artist():
     assert conf < 0.40
 
 
+@pytest.mark.parametrize("artist, title, found, by", [
+    ("BUNT.", "LIEBE", "Ich Liebe Dich", "Krass Bunt, Someone"),
+    ("Lorde", "Team", "Hockey Team", "LordeTheTopScore"),
+    ("BTS", "SWIM", "Swimming Alone", "Western Bts"),
+    ("RAYE", "Need Me", "You Don't Need Me", "Misha Raye"),
+    ("Falling in Reverse", "Bad Guy", "Good Girls Bad Guys", "Falling in Reverse"),
+    ("RAYE", "Introduction.", "Introduction", "Sheila Raye Charles"),
+])
+def test_containing_the_words_is_not_being_the_song(artist, title, found, by):
+    """Real search results that all used to score 0.87 or more, on a 0.70 pass mark."""
+    conf, breakdown = compute_match_confidence(artist, title, found, by)
+    assert conf < 0.70, breakdown
+
+
+@pytest.mark.parametrize("artist, title, found, by", [
+    ("BUNT.", "LIEBE", "LIEBE", "BUNT. & JBS"),
+    ("ILLENIUM, Emma Grace", "Brave Soul", "ILLENIUM and Emma Grace- Brave Soul (Official Audio)", "ILLENIUM"),
+    ("AXL, Karashnikov, M\u00d8LE", "Niet Voor Spiet", "Niet Voor Spiet", "AXL - Topic"),
+    ("ATEEZ", "Crazy Form", "ATEEZ - 'Crazy Form' Official Video", "KQ Entertainment"),
+    ("HUNTR/X (EJAE, AUDREY NUNA & REI AMI)", "How It\u2019s Done", "How It\u2019s Done", "HUNTR/X"),
+    ("Tom Petty", "Free Fallin", "Free Fallin (Remastered)", "Tom Petty and the Heartbreakers"),
+    ("Earth, Wind & Fire", "September", "September", "Earth, Wind & Fire, The Emotions"),
+    ("Coldplay", "Yellow", "Coldplay Yellow lyrics HD", "ColdplayOfficial"),
+])
+def test_a_longer_credit_or_title_can_still_be_the_song(artist, title, found, by):
+    conf, breakdown = compute_match_confidence(artist, title, found, by)
+    assert conf >= 0.85, breakdown
+
+
 def test_title_credits_still_count_for_uploaders():
     for title in ("RAYE - Where Is My Husband!", "Where Is My Husband! by RAYE", "Various - RAYE - Where Is My Husband!"):
         conf, _ = compute_match_confidence("Raye", "Where Is My Husband!", title, "SomeUploader")
