@@ -102,12 +102,12 @@ Your library plays in the browser, with nothing else to install.
 
 <img src="assets/NativePlayer.png" alt="The native player: a spectrum analyser over the playing track, the queue beside it, and a library search on the right" width="720">
 
-1. Press the **headphones** button at the top of MusicGrabber
+1. Press the **headphones** button at the top of MusicGrabber (on a phone, **Player** in the menu)
 2. **Search** your library, and tap a song to play it or **+** to queue it
-3. Not there? **Find "..." to download** fetches it and adds it to the queue when it lands
+3. Not there? **Find "..." to download** opens the main search. Pick a result, and it joins the queue once it has downloaded
 4. On a phone, install the player and save music for when there is no signal
 
-The [player guide](guide/player.md#a-quick-tour-of-native) has the full tour, phone pictures included.
+The [player guide](guide/player.md#a-quick-tour-of-native) has the full tour, phone pictures included. This is Native, the default; prefer Winamp? Switch in **Settings, System, Player**.
 
 ## What this project is not
 
