@@ -85,5 +85,46 @@ def test_songs_carry_isrc_length_and_preview(apple):
     first, bare = catalogue.top_songs("1", 5)
     assert first == {"id": "5", "title": "Glue", "artist": "Bicep", "album": "Bicep", "duration": 270,
                      "isrc": "GBCFB1700295", "preview": "https://audio-ssl.itunes.apple.com/g.m4a",
-                     "cover": "https://is1-ssl.mzstatic.com/g/300x300bb.jpg"}
+                     "cover": "https://is1-ssl.mzstatic.com/g/300x300bb.jpg",
+                     "album_id": None, "track_number": None, "disc_number": None, "genre": None, "release_date": None}
     assert bare["isrc"] is None and bare["preview"] is None and bare["duration"] is None and bare["cover"] is None
+
+
+SONG = {"id": "1737990264", "type": "songs", "attributes": {
+    "name": "Starburster", "artistName": "Fontaines D.C.", "trackNumber": 2, "discNumber": 1,
+    "genreNames": ["Music", "Alternative"], "releaseDate": "2024-04-17",
+    "url": "https://music.apple.com/gb/album/starburster/1737990072?i=1737990264"}}
+ALBUM = {"id": "1737990072", "type": "albums", "attributes": {
+    "name": "Romance", "artistName": "Fontaines D.C.", "trackCount": 11, "isSingle": False, "isCompilation": False,
+    "genreNames": ["Alternative", "Music"], "releaseDate": "2024-08-23"}}
+
+
+def test_song_search_and_isrc_lookup_know_the_album_and_the_place_on_it(apple):
+    apple["body"] = {"results": {"songs": {"data": [SONG]}}}
+    [found] = catalogue.search_songs("starburster", 5)
+    assert (found["album_id"], found["track_number"], found["disc_number"]) == ("1737990072", 2, 1)
+    assert (found["genre"], found["release_date"]) == ("Alternative", "2024-04-17")
+    apple["body"] = {"data": [SONG]}
+    assert catalogue.songs_by_isrc("gbbks2400090") == [found]
+
+
+def test_albums_carry_their_own_date_and_artist(apple):
+    apple["body"] = {"results": {"albums": {"data": [ALBUM]}}}
+    [found] = catalogue.search_albums("romance", 5)
+    assert found == {"id": "1737990072", "title": "Romance", "artist": "Fontaines D.C.", "release_date": "2024-08-23",
+                     "track_count": 11, "is_single": False, "is_compilation": False, "genre": "Alternative", "cover": None}
+    apple["body"] = {"data": [ALBUM]}
+    assert catalogue.album_by_id("1737990072") == found
+    apple["status"] = 404
+    assert catalogue.album_by_id("1") is None
+
+
+def test_nothing_to_look_for_asks_apple_nothing(apple):
+    assert catalogue.search_songs(" ", 5) == catalogue.search_albums("", 5) == catalogue.songs_by_isrc("") == []
+    assert apple["asked"] == []
+
+
+def test_a_long_album_is_read_to_the_end_without_its_videos(monkeypatch):
+    pages = {0: {"data": [SONG, {"id": "8", "type": "music-videos"}], "next": "/more"}, 2: {"data": [SONG]}}
+    monkeypatch.setattr(catalogue, "get", lambda path, params: pages[params["offset"]])
+    assert len(catalogue.album_tracks("1737990072")) == 2

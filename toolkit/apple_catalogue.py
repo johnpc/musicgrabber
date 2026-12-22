@@ -41,6 +41,8 @@ _SCRAPE_COOLDOWN = 300
 # An artist answers to a name only when the whole credit matches.
 _NAME_MATCH = 1.0
 _ARTWORK_PIXELS = 300
+# The most tracks Apple hands over in one page of an album.
+_ALBUM_PAGE = 300
 
 _lock = threading.Lock()
 _token = ""
@@ -196,6 +198,62 @@ def top_songs(artist_id: str, limit: int) -> list[dict]:
     return [_song(item) for item in body.get("data") or [] if item.get("id")]
 
 
+def search_songs(term: str, limit: int) -> list[dict]:
+    """Songs for a free-text search, in Apple's order. Matching is the caller's job."""
+    return [_song(item) for item in _search(term, "songs", limit)]
+
+
+def search_albums(term: str, limit: int) -> list[dict]:
+    """Albums for a free-text search, in Apple's order. Matching is the caller's job."""
+    return [_album(item) for item in _search(term, "albums", limit)]
+
+
+def songs_by_isrc(isrc: str) -> list[dict]:
+    """Every release of one recording: the album's copy, the deluxe's, and so on."""
+    isrc = (isrc or "").strip().upper()
+    if not isrc:
+        return []
+    return [_song(item) for item in get("/songs", {"filter[isrc]": isrc}).get("data") or [] if item.get("id")]
+
+
+def album_by_id(album_id: str) -> dict | None:
+    """One album, whose "artist" is the album artist, or None if Apple has no such thing."""
+    items = get(f"/albums/{album_id}").get("data") or []
+    return _album(items[0]) if items and items[0].get("id") else None
+
+
+def album_tracks(album_id: str) -> list[dict]:
+    """Every song on an album, in order. Music videos are left out."""
+    songs, offset = [], 0
+    while True:
+        body = get(f"/albums/{album_id}/tracks", {"limit": _ALBUM_PAGE, "offset": offset})
+        items = body.get("data") or []
+        songs += [_song(item) for item in items if item.get("id") and item.get("type") == "songs"]
+        offset += len(items)
+        if not items or not body.get("next"):
+            return songs
+
+
+def _search(term: str, kind: str, limit: int) -> list[dict]:
+    term = (term or "").strip()
+    if not term:
+        return []
+    body = get("/search", {"term": term, "types": kind, "limit": limit})
+    found = ((body.get("results") or {}).get(kind) or {}).get("data") or []
+    return [item for item in found if item.get("id")]
+
+
+def _genre(attrs: dict) -> str | None:
+    """The first genre that says something; Apple files everything under "Music" as well."""
+    return next((g for g in attrs.get("genreNames") or [] if g and g != "Music"), None)
+
+
+def _album_id(attrs: dict) -> str | None:
+    """The album a song's own web address sits under, which saves asking for it."""
+    found = re.search(r"/album/(?:[^/?]+/)?(\d+)", attrs.get("url") or "")
+    return found.group(1) if found else None
+
+
 def _artwork(attrs: dict) -> str | None:
     """Apple's picture address with its size filled in, or None."""
     url = (attrs.get("artwork") or {}).get("url") or ""
@@ -213,5 +271,26 @@ def _song(item: dict) -> dict:
         "duration": round(millis / 1000) if isinstance(millis, (int, float)) else None,
         "isrc": attrs.get("isrc") or None,
         "preview": next((p.get("url") for p in attrs.get("previews") or [] if p.get("url")), None),
+        "cover": _artwork(attrs),
+        "album_id": _album_id(attrs),
+        "track_number": attrs.get("trackNumber"),
+        "disc_number": attrs.get("discNumber"),
+        "genre": _genre(attrs),
+        # Can be the single's date; the album's own is on _album().
+        "release_date": attrs.get("releaseDate") or None,
+    }
+
+
+def _album(item: dict) -> dict:
+    attrs = item.get("attributes") or {}
+    return {
+        "id": item["id"],
+        "title": (attrs.get("name") or "").strip(),
+        "artist": (attrs.get("artistName") or "").strip(),
+        "release_date": attrs.get("releaseDate") or None,
+        "track_count": attrs.get("trackCount"),
+        "is_single": bool(attrs.get("isSingle")),
+        "is_compilation": bool(attrs.get("isCompilation")),
+        "genre": _genre(attrs),
         "cover": _artwork(attrs),
     }
