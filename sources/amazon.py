@@ -252,6 +252,12 @@ def preview(video_id, source_url, artist="", title=""):
     _asin, _isrc, duration = _parse(source_url)
     if not artist or not title:
         raise LookupError("No artist and title to find a preview by")
+    # Amazon repeats guest credits in both fields. Apple can return no songs
+    # for that query. Keep mix and remaster labels for the version check.
+    artist = re.split(r"\s+(?:feat(?:uring)?|ft)\.?\s+", artist, maxsplit=1, flags=re.I)[0]
+    title = re.sub(r"\s*\[(?:feat(?:uring)?|ft)\.?\s+[^]]+\]", "", title, flags=re.I).strip()
+    if not title:
+        raise LookupError("No song title to find a preview by")
     wanted_title, wanted_artist = words_only(title).casefold(), words_only(artist).casefold()
     near = None
     for track in apple_catalogue.search_songs(f"{artist} {title}", limit=10):

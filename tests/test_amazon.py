@@ -380,3 +380,16 @@ def test_amazon_search_reads_the_rating_from_the_row(monkeypatch, badge, rating)
            "primaryTextLink": {"deeplink": "/tracks/B0TRACK00Y"}, **badge}
     monkeypatch.setattr(amazon_catalogue, "search", lambda query: [row])
     assert source.search("Band - Song", 1)[0]["explicit"] is rating
+
+
+@pytest.mark.parametrize("version", ["", " (Remastered 2019)", " (Scream Team Remix)"])
+def test_preview_queries_the_lead_artist_without_repeating_the_guest(monkeypatch, version):
+    def search(term, limit):
+        assert term == "Massive Attack Teardrop" + version
+        return [{"artist": "Massive Attack", "title": "Teardrop" + version,
+                 "duration": 331, "preview": "https://cdn/clip.m4a"}]
+
+    monkeypatch.setattr(source.apple_catalogue, "search_songs", search)
+    clip = source.preview("amazon_B001J1HOC6", "amazon://track/B001J1HOC6?d=331",
+                          "Massive Attack feat. Elizabeth Fraser", f"Teardrop{version} [feat. Elizabeth Fraser]")
+    assert clip == "https://cdn/clip.m4a"
