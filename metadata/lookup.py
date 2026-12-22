@@ -70,7 +70,10 @@ def lookup_apple_album(artist: str, title: str) -> Optional[dict]:
         if number and (best.get("disc_number") or 1) > 1:
             # Apple starts again at 1 on each disc but counts the album whole, and
             # "6 of 31" is a song on disc one. Use the running order instead.
-            order = [track["id"] for track in apple_catalogue.album_tracks(best["album_id"])]
+            try:
+                order = [track["id"] for track in apple_catalogue.album_tracks(best["album_id"])]
+            except Exception:
+                order = []  # the album is still worth having without the number
             number = order.index(best["id"]) + 1 if best.get("id") in order else None
         if number and total and 0 < number <= total:
             meta["track_number"] = number

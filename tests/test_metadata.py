@@ -1145,6 +1145,13 @@ def test_a_song_on_disc_two_is_numbered_by_the_running_order(monkeypatch):
     monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", lambda key: [])
     assert "track_number" not in lookup.lookup_apple_album("The Beatles", "Helter Skelter")
 
+    def refuse(key):
+        raise RuntimeError("Apple is having a moment")
+
+    monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", refuse)
+    meta = lookup.lookup_apple_album("The Beatles", "Helter Skelter")
+    assert meta["album"] == "The Beatles" and "track_number" not in meta
+
 
 @pytest.mark.parametrize("name, concert", [
     ("Live Through This", False), ("Long Live", False), ("Live and Let Die", False), ("Alive", False),
