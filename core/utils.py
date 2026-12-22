@@ -24,7 +24,7 @@ from core.constants import (
     EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES, EXCLUDED_SCAN_DIR_ROOT_ONLY,
 )
 from core.settings import get_singles_dir, get_albums_dir, get_download_dir, get_playlists_dir, get_trash_dir, get_setting
-from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, sequence_numbers, words_only
+from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, core_string, sequence_numbers, words_only
 
 
 def truncate_to_bytes(name: str, max_bytes: int) -> str:
@@ -227,6 +227,41 @@ def bare_title_key(title: str) -> str:
     s = (title or "").replace("’", "'").replace("‘", "'").replace("`", "'")
     s = _SPACED_DASH_SUFFIX_RE.sub("", _ANY_BRACKET_RE.sub("", s)).strip()
     return words_only(s.lower()) if s else ""
+
+
+_PLAIN_EDIT_RE = re.compile(r"\b(?:radio|single|album|original)\s+(?:edit|version|mix)\b|^\W*edit\W*$", re.IGNORECASE)
+_UNBRACKETED_GUEST_RE = re.compile(r"\s(?:feat|ft|featuring)\b\.?\s(?:(?!\s[-\u2013\u2014]\s|\s*[(\[]).)*", re.IGNORECASE)
+
+
+def _version_words(title: str) -> tuple[set[str], frozenset]:
+    """What a title's brackets and dash suffixes say about the recording: the words
+    ("live", "todd terry remix") and any part or volume number. An edit for radio
+    or a single is still the same recording, so it says nothing."""
+    unbracketed = _ANY_BRACKET_RE.sub("", title)
+    extras = _ANY_BRACKET_RE.findall(title) + re.split(r"\s+[-\u2013\u2014]\s+", unbracketed)[1:]
+    words: set[str] = set()
+    for extra in extras:
+        extra = _PLAIN_EDIT_RE.sub("", extra)
+        if _VERSION_BRACKET_RE.search(extra) or _NAMED_MIX_RE.search(extra):
+            words |= set(words_only(extra.casefold()).split())
+    return words, sequence_numbers(" ".join(extras))
+
+
+def file_title_answers(wanted: str, filed: str) -> bool:
+    """Whether a file with this title can stand for the track asked for.
+
+    A file that says it is live, or a remix, is not the plain song. The other way
+    about it gets the benefit of the doubt: plenty of files lose their "(Acoustic)"
+    to a tidy MusicBrainz title, and refusing those would fetch them for ever.
+    """
+    wanted, filed = (_UNBRACKETED_GUEST_RE.sub("", title or "") for title in (wanted, filed))
+    if core_string(wanted) and core_string(wanted) == core_string(filed):
+        return True
+    bare = core_string(bare_title_key(wanted))
+    if not bare or bare != core_string(bare_title_key(filed)):
+        return False
+    (asked, asked_part), (got, got_part) = _version_words(wanted), _version_words(filed)
+    return asked_part == got_part and (not got or bool(asked) and (got <= asked or asked <= got))
 
 
 _FEATURED_ARTIST_SUFFIX_RE = re.compile(

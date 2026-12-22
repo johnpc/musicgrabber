@@ -38,11 +38,11 @@ from core.settings import (
 )
 from core.utils import (
     hash_track, sanitize_filename,
-    check_duplicate, sanitize_playlist_name,
+    check_duplicate, file_title_answers, sanitize_playlist_name,
 )
 from downloads.m3u import _tag_track_comment
 from downloads.media_servers import check_navidrome_duplicate, check_lidarr_duplicate
-from toolkit.matching import words_only
+from toolkit.matching import artist_within, core_string
 
 
 # What may follow the lead artist in a longer credit: "Lady Gaga & Bruno Mars",
@@ -94,10 +94,24 @@ def keep_known_credits(tracks: list[tuple[str, str]], tracked: dict) -> list[tup
     return kept
 
 
-def _normalise_match_text(text: str) -> str:
-    """Normalise text for loose track/file matching, in any script."""
-    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", (text or "").lower())
-    return words_only(t)
+def _same_act(one: str, other: str) -> bool:
+    return core_string(one) == core_string(other) != "" or artist_within(one, other)
+
+
+def _filed_as(stem: str, artist: str, title: str) -> bool:
+    """Whether an "Artist - Title" file name is this track, allowing for a track
+    number or the artist's name in front of the title."""
+    f_artist, f_title = re.sub(r"^0\d\s+", "", stem).split(" - ", 1)
+    if not _same_act(artist, f_artist):
+        return False
+    f_title = re.sub(r"^\d{1,3}\s+-\s+", "", f_title)
+    titles = [f_title]
+    head, dash, tail = f_title.partition("- ")
+    if dash and _same_act(artist, head):
+        titles.append(tail)
+    if f_title.casefold().startswith(f_artist.casefold() + " "):
+        titles.append(f_title[len(f_artist):])
+    return any(file_title_answers(title, name) for name in titles)
 
 
 def _find_track_in_dir(track_dir: pathlib.Path, artist: str, title: str) -> pathlib.Path | None:
@@ -111,21 +125,15 @@ def _find_track_in_dir(track_dir: pathlib.Path, artist: str, title: str) -> path
         if candidate.exists():
             return candidate
 
-    # Fuzzy fallback so metadata wobble does not hide real files.
-    artist_n = _normalise_match_text(artist)
-    title_n = _normalise_match_text(title)
-    if not artist_n or not title_n:
+    # Looser fallback so metadata wobble does not hide real files. The song and
+    # its version must still agree: a live "Drive" is not the studio one.
+    if not artist or not title:
         return None
     for ext in AUDIO_EXTENSIONS:
         for p in track_dir.glob(f"*{ext}"):
             if " - " not in p.stem:
                 continue
-            f_artist, f_title = p.stem.split(" - ", 1)
-            fa = _normalise_match_text(f_artist)
-            ft = _normalise_match_text(f_title)
-            artist_ok = fa and (artist_n in fa or fa in artist_n)
-            title_ok = ft and (title_n in ft or ft in title_n)
-            if artist_ok and title_ok:
+            if _filed_as(p.stem, artist, title):
                 return p
     return None
 

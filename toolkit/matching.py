@@ -700,7 +700,7 @@ _QUOTED_RE = re.compile(r"(?<!\w)['\u2018]([^'\u2018\u2019]+)['\u2019](?!\w)")
 _HASHTAG_RE = re.compile(r"\s#\w+")
 
 
-def _artist_within(one: str, other: str) -> bool:
+def artist_within(one: str, other: str) -> bool:
     """Is the shorter name a whole act in the longer credit?
 
     "BUNT." is in "BUNT. & JBS" and "BUNT. Official", but not in "Krass Bunt",
@@ -872,7 +872,7 @@ def compute_match_confidence(
             # "nearly the right band" is still the wrong band.
             artist_score = 0.0
             breakdown.append("artist_namesake")
-        elif _artist_within(expected_artist or "", candidate_artist or ""):
+        elif artist_within(expected_artist or "", candidate_artist or ""):
             artist_score = 0.95
         else:
             sim = similarity(expected_artist_norm, candidate_artist_norm)

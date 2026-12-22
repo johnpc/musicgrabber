@@ -13,6 +13,10 @@ const RELEASE_NOTES = {
             heading: "MG Player for Android",
             items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
         }, {
+            heading: "The song you actually asked for",
+            items: ["Ask for one song and you no longer get another that happens to have its name in the title. Playlist folders are wiser too: the live version doesn't count as having the song.",
+                "Skipping ahead at a lower streaming quality carries on from there, instead of fetching the whole song again."]
+        }, {
             heading: "A new home for previews",
             items: ["Apple Music now supplies Amazon and Monochrome previews, helps Monochrome find the right song and album, fills gaps in new album details, and lends a hand with missing covers. No Apple account needed."]
         }, {
