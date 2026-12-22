@@ -8,7 +8,7 @@
 
 const RELEASE_NOTES = {
     "4.8.0": {
-        title: "What's New in v4.8.0",
+        title: "What's New in v4.8.0: Christmas #1",
         sections: [{
             heading: "Mind the gaps",
             items: ["Got eleven of an album's twelve songs? Manage, Library, Incomplete albums finds the ones with holes in and gives each a Fill button. Nothing downloads until you press it."]
