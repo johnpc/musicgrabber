@@ -870,6 +870,10 @@ LOOKUP_WORKERS = 3          # per name, so a mix never asks Apple for much at on
 # Considered for ownership checks and previews, in the order found.
 NEW_POOL = 60
 RECENT_MIXES = 3
+# Long enough to hear them all: Apple's 90-second clips take about 0.7 s each.
+# Whatever goes unheard is picked on its artist alone, and the owned half of the
+# mix is already playing, so nobody waits for this.
+PREVIEW_BUDGET_S = 30.0
 
 
 def _gather(calls: list, deadline: float, workers: int = 4) -> list:
@@ -990,7 +994,7 @@ def new_candidates(
     owned_mix_result: dict,
     *,
     limit: int = 8,
-    budget_s: float = 10.0,
+    budget_s: float = PREVIEW_BUDGET_S,
 ) -> list[dict]:
     """New tracks worth fetching for this mix, best first. The background job
     calls the discovery providers within a time budget.
