@@ -21,6 +21,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from core.constants import PLAYER_TRANSCODE_CACHE_FILES, PLAYER_TRANSCODE_TIMEOUT_SECONDS
@@ -70,11 +71,11 @@ def _key_lock(key: str) -> threading.Lock:
 
 
 def _prune(keep: Path) -> None:
-    """Keep the newest few copies. The one just made is never the casualty."""
+    """Keep the few copies wanted most recently. The one just made is never the casualty."""
     try:
         files = sorted(
             (p for p in cache_dir().iterdir() if p.is_file() and p != keep),
-            key=lambda p: p.stat().st_mtime, reverse=True,
+            key=lambda p: p.stat().st_atime_ns, reverse=True,
         )
     except OSError:
         return
@@ -115,7 +116,10 @@ def _copy(source: Path, suffix: str, mime: str, codec_args: list[str], label: st
     out = cache_dir() / f"{key}{suffix}"
     with _key_lock(key):
         if out.is_file() and out.stat().st_size > 0:
-            os.utime(out)  # recently wanted: last in the queue for pruning
+            # Recently wanted: last in the queue for pruning. Only the access time
+            # moves, because the ETag comes from the modified time, and a new one
+            # makes a player start the download again instead of carrying on.
+            os.utime(out, ns=(time.time_ns(), out.stat().st_mtime_ns))
             return out, mime
         cache_dir().mkdir(parents=True, exist_ok=True)
         partial = out.with_name(f"{out.name}.part")

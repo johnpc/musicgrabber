@@ -10,6 +10,7 @@ A real temporary library and index, a fake probe, and the app's real
 middleware.
 """
 
+import time
 import sys
 from pathlib import Path
 
@@ -1055,6 +1056,24 @@ def test_only_the_newest_copies_are_kept(library, ffmpeg, monkeypatch):
     for rel in (SONG_2, RIGHT_HERE, PRAISE_YOU):
         player_transcode.converted_copy(library / rel, "flac")
     assert len(list(player_transcode.cache_dir().iterdir())) == 2
+
+
+def test_a_copy_can_be_carried_on_from_the_middle(library, client, ffmpeg):
+    """If-Range names the copy already half fetched; a new ETag would mean starting again."""
+    ask = {"path": SONG_2, "quality": "medium"}
+    etag = client.get("/api/player/stream", params=ask).headers["etag"]
+    for _ in range(2):
+        time.sleep(0.02)
+        part = client.get("/api/player/stream", params=ask, headers={"Range": "bytes=4-8", "If-Range": etag})
+        assert part.status_code == 206 and part.headers["etag"] == etag
+
+
+def test_a_copy_asked_for_again_outlives_a_newer_one(library, ffmpeg, monkeypatch):
+    from library import player_transcode
+    monkeypatch.setattr(player_transcode, "PLAYER_TRANSCODE_CACHE_FILES", 2)
+    old, newer, again, newest = (player_transcode.converted_copy(library / rel, "flac")[0]
+                                 for rel in (SONG_2, RIGHT_HERE, SONG_2, PRAISE_YOU) if not time.sleep(0.02))
+    assert old == again and old.exists() and newest.exists() and not newer.exists()
 
 
 def test_conversion_is_held_to_the_same_index_rule_as_the_stream(library, client, ffmpeg):
