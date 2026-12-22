@@ -22,6 +22,7 @@ def _import_metadata_or_skip():
 class _FakeResp:
     def __init__(self, status_code, json_body=None):
         self.status_code = status_code
+        self.headers = {}
         self._json = json_body or {}
 
     def json(self):

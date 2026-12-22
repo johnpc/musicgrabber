@@ -137,16 +137,20 @@ def _watched_tracks(api, base_url, playlist_id):
 def _lookup_release_mbid(artist, album):
     """Find a release MBID via the public MusicBrainz API. Returns (mbid, track_count) or None."""
     try:
-        resp = requests.get(
-            "https://musicbrainz.org/ws/2/release/",
-            params={
-                "query": f'release:"{album}" AND artist:"{artist}"',
-                "fmt": "json",
-                "limit": 5,
-            },
-            headers={"User-Agent": "MusicGrabber-QA-Tests/1.0 (https://github.com/g33kphr33k/MusicGrabber)"},
-            timeout=20,
-        )
+        for _ in range(6):  # A full MusicBrainz refuses at random: ask again shortly
+            resp = requests.get(
+                "https://musicbrainz.org/ws/2/release/",
+                params={
+                    "query": f'release:"{album}" AND artist:"{artist}"',
+                    "fmt": "json",
+                    "limit": 5,
+                },
+                headers={"User-Agent": "MusicGrabber-QA-Tests/1.0 (https://github.com/g33kphr33k/MusicGrabber)"},
+                timeout=20,
+            )
+            if resp.status_code != 503:
+                break
+            time.sleep(2)
         if resp.status_code != 200:
             return None
         releases = resp.json().get("releases", []) or []

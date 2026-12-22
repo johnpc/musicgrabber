@@ -23,7 +23,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 class _Resp:
     def __init__(self, status=200, content=b"{}"):
-        self.status_code = status
+        # A status may bring headers with it: (503, {"retry-after": "1"})
+        self.status_code, self.headers = status if isinstance(status, tuple) else (status, {})
         self.content = content
 
 
@@ -123,6 +124,50 @@ def test_a_503_slows_everyone_and_a_success_clears_it(monkeypatch, http):
     assert 0.19 <= pauses[2] < 0.3
     assert 0.29 <= pauses[3] < 0.45
     assert pauses[4] < 0.05
+
+
+_FULL = (503, {"retry-after": "0.1", "x-ratelimit-zone": "global", "x-ratelimit-who": "global"})
+_SEARCH_FULL = (503, {"retry-after": "0.1", "x-ratelimit-zone": "search", "x-ratelimit-who": "search-shed"})
+
+
+def test_a_full_server_is_asked_again_when_it_says_so(monkeypatch, http):
+    """Seen live 2026-12-22: half of everyone's requests refused, "retry-after: 1".
+
+    Treating that as our own speeding doubled a pause for the whole app to 16s,
+    and anybody waiting on a page was told to go away.
+    """
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_START", 5)
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_MAX", 16)
+    http.statuses = [_FULL, _SEARCH_FULL, 200]
+
+    before = time.monotonic()
+    assert mbclient.mb_get("https://mb.test/x").status_code == 200
+    assert 0.19 <= time.monotonic() - before < 1
+    assert mbclient._queue._backoff == 0
+
+
+def test_a_server_that_stays_full_is_not_asked_for_ever(monkeypatch, http):
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_MAX", 16)
+    http.statuses = [_FULL] * 10
+
+    assert mbclient.mb_get("https://mb.test/x").status_code == 503
+    assert len(http.sent) == 1 + mbclient.MB_FULL_EXTRA_TRIES
+
+
+@pytest.mark.parametrize("headers", [
+    {"retry-after": "0.1", "x-ratelimit-who": "203.0.113.7"},  # us, by address
+    {"x-ratelimit-who": "global"},                             # no word on when
+    {"retry-after": "Wed, 23 Dec 2026 08:00:00 GMT", "x-ratelimit-who": "global"},
+    {"retry-after": "3600", "x-ratelimit-who": "global"},
+])
+def test_any_other_refusal_still_slows_the_queue(monkeypatch, http, headers):
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_START", 0.1)
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_MAX", 16)
+    http.statuses = [(503, headers)]
+
+    assert mbclient.mb_get("https://mb.test/x").status_code == 503
+    assert len(http.sent) == 1
+    assert mbclient._queue._backoff == 0.1
 
 
 def test_a_person_hears_busy_quickly_while_background_work_waits(monkeypatch, http):

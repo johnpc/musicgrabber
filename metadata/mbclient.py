@@ -39,6 +39,7 @@ import httpx
 from core.constants import (
     VERSION, TIMEOUT_HTTP_REQUEST, MB_REQUEST_INTERVAL, MB_BACKOFF_START, MB_BACKOFF_MAX,
     MB_CACHE_SECS, MB_CACHE_ENTRIES, MB_CACHE_MAX_BYTES, MB_PERSON_MAX_WAIT,
+    MB_FULL_EXTRA_TRIES,
 )
 
 # Name, version, and somewhere to find the maintainer, as MusicBrainz asks.
@@ -47,6 +48,10 @@ MB_HEADERS = MappingProxyType({"User-Agent": f"MusicGrabber/{VERSION} (https://g
 
 # Statuses that mean "too fast", which slow the whole queue down.
 _SLOW_DOWN = {429, 503}
+
+# Who a refusal says it is about, when that is everybody rather than us: the
+# whole server is full, and Retry-After says when to ask again.
+_EVERYBODY = {"global", "search-shed"}
 
 # True while answering an HTTP request, so a person is waiting. Background
 # threads start with a fresh context and so default to False.
@@ -107,12 +112,30 @@ class _Queue:
             self._cond.notify_all()
             return self._backoff
 
+    def server_full(self, retry_after: float) -> None:
+        """Everybody is being refused, so wait as long as asked; our own pace is not the trouble."""
+        with self._cond:
+            self._next_at = max(self._next_at, time.monotonic() + retry_after)
+            self._cond.notify_all()
+
     def eased(self) -> None:
         with self._cond:
             self._backoff = 0.0
 
 
 _queue = _Queue()
+
+
+def server_full_for(response: httpx.Response) -> float | None:
+    """Seconds MusicBrainz asks us to wait because its whole server is full, or
+    None for any other answer, a refusal aimed at us or left unexplained included."""
+    if response.status_code != 503 or response.headers.get("x-ratelimit-who") not in _EVERYBODY:
+        return None
+    try:
+        seconds = float(response.headers.get("retry-after", ""))
+    except ValueError:
+        return None
+    return seconds if 0 <= seconds <= MB_BACKOFF_MAX else None
 
 
 class _InFlight:
@@ -171,10 +194,21 @@ def mb_get(url: str, *, params: dict | None = None, headers: dict | None = None,
 
 
 def _send(url: str, params: dict | None, headers: dict | None, timeout: float) -> httpx.Response:
-    _queue.wait_turn(_waiting_person.get())
-    with httpx.Client(timeout=timeout) as client:
-        response = client.get(url, params=params, headers={**(headers or {}), **MB_HEADERS})
-    if response.status_code in _SLOW_DOWN:
+    """Send it, with MB_FULL_EXTRA_TRIES more goes if the whole server is full.
+
+    A full MusicBrainz turns away a share of everyone's requests at random and says
+    to ask again in a second, so asking again usually works. Each go queues afresh.
+    """
+    for tries_left in range(MB_FULL_EXTRA_TRIES, -1, -1):
+        _queue.wait_turn(_waiting_person.get())
+        with httpx.Client(timeout=timeout) as client:
+            response = client.get(url, params=params, headers={**(headers or {}), **MB_HEADERS})
+        retry_after = server_full_for(response)
+        if retry_after is None:
+            break
+        _queue.server_full(retry_after)
+        print(f"MusicBrainz is full (HTTP 503); {'asking again' if tries_left else 'giving up for now'}")
+    if retry_after is None and response.status_code in _SLOW_DOWN:
         pause = _queue.slow_down()
         print(f"MusicBrainz said slow down (HTTP {response.status_code}); "
               f"every MusicBrainz request waits {pause:.0f}s")
