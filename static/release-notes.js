@@ -7,9 +7,12 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
-    "4.7.4": {
-        title: "What's New in v4.7.4",
+    "4.8.0": {
+        title: "What's New in v4.8.0",
         sections: [{
+            heading: "Mind the gaps",
+            items: ["Got eleven of an album's twelve songs? Manage, Library, Incomplete albums finds the ones with holes in and gives each a Fill button. Nothing downloads until you press it."]
+        }, {
             heading: "MG Player for Android",
             items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
         }, {

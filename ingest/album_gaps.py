@@ -1,0 +1,315 @@
+"""
+MusicGrabber - Album Gaps (Manage, Library, Incomplete albums)
+
+Which albums in the library are missing tracks, and fetching only those.
+
+A gap needs two things: what is on disk, which the library index knows, and what
+should be, which is the album's MusicBrainz tracklist. Tracklists are fetched once,
+in the background when asked, and kept; the gaps are worked out afresh every time
+from the two, so a track that lands closes its own gap with nothing to update.
+
+Being wrong costs the owner a second copy of a song, so doubt counts as present.
+Nothing here downloads anything until fill_album() is called for one album.
+"""
+
+import json
+import re
+import sqlite3
+import threading
+from collections import Counter
+from pathlib import Path
+
+from core.constants import (
+    ALBUM_GAP_GIVE_UP_AFTER, ALBUM_GAP_MIN_TRACKS, ALBUM_GAP_RETRY_DAYS, MUSIC_DIR,
+)
+from core.db import db_conn
+from core.paths import resolve_inside
+from core.settings import get_playlists_dir, get_setting, get_setting_bool, get_singles_dir
+from core.utils import file_title_answers, spawn_daemon_thread
+from ingest.albums import album_track_numbers
+from library import library_index
+from metadata.musicbrainz import MusicBrainzUnavailable
+from metadata.releases import fetch_album_release
+from toolkit.matching import core_string
+
+
+class AlbumGapError(Exception):
+    """Something to tell the user, with the HTTP status that suits it."""
+
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+# One check per music root at a time: {root: {"done": n, "total": n, "error": str | None}}
+_checks: dict[str, dict] = {}
+_checks_lock = threading.Lock()
+
+
+def _root(user_id: str | None) -> str:
+    return str(Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id)))
+
+
+def _skipped_folders(user_id: str | None, root: str) -> list[str]:
+    """Playlists and Singles hold loose songs that name an album, not albums."""
+    skipped = []
+    for folder in (get_playlists_dir(user_id=user_id), get_singles_dir(user_id=user_id)):
+        found = resolve_inside(folder, root) if folder else None
+        if found and found[0] != found[1]:
+            skipped.append(found[0].relative_to(found[1]).as_posix() + "/")
+    return skipped
+
+
+def _sidecar_release(folder: Path) -> str:
+    try:
+        return str(json.loads((folder / ".albuminfo").read_text(encoding="utf-8")).get("release_mbid") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _library_albums(user_id: str | None) -> list[dict] | None:
+    """Albums on disk with enough tracks to call an album, or None with no index."""
+    root = _root(user_id)
+    files = library_index.album_files(root)
+    if files is None:
+        return None
+    skipped = tuple(_skipped_folders(user_id, root))
+    albums = []
+    for (folder, _name), rows in files.items():
+        if len(rows) < ALBUM_GAP_MIN_TRACKS or not folder or f"{folder}/".startswith(skipped):
+            continue
+        # A folder whose files disagree on the release is still one album here: a
+        # stray ID on two tracks must not make them look missing.
+        release = Counter(r["release_mbid"] for r in rows if r["release_mbid"]).most_common(1)
+        albums.append({
+            "folder": folder, "album": rows[0]["album"], "files": rows,
+            "release": release[0][0] if release else _sidecar_release(Path(root) / folder),
+        })
+    return albums
+
+
+def _tracklists() -> dict[str, dict]:
+    with db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT release_mbid, year, title, tracks, "
+            "fetched_at < datetime('now', ?) AS stale FROM album_tracklists",
+            (f"-{ALBUM_GAP_RETRY_DAYS} days",),
+        ).fetchall()
+    return {r["release_mbid"]: {"year": r["year"], "title": r["title"], "stale": bool(r["stale"]),
+                                "tracks": json.loads(r["tracks"])} for r in rows}
+
+
+def _needs_fetching(album: dict, known: dict[str, dict]) -> bool:
+    """Never asked, or asked long enough ago to be worth asking again after no answer."""
+    entry = known.get(album["release"])
+    return bool(album["release"]) and (entry is None or (not entry["tracks"] and entry["stale"]))
+
+
+def _missing(tracks: list[dict], files: list[dict]) -> list[dict]:
+    """The tracks of a release that no file answers for.
+
+    Each file answers for one track: by recording ID, then title and place, then
+    title, then place alone (a title filed in another alphabet, say). If as many
+    files are left over as tracks, they are most likely those tracks under names
+    we cannot read, and nothing is missing.
+    """
+    left = list(files)
+    open_tracks = list(tracks)
+
+    def settle(answers) -> None:
+        for track in list(open_tracks):
+            file = next((f for f in left if answers(track, f)), None)
+            if file is not None:
+                left.remove(file)
+                open_tracks.remove(track)
+
+    def same_title(track, file) -> bool:
+        wanted, filed = track["title"], file["title"] or ""
+        return bool(filed) and (file_title_answers(wanted, filed) or file_title_answers(filed, wanted))
+
+    def same_place(track, file) -> bool:
+        return (file["disc_no"] or 1, file["track_no"]) == (track["disc_number"], track["track_number"])
+
+    settle(lambda t, f: bool(t.get("recording_mbid")) and t["recording_mbid"] == f["recording_mbid"])
+    settle(lambda t, f: same_place(t, f) and same_title(t, f))
+    settle(same_title)
+    settle(same_place)
+    return [] if len(left) >= len(open_tracks) else open_tracks
+
+
+def _wanted_tracks(release: dict) -> list[dict]:
+    """The songs of a release, numbered: no videos, and none of a CD's data tracks."""
+    tracks = [dict(t) for t in release["tracks"]]
+    for track, number in zip(tracks, album_track_numbers(tracks)):
+        track["track_number"] = number
+    return [t for t in tracks if not t.get("video") and core_string(t["title"]) != "datatrack"]
+
+
+def _gap(album: dict, release: dict, user_id: str | None, root: str, from_library: bool) -> dict | None:
+    """This album's missing tracks, or None when it is whole or barely begun."""
+    wanted = _wanted_tracks(release)
+    missing = _missing(wanted, album["files"])
+    if not missing or (len(wanted) - len(missing)) * 2 < len(wanted):
+        return None
+    if from_library:
+        # Owned on another album counts, when that is how this library is set up.
+        missing = [t for t in missing if not library_index.find_by_tags(root, t["artist"], t["title"])]
+        if not missing:
+            return None
+    return {"have": len(wanted) - len(missing), "total": len(wanted), "missing": missing}
+
+
+def _album_artist(files: list[dict]) -> str:
+    named = Counter(f["album_artist"] for f in files if f["album_artist"]).most_common(1)
+    if named:
+        return named[0][0]
+    artist, count = Counter(f["artist"] for f in files if f["artist"]).most_common(1)[0] \
+        if any(f["artist"] for f in files) else ("", 0)
+    return artist if count * 2 > len(files) else "Various Artists"
+
+
+def _filling() -> set[str]:
+    with db_conn() as conn:
+        return {r[0] for r in conn.execute(
+            "SELECT override_dir FROM bulk_imports WHERE override_dir IS NOT NULL "
+            "AND completed_at IS NULL AND status IN ('pending', 'processing')")}
+
+
+def list_gaps(user_id: str | None) -> dict:
+    """Every album at least half here with tracks missing, and how much is unchecked."""
+    root = _root(user_id)
+    with _checks_lock:
+        check = dict(_checks.get(root) or {})
+    running = bool(check) and not check.get("finished")
+    base = {"index_ready": True, "running": running, "done": check.get("done", 0),
+            "to_do": check.get("total", 0), "error": check.get("error")}
+    albums = _library_albums(user_id)
+    if albums is None:
+        return {**base, "index_ready": False, "albums": [], "unchecked": 0, "unidentified": 0, "checked": 0}
+    known, filling = _tracklists(), _filling()
+    from_library = get_setting_bool("album_tracks_from_library", False)
+    found, unchecked, unidentified, checked = [], 0, 0, 0
+    for album in albums:
+        release = known.get(album["release"]) if album["release"] else None
+        if _needs_fetching(album, known):
+            unchecked += 1
+        elif not release or not release["tracks"]:
+            unidentified += 1
+        else:
+            checked += 1
+            gap = _gap(album, release, user_id, root, from_library)
+            if gap:
+                folder = str(Path(root) / album["folder"])
+                found.append({
+                    "folder": album["folder"], "album": album["album"], "artist": _album_artist(album["files"]),
+                    "release": album["release"], "have": gap["have"], "total": gap["total"],
+                    "filling": any(d == folder or d.startswith(f"{folder}/") for d in filling),
+                    "missing": [{"disc": t["disc_number"], "discs": t["disc_total"], "number": t["track_number"],
+                                 "title": t["title"], "artist": t["artist"]} for t in gap["missing"]],
+                })
+    found.sort(key=lambda a: (a["artist"].casefold(), a["album"].casefold(), a["folder"]))
+    return {**base, "albums": found, "unchecked": unchecked, "unidentified": unidentified, "checked": checked}
+
+
+def start_check(user_id: str | None) -> bool:
+    """Fetch the tracklists not seen yet, in the background. False if already at it."""
+    root = _root(user_id)
+    with _checks_lock:
+        if root in _checks and not _checks[root].get("finished"):
+            return False
+        _checks[root] = {"done": 0, "total": 0, "error": None}
+    spawn_daemon_thread(_check, user_id, root)
+    return True
+
+
+def _check(user_id: str | None, root: str) -> None:
+    progress = _checks[root]
+    try:
+        known = _tracklists()
+        releases = list(dict.fromkeys(
+            a["release"] for a in _library_albums(user_id) or [] if _needs_fetching(a, known)))
+        progress["total"] = len(releases)
+        failures = 0
+        for release_mbid in releases:
+            try:
+                release = fetch_album_release(release_mbid)
+                failures = 0
+            except MusicBrainzUnavailable:
+                failures += 1
+                if failures >= ALBUM_GAP_GIVE_UP_AFTER:
+                    progress["error"] = "MusicBrainz stopped answering. Check again later to carry on from here."
+                    return
+                continue
+            with db_conn() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO album_tracklists (release_mbid, year, title, tracks, fetched_at) "
+                    "VALUES (?, ?, ?, ?, datetime('now'))",
+                    (release_mbid, release.get("year") or "", release.get("title") or "",
+                     json.dumps(release["tracks"])))
+                conn.commit()
+            progress["done"] += 1
+    except Exception as exc:
+        print(f"Album gap check failed: {exc}")
+        progress["error"] = "The check stopped early. Try it again."
+    finally:
+        progress["finished"] = True
+
+
+def _disc_folder(album_dir: Path, album: dict, disc: int) -> Path:
+    """Where this disc's tracks live: beside its other tracks, in a set filed by disc."""
+    parents = {int(f["disc_no"] or 1): Path(f["relative_path"]).parent.name
+               for f in album["files"] if Path(f["relative_path"]).parent.as_posix() != album["folder"]}
+    if not parents:
+        return album_dir
+    if disc in parents:
+        return album_dir / parents[disc]
+    # A disc with nothing here yet: name it as its neighbour is named ("CD 01" -> "CD 02").
+    return album_dir / re.sub(r"\d+", lambda m: str(disc).zfill(len(m[0])), next(iter(parents.values())), count=1)
+
+
+def fill_album(user_id: str | None, folder: str, album_name: str) -> dict:
+    """Queue one album's missing tracks into the folder the album already lives in."""
+    from ingest.bulk_import import start_bulk_import_for_tracks
+
+    root = _root(user_id)
+    album = next((a for a in _library_albums(user_id) or []
+                  if a["folder"] == folder and a["album"].casefold() == album_name.casefold()), None)
+    release = _tracklists().get(album["release"]) if album else None
+    gap = _gap(album, release, user_id, root, get_setting_bool("album_tracks_from_library", False)) \
+        if release and release["tracks"] else None
+    if not gap:
+        raise AlbumGapError(404, "Nothing is missing from that album any more")
+    album_dir = Path(root) / album["folder"]
+    if not resolve_inside(album_dir, root) or not album_dir.is_dir():
+        raise AlbumGapError(409, "That album's folder has gone. Scan the library, then try again.")
+
+    by_folder: dict[Path, list[dict]] = {}
+    for track in gap["missing"]:
+        by_folder.setdefault(_disc_folder(album_dir, album, track["disc_number"]), []).append(track)
+    queued = 0
+    for target, tracks in by_folder.items():
+        try:
+            start_bulk_import_for_tracks(
+                tracks=[(t["artist"] or _album_artist(album["files"]), t["title"]) for t in tracks],
+                track_isrcs=[t.get("isrc") for t in tracks],
+                track_positions=[{key: t.get(key) for key in (
+                    "track_number", "track_total", "disc_number", "disc_total", "seconds")} for t in tracks],
+                convert_audio=get_setting_bool("default_convert_audio", False, user_id=user_id),
+                user_id=user_id,
+                override_dir=str(target),
+                album_release_mbid=album["release"],
+                album_total_tracks=len(release["tracks"]),
+                album_year=release["year"],
+                # Named as the files beside it are, or players would show two albums.
+                album_title=album["album"],
+                album_artist=_album_artist(album["files"]),
+                album_release_title=release["title"],
+            )
+        except sqlite3.IntegrityError:
+            continue  # Already on its way: the database allows one import per folder
+        queued += len(tracks)
+    if not queued:
+        raise AlbumGapError(409, "That album is already being filled")
+    return {"queued": queued}

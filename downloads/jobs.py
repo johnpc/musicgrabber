@@ -47,7 +47,7 @@ def _bulk_album_context(job_id: str) -> dict:
         bi_row = conn.execute(
             """
             SELECT bi.override_dir, bi.album_release_mbid, bi.total_tracks,
-                   bi.album_total_tracks, bi.album_year,
+                   bi.album_total_tracks, bi.album_year, bi.album_title, bi.album_artist,
                    bit.artist AS track_artist, bit.song AS track_title, bit.line_num,
                    bit.album_track_number, bit.album_track_total,
                    bit.album_disc_number, bit.album_disc_total
@@ -65,13 +65,14 @@ def _bulk_album_context(job_id: str) -> dict:
     override_dir = (bi_row["override_dir"] or "").strip() or None
     album_artist, album_name = _derive_names_from_override_dir(override_dir)
     # The folder may be "Album (2004)", ours or Lidarr's, and the year is no
-    # part of the album's name. The sidecar written at queue time knows better.
+    # part of the album's name. The sidecar written at queue time knows better;
+    # where there is none, as in Lidarr's folders or a set's "CD 02", the import does.
     try:
         info = json.loads((Path(override_dir) / ".albuminfo").read_text(encoding="utf-8")) if override_dir else {}
     except (OSError, ValueError):
         info = {}
-    album_artist = (info.get("artist") or "").strip() or album_artist
-    album_name = (info.get("album") or "").strip() or album_name
+    album_artist = (info.get("artist") or "").strip() or (bi_row["album_artist"] or "").strip() or album_artist
+    album_name = (info.get("album") or "").strip() or (bi_row["album_title"] or "").strip() or album_name
     track_number = bi_row["album_track_number"] or bi_row["line_num"]
     track_total = bi_row["album_track_total"] or bi_row["album_total_tracks"] or bi_row["total_tracks"]
     return {

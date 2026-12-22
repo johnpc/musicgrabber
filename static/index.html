@@ -925,13 +925,24 @@
 
             <!-- Library: browse by artist and album, listen, and move tracks or one album to the bin (GitLab #122) -->
             <div id="libraryManagePanel" class="mode-panel mode-hidden peon-hide" data-mode="library">
-                <div class="watched-add-panel">
+                <div class="pill-group library-view-pills" id="libraryViewPills">
+                    <button type="button" class="pill active" data-value="artists">By artist</button>
+                    <button type="button" class="pill" data-value="incomplete">Incomplete albums</button>
+                    <span class="pill-indicator"></span>
+                </div>
+                <div class="watched-add-panel" data-library-view="incomplete" hidden>
+                    <p class="watched-panel-text">
+                        Albums you have at least half of, with tracks missing. Check compares each one with its MusicBrainz tracklist, about one a second, and remembers the answer. Nothing downloads until you press Fill, which puts the missing tracks in the album's own folder.
+                    </p>
+                </div>
+                <div id="albumGapsList" class="results library-manage-list" data-library-view="incomplete" hidden></div>
+                <div class="watched-add-panel" data-library-view="artists">
                     <p class="watched-panel-text">
                         Everything in your library, by artist. Open one to listen, then move tracks, or a whole album, to the bin. Nothing is deleted: the bin keeps it until you empty it, and Restore puts it back where it was. One album at a time, on purpose.
                     </p>
                     <input type="search" id="libraryManageSearch" class="panel-text-input" placeholder="Find an artist or a song" aria-label="Find an artist or a song in your library" autocomplete="off" spellcheck="false">
                 </div>
-                <div id="libraryManageList" class="results library-manage-list"></div>
+                <div id="libraryManageList" class="results library-manage-list" data-library-view="artists"></div>
             </div>
 
             <!-- Playlists (M3U files): the playlist files on disk, and the editor for them -->
@@ -2615,6 +2626,7 @@
     <script src="__ROOT_PATH__/static/js/search.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/queue.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/library-manager.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/album-gaps.js?v=__CACHE_BUST__"></script>
     <script type="module" src="__ROOT_PATH__/static/js/library-repair.mjs?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/bulk.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/js/artists.js?v=__CACHE_BUST__"></script>

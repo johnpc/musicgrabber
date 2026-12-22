@@ -98,6 +98,7 @@
                 loadTrash();
             } else if (queueMode === 'library') {
                 loadLibraryManager();
+                if (document.querySelector('#libraryViewPills .pill.active')?.dataset.value === 'incomplete') loadAlbumGaps();
             } else if (queueMode === 'm3u') {
                 loadM3uFiles();
             } else if (queueMode === 'retag') {

@@ -1,12 +1,13 @@
 # Changelog
 
-## v4.7.4 (DEV)
+## v4.8.0 (DEV)
 
 ### Security
 - **4.7.3 gets a fresh coat of Debian**: the Monday scan of `:latest` on 21 December found CVE-2026-150246, a HIGH-rated local privilege escalation in shadow-utils (`passwd` and `login.defs`), which Debian fixed in `1:4.17.5-0+deb13u1` a few days after 4.7.3 was built. The attack as published goes through AccountsService, which the image does not have, so the risk was slim; but a fixable HIGH gets fixed, not debated. The 4.7.3 image was rebuilt from its tag, same code on a patched OS, and pushed again as `:latest` and `:4.7.3`. Pull it and recreate the container. 4.7.4 carries the fix from the start.
 - **The image scan moves to Trivy 0.77.0**, checksum checked against the one Aqua publishes.
 
 ### Added
+- **Incomplete albums**: **Manage, Library, Incomplete albums** lists the albums you have at least half of with tracks missing, and a **Fill** button for each. A check compares every album of three tracks or more with its MusicBrainz tracklist, about one a second, remembers what it learnt, and picks up where it left off. Missing tracks go in the album's own folder, `CD 02` included, whether or not MusicGrabber made it, and are tagged to match their neighbours. Bonus DVDs do not count as missing songs. Nothing downloads until you press Fill, so no surprise box sets.
 - **MG Player on Android**. When a compatible APK is published, the Player button offers the download on Android 14 or later, at most once every 30 days per account and browser. The server checks the public GitLab package manifest only on request, with the existing update opt-out and cache intervals.
 - **Zarz gets a second chance at a missing Tidal release**. One verified copy of the recording can stand in before Amazon takes over. Switching between the two routes now checks known lengths and respects lyrics preferences. Amazon search also reads explicit badges.
 - **Monochrome bookmark** waits up to two minutes for a playback pass and offers manual copying if Settings does not confirm receipt. Replace the saved bookmark to update it.
@@ -32,6 +33,8 @@
 - **A Spotify Top 100 no longer waits for the browser**: the embed holds 100 tracks, so a playlist of exactly 100 used to send the headless browser off for a minute and a half of scrolling just to confirm there was nothing more. MusicGrabber now asks Spotify's public page how long the playlist is first (as a link-preview crawler, which gets the page with its track count; a browser gets an empty shell), and a playlist the embed already holds in full comes back straight away. Longer ones still go to the browser, which is now told the real length up front. Charts are mostly Top 100s, and the internet does love a chart.
 
 ### Fixed
+- **A track added to an album is named after the album, not its folder**: in a folder without MusicGrabber's own note in it, the album tag was read off the folder, so "Check Your Head (1992, 12_ Vinyl)" could become an album of one. The import's own album name is used now.
+- **Live and acoustic is two things**: a playlist's folder accepted "Drive (Live Acoustic)" for "Drive (Acoustic)". It no longer does.
 - **A full MusicBrainz no longer stops us for a quarter of a minute**: on a bad day MusicBrainz turns away about half of everybody's requests and says to ask again in a second. MusicGrabber took that personally, doubled its pause for the whole app up to 16 seconds, and told anyone opening an album that MusicBrainz was unreachable. It now reads who the refusal is about: when it is everyone, it asks again when told to, up to twice, for every lookup including tagging. When it is us going too fast, the growing pause stays.
 - **A live version in a playlist's folder is no longer mistaken for the song**: a watched playlist with its own folder ignored everything in brackets and took any title containing the one it wanted, so "Drive (Live)" counted as "Drive" and the real one was never fetched. A file that says it is live, acoustic, or a remix now only answers for that. Guest credits written the other way round, which used to be missed, are recognised. Checked against 1,328 real files.
 - **Seeking at a reduced quality no longer starts the download again**: every request for a converted copy changed its fingerprint, so a player asking to carry on from the middle was sent the whole file from the top. On a weak signal that meant silence. Found with MG Player; it affects anything streaming at High, Medium, or Low.

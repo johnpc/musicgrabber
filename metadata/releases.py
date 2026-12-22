@@ -99,6 +99,7 @@ def fetch_album_release(release_mbid: str) -> dict:
                     "disc_total": len(media),
                     "track_total": len(medium.get("tracks", [])),
                     "seconds": round(length_ms / 1000) if length_ms else None,
+                    "video": bool(recording.get("video")),
                 })
     return {
         "year": year,

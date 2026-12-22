@@ -760,6 +760,12 @@ class PlaylistAddRequest(BaseModel):
     track: str
 
 
+class AlbumFillRequest(BaseModel):
+    """One album from the Incomplete albums list, as the list named it."""
+    folder: str
+    album: str
+
+
 class LibraryBinRequest(BaseModel):
     """Library-relative paths from one album (or one artist's loose tracks) for the bin.
 

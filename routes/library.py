@@ -14,9 +14,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.constants import MUSIC_DIR
 from core.db import db_conn
-from core.models import LibraryBinRequest, M3uSaveRequest, M3uCreateRequest
+from core.models import AlbumFillRequest, LibraryBinRequest, M3uSaveRequest, M3uCreateRequest
 from core.paths import clean_relative, resolve_inside
 from core.settings import get_setting, get_playlists_dir
+from ingest import album_gaps
 from library import library_bin, library_mount, playlist_files
 from library.library_scans import snapshots, scan_playlists
 from routes.common import _forbid_peons, _user_scope, _require_admin
@@ -239,4 +240,35 @@ def bin_library_tracks(body: LibraryBinRequest, http_request: Request):
     try:
         return library_bin.bin_tracks(http_request.state.user_id, body.paths, body.watched)
     except library_bin.BinError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error
+
+
+_NO_LIBRARY = "Managing the library is not available to this account"
+
+
+@router.get("/api/library/incomplete-albums")
+def list_incomplete_albums(http_request: Request):
+    """Albums at least half here with tracks missing, by the tracklists checked so far.
+
+    `unchecked` albums await a check, `unidentified` have no MusicBrainz release to
+    check against, and `running` with `done` of `to_do` follows a check in progress.
+    """
+    _forbid_peons(http_request, _NO_LIBRARY)
+    return album_gaps.list_gaps(http_request.state.user_id)
+
+
+@router.post("/api/library/incomplete-albums/check")
+def check_incomplete_albums(http_request: Request):
+    """Fetch the tracklists not seen yet, one a second, in the background. Downloads no music."""
+    _forbid_peons(http_request, _NO_LIBRARY)
+    return {"started": album_gaps.start_check(http_request.state.user_id)}
+
+
+@router.post("/api/library/incomplete-albums/fill")
+def fill_incomplete_album(body: AlbumFillRequest, http_request: Request):
+    """Queue one album's missing tracks into the folder it already lives in."""
+    _forbid_peons(http_request, _NO_LIBRARY)
+    try:
+        return album_gaps.fill_album(http_request.state.user_id, body.folder, body.album)
+    except album_gaps.AlbumGapError as error:
         raise HTTPException(status_code=error.status, detail=error.detail) from error

@@ -7,7 +7,7 @@ All shared constants in one place for easy tuning.
 import os
 from pathlib import Path
 
-VERSION = "4.7.4"
+VERSION = "4.8.0"
 
 
 def _normalise_root_path(value: str) -> str:
@@ -633,6 +633,11 @@ SILENCE_DETECT_DURATION = 8.0    # Seconds of continuous silence that flags a sa
 SILENCE_DETECT_NOISE = -50.0     # dB threshold below which audio counts as silence
 SILENCE_DETECT_MIN_START = 15.0  # Ignore silence that starts before this point (legitimate intros)
 SILENCE_DETECT_MAX_END_FRAC = 0.60  # Only scan the first 60% of the track, leaves hidden/secret tracks alone
+
+# Incomplete albums (ingest/album_gaps.py)
+ALBUM_GAP_MIN_TRACKS = 3         # Fewer than this in one folder is loose songs, not an album
+ALBUM_GAP_RETRY_DAYS = 30        # Ask again this long after MusicBrainz had no tracklist
+ALBUM_GAP_GIVE_UP_AFTER = 5      # Refusals in a row before a check stops; pressing it again resumes
 
 # The MusicBrainz queue (metadata/mbclient.py). MusicBrainz allows each IP about
 # one request a second on average and answers the rest with a 503. Every install

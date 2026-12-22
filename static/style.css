@@ -2169,6 +2169,10 @@ h1 {
 /* Manage, Library (GitLab #122): the bin's rows, plus an artist row that is a
    button, a tick box per track, and an album heading with its two bin buttons. */
 #libraryManageSearch { width: 100%; box-sizing: border-box; }
+#libraryManagePanel [data-library-view][hidden] { display: none; }
+.library-view-pills { margin-bottom: var(--space-3); }
+.album-gaps-status { flex: 1; margin-bottom: 0; }
+.library-manage-track summary { cursor: pointer; }
 .library-manage-list .related-title { margin-top: var(--space-3); }
 .library-manage-row {
     width: 100%;

@@ -689,7 +689,7 @@ def _setup_job_album_context_db(monkeypatch, downloads):
         );
         CREATE TABLE bulk_imports (id TEXT PRIMARY KEY, override_dir TEXT, album_release_mbid TEXT,
                                     total_tracks INTEGER, album_total_tracks INTEGER,
-                                    album_year TEXT);
+                                    album_year TEXT, album_title TEXT, album_artist TEXT);
         CREATE TABLE bulk_import_tracks (id INTEGER PRIMARY KEY AUTOINCREMENT, import_id TEXT,
                                           job_id TEXT, artist TEXT, song TEXT, line_num INTEGER,
                                           album_track_number INTEGER, album_track_total INTEGER,
@@ -759,6 +759,23 @@ def test_get_job_album_context_carries_the_album_year(monkeypatch):
     ctx = downloads._get_job_album_context("job-3")
     assert ctx["year"] == "1973"
     assert ctx["album_name"] == "The Dark Side of the Moon"
+
+
+def test_get_job_album_context_names_the_album_not_its_disc_folder(monkeypatch):
+    """Filling a gap in a Lidarr folder tagged the track with the folder's name,
+    which split the album in two: the album was "CD 02" as far as players knew."""
+    downloads = _import_downloads_or_skip()
+    conn = _setup_job_album_context_db(monkeypatch, downloads)
+    conn.execute(
+        "INSERT INTO bulk_imports (id, override_dir, album_title, album_artist) VALUES (?, ?, ?, ?)",
+        ("imp-1", "/music/Artists/Foo Fighters/In Your Honor (2005, CD)/CD 02", "In Your Honor", "Foo Fighters"),
+    )
+    conn.execute(
+        "INSERT INTO bulk_import_tracks (import_id, job_id, song, line_num) VALUES ('imp-1', 'job-3', 'Still', 1)")
+    conn.commit()
+
+    ctx = downloads._get_job_album_context("job-3")
+    assert (ctx["album_name"], ctx["album_artist"]) == ("In Your Honor", "Foo Fighters")
 
 
 def test_get_job_album_context_year_is_none_when_musicbrainz_had_no_date(monkeypatch):

@@ -1394,6 +1394,34 @@ def albums(root: Path | str) -> list[dict] | None:
         return None
 
 
+def album_files(root: Path | str) -> dict[tuple[str, str], list[dict]] | None:
+    """Files by (album folder, album name folded), whatever release each names, or None.
+
+    For Incomplete albums, which compares them with the tracklist.
+    """
+    if not init_index():
+        return None
+    try:
+        target = str(root)
+        with index_conn(read_only=True, wait_ms=PLAYER_WAIT_MS) as conn:
+            if not _root_is_published(conn, target):
+                return None
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT relative_path, artist, title, album, album_artist, track_no, disc_no, "
+                "release_mbid, recording_mbid FROM library_files "
+                "WHERE root_path = ? AND album IS NOT NULL AND album != '' ORDER BY relative_path",
+                (target,),
+            ).fetchall()
+        found: dict[tuple[str, str], list[dict]] = {}
+        for row in rows:
+            found.setdefault((_album_folder(row["relative_path"]), row["album"].casefold()), []).append(dict(row))
+        return found
+    except Exception as exc:
+        print(f"Library index album files failed: {exc}")
+        return None
+
+
 def album_tracks(root: Path | str, folder: str, album: str, release: str = "") -> list[dict] | None:
     """One album's tracks in play order, as albums() groups them, or None.
 

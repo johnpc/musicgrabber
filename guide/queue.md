@@ -83,6 +83,25 @@ selected**, or **Bin album** for the whole album.
 - **Playlists are rewritten, never binned.** A watched playlist's M3U drops the binned song at once; an M3U you made yourself keeps the entry, which then shows as missing in [Playlists](#playlists-m3u-files) until you restore the song or press **Remove Missing**
 - **Media servers are told**, if you have Navidrome, Jellyfin, or Plex connected, so the song does not linger there
 
+### Incomplete albums
+
+Switch **By artist** to **Incomplete albums** to find the records with holes in them.
+Press **Check albums** and MusicGrabber compares each album with its MusicBrainz
+tracklist, about one a second, so a big library takes a while the first time. You
+can leave the page; answers are kept, and a check cut short carries on from there
+when you press it again.
+
+Each album listed shows how many tracks you have, and **missing** opens the list of
+what you don't. **Fill** queues just those, into the folder the album already lives
+in. Nothing downloads until you press it, and an album leaves the list once it is whole.
+
+- **At least half has to be there already**, and at least three tracks. Fewer is a few songs you liked, not an album with a gap
+- **Singles and Playlists are not looked at**, being loose songs that happen to name an album
+- **It goes by the exact release in your files' tags**, so a deluxe edition is held to the deluxe tracklist. Files with no MusicBrainz release ID are counted but cannot be checked; **Manage, Retag** gives them one
+- **Videos do not count**: a bonus DVD you never ripped is not a gap
+- **Songs you own on another album** count as missing, unless **Albums as individual tracks** is on
+- **Lidarr's folders are included.** The new track lands beside the others under MusicGrabber's own file naming
+
 ### A song that a watched playlist or artist fetched
 
 Bin one of those and the next refresh would only fetch it again, so MusicGrabber

@@ -643,6 +643,18 @@ def init_db():
     """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_upgrade_below ON upgrade_candidates(user_id, below_target, dismissed)")
 
+        # MusicBrainz tracklists of albums in the library, for Incomplete albums.
+        # Only a cache: empty tracks means MusicBrainz had no answer.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS album_tracklists (
+            release_mbid TEXT PRIMARY KEY,
+            year TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            tracks TEXT NOT NULL,
+            fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
         # Phase 2: per-candidate search cache. Populated on demand when the user views the
         # Watched Upgrades page; found_at gives the TTL so revisits don't re-hammer sources.
         # found_searched distinguishes "searched, nothing better" from "not searched yet".

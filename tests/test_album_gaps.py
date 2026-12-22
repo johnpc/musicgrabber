@@ -1,0 +1,171 @@
+"""Incomplete albums (Manage, Library): what counts as missing, and where it is put."""
+
+import sqlite3
+
+import pytest
+
+from ingest import album_gaps as gaps
+
+
+def _file(title, number=None, disc=None, *, recording=None, folder="Artists/Act/Album", **more):
+    return {"relative_path": f"{folder}/{title}.flac", "title": title, "track_no": number, "disc_no": disc,
+            "recording_mbid": recording, "release_mbid": "rel", "artist": "Act", "album": "Album",
+            "album_artist": "Act", **more}
+
+
+def _track(title, number, disc=1, discs=1, **more):
+    return {"title": title, "position": str(number), "artist": "Act", "isrc": None, "recording_mbid": None,
+            "disc_number": disc, "disc_total": discs, "track_total": 4, "seconds": 200, "video": False, **more}
+
+
+def _release(*tracks):
+    return {"year": "2001", "title": "Album", "tracks": list(tracks)}
+
+
+FOUR = _release(*(_track(t, n) for n, t in enumerate(("One", "Two", "Three", "Four"), 1)))
+
+
+def _missing(release, files):
+    return [t["title"] for t in gaps._missing(gaps._wanted_tracks(release), files)]
+
+
+@pytest.mark.parametrize("files, missing", [
+    ([_file("One", 1), _file("Two", 2), _file("Four", 4)], ["Three"]),
+    ([_file("One", 1), _file("Two", 2), _file("Three", 3)], ["Four"]),              # off the end
+    ([_file("One"), _file("Two"), _file("Four")], ["Three"]),                       # no numbers
+    ([_file("One", 1), _file("Two", 2), _file("Drei", 3), _file("Four", 4)], []),   # another language
+    ([_file("One", 1), _file("Two", 2), _file("Drei"), _file("Four", 4)], []),      # and no number
+    ([_file("One (2011 Remaster)", 1), _file("Two", 2), _file("Four", 4)], ["Three"]),
+    ([_file("One", 1), _file("Two", 2), _file("Xyz", 9, recording="r3"), _file("Four", 4)], []),
+])
+def test_what_is_missing(files, missing):
+    release = _release(*(dict(t, recording_mbid="r3" if t["title"] == "Three" else None) for t in FOUR["tracks"]))
+    assert _missing(release, files) == missing
+
+
+def test_a_title_the_album_repeats_needs_a_file_each():
+    release = _release(_track("Interlude", 1), _track("Song", 2), _track("Interlude", 3))
+    assert [t["track_number"] for t in gaps._missing(
+        gaps._wanted_tracks(release), [_file("Interlude", 1), _file("Song", 2)])] == [3]
+
+
+def test_videos_and_data_tracks_are_not_missing_songs():
+    release = _release(*FOUR["tracks"], _track("Promo", 1, 2, 2, video=True), _track("[data track]", 5))
+    assert _missing(release, [_file(t, n) for n, t in enumerate(("One", "Two", "Three", "Four"), 1)]) == []
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    """A library of one album folder, with its tracklist known and the importer faked."""
+    state = {"files": {}, "known": {"rel": {**FOUR, "stale": False}}, "queued": [], "elsewhere": []}
+    monkeypatch.setattr(gaps, "_root", lambda user_id: str(tmp_path))
+    monkeypatch.setattr(gaps, "_skipped_folders", lambda user_id, root: ["Singles/", "Playlists/"])
+    monkeypatch.setattr(gaps.library_index, "album_files", lambda root: state["files"])
+    monkeypatch.setattr(gaps.library_index, "find_by_tags", lambda root, artist, title: state["elsewhere"])
+    monkeypatch.setattr(gaps, "_tracklists", lambda: state["known"])
+    monkeypatch.setattr(gaps, "_filling", lambda: set())
+    monkeypatch.setattr(gaps, "get_setting_bool", lambda key, default=False, **_: state.get(key, default))
+    from ingest import bulk_import
+    monkeypatch.setattr(bulk_import, "start_bulk_import_for_tracks", lambda **kw: state["queued"].append(kw))
+
+    def add(folder, files):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+        state["files"][(folder, "album")] = files
+    state["add"] = add
+    return state
+
+
+def test_only_albums_at_least_half_here_are_listed(library):
+    library["add"]("Artists/Act/Album", [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+    library["add"]("Singles/Act", [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+    library["add"]("Artists/Act/Two songs", [_file("One", 1), _file("Two", 2)])
+    library["known"]["big"] = _release(*(_track(f"Song {n}", n) for n in range(1, 9))) | {"stale": False}
+    library["add"]("Artists/Act/Barely", [_file(f"Song {n}", n, release_mbid="big") for n in (1, 2, 3)])
+
+    found = gaps.list_gaps(None)
+    assert [(a["folder"], a["have"], a["total"], a["missing"][0]["title"]) for a in found["albums"]] == [
+        ("Artists/Act/Album", 3, 4, "Four")]
+    assert found["checked"] == 2
+
+
+def test_albums_nobody_has_checked_or_can_check_are_counted_not_guessed(library):
+    three = [("One", 1), ("Two", 2), ("Three", 3)]
+    library["known"]["none"] = {**_release(), "stale": False}
+    library["add"]("Artists/Act/New", [_file(*t, release_mbid="new") for t in three])
+    library["add"]("Artists/Act/No answer", [_file(*t, release_mbid="none") for t in three])
+    library["add"]("Artists/Act/No ID", [_file(*t, release_mbid=None) for t in three])
+
+    found = gaps.list_gaps(None)
+    assert (found["albums"], found["unchecked"], found["unidentified"]) == ([], 1, 2)
+
+
+def test_fill_puts_the_track_beside_the_others(library, tmp_path):
+    library["add"]("Artists/Act/Album", [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+
+    assert gaps.fill_album("u1", "Artists/Act/Album", "Album") == {"queued": 1}
+    (job,) = library["queued"]
+    assert job["tracks"] == [("Act", "Four")]
+    assert job["override_dir"] == str(tmp_path / "Artists/Act/Album")
+    assert job["track_positions"][0]["track_number"] == 4
+    assert (job["album_title"], job["album_artist"], job["album_release_mbid"]) == ("Album", "Act", "rel")
+
+
+def test_a_set_filed_by_disc_is_filled_by_disc(library, tmp_path):
+    library["known"]["rel"] = {"stale": False, **_release(
+        *(_track(t, n, 1, 3) for n, t in enumerate(("One", "Two", "Three"), 1)),
+        _track("Four", 1, 2, 3), _track("Five", 1, 3, 3))}
+    library["add"]("Artists/Act/Album", [
+        _file("One", 1, 1, folder="Artists/Act/Album/CD 01"), _file("Two", 2, 1, folder="Artists/Act/Album/CD 01"),
+        _file("Four", 1, 2, folder="Artists/Act/Album/CD 02")])
+
+    assert gaps.fill_album(None, "Artists/Act/Album", "Album") == {"queued": 2}
+    assert {j["override_dir"]: j["tracks"][0][1] for j in library["queued"]} == {
+        str(tmp_path / "Artists/Act/Album/CD 01"): "Three", str(tmp_path / "Artists/Act/Album/CD 03"): "Five"}
+
+
+def test_a_complete_album_or_one_already_filling_is_refused(library, monkeypatch):
+    library["add"]("Artists/Act/Album", [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+    from ingest import bulk_import
+
+    def busy(**_):
+        raise sqlite3.IntegrityError
+    monkeypatch.setattr(bulk_import, "start_bulk_import_for_tracks", busy)
+    with pytest.raises(gaps.AlbumGapError) as already:
+        gaps.fill_album(None, "Artists/Act/Album", "Album")
+    assert already.value.status == 409
+    with pytest.raises(gaps.AlbumGapError) as unknown:
+        gaps.fill_album(None, "../elsewhere", "Album")
+    assert unknown.value.status == 404
+
+
+def test_a_song_owned_elsewhere_counts_only_when_the_setting_says_so(library):
+    library["add"]("Artists/Act/Album", [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+    library["elsewhere"] = ["Singles/Act/Four.flac"]
+    assert len(gaps.list_gaps(None)["albums"]) == 1
+    library["album_tracks_from_library"] = True
+    assert gaps.list_gaps(None)["albums"] == []
+
+
+def test_a_check_gives_up_when_musicbrainz_does(library, monkeypatch):
+    for n in range(8):
+        library["add"](f"Artists/Act/{n}", [_file(t, i, release_mbid=f"r{n}") for i, t in enumerate("abc", 1)])
+    asked = []
+
+    def down(release):
+        asked.append(release)
+        raise gaps.MusicBrainzUnavailable
+    monkeypatch.setattr(gaps, "fetch_album_release", down)
+    monkeypatch.setitem(gaps._checks, "root", {"done": 0, "total": 0, "error": None})
+    gaps._check(None, "root")
+    assert len(asked) == gaps.ALBUM_GAP_GIVE_UP_AFTER
+    assert gaps._checks["root"]["finished"] and "MusicBrainz" in gaps._checks["root"]["error"]
+
+
+def test_the_page_is_kept_from_peons_and_wired_up():
+    from app_source import ROOT
+    html = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    panel = html[html.index('id="libraryManagePanel"'):html.index('id="m3uFilesPanel"')]
+    assert 'id="albumGapsList"' in panel and 'data-value="incomplete"' in panel
+    assert "js/album-gaps.js" in html
+    routes = (ROOT / "routes/library.py").read_text(encoding="utf-8")
+    assert routes.count("_forbid_peons(http_request, _NO_LIBRARY)") == 3
