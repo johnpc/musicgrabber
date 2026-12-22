@@ -37,7 +37,7 @@ def test_android_offer_on_first_launch_then_after_thirty_days():
         if not Path(pw.chromium.executable_path).is_file():
             pytest.skip("Chromium missing")
         with closing(pw.chromium.launch(executable_path=pw.chromium.executable_path)) as browser:
-            for ua in ("Android 10", "iPhone OS 18", "Android 13", "Linux x86_64"):
+            for ua in ("Android 10", "Linux; Android 10; K", "Linux; Android 10; Pixel", "iPhone OS 18", "Android 13", "Linux x86_64"):
                 page = browser.new_page(user_agent=ua, service_workers="block", viewport={"width": 375, "height": 740})
                 page.route("**/*", serve)
                 page.add_init_script("""window.open = () => { window.launches++; return null; };
@@ -54,12 +54,13 @@ def test_android_offer_on_first_launch_then_after_thirty_days():
                     page.locator("#playerLaunch").click()
 
                 offer = page.locator("#androidOffer")
-                if ua == "Android 10":
+                if ua in ("Android 10", "Linux; Android 10; K"):  # the second is Chrome over plain http
                     page.wait_for_function("!!androidRelease")
                     assert checks[-1] == "android=true"
                     launch()
                     api.expect(offer).to_be_visible()
                     api.expect(page.locator("#androidOfferDownload")).to_have_attribute("href", apk)
+                    api.expect(offer).to_contain_text("Needs Android 14 or later")
                     page.locator("#androidOfferWeb").click()
                     assert page.evaluate("launches") == 1
                     launch()

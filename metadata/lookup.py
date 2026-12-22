@@ -22,8 +22,11 @@ from toolkit.matching import compute_match_confidence
 # Keep compilations and live packages out of automatic studio album folders.
 _NONCANONICAL_ALBUM_RE = re.compile(
     r"\b(greatest hits|best of|the hits|hits collection|anthology|essentials?|"
-    r"compilation|live|unplugged|in concert|karaoke|tribute|soundtrack|"
-    r"original score|o\.?s\.?t\.?)\b",
+    r"compilation|unplugged|in concert|karaoke|tribute|soundtrack|"
+    r"original score|o\.?s\.?t\.?)\b"
+    # A concert, not any title with the word in it: "Live Through This" is a studio album.
+    r"|[(\[]live\b|\blive\s+(?:at|from|in|on|sessions?|version|recordings?|album)\b|\blive\s+\d"
+    r"|(?<!long )\blive\W*$",
     re.IGNORECASE,
 )
 
@@ -64,6 +67,11 @@ def lookup_apple_album(artist: str, title: str) -> Optional[dict]:
         if genre and genre.casefold() not in ("all", "music", "n/a"):
             meta["genres"] = [genre]
         number, total = best.get("track_number"), album.get("track_count")
+        if number and (best.get("disc_number") or 1) > 1:
+            # Apple starts again at 1 on each disc but counts the album whole, and
+            # "6 of 31" is a song on disc one. Use the running order instead.
+            order = [track["id"] for track in apple_catalogue.album_tracks(best["album_id"])]
+            number = order.index(best["id"]) + 1 if best.get("id") in order else None
         if number and total and 0 < number <= total:
             meta["track_number"] = number
             meta["track_total"] = total

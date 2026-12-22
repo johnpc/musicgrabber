@@ -21,8 +21,9 @@ to get the Android app from GitLab, or **Open web player** to carry on in the
 browser. Nothing installs automatically. The offer can appear again after
 30 days, per account and browser. Clearing site data resets that timer.
 
-The offer needs Android 14 or later, a browser that reports a compatible version,
-and **Check for Updates** enabled. If the release check is still running or fails,
+The app needs Android 14 or later, and the offer needs **Check for Updates**
+enabled. Over plain `http://` Chrome will not say which Android it is on, so
+the offer appears anyway and tells you what the app needs. If the release check is still running or fails,
 the web player opens as usual. iPhones, iPads, and desktop browsers skip the
 offer, as do direct track and playlist actions.
 

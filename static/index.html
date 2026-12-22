@@ -2495,7 +2495,7 @@
         </form>
     </dialog>
 
-    <!-- Binning a track a watched playlist or artist looks after: ask what should happen next (GitLab #122) -->
+    <!-- The headphones button on Android, once a month: the app, or carry on in the browser -->
     <dialog id="androidOffer" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="androidOfferTitle" aria-describedby="androidOfferBody">
         <div class="modal-card">
             <div class="modal-header">
@@ -2505,6 +2505,7 @@
             <div class="modal-body" id="androidOfferBody">
                 <p>Play your library with the screen off and save music for offline listening.</p>
                 <p>Download the APK from GitLab and open it to install. You can also keep listening in your browser.</p>
+                <p id="androidOfferNeeds">Needs Android 14 or later.</p>
             </div>
             <div class="library-bin-choices">
                 <a class="btn btn-primary" id="androidOfferDownload" target="_blank" rel="noopener noreferrer">Download APK</a>
@@ -2513,6 +2514,7 @@
         </div>
     </dialog>
 
+    <!-- Binning a track a watched playlist or artist looks after: ask what should happen next (GitLab #122) -->
     <dialog id="libraryBinDialog" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="libraryBinTitle" aria-describedby="libraryBinBody">
         <div class="modal-card">
             <div class="modal-header">

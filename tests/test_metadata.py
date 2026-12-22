@@ -1132,6 +1132,30 @@ def test_apple_declines_non_studio_releases(monkeypatch, album):
 
 
 
+def test_a_song_on_disc_two_is_numbered_by_the_running_order(monkeypatch):
+    from metadata import lookup
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a: True)
+    song = {"id": "s4", "title": "Helter Skelter", "artist": "The Beatles", "album_id": "9",
+            "album": "The Beatles", "track_number": 2, "disc_number": 2}
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [song])
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: {"title": "The Beatles", "track_count": 5})
+    monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", lambda key: [{"id": f"s{n}"} for n in range(1, 6)])
+    meta = lookup.lookup_apple_album("The Beatles", "Helter Skelter")
+    assert (meta["track_number"], meta["track_total"]) == (4, 5)
+    monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", lambda key: [])
+    assert "track_number" not in lookup.lookup_apple_album("The Beatles", "Helter Skelter")
+
+
+@pytest.mark.parametrize("name, concert", [
+    ("Live Through This", False), ("Long Live", False), ("Live and Let Die", False), ("Alive", False),
+    ("Live", True), ("Live at Leeds", True), ("Alive 2007 (Live)", True), ("Live 1975-85", True),
+    ("Nirvana - Live!", True), ("Live in Tokyo", True), ("MTV Unplugged in New York", True),
+])
+def test_only_a_concert_counts_as_a_live_album(name, concert):
+    from metadata import lookup
+    assert bool(lookup._NONCANONICAL_ALBUM_RE.search(name)) is concert
+
+
 def _gnx_recording():
     return {"releases": [{
         "id": "rel-gnx", "title": "GNX", "date": "2024-11-22",

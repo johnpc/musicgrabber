@@ -480,8 +480,8 @@
         function showLoginScreen() {
             // A modal dialog sits above the sign-in screen and blocks its controls.
             const watchedNameDialog = document.getElementById('watchedNameDialog');
-            document.getElementById('androidOffer')?.close();
-            androidRelease = null;
+            const androidOffer = document.getElementById('androidOffer');
+            if (androidOffer?.open) androidOffer.close();
             if (watchedNameDialog?.open) watchedNameDialog.close();
             document.getElementById('loginScreen').style.display = 'flex';
             document.getElementById('app').style.display = 'none';
@@ -826,6 +826,9 @@
         const androidOffer = document.getElementById('androidOffer');
         const androidDownload = document.getElementById('androidOfferDownload');
 
+        // The version, 0 for anything else, or null for an Android that will not say:
+        // Chrome only tells a page served over HTTPS, and otherwise claims to be a
+        // version 10 on a phone called K. The offer says what it needs, so ask those too.
         async function androidVersion() {
             const hints = navigator.userAgentData;
             if (hints?.platform === 'Android' && hints.getHighEntropyValues) {
@@ -834,6 +837,7 @@
                     if (info.platformVersion) return parseInt(info.platformVersion, 10);
                 } catch { /* fall back to the browser's reported version */ }
             }
+            if (/\bAndroid 10; K\b/.test(navigator.userAgent)) return null;
             return Number(/\bAndroid (\d+)/i.exec(navigator.userAgent)?.[1] || 0);
         }
 
@@ -846,6 +850,7 @@
                     if (!last || now < last || now - last >= 30 * 86400000) {
                         androidDownload.href = androidRelease.url;
                         androidDownload.textContent = 'Download APK · v' + androidRelease.version;
+                        document.getElementById('androidOfferNeeds').textContent = `Needs Android ${androidRelease.min_android} or later.`;
                         localStorage.setItem(key, String(now));
                         androidOffer.showModal();
                         return;
@@ -1518,10 +1523,10 @@
         async function checkForUpdate() {
             try {
                 const android = await androidVersion();
-                const resp = await apiFetch(android >= 14 ? '/api/update-check?android=true' : '/api/update-check');
+                const resp = await apiFetch(android === null || android >= 14 ? '/api/update-check?android=true' : '/api/update-check');
                 if (!resp.ok) return;
                 const status = await resp.json();
-                androidRelease = status.android?.min_android <= android ? status.android : null;
+                androidRelease = status.android && (android === null || status.android.min_android <= android) ? status.android : null;
                 if (!status.update_available) return;
                 if (localStorage.getItem('dismissed_update_version') === status.latest) return;
 
