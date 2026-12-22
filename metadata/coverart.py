@@ -2,7 +2,7 @@
 MusicGrabber - Cover Art Sourcing
 
 Tries really hard to find proper album artwork for every downloaded track.
-Fallback chain: Cover Art Archive, iTunes, Deezer.
+Fallback chain: Cover Art Archive, iTunes, Apple Music.
 If all three strike out, the yt-dlp video thumbnail is preserved as a
 silent last resort (apply_metadata_to_file leaves existing pictures
 alone when album_art_bytes is None).
@@ -13,9 +13,10 @@ from pathlib import Path
 
 import httpx
 
-from toolkit import deezer
+from toolkit import apple_catalogue
+from toolkit.matching import compute_match_confidence
 from core.constants import (
-    COVER_ART_TIMEOUT,
+    COVER_ART_TIMEOUT, FALLBACK_MATCH_CONFIDENCE_FLOOR,
     ITUNES_SEARCH_URL,
     TIMEOUT_HTTP_REQUEST,
 )
@@ -27,13 +28,13 @@ from core.utils import set_file_permissions
 _MBID_CACHE: dict[str, tuple[bytes, str] | None] = {}
 _MBID_CACHE_LOCK = threading.Lock()
 
-# Search cache: keyed by (artist_lower, title_lower) for iTunes/Deezer
+# Search cache: keyed by (artist_lower, title_lower) for iTunes/Apple Music
 _SEARCH_CACHE: dict[tuple[str, str], tuple[bytes, str] | None] = {}
 _SEARCH_CACHE_LOCK = threading.Lock()
 
 # URL-only cache for search result thumbnails (just the remote URL, no download).
 # The lookup kind is part of the key: an album and a song can quite reasonably
-# share a title while needing different Deezer endpoints and different artwork.
+# share a title while needing different Apple Music endpoints and different artwork.
 _URL_CACHE: dict[tuple[str, str, str], str | None] = {}
 _URL_CACHE_LOCK = threading.Lock()
 
@@ -110,16 +111,10 @@ def _fetch_itunes_cover(artist: str, title: str) -> tuple[bytes, str] | None:
     return None
 
 
-def _fetch_deezer_cover(artist: str, title: str) -> tuple[bytes, str] | None:
-    """Try the Deezer API for cover art. Free, no auth required.
-
-    The backup plan when iTunes doesn't have it. Returns 500x500 album covers.
-    """
+def _fetch_apple_cover(artist: str, title: str, *, album: bool = False) -> tuple[bytes, str] | None:
+    """Fetch the same artwork offered on the matching track or album card."""
     try:
-        results = deezer.search_tracks(_deezer_track_query(artist, title), timeout=COVER_ART_TIMEOUT)
-        if not results:
-            return None
-        cover_url = results[0].get("album", {}).get("cover_big", "")
+        cover_url = _apple_artwork_url(artist, title, album=album)
         if not cover_url:
             return None
         img_resp = httpx.get(cover_url, timeout=COVER_ART_TIMEOUT, follow_redirects=True)
@@ -140,7 +135,7 @@ def fetch_cover_art(
 ) -> tuple[bytes, str] | None:
     """Try really hard to find cover art for a track.
 
-    Fallback chain: Cover Art Archive, iTunes, Deezer.
+    Fallback chain: Cover Art Archive, iTunes, Apple Music.
     Returns (image_bytes, mime_type) or None if everything strikes out.
     Results are cached so repeated calls for the same track are cheap.
     """
@@ -162,13 +157,13 @@ def fetch_cover_art(
                 print(f"Cover art: found via Cover Art Archive for release {mbid}")
                 return result
 
-    # ── 2 & 3. Search-based fallback (iTunes, then Deezer) ──
+    # ── 2 & 3. Search-based fallback (iTunes, then Apple Music) ──
     cache_key = (artist.lower().strip(), title.lower().strip())
     with _SEARCH_CACHE_LOCK:
         if cache_key in _SEARCH_CACHE:
             return _SEARCH_CACHE[cache_key]
 
-    for label, fetcher in (("iTunes", _fetch_itunes_cover), ("Deezer", _fetch_deezer_cover)):
+    for label, fetcher in (("iTunes", _fetch_itunes_cover), ("Apple Music", _fetch_apple_cover)):
         result = fetcher(artist, title)
         if result:
             print(f"Cover art: found via {label} for {artist} - {title}")
@@ -176,7 +171,7 @@ def fetch_cover_art(
                 _SEARCH_CACHE[cache_key] = result
             return result
 
-    # Cache the miss so we don't pester iTunes and Deezer again for this track
+    # Cache the miss so we don't pester iTunes and Apple Music again for this track
     print(f"Cover art: no art found for {artist} - {title} (all sources exhausted)")
     with _SEARCH_CACHE_LOCK:
         _SEARCH_CACHE[cache_key] = None
@@ -241,7 +236,7 @@ def fetch_release_cover(release_mbid: str, artist: str, album: str) -> tuple[byt
     """(image bytes, mime, where it came from) for a release's front cover, or None.
 
     Cover Art Archive by the release MBID first; failing that iTunes, then
-    Deezer, searched by album artist and album title rather than a track's,
+    Apple Music, searched by album artist and album title rather than a track's,
     since the album is what is being asked for.
     """
     mbid = (release_mbid or "").strip()
@@ -260,11 +255,11 @@ def fetch_release_cover(release_mbid: str, artist: str, album: str) -> tuple[byt
         if art:
             found = (*art, "Cover Art Archive")
     if not found and key[1] and key[2]:
-        for label, fetcher in (("iTunes", _fetch_itunes_cover), ("Deezer", _fetch_deezer_cover)):
-            art = fetcher(artist, album)
-            if art:
-                found = (*art, label)
-                break
+        art = _fetch_itunes_cover(artist, album)
+        if art:
+            found = (*art, "iTunes")
+        elif art := _fetch_apple_cover(artist, album, album=True):
+            found = (*art, "Apple Music")
     with _RELEASE_COVER_LOCK:
         _RELEASE_COVER_CACHE[key] = found
     return found
@@ -315,8 +310,8 @@ def fetch_cover_art_url(artist: str, title: str, *, album: bool = False) -> str 
     """Return a cover art image URL for display in search results.
 
     Unlike fetch_cover_art(), this returns just a remote URL without downloading
-    the image bytes; the browser loads it directly. Tries iTunes then Deezer.
-    Album cards use Deezer's album search rather than pretending the album name
+    the image bytes; the browser loads it directly. Tries iTunes then Apple Music.
+    Album cards use Apple Music's album search rather than pretending the album name
     is a track title.
     Results are cached so repeated calls for the same track are free.
     """
@@ -325,8 +320,7 @@ def fetch_cover_art_url(artist: str, title: str, *, album: bool = False) -> str 
         if cache_key in _URL_CACHE:
             return _URL_CACHE[cache_key]
 
-    deezer_lookup = _deezer_album_artwork_url if album else _deezer_artwork_url
-    url = _itunes_artwork_url(artist, title) or deezer_lookup(artist, title)
+    url = _itunes_artwork_url(artist, title) or _apple_artwork_url(artist, title, album=album)
 
     with _URL_CACHE_LOCK:
         _URL_CACHE[cache_key] = url
@@ -351,32 +345,20 @@ def _itunes_artwork_url(artist: str, title: str) -> str | None:
         return None
 
 
-def _deezer_track_query(artist: str, title: str) -> str:
-    return f'artist:"{deezer.phrase(artist)}" track:"{deezer.phrase(title)}"'
-
-
-def _deezer_artwork_url(artist: str, title: str) -> str | None:
+def _apple_artwork_url(artist: str, title: str, *, album: bool = False) -> str | None:
+    """Match the requested kind of artwork before trusting a free-text result."""
+    search = apple_catalogue.search_albums if album else apple_catalogue.search_songs
     try:
-        results = deezer.search_tracks(_deezer_track_query(artist, title), timeout=COVER_ART_TIMEOUT)
-        if not results:
-            return None
-        return results[0].get("album", {}).get("cover_big") or None
+        for item in search(f"{artist} {title}", limit=5):
+            url = item.get("cover") or ""
+            if not url.startswith("https://") or not item.get("title") or not item.get("artist"):
+                continue
+            confidence, _ = compute_match_confidence(artist, title, item["title"], item["artist"], catalogue=True)
+            if confidence >= FALLBACK_MATCH_CONFIDENCE_FLOOR:
+                return url
     except Exception:
         return None
-
-
-def _deezer_album_artwork_url(artist: str, album: str) -> str | None:
-    """Return artwork from Deezer's album-shaped search response."""
-    try:
-        results = deezer.search_albums(
-            f'artist:"{deezer.phrase(artist)}" album:"{deezer.phrase(album)}"',
-            timeout=COVER_ART_TIMEOUT,
-        )
-        if not results:
-            return None
-        return results[0].get("cover_big") or None
-    except Exception:
-        return None
+    return None
 
 
 # ── Internal helpers ────────────────────────────────────────────────────

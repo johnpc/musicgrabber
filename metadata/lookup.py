@@ -2,7 +2,7 @@
 MusicGrabber - Metadata lookup
 
 Where a download asks who it is: fingerprint first, then MusicBrainz by name,
-and Deezer to fill in an album MusicBrainz could not name.
+and Apple Music to fill in an album MusicBrainz could not name.
 """
 
 import re
@@ -15,18 +15,12 @@ from core.constants import (
 from core.settings import get_setting_bool
 from metadata.acoustid import _lookup_acoustid, _run_fpcalc
 from metadata.musicbrainz import _lookup_musicbrainz_by_id, lookup_musicbrainz
-from toolkit import deezer
+from toolkit import apple_catalogue
 from toolkit.matching import compute_match_confidence
 
 
-# Deezer lists up to a handful of genres per album; two is plenty to tag a track with.
-DEEZER_GENRE_LIMIT = 2
-
-# Deezer occasionally files a track under a greatest-hits or live package even
-# when record_type says "album", and the title usually gives it away. Belt and
-# braces alongside the record_type check so we don't route a studio single into
-# "The Very Best Of...".
-_DEEZER_NONCANONICAL_ALBUM_RE = re.compile(
+# Keep compilations and live packages out of automatic studio album folders.
+_NONCANONICAL_ALBUM_RE = re.compile(
     r"\b(greatest hits|best of|the hits|hits collection|anthology|essentials?|"
     r"compilation|live|unplugged|in concert|karaoke|tribute|soundtrack|"
     r"original score|o\.?s\.?t\.?)\b",
@@ -34,108 +28,48 @@ _DEEZER_NONCANONICAL_ALBUM_RE = re.compile(
 )
 
 
-def lookup_deezer_album(artist: str, title: str) -> Optional[dict]:
-    """Ask Deezer which album a track belongs to, to fill MusicBrainz's gaps.
-
-    MusicBrainz is canonical but slow to ingest new releases, so plenty of fresh
-    singles come back album-less and never get routed out of Singles/. Deezer's
-    catalogue is bang up to date and hands us the album inline, so we use it
-    purely to plug that hole: only when MB gave us no album, and only if Deezer
-    is confident it's the same track AND the album looks like a real studio
-    release (record_type album/ep, not a 'Now 87' compilation).
-
-    Returns a dict with 'album' (+ optional year/track_number/track_total), or
-    None. Deliberately does NOT return a duration, so it never trips the
-    MusicBrainz duration sanity check on a path that previously had no album.
-    """
-    if not get_setting_bool("enable_deezer_metadata", True):
+def lookup_apple_album(artist: str, title: str) -> Optional[dict]:
+    """Fill a MusicBrainz gap from a confident track match and its own release."""
+    if not artist or not title or not get_setting_bool("enable_deezer_metadata", True):
         return None
-    if not (artist and title):
-        return None
-
-    def _search(query: str) -> list[dict]:
-        try:
-            return deezer.search_tracks(query, DEEZER_METADATA_SEARCH_LIMIT)
-        except Exception as exc:
-            print(f"Deezer album lookup search failed for {artist} - {title}: {exc}")
-            return []
-
     try:
-        # Advanced query keeps Deezer honest about which field is which; if
-        # that's too strict to match, fall back to a loose free-text search.
-        items = _search(f'artist:"{deezer.phrase(artist)}" track:"{deezer.phrase(title)}"')
-        if not items:
-            items = _search(f"{artist} {title}")
-        if not items:
-            return None
-
-        # Shared confidence scorer picks the best track and the version-aware
-        # penalty keeps a remix/live cut from sneaking past a plain query.
+        songs = apple_catalogue.search_songs(f"{artist} {title}", DEEZER_METADATA_SEARCH_LIMIT)
         best, best_conf = None, 0.0
-        for item in items:
-            cand_title = item.get("title") or ""
-            cand_artist = (item.get("artist") or {}).get("name") or ""
-            conf, _ = compute_match_confidence(artist, title, cand_title, cand_artist)
-            if conf > best_conf:
-                best, best_conf = item, conf
+        for song in songs:
+            if not song.get("album_id") or not song.get("artist") or not song.get("title"):
+                continue
+            name = song.get("album") or ""
+            if name.casefold().endswith(" - single") or _NONCANONICAL_ALBUM_RE.search(name):
+                continue
+            confidence, _ = compute_match_confidence(artist, title, song["title"], song["artist"], catalogue=True)
+            if confidence > best_conf:
+                best, best_conf = song, confidence
         if not best or best_conf < DEEZER_METADATA_MATCH_FLOOR:
             return None
 
-        album_obj = best.get("album") or {}
-        album_id = album_obj.get("id")
-        album_title = (album_obj.get("title") or "").strip()
-        if not album_id or not album_title:
+        album = apple_catalogue.album_by_id(best["album_id"])
+        if not album or album.get("is_single") or album.get("is_compilation"):
             return None
-
-        # One more call to learn the album's type, year and track count.
-        # Only ever runs on the MB-miss path, so it's cheap in aggregate.
-        album = deezer.album(album_id)
-
-        record_type = (album.get("record_type") or "").lower()
-        if record_type not in ("album", "ep"):
-            # Singles and compilations don't earn a folder of their own.
+        name = (album.get("title") or "").strip()
+        if not name or name.casefold().endswith(" - single") or _NONCANONICAL_ALBUM_RE.search(name):
             return None
-        if _DEEZER_NONCANONICAL_ALBUM_RE.search(album_title):
-            return None
-
-        meta = {"album": album_title, "metadata_source": "deezer_album"}
-        # The album's own artist, not the one we searched for: "tv off" by
-        # Kendrick Lamar & Lefty GunPlay is on Kendrick Lamar's GNX, and an album
-        # artist per guest splits the album in a music server (GitLab #132).
-        album_artist = ((album.get("artist") or {}).get("name") or "").strip()
-        if album_artist:
-            meta["album_artist"] = album_artist
-        release_date = album.get("release_date") or ""
-        if len(release_date) >= 4 and release_date[:4].isdigit():
-            meta["year"] = release_date[:4]
-        # The album object we already fetched names its genres; "All" and "N/A"
-        # are Deezer's way of saying it has not decided.
-        genres = [
-            str(g.get("name")).strip() for g in (album.get("genres") or {}).get("data") or []
-            if isinstance(g, dict) and g.get("name") and str(g["name"]).strip().lower() not in ("all", "n/a")
-        ]
-        if genres:
-            meta["genres"] = genres[:DEEZER_GENRE_LIMIT]
-        nb_tracks = album.get("nb_tracks")
-        if isinstance(nb_tracks, int) and nb_tracks > 0:
-            meta["track_total"] = nb_tracks
-        # Deezer's album tracklist comes back in running order but doesn't carry
-        # an explicit track_position, so the track's index in the list is its
-        # number. Correct for single-disc albums (the overwhelming majority of
-        # the new-single case this path serves); only set track_total alongside
-        # it so we never write a bare "/11" with no number.
-        track_id = best.get("id")
-        tracklist = (album.get("tracks") or {}).get("data") or []
-        for idx, entry in enumerate(tracklist):
-            if entry.get("id") == track_id:
-                meta["track_number"] = idx + 1
-                break
-        else:
-            meta.pop("track_total", None)
+        meta = {"album": name.removesuffix(" - EP"), "metadata_source": "apple_album"}
+        # A guest credit must not split one release across several folders (#132).
+        if album.get("artist"):
+            meta["album_artist"] = album["artist"]
+        year = (album.get("release_date") or "")[:4]
+        if len(year) == 4 and year.isdigit():
+            meta["year"] = year
+        genre = album.get("genre")
+        if genre and genre.casefold() not in ("all", "music", "n/a"):
+            meta["genres"] = [genre]
+        number, total = best.get("track_number"), album.get("track_count")
+        if number and total and 0 < number <= total:
+            meta["track_number"] = number
+            meta["track_total"] = total
         return meta
-
-    except Exception as e:
-        print(f"Deezer album lookup failed for {artist} - {title}: {e}")
+    except Exception as exc:
+        print(f"Apple album lookup failed for {artist} - {title}: {type(exc).__name__}")
         return None
 
 
@@ -147,7 +81,7 @@ def lookup_metadata(artist: str, title: str, file_path: Path = None,
     1. Fingerprint the file with fpcalc -> query AcoustID
     2. If AcoustID matches, fetch the release date from MusicBrainz by recording ID
     3. If fingerprinting fails or scores too low, fall back to text-based MusicBrainz search
-    4. If MusicBrainz still gave us no album, ask Deezer to fill that one field
+    4. If MusicBrainz still gave us no album, ask Apple Music to fill that one field
 
     Returns a dict with 'title', 'artist', 'album', 'year' or None.
 
@@ -158,18 +92,18 @@ def lookup_metadata(artist: str, title: str, file_path: Path = None,
     result = _lookup_metadata_musicbrainz(artist, title, file_path, acoustid_contrary)
 
     # Step 4: MusicBrainz couldn't pin down an album (common for brand-new
-    # releases it hasn't ingested yet). Deezer usually can, so let it fill the
+    # releases it hasn't ingested yet). Apple Music usually can, so let it fill the
     # one field auto-album routing actually needs. We never overwrite anything
-    # MusicBrainz was sure about; Deezer only adds what's missing.
+    # MusicBrainz was sure about; Apple Music only adds what's missing.
     if get_setting_bool("enable_deezer_metadata", True) and (not result or not result.get("album")):
-        deezer = lookup_deezer_album(artist, title)
-        if deezer and deezer.get("album"):
+        extra = lookup_apple_album(artist, title)
+        if extra and extra.get("album"):
             if result is None:
                 result = {"title": title, "artist": artist}
             for key in ("album", "year", "track_number", "track_total", "album_artist", "genres"):
-                if deezer.get(key) and not result.get(key):
-                    result[key] = deezer[key]
-            result.setdefault("metadata_source", deezer.get("metadata_source", "deezer_album"))
+                if extra.get(key) and not result.get(key):
+                    result[key] = extra[key]
+            result.setdefault("metadata_source", extra.get("metadata_source", "apple_album"))
 
     return result
 

@@ -272,7 +272,7 @@ after all, **Restore** keeps it and marks the job completed; if not, delete it a
 - AcoustID fingerprinting identifies most well-known tracks automatically; MusicBrainz text search is the fallback
 - Both are confidence-gated; low-confidence matches are rejected rather than applied, so no metadata is better than wrong metadata
 - AcoustID lookup is skipped for clips shorter than 30 seconds; MusicBrainz text lookup and source metadata remain available
-- Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet. With `ENABLE_DEEZER_METADATA=true`, Deezer can fill missing album details after a confident artist/title match; cleaned source metadata remains the fallback
+- Obscure or newly released tracks may not be in AcoustID or MusicBrainz yet. With `ENABLE_DEEZER_METADATA=true`, Apple Music can fill missing album details after a confident artist/title match; cleaned source metadata remains the fallback
 - If fingerprinting stops working, the shared built-in AcoustID key may have hit its rate limit. Register a free personal key at [acoustid.org](https://acoustid.org/login) and enter it in Settings, Downloads, Matching and Metadata, AcoustID API Key (or set `ACOUSTID_API_KEY` env var)
 - A single wrong tag can be fixed with **Edit tags** on its Queue card
 

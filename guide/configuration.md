@@ -81,7 +81,7 @@ once you scroll down. It takes you to the top with the same pill selected.
 
 **Downloads**
 - **Search**: the desktop Preview button, plus the search sources: enable/disable YouTube, SoundCloud, zvu4no, JioSaavn, Soulseek, Monochrome, and Zarz, plus Prowlarr (Usenet) and Torrents for whole albums only; configure cross-source fallback, automatic health checks, and a per-provider search limit from 1–5 (default 1). Soulseek, Prowlarr and Torrents are disabled by default. An off-by-default YouTube playlist option can use the exact upstream video only after every confident alternative fails. Download concurrency remains deliberately internal and conservative
-- **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Deezer metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
+- **Matching and Metadata** (admin only): duplicate skipping, re-downloading missing files, MusicBrainz and Apple Music metadata, lyrics fetching, playlist names in the Comment tag, live-version and other-version rejection, and the AcoustID key
 - **Audio**: Keep source or convert to FLAC, AIFF, ALAC/AAC-in-M4A, Opus, or MP3 (with MP3/Opus/ALAC quality presets), optional loudness normalisation, ReplayGain tags, minimum bitrate, and track upgrades (scan the library for files below the configured quality tier, and how often)
 - **Blacklist** (admin only): view and manage reported tracks and blocked uploaders
 
@@ -196,9 +196,9 @@ enjoy finding out why they were set that way.
 |----------|---------|-------------|
 | `ENABLE_MUSICBRAINZ` | `true` | Enable MusicBrainz metadata lookups |
 | `MUSICBRAINZ_FULL_TAGS` | `false` | Also write the release's label, catalogue number, barcode, country, type, status, media, original date, and sort names alongside the [MusicBrainz IDs](audio-quality-and-metadata.md#musicbrainz-ids) every identified download gets |
-| `WRITE_GENRE_TAG` | `true` | Tag each download with a genre when the MusicBrainz or Deezer lookup already found one (no extra lookups are made for it). Only fills a blank: a genre the file arrived with is never replaced. "Songs like this one" ranks on genre |
+| `WRITE_GENRE_TAG` | `true` | Tag each download with a genre when the MusicBrainz or Apple Music lookup already found one (no extra lookups are made for it). Only fills a blank: a genre the file arrived with is never replaced. "Songs like this one" ranks on genre |
 | `RETAG_DEFAULT_POLICY` | *(unset)* | Retag's defaults as one JSON object: field settings (`keep`, `overwrite` or `clear`), plus `"cover"` (`keep`, `replace` or `remove`) and `"names"` (`credited`, `musicbrainz` or `alias`). For example `{"artist": "overwrite", "names": "alias"}`. Fields left out keep the built-in default. Set, it locks **Save as default** in the Retag panel. See [Artist names](audio-quality-and-metadata.md#apply-a-release-to-an-album-folder) |
-| `ENABLE_DEEZER_METADATA` | `true` | Fill album details from Deezer when MusicBrainz has no suitable release metadata |
+| `ENABLE_DEEZER_METADATA` | `true` | Fill album details from Apple Music when MusicBrainz has no suitable release metadata |
 | `ENABLE_LYRICS` | `true` | Enable automatic lyrics fetching from LRClib |
 | `ACOUSTID_API_KEY` | *(shared built-in)* | AcoustID API key for audio fingerprinting. A shared key is built in but **may hit rate limits**. Register a free key at [acoustid.org](https://acoustid.org/login) and set it here (or via Settings tab) to avoid sharing quota |
 

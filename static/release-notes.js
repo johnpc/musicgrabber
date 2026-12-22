@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.7.4": {
         title: "What's New in v4.7.4",
         sections: [{
+            heading: "A new home for previews",
+            items: ["Apple Music now supplies Amazon previews, fills gaps in new album details, and lends a hand with missing covers. No Apple account needed."]
+        }, {
             heading: "Mixes with a new record shop",
             items: ["Songs like this one now finds its new music through Apple Music's catalogue, because Deezer is shutting its doors to us in January. No account needed and nothing to set up. A few artists who used to come back empty-handed, Green Day and Eminem among them, now get new songs too.",
                 "Made for you, Find New Artists, and Similar shop there as well now. If you already own nearly everyone like your favourite band, they look one step further out for somebody new. The previews are longer too: up to a minute and a half."]

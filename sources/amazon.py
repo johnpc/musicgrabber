@@ -1,7 +1,7 @@
 """Amazon Music's lossless catalogue, delivered through api.zarz.moe.
 
-Text search uses Amazon's signed-out web catalogue. Pasted track links and
-ISRC pinning also find tracks, including in automated imports and upgrades.
+Text search uses Amazon's signed-out web catalogue. Pasted track links
+resolve directly. Older saved handles may still carry an ISRC.
 
 The handle is amazon://track/<ASIN>, carrying the ISRC and duration when the
 thing that resolved it knew them, so the download gets an exact MusicBrainz
@@ -18,10 +18,11 @@ import httpx
 
 from core.constants import (
     AMAZON_ASIN_RE, AMAZON_CATALOGUE_TIMEOUT, AMAZON_MUSIC_HOST_RE, AMAZON_MUSIC_URL,
-    AMAZON_PREVIEW_LENGTH_SLACK, AMAZON_PREVIEW_NAMED_SLACK, LOSSLESS_SOURCE_BONUS, SEARCH_MAX_PER_SOURCE_AMAZON, SERVICECHECK_TIMEOUT, TIER_LOSSLESS, TIMEOUT_DEEZER,
+    AMAZON_PREVIEW_LENGTH_SLACK, AMAZON_PREVIEW_NAMED_SLACK, FALLBACK_MATCH_CONFIDENCE_FLOOR,
+    LOSSLESS_SOURCE_BONUS, SEARCH_MAX_PER_SOURCE_AMAZON, SERVICECHECK_TIMEOUT, TIER_LOSSLESS,
 )
-from toolkit import amazon_catalogue, deezer, zarz_amazon_session
-from toolkit.matching import words_only
+from toolkit import amazon_catalogue, apple_catalogue, zarz_amazon_session
+from toolkit.matching import compute_match_confidence, words_only
 from toolkit.scoring import result_explicit, parse_duration, parse_duration_string, score_search_result_with_breakdown
 from toolkit.zarz_amazon import download_amazon
 from sources.base import Source, Verification
@@ -29,7 +30,6 @@ from sources.base import Source, Verification
 _ASIN = re.compile(AMAZON_ASIN_RE)
 _ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}\d{7}$")
 _MUSIC_HOST = re.compile(AMAZON_MUSIC_HOST_RE, re.ASCII)
-_ODESLI = "https://api.song.link/v1-alpha.1/links"
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", que
 
 
 # ---------------------------------------------------------------------------
-# ISRC -> ASIN, via Deezer then song.link (odesli)
+# Amazon Music links
 # ---------------------------------------------------------------------------
 
 def _asin_from_amazon_url(url):
@@ -113,47 +113,6 @@ def _asin_from_amazon_url(url):
         if kind != "albums" and _ASIN.fullmatch(asin):
             return asin
     return ""
-
-
-def _amazon_asin_for_deezer(deezer_id):
-    """Ask odesli which Amazon Music track a Deezer track maps to."""
-    try:
-        response = httpx.get(_ODESLI, params={
-            "url": f"https://www.deezer.com/track/{deezer_id}", "songIfSingle": "true",
-        }, timeout=TIMEOUT_DEEZER, follow_redirects=True)
-        response.raise_for_status()
-        links = (response.json() or {}).get("linksByPlatform") or {}
-    except (httpx.HTTPError, ValueError):
-        return ""
-    url = (links.get("amazonMusic") or {}).get("url") or ""
-    return _asin_from_amazon_url(url)
-
-
-def resolve_isrc(isrc, artist, title):
-    """Pin the exact Amazon recording for an ISRC, or None.
-
-    Deezer turns the ISRC into a track (and gives us its title, artist and
-    length for free); odesli turns that track into the Amazon ASIN.
-    """
-    isrc = (isrc or "").strip().upper()
-    if not _ISRC.fullmatch(isrc):
-        return None
-    try:
-        track = deezer.get(f"/track/isrc:{isrc}")
-    except Exception:
-        return None
-    deezer_id = track.get("id")
-    if not deezer_id or (track.get("isrc") and track["isrc"].upper() != isrc):
-        return None
-    asin = _amazon_asin_for_deezer(deezer_id)
-    if not asin:
-        return None
-    album = track.get("album") or {}
-    return _result(
-        asin, track.get("title") or title, (track.get("artist") or {}).get("name") or artist,
-        isrc=isrc, duration=int(track.get("duration") or 0),
-        album=album.get("title", ""), cover=album.get("cover_medium") or album.get("cover") or "",
-        query=f"{artist} {title}")
 
 
 def resolve_link(text):
@@ -289,31 +248,29 @@ def download(handle, output_path, artist="", title=""):
 
 
 def preview(video_id, source_url, artist="", title=""):
-    """Deezer's 30-second clip of the same recording; Amazon gives none signed out.
-
-    Asked only when somebody hovers. A clip is taken when its length agrees
-    with Amazon's, or when its title and artist match exactly and its length is
-    near enough (the same recording on another store drifts a few seconds, a
-    radio edit by thirty or more), so a radio edit never previews as the album
-    cut. Deezer's fielded search sometimes finds nothing at all for a song its
-    plain search knows perfectly well, so that is asked second.
-    """
+    """Amazon offers no signed-out clip. Match an Apple preview on name and length."""
     _asin, _isrc, duration = _parse(source_url)
     if not artist or not title:
         raise LookupError("No artist and title to find a preview by")
     wanted_title, wanted_artist = words_only(title).casefold(), words_only(artist).casefold()
-    for query in (f'artist:"{artist}" track:"{title}"', f"{artist} {title}"):
-        for track in deezer.search_tracks(query, limit=10):
-            clip = track.get("preview") or ""
-            if not clip.startswith("https://"):
-                continue
-            gap = abs(int(track.get("duration") or 0) - duration) if duration else 0
-            if duration and gap <= AMAZON_PREVIEW_LENGTH_SLACK:
-                return clip
-            same_song = (words_only(track.get("title") or "").casefold() == wanted_title
-                         and words_only((track.get("artist") or {}).get("name") or "").casefold() == wanted_artist)
-            if same_song and gap <= AMAZON_PREVIEW_NAMED_SLACK:
-                return clip
+    near = None
+    for track in apple_catalogue.search_songs(f"{artist} {title}", limit=10):
+        clip = track.get("preview") or ""
+        if not clip.startswith("https://"):
+            continue
+        name, credit = track.get("title") or "", track.get("artist") or ""
+        if not name or not credit:
+            continue
+        gap = abs((track.get("duration") or 0) - duration) if duration else 0
+        if (words_only(name).casefold() == wanted_title and words_only(credit).casefold() == wanted_artist
+                and gap <= AMAZON_PREVIEW_NAMED_SLACK):
+            return clip
+        if duration and gap <= AMAZON_PREVIEW_LENGTH_SLACK and not near:
+            confidence, _ = compute_match_confidence(artist, title, name, credit, catalogue=True)
+            if confidence >= FALLBACK_MATCH_CONFIDENCE_FLOOR:
+                near = clip
+    if near:
+        return near
     raise LookupError("No matching preview of this track")
 
 
@@ -334,7 +291,7 @@ SOURCE = Source(
     download=download, download_ext=".flac", preview=preview,
     alternate_route="zarz", route_of="zarz",
     duration_of=lambda handle: _parse(handle)[2],
-    resolve_isrc=resolve_isrc, resolve_link=resolve_link, isrc_of=isrc_of,
+    resolve_link=resolve_link, isrc_of=isrc_of,
     expected_hosts="amazon://track/<ASIN>",
     verification=Verification(
         status=zarz_amazon_session.verification_status,

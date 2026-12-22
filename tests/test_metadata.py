@@ -1104,29 +1104,32 @@ def test_the_tag_editor_reads_an_untagged_file_as_blank(tmp_path):
 # "tv off" is Kendrick Lamar & Lefty GunPlay on Kendrick Lamar's GNX. Tagged
 # with its own credit as album artist, Navidrome showed GNX as two albums.
 
-def test_deezer_names_the_albums_own_artist_not_the_one_searched_for(monkeypatch):
+@pytest.mark.parametrize("credit", ["Kendrick Lamar", ""])
+def test_apple_uses_the_albums_own_artist_and_year(monkeypatch, credit):
     from metadata import lookup
     monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
-    monkeypatch.setattr(lookup.deezer, "search_tracks", lambda *a, **k: [
-        {"id": 7, "title": "tv off", "artist": {"name": "Kendrick Lamar"}, "album": {"id": 9, "title": "GNX"}}])
-    monkeypatch.setattr(lookup.deezer, "album", lambda album_id: {
-        "record_type": "album", "release_date": "2024-11-22", "artist": {"name": "Kendrick Lamar"},
-        "tracks": {"data": [{"id": 7}]}})
+    song = {"title": "tv off", "artist": "Kendrick Lamar", "album_id": "9", "album": "GNX",
+            "track_number": 7, "release_date": "2023-01-01"}
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [song])
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: {
+        "title": "GNX", "release_date": "2024-11-22", "artist": credit, "track_count": 12} if key == "9" else None)
+    meta = lookup.lookup_apple_album("Kendrick Lamar & Lefty GunPlay", "tv off")
+    assert meta["album"] == "GNX" and meta["year"] == "2024"
+    assert meta.get("album_artist") == (credit or None)
+    assert (meta["track_number"], meta["track_total"]) == (7, 12)
+    assert "duration" not in meta
 
-    meta = lookup.lookup_deezer_album("Kendrick Lamar & Lefty GunPlay", "tv off")
 
-    assert meta["album"] == "GNX"
-    assert meta["album_artist"] == "Kendrick Lamar"
-
-
-def test_a_deezer_album_with_no_artist_names_no_album_artist(monkeypatch):
+@pytest.mark.parametrize("album", [None, {"title": "Greatest Hits"}, {"title": "Song - Single"},
+                                   {"title": "Song", "is_single": True}, {"title": "Mix", "is_compilation": True}])
+def test_apple_declines_non_studio_releases(monkeypatch, album):
     from metadata import lookup
-    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
-    monkeypatch.setattr(lookup.deezer, "search_tracks", lambda *a, **k: [
-        {"id": 7, "title": "tv off", "artist": {"name": "Kendrick Lamar"}, "album": {"id": 9, "title": "GNX"}}])
-    monkeypatch.setattr(lookup.deezer, "album", lambda album_id: {"record_type": "album"})
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a: True)
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [
+        {"title": "Song", "artist": "Band", "album_id": "9"}])
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: album)
+    assert lookup.lookup_apple_album("Band", "Song") is None
 
-    assert "album_artist" not in lookup.lookup_deezer_album("Kendrick Lamar & Lefty GunPlay", "tv off")
 
 
 def _gnx_recording():

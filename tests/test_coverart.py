@@ -1,51 +1,33 @@
-"""Focused, offline tests for search-card artwork lookup shape."""
+"""Offline checks for the Apple Music fallback on cards and embedded covers."""
+
+from types import SimpleNamespace
+
+import pytest
 
 from metadata import coverart
-from toolkit import deezer
+from toolkit import apple_catalogue
 
 
-class _Response:
-    def __init__(self, payload, status_code=200):
-        self._payload = payload
-        self.status_code = status_code
+@pytest.mark.parametrize("album", [True, False])
+def test_apple_artwork_uses_the_right_search_and_checks_the_match(monkeypatch, album):
+    monkeypatch.setattr(coverart, "_URL_CACHE", {})
+    monkeypatch.setattr(coverart, "_itunes_artwork_url", lambda *a: None)
 
-    def json(self):
-        return self._payload
+    def search(term, limit):
+        assert term == "Knife Party Haunted House"
+        return [{"title": "Other", "artist": "Other", "cover": "https://images.test/wrong.jpg"},
+                {"title": "Haunted House", "artist": "Knife Party", "cover": "https://images.test/right.jpg"}]
 
-
-def test_album_card_falls_back_to_deezers_album_endpoint(monkeypatch):
-    calls = []
-
-    def fake_get(url, **kwargs):
-        calls.append((url, kwargs.get("params")))
-        if url == coverart.ITUNES_SEARCH_URL:
-            return _Response({"results": []})
-        return _Response({"data": [{"cover_big": "https://images.test/haunted-house.jpg"}]})
-
-    monkeypatch.setattr(coverart.httpx, "get", fake_get)
-    coverart._URL_CACHE.clear()
-
-    url = coverart.fetch_cover_art_url("Knife Party", "Haunted House", album=True)
-
-    assert url == "https://images.test/haunted-house.jpg"
-    assert calls[-1][0] == f"{deezer.DEEZER_API_URL}/search/album"
-    assert 'album:"Haunted House"' in calls[-1][1]["q"]
+    monkeypatch.setattr(apple_catalogue, "search_albums" if album else "search_songs", search)
+    monkeypatch.setattr(apple_catalogue, "search_songs" if album else "search_albums", lambda *a, **k: pytest.fail())
+    assert coverart.fetch_cover_art_url("Knife Party", "Haunted House", album=album) == "https://images.test/right.jpg"
 
 
-def test_track_card_keeps_using_deezers_track_endpoint(monkeypatch):
-    calls = []
-
-    def fake_get(url, **kwargs):
-        calls.append((url, kwargs.get("params")))
-        if url == coverart.ITUNES_SEARCH_URL:
-            return _Response({"results": []})
-        return _Response({"data": [{"album": {"cover_big": "https://images.test/track.jpg"}}]})
-
-    monkeypatch.setattr(coverart.httpx, "get", fake_get)
-    coverart._URL_CACHE.clear()
-
-    url = coverart.fetch_cover_art_url("Knife Party", "Power Glove")
-
-    assert url == "https://images.test/track.jpg"
-    assert calls[-1][0] == f"{deezer.DEEZER_API_URL}/search"
-    assert 'track:"Power Glove"' in calls[-1][1]["q"]
+def test_retag_uses_apple_album_art_after_itunes_misses(monkeypatch):
+    monkeypatch.setattr(coverart, "_RELEASE_COVER_CACHE", {})
+    monkeypatch.setattr(coverart, "_fetch_itunes_cover", lambda *a: None)
+    monkeypatch.setattr(apple_catalogue, "search_albums", lambda *a, **k: [
+        {"artist": "Sade", "title": "Promise", "cover": "https://images.test/cover.jpg"}])
+    monkeypatch.setattr(coverart.httpx, "get", lambda *a, **k: SimpleNamespace(
+        status_code=200, content=b"image", headers={"content-type": "image/jpeg"}))
+    assert coverart.fetch_release_cover("", "Sade", "Promise") == (b"image", "image/jpeg", "Apple Music")

@@ -89,10 +89,10 @@ With `ENABLE_MUSICBRAINZ=true`:
 1. Fingerprints the downloaded audio with AcoustID/Chromaprint to identify the actual recording
 2. If AcoustID matches confidently (a score of 0.8 or better), uses the correct artist, title, album, and year from MusicBrainz. One fingerprint is often tied to several recordings that fit equally well (the studio take, and bootlegs that reused its audio); a tie goes to a recording whose length fits the file, then to the one released most widely other than live
 3. Falls back to a text-based MusicBrainz search if fingerprinting fails or scores too low. For bootleg-heavy catalogues where the best search hit appears on only a handful of releases, it checks the exact-title single/EP release group and follows the recording reused across its official editions back to a studio album; well-supported results keep the normal two-request path
-4. Falls back to cleaned source metadata if neither lookup finds anything. With `ENABLE_DEEZER_METADATA=true` (the default), Deezer can fill missing album details after a confident artist/title match
+4. Falls back to cleaned source metadata if neither lookup finds anything. With `ENABLE_DEEZER_METADATA=true` (the default), Apple Music can fill missing album details after a confident artist/title match
 5. Uses the album the source itself files the track under, where it knows one: JioSaavn does, with the album's year and its own artists as the album artist, so a soundtrack's songs stay one album in Plex however many singers it has
 6. Sets album to "Singles" by default when no album is found
-7. Fetches proper cover art using Cover Art Archive, then iTunes/Deezer fallbacks, keeping source thumbnails as the last resort. Album cards use Deezer's album search endpoint rather than sending an album name through its track search
+7. Fetches proper cover art using Cover Art Archive, then iTunes/Apple Music fallbacks, keeping source thumbnails as the last resort. Album cards use Apple Music's album search endpoint rather than sending an album name through its track search
 
 Clips under 30 seconds are too short to fingerprint, so they skip straight to the
 text search. Every step is confidence-gated: no metadata is better than wrong
@@ -127,7 +127,7 @@ That is also why the album ID is handled with care, since one wrong ID on one
 track shows the album twice:
 
 - **An album download** uses the release it was downloaded from, for every track
-- **A single** uses the release MusicBrainz matched, but only when the track is tagged with that release's album. A track filed under a playlist name, or under an album from the source or Deezer, gets its recording ID and no album ID
+- **A single** uses the release MusicBrainz matched, but only when the track is tagged with that release's album. A track filed under a playlist name, or under an album from the source or Apple Music, gets its recording ID and no album ID
 - **An album folder that already holds tracks decides for itself.** A new track takes the album ID the tracks already there carry, whoever wrote it (MusicGrabber, Picard, Lidarr, or beets). If they carry none, the new track gets none either, so it groups with them by name as before rather than becoming an album of its own
 - **IDs a downloaded file arrived with are replaced**, because a Soulseek rip tagged against some other pressing would otherwise carry that pressing's album ID into your library. A blank beats a wrong ID
 - **Track Upgrades keep the original file's IDs**, so the upgrade stays in its album and Navidrome keeps its play count
@@ -143,8 +143,8 @@ year either way.
 ### Genre
 
 A download gets a genre tag when the lookup it already made found one: MusicBrainz's
-genres for the recording, or, where MusicBrainz had no album and Deezer was asked
-instead, the genre Deezer gives that album. Nothing extra is looked up for it, so a
+genres for the recording, or, where MusicBrainz had no album and Apple Music was asked
+instead, the genre Apple Music gives that album. Nothing extra is looked up for it, so a
 track whose lookup found no genre simply has none. A genre the file arrived with is
 never replaced. Switch it off with **Write Genre Tag** (`WRITE_GENRE_TAG`, on by
 default). Several genres go in as several values (MP3 and AIFF files, saved as
@@ -283,7 +283,7 @@ downloaded waits, and the rest do not.
 Under **Cover** in the preview, a retag can also **Keep** the pictures the files
 have (the default), **Replace** them with the release's front cover, or
 **Remove** them. Replace looks on the Cover Art Archive for the exact release
-first, then iTunes and Deezer by album artist and album, and the preview shows
+first, then iTunes and Apple Music by album artist and album, and the preview shows
 the current picture beside the new one with where it came from, so a wrong one
 can be turned down. No cover found means the files keep theirs, and the preview
 says so.

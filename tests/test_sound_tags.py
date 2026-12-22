@@ -2,7 +2,7 @@
 and a genre written on new downloads.
 
 Real files from ffmpeg for the readers and the writer, a throwaway index database
-for the schema upgrades, and canned MusicBrainz and Deezer answers (nobody is
+for the schema upgrades, and canned MusicBrainz and Apple Music answers (nobody is
 asked anything).
 """
 
@@ -449,40 +449,30 @@ def test_a_lookup_by_id_asks_for_genres_in_the_request_it_was_already_making(mon
     assert result["genres"] == ["trip hop"]
 
 
-def _deezer(monkeypatch, album):
+def test_apple_uses_the_genre_from_the_album_lookup(monkeypatch):
     monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
-    monkeypatch.setattr(lookup.deezer, "search_tracks", lambda *a, **k: [
-        {"id": 7, "title": "Angel", "artist": {"name": "Massive Attack"}, "album": {"id": 9, "title": "Mezzanine"}}])
-    monkeypatch.setattr(lookup.deezer, "album", lambda album_id: album)
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [
+        {"title": "Angel", "artist": "Massive Attack", "album_id": "9"}])
+    album = {"title": "Mezzanine", "genre": "Electro"}
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: album)
+    assert lookup.lookup_apple_album("Massive Attack", "Angel")["genres"] == ["Electro"]
+    album["genre"] = None
+    assert "genres" not in lookup.lookup_apple_album("Massive Attack", "Angel")
 
 
-def test_deezer_names_the_album_genres_it_already_fetched(monkeypatch):
-    _deezer(monkeypatch, {
-        "record_type": "album", "release_date": "1998-04-20", "nb_tracks": 11,
-        "genres": {"data": [{"id": 1, "name": "Electro"}, {"id": 2, "name": "Alternative"}, {"id": 3, "name": "Pop"}]},
-    })
-    meta = lookup.lookup_deezer_album("Massive Attack", "Angel")
-    assert meta["genres"] == ["Electro", "Alternative"]
-
-
-def test_deezer_saying_all_is_not_a_genre(monkeypatch):
-    _deezer(monkeypatch, {"record_type": "album", "genres": {"data": [{"id": 0, "name": "All"}]}})
-    assert "genres" not in lookup.lookup_deezer_album("Massive Attack", "Angel")
-
-
-def test_deezer_genres_fill_a_gap_but_never_replace_musicbrainzs(monkeypatch):
+def test_apple_genres_fill_a_gap_but_never_replace_musicbrainzs(monkeypatch):
     monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
-    monkeypatch.setattr(lookup, "lookup_deezer_album", lambda a, t: {"album": "Mezzanine", "genres": ["Electro"]})
+    monkeypatch.setattr(lookup, "lookup_apple_album", lambda a, t: {"album": "Mezzanine", "genres": ["Electro"]})
     monkeypatch.setattr(lookup, "_lookup_metadata_musicbrainz", lambda *a, **k: {"title": "Angel", "genres": ["dub"]})
     assert lookup.lookup_metadata("Massive Attack", "Angel")["genres"] == ["dub"]
     monkeypatch.setattr(lookup, "_lookup_metadata_musicbrainz", lambda *a, **k: {"title": "Angel"})
     assert lookup.lookup_metadata("Massive Attack", "Angel")["genres"] == ["Electro"]
 
 
-def test_deezer_is_not_asked_just_for_a_genre(monkeypatch):
-    """MusicBrainz knew the album and had no genre: that is no reason for a Deezer call."""
+def test_apple_is_not_asked_just_for_a_genre(monkeypatch):
+    """MusicBrainz knew the album and had no genre: that is no reason for a Apple Music call."""
     monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
-    monkeypatch.setattr(lookup, "lookup_deezer_album", lambda *a: pytest.fail("a new network call for a genre"))
+    monkeypatch.setattr(lookup, "lookup_apple_album", lambda *a: pytest.fail("a new network call for a genre"))
     monkeypatch.setattr(lookup, "_lookup_metadata_musicbrainz", lambda *a, **k: {"title": "Angel", "album": "Mezzanine"})
     assert "genres" not in lookup.lookup_metadata("Massive Attack", "Angel")
 

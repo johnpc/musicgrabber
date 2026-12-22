@@ -9,7 +9,7 @@ still the heart of MusicGrabber; the rest of this page is what happens in betwee
 ## Using the Tracks tab
 
 1. **Search:** type a song and press Enter. Every enabled source is searched in parallel, and results arrive as each one answers
-2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings, Downloads, Search if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews; Zarz plays Tidal's own 30-second clip rather than the whole track, and Amazon Music plays Deezer's clip of the same recording
+2. **Preview:** on desktop, hover over a result for 2 seconds to hear a preview where the source supports it. Enable **Preview Button on Desktop** under Settings, Downloads, Search if you prefer an explicit button; that disables hover-start on that browser. Phones and tablets always use the button. Starting another preview cancels the request already in flight, and pressing a loading button again cancels it. Soulseek is the only source without previews; Zarz plays Tidal's own 30-second clip rather than the whole track, and Amazon Music plays Apple Music's clip of the same recording
 3. **Minimum quality:** filter results to 192/256/320 kbps or lossless. Soulseek, Monochrome, JioSaavn, and Zarz declare a quality before download; YouTube and SoundCloud declare nothing, so they count as *undeclared* and are hidden as soon as you set a minimum. Tick "Keep undeclared" to keep them. Note that results are ordered by search relevance, not audio quality, so an undeclared YouTube result with an exact title match will otherwise outrank genuine lossless ones. The choice is remembered between searches
 4. **Download:** tap or click a result. It shows "Processing..." immediately, then "Added to queue", and the job appears in the [Queue](queue.md)
 5. **Send it somewhere other than Singles:** once results are showing, **+ Add to...** under the search bar picks a destination for the downloads that follow. **Playlist** takes any watched playlist or existing `.m3u` file, or a new one; see [File Organisation](file-organisation.md#playlists-and-m3us). **Album** takes an album folder already in your library: if its `.albuminfo` names a MusicBrainz release, the download gets that album's tags and track number, matched automatically or picked from the tracklist with **Pick track...**; without one it just lands in the folder, untagged by album
@@ -318,16 +318,13 @@ no decryption device on disk: the gateway resolves the Widevine licence itself
 and returns the content key, and MusicGrabber decrypts the stream with ffmpeg. It
 supplies lossless FLAC, and is on whenever Zarz is.
 
-It joins the normal **Tracks** search with Zarz. It can find a recording three
+It joins the normal **Tracks** search with Zarz. It can find a recording two
 ways:
 
 - **By artist or title.** Type a query such as `Daft Punk - Get Lucky`. Amazon's
   signed-out US web catalogue supplies the results. They wear the **ZARZ**
   badge, and history labels them **Zarz (Amazon)**.
   Availability can differ from other Amazon storefronts.
-- **By ISRC.** When MusicBrainz supplies an ISRC, Amazon turns it into an Amazon
-  ASIN via Deezer and [song.link](https://song.link). Albums, watched playlists,
-  bulk imports, and upgrades can use this to pin the exact recording.
 - **By link.** Paste an Amazon Music track link
   (`music.amazon.<tld>/tracks/<ASIN>`, or an album link carrying `trackAsin=`).
   The track opens in **Tracks**. An album link on its own goes to **Bulk Import**.
@@ -335,10 +332,10 @@ ways:
 Amazon's search results carry no track lengths, so MusicGrabber reads them off
 each result's album page (fetched side by side, and remembered while the app
 runs). An album that is slow to answer leaves its tracks without a length for that
-search only. Hovering an Amazon result plays Deezer's 30-second clip of the same
-recording, taken only when its length agrees with Amazon's to within two seconds,
-or six when its title and artist match exactly; signed out, Amazon offers no clip
-of its own.
+search only. Hovering an Amazon result plays an AAC preview from Apple Music
+when available. An exact artist and title match allows up to six seconds of
+difference in track length. Other confident matches must agree within two seconds.
+Without an Amazon length, the names must match exactly. No Apple account is needed.
 
 When Zarz and Amazon both find the same song (same artist, same title once
 feature credits are set aside, lengths within two seconds), it shows as one card

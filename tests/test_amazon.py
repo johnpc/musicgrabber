@@ -55,36 +55,8 @@ def test_asin_is_read_from_an_amazon_url(url, asin):
     assert source._asin_from_amazon_url(url) == asin
 
 
-def test_resolve_isrc_pins_the_amazon_track(monkeypatch):
-    monkeypatch.setattr(source.deezer, "get", lambda path: {
-        "id": 3135556, "title": "Harder Better Faster Stronger", "duration": 224,
-        "artist": {"name": "Daft Punk"}, "album": {"title": "Discovery", "cover_medium": "cover.jpg"},
-    } if path == "/track/isrc:GBDUW0000059" else {})
-
-    def odesli(url, params=None, timeout=None, follow_redirects=True):
-        assert "deezer.com/track/3135556" in params["url"]
-        return httpx.Response(200, request=httpx.Request("GET", url), json={"linksByPlatform": {"amazonMusic": {
-            "url": "https://music.amazon.com/albums/B0ALBUM000X?trackAsin=B0TRACK00Y"}}})
-    monkeypatch.setattr(source.httpx, "get", odesli)
-
-    result = source.resolve_isrc("gbduw0000059", "Daft Punk", "Harder Better Faster Stronger")
-    assert result["source_url"] == "amazon://track/B0TRACK00Y?isrc=GBDUW0000059&d=224"
-    assert result["video_id"] == "amazon_B0TRACK00Y" and result["channel"] == "Daft Punk"
-    assert result["album"] == "Discovery" and result["quality"] == "FLAC"
-    assert source.SOURCE.estimate_tier(result) == (source.TIER_LOSSLESS, False)
-
-
-@pytest.mark.parametrize("isrc", ["", "not-an-isrc", "GB123"])
-def test_resolve_isrc_refuses_a_bad_isrc_without_asking(monkeypatch, isrc):
-    monkeypatch.setattr(source.deezer, "get", lambda *a, **k: pytest.fail("no Deezer call for junk"))
-    assert source.resolve_isrc(isrc, "A", "B") is None
-
-
-def test_resolve_isrc_is_none_when_amazon_has_no_match(monkeypatch):
-    monkeypatch.setattr(source.deezer, "get", lambda path: {"id": 1, "title": "x", "artist": {"name": "y"}})
-    monkeypatch.setattr(source.httpx, "get", lambda url, **k: httpx.Response(
-        200, request=httpx.Request("GET", url), json={"linksByPlatform": {}}))
-    assert source.resolve_isrc("GBDUW0000059", "y", "x") is None
+def test_amazon_uses_catalogue_search_instead_of_song_link():
+    assert source.SOURCE.resolve_isrc is None
 
 
 @pytest.mark.parametrize("link,asin", [
@@ -374,45 +346,21 @@ def test_album_lengths_maps_track_rows_and_is_cached(monkeypatch):
     assert calls[0][0] == "showCatalogAlbum" and calls[0][2] == {"id": "B01F0MEAM6"}
 
 
-def test_preview_takes_only_a_deezer_clip_of_the_same_length(monkeypatch):
+def test_preview_prefers_the_named_recording_and_rejects_wrong_lengths(monkeypatch):
     clips = [
-        {"title": "Get Lucky (Radio Edit)", "duration": 248, "preview": "https://cdn/radio.mp3",
-         "artist": {"name": "Daft Punk"}},
-        {"title": "Get Lucky", "duration": 369, "preview": "https://cdn/album.mp3",
-         "artist": {"name": "Daft Punk"}},
+        {"title": "Other", "artist": "Other", "duration": 370, "preview": "https://cdn/wrong.m4a"},
+        {"title": "Get Lucky (Radio Edit)", "artist": "Daft Punk", "duration": 369, "preview": "https://cdn/edit.m4a"},
+        {"title": "Get Lucky", "artist": "Daft Punk", "duration": 364, "preview": "https://cdn/album.m4a"},
     ]
-    monkeypatch.setattr(source.deezer, "search_tracks", lambda query, limit=None: clips)
-    assert source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K?d=370",
-                          "Daft Punk", "Get Lucky") == "https://cdn/album.mp3"
+    monkeypatch.setattr(source.apple_catalogue, "search_songs", lambda query, limit: clips)
+    handle = "amazon://track/B00CRMX83K"
+    for suffix in ("?d=370", ""):
+        assert source.preview("amazon_B00CRMX83K", handle + suffix, "Daft Punk", "Get Lucky") == "https://cdn/album.m4a"
     with pytest.raises(LookupError):
-        source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K?d=200", "Daft Punk", "Get Lucky")
-    # No length to go on: the title and artist have to match exactly.
-    assert source.preview("amazon_B00CRMX83K", "amazon://track/B00CRMX83K",
-                          "Daft Punk", "Get Lucky") == "https://cdn/album.mp3"
-    assert source.SOURCE.preview is source.preview
-
-
-def test_preview_falls_back_to_a_plain_search_and_forgives_a_few_seconds(monkeypatch):
-    # Kelis - Milkshake, 2026-12-04: the fielded search found nothing, the plain
-    # one found the song three seconds shorter than Amazon's copy.
-    def search(query, limit=None):
-        if query.startswith("artist:"):
-            return []
-        return [
-            {"title": "Milkshake (Radio Mix)", "duration": 186, "preview": "https://cdn/radio.mp3",
-             "artist": {"name": "Kelis"}},
-            {"title": "Milkshake", "duration": 184, "preview": "https://cdn/album.mp3",
-             "artist": {"name": "Kelis"}},
-        ]
-
-    monkeypatch.setattr(source.deezer, "search_tracks", search)
-    assert source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=187",
-                          "Kelis", "Milkshake") == "https://cdn/radio.mp3"  # within 2 s: same length wins
-    assert source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=190",
-                          "Kelis", "Milkshake") == "https://cdn/album.mp3"  # 6 s, but named exactly
+        source.preview("amazon_B00CRMX83K", handle + "?d=200", "Daft Punk", "Get Lucky")
+    clips[:] = clips[:1]
     with pytest.raises(LookupError):
-        source.preview("amazon_B007OBYSKQ", "amazon://track/B007OBYSKQ?d=230", "Kelis", "Milkshake")
-
+        source.preview("amazon_B00CRMX83K", handle + "?d=370", "Daft Punk", "Get Lucky")
 
 
 def test_the_amazon_road_reports_its_own_rate_limit(state):
@@ -432,10 +380,3 @@ def test_amazon_search_reads_the_rating_from_the_row(monkeypatch, badge, rating)
            "primaryTextLink": {"deeplink": "/tracks/B0TRACK00Y"}, **badge}
     monkeypatch.setattr(amazon_catalogue, "search", lambda query: [row])
     assert source.search("Band - Song", 1)[0]["explicit"] is rating
-
-
-
-def test_amazon_rejects_a_different_recording_code(monkeypatch):
-    monkeypatch.setattr(source.deezer, "get", lambda path: {"id": 123, "isrc": "GBDUW0000058"})
-    monkeypatch.setattr(source, "_amazon_asin_for_deezer", lambda key: pytest.fail("wrong recording"))
-    assert source.resolve_isrc("GBDUW0000059", "Daft Punk", "Song") is None
