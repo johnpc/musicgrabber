@@ -253,6 +253,8 @@ def file_title_answers(wanted: str, filed: str) -> bool:
     A file that says it is live, or a remix, is not the plain song. The other way
     about it gets the benefit of the doubt: plenty of files lose their "(Acoustic)"
     to a tidy MusicBrainz title, and refusing those would fetch them for ever.
+    It may add where or when it was live, but not a second kind of version:
+    "(Live Acoustic)" is not the "(Acoustic)" one.
     """
     wanted, filed = (_UNBRACKETED_GUEST_RE.sub("", title or "") for title in (wanted, filed))
     if core_string(wanted) and core_string(wanted) == core_string(filed):
@@ -261,7 +263,9 @@ def file_title_answers(wanted: str, filed: str) -> bool:
     if not bare or bare != core_string(bare_title_key(filed)):
         return False
     (asked, asked_part), (got, got_part) = _version_words(wanted), _version_words(filed)
-    return asked_part == got_part and (not got or bool(asked) and (got <= asked or asked <= got))
+    if asked_part != got_part or (asked and _VERSION_BRACKET_RE.search(" ".join(got - asked))):
+        return False
+    return not got or bool(asked) and (got <= asked or asked <= got)
 
 
 _FEATURED_ARTIST_SUFFIX_RE = re.compile(

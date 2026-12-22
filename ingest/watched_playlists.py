@@ -105,6 +105,8 @@ def _filed_as(stem: str, artist: str, title: str) -> bool:
     """Whether an "Artist - Title" file name is this track, allowing for a track
     number or the artist's name in front of the title."""
     # With the number and without: "10 Oasis - Wonderwall", but also "50 Cent - Candy Shop".
+    # Nothing in a name tells those apart, so an act called just "Cent" would be handed
+    # 50 Cent's file, if they ever shared a title. Refusing would refetch numbered folders.
     for name in dict.fromkeys((stem, _FILE_NUMBER_RE.sub("", stem))):
         f_artist, dash, f_title = name.partition(" - ")
         if not dash or not _same_act(artist, f_artist):
