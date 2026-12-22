@@ -4,7 +4,8 @@ MusicGrabber is a singles tool at heart, but it does the odd full album properly
 the right pressing from MusicBrainz, tracks numbered and tagged with album context,
 cover files, and an optional album-local M3U. There is no separate Albums tab;
 albums are browsed from **Artists** and **Bulk Import**, and the album browser is
-hidden altogether with **Singles-only mode**.
+hidden altogether with **Singles-only mode**. Already have most of an album?
+[Incomplete albums](queue.md#incomplete-albums) finds the gaps and fills them.
 
 <img src="../assets/AlbumMode.png" alt="An album's tracklist in the Artists tab, every missing track ticked, ready to download" width="560">
 

@@ -208,7 +208,7 @@ def albums_repair_track(body: AlbumTrackRepairRequest, request: Request):
     if len(files) > 1:
         raise HTTPException(status_code=409, detail="Several files match this album track; remove the unwanted copies through Queue before searching for a replacement")
     if files and not body.trash_existing:
-        raise HTTPException(status_code=409, detail="This track is on disk; confirm moving the current copy to Trash before replacing it")
+        raise HTTPException(status_code=409, detail="This track is on disk; confirm moving the current copy to the bin before replacing it")
     with db_conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _ensure_album_repair_idle(conn, context["override_dir"])
@@ -217,10 +217,10 @@ def albums_repair_track(body: AlbumTrackRepairRequest, request: Request):
             music_root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
             trash_path = get_trash_dir(user_id=user_id) / files[0].relative_to(music_root)
             if trash_path.exists() or trash_path.with_suffix(".lrc").exists():
-                raise HTTPException(status_code=409, detail="An earlier copy is already in Trash; restore or remove it before replacing this track again")
+                raise HTTPException(status_code=409, detail="An earlier copy is already in the bin; restore or remove it before replacing this track again")
             from core.utils import move_to_trash
             if move_to_trash(files[0], user_id=user_id) is None:
-                raise HTTPException(status_code=500, detail="Could not move the current copy to Trash; no replacement was prepared")
+                raise HTTPException(status_code=500, detail="Could not move the current copy to the bin; no replacement was prepared")
             conn.execute("UPDATE jobs SET file_deleted = 1 WHERE final_path = ? AND user_id IS ?", (str(files[0]), user_id))
         conn.commit()
     _refresh_album_m3u_if_present(context["override_dir"])

@@ -2,9 +2,12 @@
 **v4.8.0 (DEV)**
 
 Search for a song, tap it, and the best copy going lands in your music library:
-identified, tagged, with cover art and lyrics, and filed where it belongs. Watched
-playlists and artists keep the library topped up on their own. Self-hosted in
-Docker, and quick enough to use from your phone while the song is still playing.
+identified, tagged, with cover art and lyrics, and filed where it belongs. That is
+the heart of it, and quick enough to do from your phone while the song is still playing.
+
+It also handles whole albums, fills the gaps in the ones you have, follows artists and
+playlists, and plays your collection in the browser or in MG Player for Android.
+Self-hosted in Docker.
 
 | Search & Results | Albums | Queue |
 |:---:|:---:|:---:|
@@ -18,7 +21,7 @@ If you find it useful, consider buying me a coffee: https://ko-fi.com/geekphreek
 
 It started as the "I want one song, not a commitment" tool: Lidarr's great for albums, but grabbing a single track you heard on the radio shouldn't require navigating menus or pulling an artist's entire discography. Search, tap, done; that's still the heart of it.
 
-It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking ten playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches Monochrome and lossless Soulseek alongside YouTube and SoundCloud; Album mode handles the odd full release; track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
+It has since grown well past that brief. Watched Playlists and Watched Artists keep your library current on their own, checking ten playlist platforms plus MusicBrainz for new singles so you don't have to remember to. Multi-source search now reaches Monochrome and lossless Soulseek alongside YouTube and SoundCloud; Album mode handles full releases and fills the holes in the ones you already have; two built-in players and an Android app play the lot; and track upgrades, provenance auditing, and multi-user support round out the rest. It's not trying to become Lidarr (see below); it just turns out "grab one song" was the thin end of a much bigger wedge.
 
 ## How it works
 
@@ -62,7 +65,7 @@ attempt, source and decision written down, in case you ever want to know why.
 **Grab a lot at once**
 - **Bulk Import** a pasted track list, a Spotify artist discography, or a playlist from Spotify, Apple Music, YouTube, Amazon Music, SoundCloud, Tidal, Beatport, Monochrome, Qobuz, Deezer, ListenBrainz, or the UK Official Charts
 - **Browse your YouTube Music library** to import saved playlists, Liked Music, saved songs, and albums
-- **Whole albums** from MusicBrainz, numbered and tagged properly, taken whole from Usenet, a single Soulseek peer, or a torrent where possible, track by track where not; Usenet and torrents come through your own [Prowlarr, SABnzbd, and qBittorrent](guide/usenet-and-torrents.md)
+- **Whole albums** from MusicBrainz, numbered and tagged properly, taken whole from Usenet, a single Soulseek peer, or a torrent where possible, track by track where not, with **Incomplete albums** to fill the gaps in the ones you have; Usenet and torrents come through your own [Prowlarr, SABnzbd, and qBittorrent](guide/usenet-and-torrents.md)
 - **Long DJ mixes** on YouTube cut into proper tracks, by chapters or cue sheet
 
 **Keep it current**
@@ -95,13 +98,12 @@ The full tour is in [the guide](guide/README.md).
 
 ## What this project is not
 
-MusicGrabber is intentionally narrow. It is **not**:
+MusicGrabber does more than it used to, but finding and downloading one track comes first. It is **not**:
 
-- **A full music manager** (not Lidarr, not a replacement for Navidrome/Jellyfin)
+- **A replacement for Lidarr** (it does albums, but it does not monitor every release by every artist you own)
 - **A back-catalogue hoover by default** (Watched Artists starts from new releases. To collect a Spotify back catalogue, give Bulk Import or Watched Playlists the artist's discography link)
-- **A streaming server** (the built-in player plays your library in the browser, and that is where it stops; use Navidrome, Jellyfin or another music server to stream to other apps and devices)
+- **A streaming server** (your library plays in the browser and in MG Player for Android; use Navidrome, Jellyfin or another music server for any other app)
 - **A DJ/pro-audio workflow tool** (no Atmos/spatial-audio specialist pipeline)
-- **A custom library templating engine** (no advanced token-based naming/structure rules)
 
 ## Quick start
 

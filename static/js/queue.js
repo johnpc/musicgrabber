@@ -635,7 +635,7 @@
                                 ${(job.status === 'completed' || job.status === 'completed_with_errors') && !fileDeleted ? `<button class="edit-tags-btn row-action-btn is-accent" data-job-id="${escapeHtml(job.id || '')}" data-artist="${escapeAttr(job.artist || '')}" data-title="${escapeAttr(job.title || '')}" data-album="${escapeAttr(job.album_name || '')}" data-ui-click="stopPropagation">Edit Tags</button>` : ''}
                                 ${!noFile ? (fileDeleted
                                     ? `<button class="row-action-btn" disabled>Binned</button>`
-                                    : `<button class="delete-file-btn row-action-btn is-danger" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation"><i class="fa-solid fa-trash-can"></i> Trash</button>
+                                    : `<button class="delete-file-btn row-action-btn is-danger" data-job-id="${escapeHtml(job.id || '')}" data-track-name="${escapeHtml(job.artist ? job.artist + ' - ' + job.title : job.title)}" data-ui-click="stopPropagation"><i class="fa-solid fa-trash-can"></i> Bin</button>
                                       <button class="row-action-btn" ${uiAction('saveJobToDeviceStopped', [job.id || ''])}><i class="fa-solid fa-download"></i> Save to device</button>`) : ''}
                             </div>
                         </div>` : ''}

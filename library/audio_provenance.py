@@ -32,7 +32,7 @@ REPORT_WRITE_BATCH = 500
 READ_ONLY_NOTICE = (
     "Report only: no audio files were renamed, retagged, replaced, or otherwise "
     "improved by vigorous staring. The scan's one change is moving the odd empty "
-    "(0 byte) file to Trash, and each one it moved is listed under Empty file."
+    "(0 byte) file to the bin, and each one it moved is listed under Empty file."
 )
 
 CLASSIFICATIONS = {
@@ -343,7 +343,7 @@ def _empty_result(outcome: str | None) -> dict:
             "field": "empty_file",
             "label": "What the scan did",
             "value": outcome,
-            "meaning": "Anything moved to Trash can be restored from Queue, Trash.",
+            "meaning": "Anything moved to the bin can be restored from Manage, Bin.",
         })
     return {
         "classification": "empty",

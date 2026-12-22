@@ -5,9 +5,10 @@ player with a graphic equaliser, a queue, and audio-driven visuals, is the defau
 **Winamp**, powered by [Webamp](https://github.com/captbaritone/webamp), is a toggle away.
 Both browse the same library and play the same original files.
 
-It is a player, not a streaming server: it lives in the browser, knows only your
-library, and offers nothing to other apps. For listening on a phone app, a car, or a
-smart speaker, Navidrome, Jellyfin and friends are still the people to see.
+It lives in the browser, and on Android there is also **MG Player**, an app that plays
+the same library. It is not a general streaming server, though: it does not speak
+Subsonic, so other music apps cannot connect to it. For those, Navidrome, Jellyfin and
+friends are still the people to see.
 
 <img src="../assets/NativePlayer.png" alt="The native player: a spectrum analyser over the playing track, the queue beside it, and the library on the right" width="560">
 

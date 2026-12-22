@@ -60,7 +60,7 @@ def list_trash(http_request: Request):
                 continue
 
     if walk_errors and not files:
-        raise HTTPException(status_code=500, detail="Trash exists but could not be read")
+        raise HTTPException(status_code=500, detail="The bin exists but could not be read")
 
     # Sort newest first so the most recently trashed files appear at the top
     files.sort(key=lambda f: f["modified"], reverse=True)

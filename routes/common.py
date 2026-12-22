@@ -59,7 +59,7 @@ def bin_library_file(path: Path, user_id: str | None) -> list[str]:
     if not trash_path:
         raise HTTPException(
             status_code=500,
-            detail="Could not move the file to the Trash, so it has been left where it is",
+            detail="Could not move the file to the bin, so it has been left where it is",
         )
     names = [path.name]
     lrc_trash = trash_path.with_suffix(".lrc")

@@ -116,7 +116,7 @@ def _files(count: int) -> str:
 
 
 def tidy_empty_files(user_id: str | None, root: Path, rows: list[dict]) -> tuple[str | None, dict[str, str]]:
-    """Move empty audio files to Trash, within limits. Returns (note, outcomes).
+    """Move empty audio files to the bin, within limits. Returns (note, outcomes).
 
     An empty file is never music; it is a download or a copy that died before
     the first byte. But a mount having a bad day can report every size as 0, and
@@ -165,15 +165,15 @@ def tidy_empty_files(user_id: str | None, root: Path, rows: list[dict]) -> tuple
                 "so it may still be arriving"
             )
         elif move_to_trash(path, user_id):
-            outcomes[rel] = "Moved to Trash"
+            outcomes[rel] = "Moved to the bin"
         else:
-            outcomes[rel] = "Left in place: it could not be moved to Trash"
+            outcomes[rel] = "Left in place: it could not be moved to the bin"
 
-    moved = sum(1 for outcome in outcomes.values() if outcome == "Moved to Trash")
+    moved = sum(1 for outcome in outcomes.values() if outcome == "Moved to the bin")
     left = sum(1 for outcome in outcomes.values() if outcome.startswith("Left in place"))
     parts = []
     if moved:
-        parts.append(f"{_files(moved)} moved to Trash")
+        parts.append(f"{_files(moved)} moved to the bin")
     if left:
         parts.append(f"{_files(left)} left in place (see Empty file below)")
     return (". ".join(parts) + "." if parts else None), outcomes

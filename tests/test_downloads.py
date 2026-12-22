@@ -119,14 +119,24 @@ def _cleanup_downloaded_file(api, base_url, job_id=None):
 
 @contextmanager
 def _temp_settings(api, base_url, **overrides):
-    """Temporarily patch settings, restoring the originals on exit."""
-    original = api.get(f"{base_url}/api/settings", timeout=10).json()
-    api.put(f"{base_url}/api/settings", json=overrides, timeout=10)
+    """Temporarily patch settings, restoring the originals on exit.
+
+    The values sit under "settings" in the reply. Reading them off the top level
+    found None for every key, and restoring None restores nothing: every run left
+    its own settings on the account it signed in as, until 2026-12-22.
+    """
+    def current():
+        return api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
+
+    original = {k: current()[k] for k in overrides}
+    api.put(f"{base_url}/api/settings", json=overrides, timeout=10).raise_for_status()
     try:
         yield original
     finally:
-        restore = {k: original.get(k) for k in overrides}
-        api.put(f"{base_url}/api/settings", json=restore, timeout=10)
+        api.put(f"{base_url}/api/settings", json=original, timeout=10).raise_for_status()
+        now = current()
+        left = {k: now[k] for k in overrides if now[k] != original[k]}
+        assert not left, f"these settings were not put back: {left}"
 
 
 def _assert_completed(job):
@@ -1430,7 +1440,7 @@ def test_single_album_routing_off_no_override_dir(api, base_url):
 
 
 def _albums_subdir(api, base_url):
-    settings = api.get(f"{base_url}/api/settings", timeout=10).json()
+    settings = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
     return settings.get("albums_subdir") or "Albums"
 
 

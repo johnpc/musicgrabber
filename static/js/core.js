@@ -1345,6 +1345,7 @@
                     relatedSuggestions,
                     exploreBar,
                     document.getElementById('searchProgress'),
+                    document.getElementById('qualityFilterRow'),
                     document.getElementById('destinationPickerRow')
                 ].forEach(element => {
                     element?.classList.toggle('results-context-hidden', currentTab !== 'results');

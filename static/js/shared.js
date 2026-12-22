@@ -93,8 +93,10 @@
             return currentPreviewKey === key || previewRequestKey === key;
         }
 
-        // Leaving a card cancels a hover-started preview. With the button on, the
-        // preview was a deliberate press, so it carries on until told otherwise.
+        // Leaving a card cancels a hover-started preview. Mouse only, as a phone reports
+        // the mouse leaving straight after a tap, which stopped the preview just asked for.
+        // With the button on, the preview was a deliberate press, so it carries on until
+        // told otherwise.
         function stopHoverPreview() {
             if (desktopPreviewButtonEnabled()) return;
             stopPreview();
@@ -278,12 +280,13 @@
             const item = wrapper.querySelector('.result-item');
             if (item) {
                 const videoId = item.dataset.videoId;
-                item.addEventListener('mouseenter', () => {
+                item.addEventListener('pointerenter', event => {
+                    if (event.pointerType !== 'mouse') return;
                     if (sourceHasPreview(result.source)) {
                         startHoverTimer(videoId, item, result);
                     }
                 });
-                item.addEventListener('mouseleave', () => stopHoverPreview());
+                item.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') stopHoverPreview(); });
 
                 const previewBtn = item.querySelector('.preview-btn');
                 if (previewBtn) {

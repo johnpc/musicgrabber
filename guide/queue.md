@@ -97,7 +97,7 @@ in. Nothing downloads until you press it, and an album leaves the list once it i
 
 - **At least half has to be there already**, and at least three tracks. Fewer is a few songs you liked, not an album with a gap
 - **Singles and Playlists are not looked at**, being loose songs that happen to name an album
-- **It goes by the exact release in your files' tags**, so a deluxe edition is held to the deluxe tracklist. Files with no MusicBrainz release ID are counted but cannot be checked; **Manage, Retag** gives them one
+- **It goes by the exact release in your files' tags**, so a deluxe edition is held to the deluxe tracklist. If the tags have none, the album folder's `.albuminfo` is used where MusicGrabber left one. Albums with neither are counted but cannot be checked; **Manage, Retag** gives the files an ID
 - **Videos do not count**: a bonus DVD you never ripped is not a gap
 - **When in doubt, you have it.** A bonus track with the same title as one you own, often an instrumental or another session, is not listed, because Fill could only guess at it and might fetch the song you already have. Nor are two songs filed as one, such as "Hard Feelings/Loveless"
 - **Songs you own on another album** count as missing, unless **Albums as individual tracks** is on

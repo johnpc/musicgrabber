@@ -12,7 +12,9 @@ up being load-bearing for Monochrome.
 import re
 
 from core.constants import MIN_SONG_DURATION_SECS, QUERY_MISSING_WORD_CAP, QUERY_MISSING_WORD_PENALTY, SEQUENCE_CLASH_PENALTY
-from toolkit.matching import compute_match_confidence, sequence_clash, split_lyrics_rating, words_only
+from toolkit.matching import (
+    compute_match_confidence, sequence_clash, split_lyrics_rating, strip_accents, words_only,
+)
 
 
 def parse_duration(seconds: float) -> str:
@@ -162,6 +164,22 @@ def _query_has_variation(query: str) -> bool:
     the 1:41 DJ medley nonsense.
     """
     return bool(_VARIATION_RE.search(query or ""))
+
+
+# The kinds of recording people ask for by name, "everlong acoustic", and what
+# each is called on a release.
+_VERSION_KINDS = {
+    "live": re.compile(r"\b(live|unplugged|concert)\b"),
+    "acoustic": re.compile(r"\b(acoustic|unplugged)\b"),
+    "remix": re.compile(r"\b(remix|remixed|rmx)\b"),
+    "demo": re.compile(r"\bdemos?\b"),
+    "instrumental": re.compile(r"\binstrumental\b"),
+    "cover": re.compile(r"\bcovers?\b"),
+}
+
+
+def _version_kinds(text: str) -> set[str]:
+    return {kind for kind, words in _VERSION_KINDS.items() if words.search(text.lower())}
 
 
 def _query_requests_live(query: str | None) -> bool:
@@ -330,8 +348,10 @@ def _score_search_result_with_breakdown(
     # Remix/edit penalties are waived when the query itself requests that version.
     _cover_re = r'\b(covers?|remix|instrumental|acoustic version|live session|piano( version| covers?)?|tribute|karaoke)\b'
     if re.search(_cover_re, title_lower) or re.search(_cover_re, album_lower):
-        # Don't penalise a remix result when we're explicitly searching for a remix
-        if not re.search(r'\b(remix|edit|mix)\b', query_lower):
+        # Don't penalise a remix result when we're explicitly searching for a remix,
+        # nor an acoustic version when that is what was asked for
+        asked_for_it = _version_kinds(query_lower) & _version_kinds(f"{title_lower} {album_lower}")
+        if not asked_for_it and not re.search(r'\b(remix|edit|mix)\b', query_lower):
             _bump(-40, "cover_or_variant")
 
     # Penalties for lyric videos (usually lower quality)
@@ -353,8 +373,13 @@ def _score_search_result_with_breakdown(
     if re.search(r'\b(official|vevo)\b', title_lower):
         _bump(30, "official_title")
 
-    if re.search(r'\b(official|vevo)\b', channel_lower):
-        _bump(40, "official_channel")
+    # Official to do with this search, that is: "Official Sound Studio" is nobody's
+    # official anything. VEVO runs the name in ("KendrickLamarVEVO"), hence no spaces.
+    if re.search(r'\bofficial\b|vevo\b', channel_lower):
+        channel_run = re.sub(r'[\W_]', '', strip_accents(channel_lower))
+        if any(len(word) > 2 and word in channel_run
+               for word in re.findall(r'\w+', strip_accents(query_lower)) if word != "official"):
+            _bump(40, "official_channel")
 
     # Bonus for "Topic" channels (often official audio)
     if channel_lower.endswith(" - topic"):
@@ -377,7 +402,13 @@ def _score_search_result_with_breakdown(
         query_norm = _normalise_search_text(query)
         title_norm = _normalise_search_text(title)
         channel_norm = _normalise_search_text(channel)
+        # Without brackets, since that is where a cover names who it is covering:
+        # "(8-Bit Tyla Emulation)", "(made popular by Seether)".
         combined_norm = f"{title_norm} {channel_norm}".strip()
+        # Nobody types the é in Beyoncé. Whole words only here, or DELÁ is also
+        # found in Glenn DeLaune.
+        unaccented = set(strip_accents(combined_norm).split())
+        versions_offered = _version_kinds(f"{title} {album or ''}")
 
         stopwords = {
             "official", "music", "video", "lyrics", "lyric", "audio",
@@ -391,7 +422,10 @@ def _score_search_result_with_breakdown(
             # else pays for that: the match confidence below needs "Artist -
             # Title". A word every result lacks (a typo, a year) costs them all
             # alike, so it reorders nothing.
-            missing = sum(1 for t in query_tokens if t not in combined_norm)
+            # The one word worth reading in brackets is the version they asked for.
+            missing = sum(1 for t in query_tokens
+                          if t not in combined_norm and strip_accents(t) not in unaccented
+                          and not _version_kinds(t) & versions_offered)
             if not missing:
                 _bump(20, "query_full_coverage")
             else:
@@ -442,6 +476,20 @@ def _score_search_result_with_breakdown(
                 _bump(-280, f"match_poor={match_conf:.2f}")
             else:
                 _bump(-400, f"match_mismatch={match_conf:.2f}")
+
+        # Free text only, as the confidence above has the last word on versions when
+        # it can tell the title from the artist. The version they named beats the
+        # plain song, and the plain song beats some other version. A version they
+        # did not name costs a little regardless: "live forever" is not a demo.
+        elif asked := _version_kinds(query):
+            if asked <= versions_offered:
+                _bump(30, "version_requested")
+                if versions_offered - asked:
+                    _bump(-20, "extra_version")
+            else:
+                _bump(-20, "version_missing")
+                if versions_offered - asked:
+                    _bump(-40, "other_version")
 
         # Verbatim "Artist Title" appearance is a strong concrete signal on top
         # of the fuzzy confidence; keep it as an additive bonus.

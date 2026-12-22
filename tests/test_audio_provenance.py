@@ -155,9 +155,9 @@ def test_a_row_mutagen_could_not_read_is_unreadable():
 
 def test_an_empty_file_says_so_and_says_what_was_done_about_it():
     row = {"relative_path": "never-finished.m4a", "size_bytes": 0, "codec": None}
-    result = audit.classify_indexed(row, "Moved to Trash")
+    result = audit.classify_indexed(row, "Moved to the bin")
     assert result["classification"] == "empty"
     assert result["evidence"][0]["value"] == "0 bytes"
-    assert result["evidence"][1]["value"] == "Moved to Trash"
+    assert result["evidence"][1]["value"] == "Moved to the bin"
     # No verdict yet, no action line: an empty file the scan never got to.
     assert len(audit.classify_indexed(row)["evidence"]) == 1

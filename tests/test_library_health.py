@@ -290,9 +290,9 @@ def test_a_few_old_empty_files_go_to_trash_and_the_report_says_so(library, audit
     status = _scan()
     assert sorted(library.binned) == ["Paramore - miracle.m4a", "never-finished.flac"]
     assert not (library.root / "Singles" / "Paramore - miracle.m4a").exists()
-    assert status["current"]["empty_note"] == "2 empty files moved to Trash."
+    assert status["current"]["empty_note"] == "2 empty files moved to the bin."
     assert status["summary"]["counts"]["empty"] == 2
-    assert all("Moved to Trash" in evidence for _path, evidence in _rows(audit_db, "empty"))
+    assert all("Moved to the bin" in evidence for _path, evidence in _rows(audit_db, "empty"))
 
 
 def test_more_empty_files_than_the_limit_moves_none(library, audit_db, monkeypatch):

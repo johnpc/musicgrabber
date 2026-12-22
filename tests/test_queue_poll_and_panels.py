@@ -615,8 +615,8 @@ def test_login_form_shows_the_lockout_detail_from_a_raw_fetch():
     (200, {"deleted": [], "trashed": False}, "File was already missing, marked as deleted", False),
     (409, {"detail": "That file is no longer somewhere MusicGrabber can safely delete from, so it has been left alone"},
      "That file is no longer somewhere MusicGrabber can safely delete from, so it has been left alone", True),
-    (500, {"detail": "Could not move the file to the Trash, so it has been left where it is"},
-     "Could not move the file to the Trash, so it has been left where it is", True),
+    (500, {"detail": "Could not move the file to the bin, so it has been left where it is"},
+     "Could not move the file to the bin, so it has been left where it is", True),
 ])
 def test_delete_job_file_shows_the_servers_own_words(status, body, expected, is_error):
     run_node(r"""

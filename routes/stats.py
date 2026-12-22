@@ -339,7 +339,7 @@ def restore_mismatch(mismatch_id: int, http_request: Request):
             )
         copy = restore_from_trash(copy, user_id=job.get("user_id"))
         if copy is None:
-            raise HTTPException(status_code=500, detail="Could not restore that copy from the Trash")
+            raise HTTPException(status_code=500, detail="Could not restore that copy from the bin")
 
     job_id = job["id"]
     with db_conn() as conn:
@@ -383,7 +383,7 @@ def retry_mismatch(mismatch_id: int, http_request: Request):
             raise HTTPException(status_code=409, detail="That track is already being downloaded again")
         where, copy = _mismatch_copy(job)
         if where == "library" and move_to_trash(copy, user_id=job.get("user_id")) is None:
-            raise HTTPException(status_code=500, detail="Could not move the rejected copy to the Trash")
+            raise HTTPException(status_code=500, detail="Could not move the rejected copy to the bin")
         job_id, owner = job["id"], job.get("user_id")
     else:
         # Cleared from the Queue since, so start again from what the playlist

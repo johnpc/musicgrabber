@@ -189,7 +189,7 @@ A list with every track dismissed stays empty for the rest of its week unless it
 | `GET` | `/api/mismatches` | Get watched playlist track match mismatches, each with `copy` saying where the held-back copy is now: `trash`, `library`, or `null` once it is gone (admin only) |
 | `DELETE` | `/api/mismatches` | Clear the mismatch log (admin only) |
 | `GET` | `/api/mismatches/{id}/stream` | Stream the held-back copy from its owner's Trash or library, for a listen before deciding (admin only) |
-| `POST` | `/api/mismatches/{id}/restore` | Keep that copy: restore it from the Trash if it was binned, complete the job, and mark the watched track downloaded (admin only) |
+| `POST` | `/api/mismatches/{id}/restore` | Keep that copy: restore it from the bin if it was binned, complete the job, and mark the watched track downloaded (admin only) |
 | `POST` | `/api/mismatches/{id}/retry` | Bin a copy still in the library, then retry for another with the name check on, as the job's owner (admin only) |
 | `POST` | `/api/blacklist` | Report a bad track / block an uploader (admin only) |
 | `GET` | `/api/blacklist` | List all blacklist entries (admin only) |
@@ -304,7 +304,7 @@ codec-specific label such as "Probable MP3 transcode".
 | `GET` | `/api/albums/release-group/{release_group_mbid}/tracks` | Resolve a representative pressing and return its `release_mbid` plus tracklist |
 | `POST` | `/api/albums/release/{release_mbid}/match-track` | Match a candidate song to a specific album track |
 | `GET` | `/api/albums/release/{release_mbid}/missing` | Check which tracks are already on disk; returns the actual `album_dir`, stored `release_mbid`, and tracks with disc/track context |
-| `POST` | `/api/albums/repair-track` | Prepare replacement (`{artist, album_title, release_mbid, track_index, album_dir?, track_title?, disc_number?, track_number?, trash_existing?}`). `track_index` is zero-based in the flattened release tracklist. Moving a present copy to Trash requires `trash_existing: true`. Returns validated `selection`, `context` and `trashed`; pass `selection` as `album_repair` to `/api/download` |
+| `POST` | `/api/albums/repair-track` | Prepare replacement (`{artist, album_title, release_mbid, track_index, album_dir?, track_title?, disc_number?, track_number?, trash_existing?}`). `track_index` is zero-based in the flattened release tracklist. Moving a present copy to the bin requires `trash_existing: true`. Returns validated `selection`, `context` and `trashed`; pass `selection` as `album_repair` to `/api/download` |
 | `GET` | `/api/albums/dirs` | List artist folders under the Albums directory |
 | `GET` | `/api/albums/dirs/{artist}` | List album folders within an artist directory |
 | `GET` | `/api/albums/dirs/{artist}/{album}/info` | Read `.albuminfo` sidecar and return MB tracklist |

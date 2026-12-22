@@ -417,12 +417,83 @@
             return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.relevance_score || 0) - (a.relevance_score || 0);
         }
 
+        // Results land over several seconds and each batch re-sorts the list. Someone
+        // pointing at a card or listening to it has chosen that one, so later batches
+        // wait for them: a list that reshuffles under a finger downloads the wrong song.
+        const LIST_POINTING_MS = 1500;  // how long after the last mouse move still counts
+        const LIST_SETTLE_MS = 400;     // a tap this soon after a move was aimed at the old list
+        let listPointedAt = -Infinity;
+        let listMovedAt = -Infinity;
+        let cardsWereAt = new Map();    // where each card sat before that move
+        let heldListUpdates = new Map();
+        let heldListTimer = null;
+
+        function resultsInUse() {
+            return !!(currentPreviewKey || previewRequestKey) || heldResultsBtn.matches(':hover')
+                || performance.now() - listPointedAt < LIST_POINTING_MS;
+        }
+
+        const cardTop = card => Math.round(card.getBoundingClientRect().top);
+
+        function updateResultsWhenIdle(kind, searchToken, update) {
+            heldListUpdates.set(kind, { searchToken, update });
+            if (resultsInUse() && resultsTab.querySelector('.result-item')) {
+                heldResultsBtn.hidden = false;
+                if (!heldListTimer) heldListTimer = setInterval(() => { if (!resultsInUse()) showHeldResults(); }, 250);
+            } else {
+                showHeldResults();
+            }
+        }
+
+        function showHeldResults() {
+            clearInterval(heldListTimer);
+            heldListTimer = null;
+            heldResultsBtn.hidden = true;
+            const updates = [...heldListUpdates.values()].filter(held => held.searchToken === currentSearchToken);
+            heldListUpdates = new Map();
+            if (!updates.length) return;
+            const cards = [...resultsTab.querySelectorAll('.result-item')];
+            if (cards.length) {
+                listMovedAt = performance.now();
+                cardsWereAt = new Map(cards.map(card => [card.dataset.videoId, cardTop(card)]));
+            }
+            updates.forEach(held => held.update());
+        }
+
+        const heldResultsBtn = document.getElementById('heldResultsBtn');
+        heldResultsBtn.addEventListener('click', () => { stopPreview(); showHeldResults(); });
+        resultsTab.addEventListener('pointermove', event => {
+            if (event.pointerType === 'mouse' && event.target.closest('.result-item')) listPointedAt = performance.now();
+        });
+        resultsTab.addEventListener('pointerleave', () => { listPointedAt = -Infinity; });
+        resultsTab.addEventListener('click', event => {
+            if (performance.now() - listMovedAt >= LIST_SETTLE_MS) return;
+            // Playing the wrong song costs nothing; downloading it does.
+            const card = event.target.closest('.result-item');
+            if (!card || event.target.closest('.preview-btn')) return;
+            if (Math.abs(cardsWereAt.get(card.dataset.videoId) - cardTop(card)) < 8) return;
+            event.stopPropagation();
+            event.preventDefault();
+            showToast('The list moved just as you pressed. Have another go.');
+        }, true);
+
         // Streaming search: consume the NDJSON event stream and render results
         // progressively as each source lands, ticking off the source status panel.
         async function runSearchStream(query, searchToken) {
             const accumulator = [];
             let albumSuggestion = null;
             let renderedOnce = false;
+
+            function showResults() {
+                updateResultsWhenIdle('results', searchToken, () => {
+                    // A copy, as the cards on screen look their song up by its place in the list.
+                    renderResults([...accumulator].sort(byRank));
+                    // Re-render wipes thumbnails, so re-apply any fetched artwork.
+                    if (currentArtworkUrl && currentArtworkArtist && currentArtworkTitle) {
+                        applyArtworkToResults(currentArtworkArtist, currentArtworkTitle, currentArtworkUrl);
+                    }
+                });
+            }
 
             initSearchProgress();
 
@@ -461,8 +532,7 @@
                             }
                             // A pasted YouTube link: its video now, the song's search below.
                             accumulator.push(...ev.pinned);
-                            accumulator.sort(byRank);
-                            renderResults(accumulator);
+                            showResults();
                             renderedOnce = true;
                             const song = parseArtistTitle(ev.query || '');
                             if (song && !artworkParsed) fetchAndApplyArtwork(song.artist, song.title, searchToken);
@@ -472,13 +542,8 @@
                         updateSourceStatus(ev.source, ev.status, ev.count);
                         if (ev.status === 'done' && ev.results && ev.results.length) {
                             accumulator.push(...ev.results);
-                            accumulator.sort(byRank);
-                            renderResults(accumulator);
+                            showResults();
                             renderedOnce = true;
-                            // Re-render wipes thumbnails, so re-apply any fetched artwork.
-                            if (currentArtworkUrl && currentArtworkArtist && currentArtworkTitle) {
-                                applyArtworkToResults(currentArtworkArtist, currentArtworkTitle, currentArtworkUrl);
-                            }
                         }
                         break;
                     case 'rescore': {
@@ -490,13 +555,7 @@
                             const score = scores.get(`${r.source}:${r.video_id}`);
                             if (score !== undefined) { r.relevance_score = score; moved = true; }
                         }
-                        if (moved) {
-                            accumulator.sort(byRank);
-                            renderResults(accumulator);
-                            if (currentArtworkUrl && currentArtworkArtist && currentArtworkTitle) {
-                                applyArtworkToResults(currentArtworkArtist, currentArtworkTitle, currentArtworkUrl);
-                            }
-                        }
+                        if (moved) showResults();
                         break;
                     }
                     case 'album_suggestion':
@@ -505,10 +564,13 @@
                     case 'done':
                         currentSearchLogToken = ev.search_token || null;
                         showUnavailableSourcesToast(ev.unavailable_sources);
-                        if (!renderedOnce) renderResults(accumulator); // shows the empty state
-                        renderDuplicateNotice(ev.duplicate_notice);
-                        showRelatedSuggestions(accumulator, albumSuggestion);
-                        fetchAlbumArtwork(accumulator, searchToken);
+                        accumulator.sort(byRank);
+                        updateResultsWhenIdle('extras', searchToken, () => {
+                            if (!renderedOnce) renderResults(accumulator); // shows the empty state
+                            renderDuplicateNotice(ev.duplicate_notice);
+                            showRelatedSuggestions(accumulator, albumSuggestion);
+                            fetchAlbumArtwork(accumulator, searchToken);
+                        });
                         finishSearchProgress();
                         break;
                     case 'error':
@@ -1299,13 +1361,14 @@
                 }
             });
 
-            item.addEventListener('mouseenter', () => {
+            item.addEventListener('pointerenter', event => {
+                if (event.pointerType !== 'mouse') return;
                 if (!downloadingIds.has(videoId) && sourceHasPreview(result.source)) {
                     startHoverTimer(videoId, item, result);
                 }
             });
 
-            item.addEventListener('mouseleave', () => stopHoverPreview());
+            item.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') stopHoverPreview(); });
 
             const previewBtn = item.querySelector('.preview-btn');
             if (previewBtn) {
@@ -1459,13 +1522,15 @@
                 });
 
                 // Hover to preview (desktop only, not for sources with no preview endpoint)
-                item.addEventListener('mouseenter', () => {
+                item.addEventListener('pointerenter', event => {
+                    if (event.pointerType !== 'mouse') return;
                     if (!downloadingIds.has(videoId) && sourceHasPreview(result.source)) {
                         startHoverTimer(videoId, item, result);
                     }
                 });
 
-                item.addEventListener('mouseleave', () => {
+                item.addEventListener('pointerleave', event => {
+                    if (event.pointerType !== 'mouse') return;
                     stopHoverPreview();
                 });
 

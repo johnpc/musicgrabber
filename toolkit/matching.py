@@ -129,7 +129,7 @@ _LATIN_EXTENDED_MAP = str.maketrans({
 _CYRILLIC_RUN_RE = re.compile(r'([\u0400-\u04FF]+)')
 
 
-def _strip_diacritics(text: str) -> str:
+def strip_accents(text: str) -> str:
     """NFKD fold accented Latin characters back to ASCII; leave CJK and Cyrillic alone.
 
     Cyrillic is excluded from the decomposition rather than merely kept: й and ё
@@ -168,7 +168,7 @@ def normalise_string(text: str) -> str:
     """
     if not text:
         return ""
-    text = _strip_diacritics(text).lower()
+    text = strip_accents(text).lower()
     text = re.sub(r'[._/&\-]+', ' ', text)
     # \w is every script's letters and digits (plus the underscore, already
     # turned into a space above), so this is the C-speed form of keeping them.
