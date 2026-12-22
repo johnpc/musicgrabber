@@ -28,7 +28,17 @@ friends are still the people to see.
 
 <img src="../assets/NativePlayerPhone.png" alt="Native on a phone, three views: a song playing, searching the library, and the graphic equaliser" width="720">
 
-The rest of this page is the detail, for when you want it.
+## MG Player for Android
+
+[MG Player](https://gitlab.com/g33kphr33k/musicgrabberplayer) is Native's sibling: an app
+for Android 14 or later that plays the same library with the screen off, from the lock
+screen, over Bluetooth, on a DLNA speaker, and with no signal. It can also search
+MusicGrabber's sources and download a song you do not have. Its
+[README](https://gitlab.com/g33kphr33k/musicgrabberplayer#readme) has a step-by-step tour.
+
+<img src="../assets/MGPlayer.png" alt="MG Player, three screens: Now Playing with visuals and the queue, finding a song to download, and a playlist playing with no signal" width="720">
+
+The rest of this page is the web players in detail, for when you want it.
 
 ## Opening it
 

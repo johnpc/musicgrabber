@@ -109,6 +109,11 @@ Your library plays in the browser, with nothing else to install.
 
 The [player guide](guide/player.md#a-quick-tour-of-native) has the full tour, phone pictures included. This is Native, the default; prefer Winamp? Switch in **Settings, System, Player**.
 
+**On Android**, [MG Player](https://gitlab.com/g33kphr33k/musicgrabberplayer) plays the same
+library as a proper app: screen off, lock screen, Bluetooth, DLNA speakers, and offline.
+
+<img src="assets/MGPlayer.png" alt="MG Player, three screens: Now Playing with visuals and the queue, finding a song to download, and a playlist playing with no signal" width="720">
+
 ## What this project is not
 
 MusicGrabber does more than it used to, but finding and downloading one track comes first. It is **not**:
