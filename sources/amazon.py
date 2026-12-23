@@ -25,6 +25,7 @@ from toolkit import amazon_catalogue, apple_catalogue, zarz_amazon_session
 from toolkit.matching import compute_match_confidence, words_only
 from toolkit.scoring import result_explicit, parse_duration, parse_duration_string, score_search_result_with_breakdown
 from toolkit.zarz_amazon import download_amazon
+from toolkit.zarz_diagnostics import TrackUnavailable
 from sources.base import Source, Verification
 
 _ASIN = re.compile(AMAZON_ASIN_RE)
@@ -242,9 +243,45 @@ def health():
     return True, ""
 
 
+def _alternate_release(asin, duration, artist, title):
+    """Another Amazon listing of the same recording, or None.
+
+    Amazon retires IDs and relists the song under a new one. The catalogue shows
+    no ISRC, so the name, credit, and length all have to agree, and so does the
+    explicit badge: with the old listing gone, copies that disagree on it are
+    left to the Tidal route, which can tell them apart.
+    """
+    if not duration or not artist or not title:
+        return None
+    listed = search(f"{artist} {title}", SEARCH_MAX_PER_SOURCE_AMAZON)
+    gone = next((item for item in listed if _parse(item["source_url"])[0] == asin), None)
+    if gone:
+        artist, title = gone["channel"], gone["title"]
+    matches = [item for item in listed if item is not gone
+               and item["title"].casefold() == title.casefold()
+               and item["channel"].casefold() == artist.casefold()
+               and 0 < _parse(item["source_url"])[2]
+               and abs(_parse(item["source_url"])[2] - duration) <= 2]
+    if gone:
+        matches = [item for item in matches if item["explicit"] == gone["explicit"]]
+    elif len({item["explicit"] for item in matches}) > 1:
+        return None
+    return _parse(matches[0]["source_url"])[0] if matches else None
+
+
 def download(handle, output_path, artist="", title=""):
     asin, _isrc, duration = _parse(handle)
-    download_amazon(asin, output_path, float(duration))
+    try:
+        download_amazon(asin, output_path, float(duration))
+    except TrackUnavailable:
+        try:
+            other = _alternate_release(asin, duration, artist, title)
+        except (httpx.HTTPError, RuntimeError, ValueError, TypeError, AttributeError, KeyError):
+            other = None
+        if not other:
+            raise
+        print(f"Zarz: Amazon listing {asin} unavailable, trying matching listing {other}")
+        download_amazon(other, output_path, float(duration))
 
 
 def preview(video_id, source_url, artist="", title=""):

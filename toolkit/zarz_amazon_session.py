@@ -36,7 +36,8 @@ from core.constants import (
     TIMEOUT_ZARZ_HTTP,
 )
 from toolkit.zarz_diagnostics import (
-    VERIFICATION_CODES, gateway_detail, gateway_request, gateway_stage,
+    VERIFICATION_CODES, TrackUnavailable, gateway_detail, gateway_request, gateway_stage,
+    permanently_missing,
 )
 # The SeleniumBase challenge browser is provider-neutral (same gateway, same
 # challenge page), so there is nothing Amazon-specific to duplicate here.
@@ -147,7 +148,10 @@ def _response(response, path):
                          and within_backoff)
                 raise _ProviderUnavailable(detail, retry)
         detail = gateway_detail(path, response.status_code, code)
-        raise RuntimeError(f"{gateway_stage(path)} failed. Zarz refused the request ({detail})")
+        message = f"{gateway_stage(path)} failed. Zarz refused the request ({detail})"
+        if path == _DL_PATH and permanently_missing(response.status_code, data, code):
+            raise TrackUnavailable(message)
+        raise RuntimeError(message)
     try:
         data = response.json()
     except ValueError:

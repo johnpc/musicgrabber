@@ -124,8 +124,9 @@ class Source:
     resolve_link: Callable[[str], list[dict] | None] | None = None
     # (source_url) -> the ISRC baked into it, for exact MusicBrainz lookups.
     isrc_of: Callable[[str], str] | None = None
-    # (result id) -> {"album", "year", "album_artist"} as the source itself files
-    # the track, for tagging when MusicBrainz knows nothing. Missing keys are fine.
+    # (result id) -> {"album", "year", "album_artist", "barcode"} as the source
+    # itself files the track, for tagging when MusicBrainz knows nothing. Missing
+    # keys are fine.
     tags_of: Callable[[str], dict] | None = None
     # An album the source lists itself, for music MusicBrainz has never heard of
     # (a film soundtrack). Its results carry an "album_id". album_of(album_id) ->

@@ -494,7 +494,22 @@ def tags_of(result_id):
         return {}
     track = _track(track_id)
     album = track.get("album") or {}
-    return {"album": album.get("title", ""), "album_artist": _artist(track)}
+    tags = {"album": album.get("title", ""), "album_artist": _artist(track)}
+    # The track's own credit names its guests, and an album filed under a
+    # different set of guests per song is not one album. The album knows better,
+    # and knows its year and barcode too. The audio is already here, so a
+    # catalogue having a moment costs these details and nothing else.
+    try:
+        details = _get(f"/albums/{album['id']}")
+        barcode = str(details.get("upc") or "")
+        tags.update({key: value for key, value in {
+            "album_artist": _artist(details),
+            "year": str(details.get("releaseDate") or "")[:4],
+            "barcode": barcode if re.fullmatch(r"[0-9]{8,14}", barcode) else "",
+        }.items() if value})
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as error:
+        print(f"Zarz: could not read the album for {track_id}: {type(error).__name__}")
+    return tags
 
 
 SOURCE = Source(

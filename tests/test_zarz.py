@@ -1188,3 +1188,24 @@ def test_missing_release_only_retries_a_verified_recording(monkeypatch, tmp_path
     with pytest.raises(session.TrackUnavailable):
         source.download("zarz://tidal/1", tmp_path / "song.flac")
     assert calls == [("1", 381), ("4", 381)]
+
+
+@pytest.mark.parametrize("details,expected", [
+    ({"artists": [{"name": "Daft Punk"}], "releaseDate": "2013-05-20", "upc": "886443927087"},
+     {"album_artist": "Daft Punk", "year": "2013", "barcode": "886443927087"}),
+    ({"upc": "not a barcode"}, {"album_artist": "Daft Punk, Pharrell Williams"}),
+    (httpx.ConnectError("no"), {"album_artist": "Daft Punk, Pharrell Williams"}),
+])
+def test_album_tags_come_from_the_album_not_the_tracks_guests(monkeypatch, details, expected):
+    monkeypatch.setattr(source, "_track", lambda key: {
+        "artists": [{"name": "Daft Punk"}, {"name": "Pharrell Williams"}],
+        "album": {"id": 7, "title": "Random Access Memories"}})
+
+    def get(path, **kwargs):
+        assert path == "/albums/7"
+        if isinstance(details, Exception):
+            raise details
+        return details
+
+    monkeypatch.setattr(source, "_get", get)
+    assert source.tags_of("zarz_1") == {"album": "Random Access Memories", **expected}

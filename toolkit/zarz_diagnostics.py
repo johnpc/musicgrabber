@@ -14,6 +14,16 @@ _REPORTABLE_CODES = VERIFICATION_CODES | MISSING_TRACK_CODES | {
 }
 
 
+class TrackUnavailable(RuntimeError):
+    """The gateway rejected this release permanently."""
+
+
+def permanently_missing(status, data, code):
+    """The track itself is gone, rather than the service having a bad day."""
+    return (status in (400, 404, 410, 422) and code in MISSING_TRACK_CODES
+            and data.get("retryable", False) is False)
+
+
 def gateway_stage(path):
     if path == "/tickets":
         return "Zarz download ticket"

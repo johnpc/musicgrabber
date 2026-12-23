@@ -259,3 +259,22 @@ def test_the_tag_editor_drops_the_ids_an_edit_makes_stale():
     # A year or track number fix, or saving it unchanged, keeps them all.
     assert _stale_musicbrainz_ids(current, "OK Computer", "Radiohead", False) == ()
     assert _stale_musicbrainz_ids(current, "", "", False) == ()
+
+
+@pytest.mark.parametrize("full,looked_up,job,written", [
+    (True, {}, {}, True),
+    (False, {}, {}, False),                                      # release details are off
+    (True, {"musicbrainz_albumid": "release"}, {}, False),       # could be another pressing
+    (True, {}, {"pl_album": "Road Trip"}, False),                # tagged as the playlist
+])
+def test_a_sources_barcode_is_only_written_for_its_own_album(monkeypatch, tmp_path, full, looked_up, job, written):
+    from downloads import finish
+    tags = {}
+    monkeypatch.setattr(finish.mbtags, "full_tags_enabled", lambda: full)
+    monkeypatch.setattr(finish.mbtags, "tags_for_download", lambda **kw: dict(looked_up))
+    monkeypatch.setattr(finish, "write_musicbrainz_tags", lambda path, found, **kw: tags.update(found))
+    finish._write_musicbrainz_ids(
+        _job(**job), tmp_path / "staged.flac", tmp_path / "final.flac", None, None,
+        tag_album="Album", tag_title="Song", track_number=1, isrc="", barcode="886443927087",
+    )
+    assert ("barcode" in tags) is written

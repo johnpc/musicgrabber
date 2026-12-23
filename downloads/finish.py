@@ -435,7 +435,7 @@ def _encode_hint(job: TrackJob, audio_file: Path, encoded: bool) -> int | None:
 def _write_musicbrainz_ids(
     job: TrackJob, audio_file: Path, final_path: Path, album_dir: Path | None,
     mb_metadata: dict | None, *, tag_album: str, tag_title: str,
-    track_number: int | None, isrc: str,
+    track_number: int | None, isrc: str, barcode: str = "",
 ) -> None:
     """Stamp the MusicBrainz IDs (and release details, with full tags on) that
     let a music server group the album by identity rather than by spelling.
@@ -444,6 +444,10 @@ def _write_musicbrainz_ids(
     album is what the track got tagged with; a playlist-routed track has no
     album of MusicBrainz's to claim. mbtags then lets an album folder's
     existing tracks overrule both, so a new arrival cannot split them.
+
+    *barcode* is the source's own, for the album it named. It is written only
+    where no MusicBrainz release is claimed: two pressings can share a title,
+    and one's barcode beside the other's ID describes a record nobody made.
     """
     lookup = mb_metadata or {}
     if job.playlists_dir or job.pl_album:
@@ -462,9 +466,10 @@ def _write_musicbrainz_ids(
         disc_number=job.album.get("disc_number"),
         replacing=final_path,
     )
-    write_musicbrainz_tags(
-        audio_file, tags, clear=MB_ALL_TAGS if mbtags.full_tags_enabled() else MB_ID_TAGS,
-    )
+    full = mbtags.full_tags_enabled()
+    if full and barcode and not tags.get("musicbrainz_albumid") and not (job.playlists_dir or job.pl_album):
+        tags["barcode"] = barcode
+    write_musicbrainz_tags(audio_file, tags, clear=MB_ALL_TAGS if full else MB_ID_TAGS)
 
 
 def _write_genre(audio_file: Path, mb_metadata: dict | None, *, user_id: str | None) -> None:
@@ -720,6 +725,7 @@ def _finish_track(
         _write_musicbrainz_ids(
             job, audio_file, final_path, album_dir, mb_metadata,
             tag_album=tag_album, tag_title=tag_title, track_number=tag_track_num, isrc=isrc,
+            barcode=known.get("barcode", "") if tag_album and tag_album == known.get("album") else "",
         )
         _write_genre(audio_file, mb_metadata, user_id=user_id)
 

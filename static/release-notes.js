@@ -35,7 +35,7 @@ const RELEASE_NOTES = {
                 "Made for you, Find New Artists, and Similar shop there as well now. If you already own nearly everyone like your favourite band, they look one step further out for somebody new. The previews are longer too: up to a minute and a half."]
         }, {
             heading: "Another copy, same song",
-            items: ["If a Tidal release disappears, Zarz looks for the same recording on another release. Switching between Tidal and Amazon also checks track lengths and takes your clean or explicit preference along."]
+            items: ["If a Tidal or Amazon release disappears, Zarz looks for the same recording under another listing. Albums from Tidal are now filed under the album's own artist, not everyone who popped in to sing on one track. Switching between Tidal and Amazon also checks track lengths and takes your clean or explicit preference along."]
         }, {
             heading: "Less bookmark juggling",
             items: ["Replace your Send to MusicGrabber bookmark in Settings. It now waits for Monochrome to issue a pass and checks that MusicGrabber received it."]

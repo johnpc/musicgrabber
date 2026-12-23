@@ -140,6 +140,11 @@ also gets the release's label, catalogue number, barcode, country, type, status,
 media, original release date, and artist sort names. The year tag stays a plain
 year either way.
 
+A track tagged with the album Tidal gives it, because MusicBrainz had none or you
+picked that album yourself, takes the album artist and year from Tidal's album
+too. With Full MusicBrainz Tags on it also gets Tidal's barcode, unless the track
+claims a MusicBrainz release, whose own barcode is the only one that belongs there.
+
 ### Genre
 
 A download gets a genre tag when the lookup it already made found one: MusicBrainz's

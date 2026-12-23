@@ -15,6 +15,7 @@ from sources import amazon as source
 from toolkit import amazon_catalogue
 from toolkit import zarz_amazon as audio
 from toolkit import zarz_amazon_session as session
+from toolkit.zarz_diagnostics import TrackUnavailable
 
 GOOD_KEY = "0123456789abcdef0123456789abcdef"
 GOOD_URL = "https://d111.cloudfront.net/audio.mp4"
@@ -361,6 +362,67 @@ def test_preview_prefers_the_named_recording_and_rejects_wrong_lengths(monkeypat
     clips[:] = clips[:1]
     with pytest.raises(LookupError):
         source.preview("amazon_B00CRMX83K", handle + "?d=370", "Daft Punk", "Get Lucky")
+
+
+@pytest.mark.parametrize("status,code,retryable,missing", [
+    (404, "TRACK_NOT_FOUND", False, True),
+    (404, "TRACK_NOT_FOUND", True, False),
+    (404, "UNKNOWN", False, False),
+    (503, "TRACK_UNAVAILABLE", False, False),
+])
+def test_a_retired_listing_is_told_from_a_bad_day(status, code, retryable, missing):
+    response = httpx.Response(status, json={"code": code, "retryable": retryable})
+    with pytest.raises(RuntimeError) as exc:
+        session._response(response, session._DL_PATH)
+    assert isinstance(exc.value, TrackUnavailable) is missing
+
+
+OLD, NEW = "B0AAAAAAA1", "B0AAAAAAA2"
+
+
+def _listing(asin, title="Song", artist="Act", duration=200, explicit=False):
+    return source._result(asin, title, artist, duration=duration, explicit=explicit)
+
+
+def _download_with_listings(monkeypatch, tmp_path, listed, error=TrackUnavailable, duration="?d=200"):
+    calls = []
+
+    def fetch(asin, path, seconds):
+        calls.append(asin)
+        if asin == OLD:
+            raise error("gone")
+
+    monkeypatch.setattr(source, "download_amazon", fetch)
+    monkeypatch.setattr(source, "search", lambda query, limit: listed)
+    try:
+        source.download(f"amazon://track/{OLD}{duration}", tmp_path / "a.flac", artist="Act", title="Song")
+    except RuntimeError as failed:
+        assert str(failed) == "gone"
+    return calls
+
+
+def test_a_retired_listing_is_swapped_for_the_same_recording(monkeypatch, tmp_path):
+    assert _download_with_listings(monkeypatch, tmp_path, [_listing(OLD), _listing(NEW, duration=201)]) == [OLD, NEW]
+    assert _download_with_listings(monkeypatch, tmp_path, [_listing(NEW)]) == [OLD, NEW]
+
+
+@pytest.mark.parametrize("listed", [
+    [_listing(OLD)],
+    [_listing(OLD), _listing(NEW, title="Song (Live)")],
+    [_listing(OLD), _listing(NEW, artist="Tribute Act")],
+    [_listing(OLD), _listing(NEW, duration=230)],
+    [_listing(OLD), _listing(NEW, duration=0)],
+    [_listing(OLD, explicit=True), _listing(NEW)],
+    [_listing(NEW), _listing("B0AAAAAAA3", explicit=True)],
+])
+def test_a_listing_that_might_be_another_recording_is_left_alone(monkeypatch, tmp_path, listed):
+    assert _download_with_listings(monkeypatch, tmp_path, listed) == [OLD]
+
+
+def test_other_failures_and_unknown_lengths_do_not_swap_listings(monkeypatch, tmp_path):
+    listed = [_listing(OLD), _listing(NEW)]
+    assert _download_with_listings(monkeypatch, tmp_path, listed, error=RuntimeError) == [OLD]
+    assert _download_with_listings(monkeypatch, tmp_path, listed, duration="") == [OLD]
 
 
 def test_the_amazon_road_reports_its_own_rate_limit(state):
