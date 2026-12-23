@@ -214,7 +214,7 @@ def test_html_in_a_name_is_decoded_in_the_details_too(monkeypatch):
     raw = with_details(PlaylistRead([("A", "Guess I&#39;m Fallin")], "P &amp; Q", None, [None]),
                        [{"artist": "A", "title": "Guess I&#39;m Fallin", "duration_seconds": 1}])
     monkeypatch.setattr(watched_playlists.platforms, "require",
-                        lambda platform: SimpleNamespace(read_playlist=lambda url, user_id: raw))
+                        lambda platform: SimpleNamespace(admin_only=False, read_playlist=lambda url, user_id: raw))
     read = watched_playlists.fetch_playlist_tracks(URL, "spotify")
     assert read.tracks == [("A", "Guess I'm Fallin")] and read.name == "P & Q"
     assert read.details == [{"artist": "A", "title": "Guess I'm Fallin", "duration_seconds": 1}]
