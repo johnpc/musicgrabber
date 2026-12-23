@@ -178,10 +178,18 @@ body.player-page > .webamp-desktop canvas {
 
 /* A choice within a view (Folders or Artists, Recent or Most played): quieter
    than the pills above it and than Play all below, so the eye knows which of
-   the three green things is the one that makes a noise. */
-.player-switch {
+   the three green things is the one that makes a noise. Both classes, or
+   .player-actions below wins with its wider gap. */
+.player-actions.player-switch {
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--space-1);
+}
+
+/* Nothing between Recent and Clear but whatever is left over, or Clear wraps */
+.player-switch .player-bar-spacer {
+    flex: 1 0 0;
+    min-width: 0;
 }
 
 .player-switch .btn {

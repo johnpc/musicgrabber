@@ -4,7 +4,7 @@
 .native-page button:focus-visible, .native-page select:focus-visible, .native-page input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .native-page [hidden] { display: none !important; }
 .native-page .player-shell {
-    --native-library-width: clamp(300px, 26vw, 440px);
+    --native-library-width: clamp(320px, 26vw, 440px);
     --native-player-min: 360px;
     --native-queue-min: 280px;
     --native-divider-width: 12px;
@@ -165,7 +165,7 @@
 .np-eq-note { padding: 0 var(--space-4) var(--space-3); color: var(--text-secondary); font-size: 11px; }
 .np-library-title { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-1) var(--space-5); }
 .native-page .player-library { min-width: 0; padding-top: var(--space-2); }
-.native-page .player-library-head { padding: var(--space-4); }
+.native-page .player-library-head { padding: var(--space-4) var(--space-3); }
 .native-page .player-row-main { padding: var(--space-3) var(--space-2); }
 .native-page .player-row-btn { width: 34px; height: 34px; }
 .native-page .np-queue-row .player-row-main { padding: var(--space-1-5) var(--space-2); }
@@ -173,7 +173,7 @@
 .native-page .player-bar { padding-top: max(var(--space-3), env(safe-area-inset-top)); padding-left: max(var(--space-5), env(safe-area-inset-left)); padding-right: max(var(--space-5), env(safe-area-inset-right)); }
 .native-page .player-shell { padding-bottom: env(safe-area-inset-bottom); }
 /* Five views share the library's width: a little less padding each so the names fit. */
-.native-page .player-library .pill { flex-basis: auto; padding-left: var(--space-1); padding-right: var(--space-1); }
+.native-page .player-library .pill { flex-basis: auto; padding-left: var(--space-1); padding-right: var(--space-1); font-size: 12px; }
 /* Offline: a chip in the header, and anything that needs the server greyed until it is back. */
 .np-offline { display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); font: 10px var(--font-mono); letter-spacing: .12em; color: var(--warning); }
 body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; pointer-events: none; }
@@ -280,7 +280,7 @@ body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; 
     .np-now { bottom: 64px; }
 }
 @media (max-width: 900px) {
-    .native-page .player-shell { grid-template-columns: minmax(0, 1fr) 300px; }
+    .native-page .player-shell { grid-template-columns: minmax(0, 1fr) 320px; }
     .np-main { padding: var(--space-3); gap: var(--space-3); }
     .np-edition, .np-clock, .np-toolbar-btn > span { display: none; }
     .np-track-menu .np-toolbar-btn > span { display: inline; }

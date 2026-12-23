@@ -40,6 +40,9 @@ const RELEASE_NOTES = {
             heading: "Settings, safe and sound",
             items: ["If your settings fail to load, Save now switches itself off until they do. It used to be possible to save a blank page over the lot."]
         }, {
+            heading: "Room for your thumbs",
+            items: ["Tabs and small buttons are bigger on phones and tablets. Turn your phone sideways and you can see the page again, and iPads finally use the whole screen."]
+        }, {
             heading: "Less bookmark juggling",
             items: ["Replace your Send to MusicGrabber bookmark in Settings. It now waits for Monochrome to issue a pass and checks that MusicGrabber received it."]
         }, {

@@ -291,9 +291,10 @@ a:hover {
     padding-bottom: max(60px, env(safe-area-inset-bottom, 60px));
 }
 
-/* Desktop only: a 600px column on a 1440px monitor was mostly black bars and
-   queue cards that were mostly whitespace. Phones and tablets keep 640. */
-@media (min-width: 1024px) {
+/* A 600px column on a 1440px monitor was mostly black bars and queue cards that
+   were mostly whitespace. Everything above the phone layout gets the room: at
+   640 an iPad in portrait wrapped "Music Grabber" with 110px idle each side. */
+@media (min-width: 769px) {
     .container,
     .settings-floating-bar-inner {
         --container-max: 880px;
@@ -334,6 +335,10 @@ header {
     width: 40px;
     height: 40px;
     border-radius: 10px;
+}
+
+.header-home h1 {
+    white-space: nowrap;
 }
 
 h1 {
@@ -2664,7 +2669,8 @@ h1 {
 .stats-bar-day { font-size: 9px; color: var(--text-secondary); white-space: nowrap; }
 .stats-bar-day-short { display: none; }
 
-@media (max-width: 520px) {
+/* Fourteen full dates only fit in the full-width desktop column */
+@media (max-width: 1023px) {
     .stats-bar-day-full { display: none; }
     .stats-bar-day-short { display: inline; }
 }
@@ -8951,4 +8957,101 @@ body.player-off .lyric-queue {
 .retag-new {
     color: var(--accent);
     overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   Touch sizes. Last in the file on purpose: these are the same buttons as
+   above, only tall enough for a thumb. A mouse keeps the compact ones.
+-------------------------------------------------------------------------- */
+@media (pointer: coarse) {
+    .tab {
+        min-height: 40px;
+    }
+
+    .btn-sm,
+    .explore-btn,
+    .preview-btn,
+    .row-action-btn,
+    .watched-action-btn,
+    .mismatch-action-btn,
+    .queue-search-status-action,
+    .source-health-recheck,
+    .playlist-selector-toggle,
+    .playlist-selector-select,
+    .watched-card-select,
+    .watched-dest-set-btn,
+    .suggestion-chip {
+        min-width: 36px;
+        min-height: 36px;
+    }
+
+    .source-chip {
+        min-width: 40px;
+        min-height: 32px;
+    }
+}
+
+/* A phone on its side: plenty of width, about 390px of height. The header and
+   tabs shrink and scroll away with the page, the Settings pills stop pinning
+   themselves to the top, and the save bar drops to one slim row. */
+@media (max-height: 500px) and (pointer: coarse) {
+    .container {
+        padding-top: var(--space-2);
+    }
+
+    header {
+        margin-bottom: var(--space-2);
+        padding-bottom: var(--space-2);
+    }
+
+    .logo {
+        width: 32px;
+        height: 32px;
+    }
+
+    .tabs {
+        margin-bottom: var(--space-3);
+    }
+
+    #settingsTabContainer > .queue-header {
+        position: static;
+    }
+
+    .settings-floating-bar {
+        padding: var(--space-1-5) var(--space-4);
+    }
+
+    #settingsFloatingBar .settings-floating-bar-inner > :is(.btn, .donation-link) {
+        min-height: 40px;
+        padding-top: var(--space-1);
+        padding-bottom: var(--space-1);
+    }
+}
+
+/* The smaller phones on their side still have the bottom bar: icon beside the
+   name rather than above it, so it needs less of the height. */
+@media (max-height: 500px) and (max-width: 768px) and (pointer: coarse) {
+    :root {
+        --bottom-bar-height: 49px;
+    }
+
+    .tabs {
+        margin-bottom: 0;
+    }
+
+    .tabs .tab {
+        flex-direction: row;
+        gap: var(--space-2);
+        height: 40px;
+    }
+
+    .settings-floating-bar-inner {
+        gap: var(--space-2);
+    }
+
+    #settingsFloatingBar .settings-floating-bar-inner > :is(.btn, .donation-link) {
+        padding-left: var(--space-2);
+        padding-right: var(--space-2);
+        white-space: nowrap;
+    }
 }
