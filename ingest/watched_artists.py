@@ -274,7 +274,7 @@ def refresh_watched_artist(artist_id: str) -> dict:
             track_rows = conn.execute(
                 """SELECT wat.track_hash, wat.downloaded_at, wat.job_id,
                           wat.artist, wat.title, wat.release_date, j.status as job_status,
-                          wat.ignored_at, at.cycle_count
+                          wat.resolved_path, wat.ignored_at, at.cycle_count
                    FROM watched_artist_tracks wat
                    LEFT JOIN jobs j ON wat.job_id = j.id
                    LEFT JOIN acquisition_targets at

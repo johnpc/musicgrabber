@@ -10,6 +10,7 @@ setting is the handbrake. These tests pin both positions of it.
 Real schema via db.init_db() against a throwaway database; no server, no network.
 """
 
+import pathlib
 import os
 import queue
 import sqlite3
@@ -249,6 +250,21 @@ def test_artist_refetches_vanished_files_by_default(fresh_db, monkeypatch, redow
     _seed_artist(fresh_db)
 
     assert _refresh_artist(monkeypatch) == [("Blur", "Song 2")]
+
+
+def test_artist_believes_the_path_it_saved(fresh_db, monkeypatch, redownload_setting, tmp_path):
+    """"Hanging On" came down every Tuesday for eleven weeks: the refresh never read
+    the saved path, and the file's credit named a guest MusicBrainz did not."""
+    from ingest import watched_artists as wa
+
+    redownload_setting(True)
+    _seed_artist(fresh_db)
+    asked = []
+    monkeypatch.setattr(wa, "authoritative_audio_file",
+                        lambda path, user_id=None: asked.append(path) or (pathlib.Path(path) if path else None))
+
+    assert _refresh_artist(monkeypatch) == []
+    assert asked == ["/music/Singles/Blur/Blur - Song 2.flac"]
 
 
 def test_artist_leaves_moved_files_alone_when_disabled(fresh_db, monkeypatch, redownload_setting):
