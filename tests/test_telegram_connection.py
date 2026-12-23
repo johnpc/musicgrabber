@@ -315,3 +315,27 @@ async def test_cancelling_qr_closes_the_client_without_removing_a_saved_session(
     assert await telegram.cancel_qr() == "connected"
     assert closed.is_set()
     assert telegram.qr_status() == {"status": "connected", "image": ""}
+
+
+@pytest.mark.anyio
+async def test_unexpected_qr_error_reports_only_its_type(monkeypatch, caplog):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    async def broken_export():
+        raise ValueError("private-token")
+
+    @asynccontextmanager
+    async def connect(*args, **kwargs):
+        yield SimpleNamespace(qr_login=broken_export)
+
+    monkeypatch.setattr(telegram, "_client", connect)
+    try:
+        await telegram.start_qr(42, "a" * 32)
+        await telegram._qr_task
+        with pytest.raises(telegram.TelegramConnectionError, match="unexpected sign-in response"):
+            telegram.qr_status()
+        assert "ValueError" in caplog.text
+        assert "private-token" not in caplog.text
+    finally:
+        await telegram.cancel_qr()

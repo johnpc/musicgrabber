@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
@@ -23,6 +24,9 @@ from telethon.sessions import StringSession
 from telethon.tl.types import Channel, auth
 
 from core.constants import DB_PATH
+
+
+logger = logging.getLogger(__name__)
 
 
 class TelegramConnectionError(RuntimeError):
@@ -158,8 +162,9 @@ async def _scan_qr(api_id: int, api_hash: str) -> None:
         _qr_error = "The Telegram QR sign-in expired. Start again to scan a new code."
     except TelegramConnectionError as exc:
         _qr_error = str(exc)
-    except Exception:
+    except Exception as exc:
         # Do not expose or log raw responses, which may contain login tokens.
+        logger.warning("Telegram QR sign-in failed (%s)", type(exc).__name__)
         _qr_error = "Telegram returned an unexpected sign-in response. Start again or sign in with a code."
     finally:
         _qr_image = ""
