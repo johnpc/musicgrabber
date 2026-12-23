@@ -154,8 +154,9 @@ def test_a_post_is_kept_under_the_type_it_really_is(channel, monkeypatch, tmp_pa
 
 def test_what_is_not_music_leaves_nothing_behind(channel, tmp_path):
     channel(_post(5), content=b"#EXTM3U\nhttp://192.168.0.1/\n")
-    with pytest.raises(ValueError, match="not a music file"):
-        telegram_channel.download_post(CHANNEL, 5, tmp_path / "song.mp3")
+    with pytest.raises(ValueError, match="not a music file") as refused:
+        sources.get("telegram").download(telegram_channel.handle(CHANNEL, 5), tmp_path / "song.mp3")
+    assert refused.value.plain == str(refused.value), "the Queue shows it as it is"
     assert list(tmp_path.glob("song*")) == []
 
 
