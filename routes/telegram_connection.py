@@ -41,10 +41,10 @@ async def start(request: Request):
     if not phone.startswith("+") or not phone[1:].isascii() or not phone[1:].isdigit() or not 7 <= len(phone) <= 16:
         raise HTTPException(400, "Enter a phone number with its international dialling code.")
     try:
-        await telegram.start_login(api_id, api_hash, phone)
+        delivery = await telegram.start_login(api_id, api_hash, phone)
     except telegram.TelegramConnectionError as exc:
         raise HTTPException(400, str(exc)) from None
-    return {"status": "code_required"}
+    return {"status": "code_required", "message": delivery}
 
 
 @router.post("/connection/finish")

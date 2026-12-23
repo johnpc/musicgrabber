@@ -2467,10 +2467,10 @@
                 line.className = text ? `test-result ${kind}` : 'test-result';
             }
 
-            function show(status) {
+            function show(status, message) {
                 state = status;
                 const pending = status === 'code_required' || status === 'password_required';
-                say({
+                say(message || {
                     connected: 'Connected to Telegram.',
                     code_required: 'Enter the sign-in code. Telegram usually sends it as a message in its own app, not as a text.',
                     password_required: 'Enter your Telegram two-step verification password.',
@@ -2517,7 +2517,7 @@
                     api_id: Number(byId('telegramApiId').value), api_hash: hash.value, phone: phone.value,
                 });
                 hash.value = phone.value = '';
-                show(result.status);
+                show(result.status, result.message);
             });
             bind('telegramVerify', async () => {
                 const input = byId('telegramSecret');

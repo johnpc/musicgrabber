@@ -127,6 +127,7 @@ async def test_sign_in_asks_again_at_the_right_data_centre(monkeypatch):
     import asyncio
     from types import SimpleNamespace
     from telethon import TelegramClient
+    from telethon.tl.types import auth
 
     moved, asked = [], []
 
@@ -137,7 +138,7 @@ async def test_sign_in_asks_again_at_the_right_data_centre(monkeypatch):
             if not moved:
                 future.set_exception(errors.PhoneMigrateError(request=sent, capture=4))
             else:
-                future.set_result(SimpleNamespace(type=None, phone_code_hash="code-hash"))
+                future.set_result(SimpleNamespace(type=auth.SentCodeTypeApp(length=5), phone_code_hash="code-hash"))
             return future
 
     async def connect(self):
@@ -157,8 +158,9 @@ async def test_sign_in_asks_again_at_the_right_data_centre(monkeypatch):
     monkeypatch.setattr(TelegramClient, "_switch_dc", switch)
     monkeypatch.setattr(TelegramClient, "is_user_authorized", unauthorised)
 
-    await telegram.start_login(42, "a" * 32, "+441234567890")
+    delivery = await telegram.start_login(42, "a" * 32, "+441234567890")
 
+    assert "Telegram app" in delivery
     assert moved == [4]
     assert len(asked) == 2
     assert telegram.status() == "code_required"
@@ -177,3 +179,22 @@ async def test_a_telegram_outage_is_told_in_plain_words(monkeypatch):
     monkeypatch.setattr(telegram.TelegramClient, "send_code_request", outage)
     with pytest.raises(telegram.TelegramConnectionError, match="could not complete"):
         await telegram.start_login(42, "a" * 32, "+441234567890")
+
+
+@pytest.mark.anyio
+async def test_a_code_that_cannot_arrive_is_not_promised(monkeypatch):
+    from types import SimpleNamespace
+    from telethon.tl.types import auth
+
+    async def nothing(self):
+        pass
+
+    async def no_code(self, phone):
+        return SimpleNamespace(type=auth.SentCodeTypeSetUpEmailRequired(), phone_code_hash="code-hash")
+
+    monkeypatch.setattr(telegram.TelegramClient, "connect", nothing)
+    monkeypatch.setattr(telegram.TelegramClient, "disconnect", nothing)
+    monkeypatch.setattr(telegram.TelegramClient, "send_code_request", no_code)
+    with pytest.raises(telegram.TelegramConnectionError, match="official Telegram app"):
+        await telegram.start_login(42, "a" * 32, "+441234567890")
+    assert telegram.status() == "disconnected"

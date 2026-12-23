@@ -15,7 +15,7 @@ import time
 
 from telethon import TelegramClient, errors, utils
 from telethon.sessions import StringSession
-from telethon.tl.types import Channel
+from telethon.tl.types import Channel, auth
 
 from core.constants import DB_PATH
 
@@ -110,15 +110,39 @@ async def connected_client():
         yield client
 
 
-async def start_login(api_id: int, api_hash: str, phone: str) -> None:
+# Telegram picks how the code travels, and says so. The page passes it on, or people
+# watch the wrong screen. Anything missing from here cannot reach a self-hosted app.
+_DELIVERY = {
+    auth.SentCodeTypeApp: "Telegram sent the code to the Telegram app on your other devices. "
+                          "Look for a chat called Telegram, and check Archived too.",
+    auth.SentCodeTypeSms: "Telegram sent the code by text message.",
+    auth.SentCodeTypeSmsWord: "Telegram sent a word by text message. Enter it as the code.",
+    auth.SentCodeTypeSmsPhrase: "Telegram sent a phrase by text message. Enter it as the code.",
+    auth.SentCodeTypeCall: "Telegram is calling your phone to read out the code.",
+    auth.SentCodeTypeFlashCall: "Telegram is ringing your phone. The code is the number that calls.",
+    auth.SentCodeTypeMissedCall: "Telegram is ringing your phone. The code is the last digits of the number that calls.",
+    auth.SentCodeTypeEmailCode: "Telegram sent the code to your Telegram login email address.",
+    auth.SentCodeTypeFragmentSms: "Telegram sent the code to your anonymous number on fragment.com.",
+}
+
+
+async def start_login(api_id: int, api_hash: str, phone: str) -> str:
+    """Request a code and return where Telegram says it sent it."""
     global _pending
     async with _login_lock:
         _pending = None
         async with _client(api_id, api_hash, "") as client:
             async with asyncio.timeout(30):
                 sent = await client.send_code_request(phone)
+            method = type(sent.type)
+            print(f"[telegram] sign-in code requested, delivery: {method.__name__}")
+            if method not in _DELIVERY:
+                raise TelegramConnectionError(
+                    f"Telegram will not send this app a code yet ({method.__name__}). "
+                    "Sign in to the official Telegram app with this number first, then try again.")
             _pending = PendingLogin(api_id, api_hash, phone, client.session.save(),
                                     sent.phone_code_hash, time.monotonic() + 300)
+            return _DELIVERY[method]
 
 
 async def finish_login(*, code: str = "", password: str = "") -> str:
