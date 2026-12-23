@@ -75,8 +75,12 @@ def _load() -> dict:
 @asynccontextmanager
 async def _client(api_id: int, api_hash: str, session: str):
     try:
+        # Accounts live in different data centres, and the wrong one answers "ask over
+        # there", which Telethon counts as a failed attempt. With no retries it moved
+        # house and never asked again. raise_last_call_error keeps the real reason too.
         client = TelegramClient(StringSession(session), api_id, api_hash, receive_updates=False,
-                                connection_retries=0, request_retries=0, flood_sleep_threshold=0)
+                                connection_retries=0, request_retries=2, flood_sleep_threshold=0,
+                                raise_last_call_error=True)
     except (ValueError, TypeError):
         raise TelegramConnectionError("The saved Telegram session is invalid. Reconnect in Settings.") from None
     try:

@@ -2460,21 +2460,27 @@
             const picker = byId('telegramChannelPicker');
             let state = 'disconnected';
 
+            // .test-result stays invisible until it is given a kind.
+            function say(text, kind) {
+                const line = byId('telegramStatus');
+                line.textContent = text;
+                line.className = text ? `test-result ${kind}` : 'test-result';
+            }
+
             function show(status) {
                 state = status;
                 const pending = status === 'code_required' || status === 'password_required';
-                byId('telegramStatus').textContent = {
-                    connected: 'Telegram session saved.',
-                    disconnected: 'Telegram is disconnected.',
-                    code_required: 'Enter the sign-in code from Telegram.',
+                say({
+                    connected: 'Connected to Telegram.',
+                    code_required: 'Enter the sign-in code. Telegram usually sends it as a message in its own app, not as a text.',
                     password_required: 'Enter your Telegram two-step verification password.',
-                }[status] || '';
+                }[status] || '', 'success');
                 byId('telegramStart').hidden = status !== 'disconnected';
                 byId('telegramFinish').hidden = !pending;
                 byId('telegramSecretLabel').textContent = status === 'password_required'
                     ? 'Two-step verification password' : 'Sign-in code';
                 byId('telegramConnected').hidden = status !== 'connected';
-                byId('telegramDisconnect').hidden = status === 'disconnected';
+                byId('telegramDisconnectRow').hidden = status === 'disconnected';
                 if (status !== 'connected') {
                     picker.replaceChildren();
                     picker.disabled = true;
@@ -2489,7 +2495,7 @@
                     options.body = JSON.stringify(body);
                 }
                 const response = await apiFetch(base + path, options);
-                const data = await response.json();
+                const data = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Telegram request failed.');
                 return data;
             }
@@ -2499,7 +2505,7 @@
                 button.addEventListener('click', async () => {
                     button.disabled = true;
                     try { await action(); }
-                    catch (error) { byId('telegramStatus').textContent = error.message; }
+                    catch (error) { say(error.message, 'error'); }
                     finally { button.disabled = false; }
                 });
             }
@@ -2529,8 +2535,8 @@
                 picker.replaceChildren(...data.channels.map(channel => new Option(channel.title, channel.id)));
                 picker.disabled = data.channels.length === 0;
                 byId('telegramWatchChannel').disabled = picker.disabled;
-                byId('telegramStatus').textContent = data.channels.length
-                    ? 'Choose a channel from your Telegram account.' : 'No broadcast channels found.';
+                if (data.channels.length) say('Choose a channel from your Telegram account.', 'success');
+                else say('No broadcast channels found.', 'warning');
             });
             bind('telegramWatchChannel', async () => {
                 const lookback = byId('telegramLookback');

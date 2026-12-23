@@ -119,3 +119,61 @@ def test_channel_link_uses_the_starting_post(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         routes.channel_link("-1001234", request(True), 501)
     assert exc.value.status_code == 400
+
+
+@pytest.mark.anyio
+async def test_sign_in_asks_again_at_the_right_data_centre(monkeypatch):
+    """The first live sign-in crashed: told "wrong data centre", it moved there and never asked again."""
+    import asyncio
+    from types import SimpleNamespace
+    from telethon import TelegramClient
+
+    moved, asked = [], []
+
+    class Sender:
+        def send(self, sent, ordered=False):
+            asked.append(sent)
+            future = asyncio.get_running_loop().create_future()
+            if not moved:
+                future.set_exception(errors.PhoneMigrateError(request=sent, capture=4))
+            else:
+                future.set_result(SimpleNamespace(type=None, phone_code_hash="code-hash"))
+            return future
+
+    async def connect(self):
+        self._sender = Sender()
+
+    async def disconnect(self):
+        pass
+
+    async def switch(self, new_dc):
+        moved.append(new_dc)
+
+    async def unauthorised(self):
+        return False
+
+    monkeypatch.setattr(TelegramClient, "connect", connect)
+    monkeypatch.setattr(TelegramClient, "disconnect", disconnect)
+    monkeypatch.setattr(TelegramClient, "_switch_dc", switch)
+    monkeypatch.setattr(TelegramClient, "is_user_authorized", unauthorised)
+
+    await telegram.start_login(42, "a" * 32, "+441234567890")
+
+    assert moved == [4]
+    assert len(asked) == 2
+    assert telegram.status() == "code_required"
+
+
+@pytest.mark.anyio
+async def test_a_telegram_outage_is_told_in_plain_words(monkeypatch):
+    async def connect(self):
+        pass
+
+    async def outage(self, phone):
+        raise errors.ServerError(request=None, message="RPC_CALL_FAIL", code=500)
+
+    monkeypatch.setattr(telegram.TelegramClient, "connect", connect)
+    monkeypatch.setattr(telegram.TelegramClient, "disconnect", connect)
+    monkeypatch.setattr(telegram.TelegramClient, "send_code_request", outage)
+    with pytest.raises(telegram.TelegramConnectionError, match="could not complete"):
+        await telegram.start_login(42, "a" * 32, "+441234567890")

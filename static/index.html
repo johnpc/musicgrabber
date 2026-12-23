@@ -1972,6 +1972,7 @@
             <div class="settings-section admin-only" id="telegramConnection">
                 <h3 class="settings-section-title">Telegram</h3>
                 <p class="settings-hint">Connect a Telegram account to choose channels it can read. Create an API ID and hash at <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>.</p>
+                <div class="settings-form">
                 <div id="telegramStatus" role="status" class="test-result"></div>
                 <div id="telegramStart" class="settings-row" hidden>
                     <label for="telegramApiId">API ID</label>
@@ -1990,12 +1991,15 @@
                 <div id="telegramConnected" class="settings-row" hidden>
                     <button type="button" id="telegramListChannels" class="btn test-btn">List channels</button>
                     <label for="telegramChannelPicker">Channel</label>
-                    <select id="telegramChannelPicker" disabled></select>
+                    <select id="telegramChannelPicker" class="settings-input-path" disabled></select>
                     <label for="telegramLookback">Last X songs to check</label>
                     <input type="number" id="telegramLookback" min="1" max="500" value="50" required>
                     <button type="button" id="telegramWatchChannel" class="btn test-btn" disabled>Watch this channel</button>
                 </div>
-                <button type="button" id="telegramDisconnect" class="btn test-btn" hidden>Disconnect</button>
+                <div id="telegramDisconnectRow" class="settings-row" hidden>
+                    <button type="button" id="telegramDisconnect" class="btn test-btn">Disconnect</button>
+                </div>
+                </div>
             </div>
 
             <!-- Zarz: verification by hand, for a server Cloudflare will not wave through.
