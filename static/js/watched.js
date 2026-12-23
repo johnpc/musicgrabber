@@ -542,22 +542,17 @@
             }
         }
 
-        function toggleLbRow() {
-            const row = document.getElementById('lbRow');
-            const btn = document.getElementById('lbToggleBtn');
-            const visible = row.style.display !== 'none';
-            row.style.display = visible ? 'none' : 'flex';
-            btn.textContent = visible ? '+ ListenBrainz "Created for You" playlists' : '− ListenBrainz "Created for You" playlists';
-            if (!visible) document.getElementById('lbUsernameInput').focus();
-        }
-
-        // The easy-add for people starting out: a UK chart in one tap.
-        function toggleChartsRow() {
-            const row = document.getElementById('chartsRow');
-            const btn = document.getElementById('chartsToggleBtn');
-            const visible = row.style.display !== 'none';
-            row.style.display = visible ? 'none' : 'block';
-            btn.textContent = visible ? '+ UK Official Charts' : '− UK Official Charts';
+        // The easy adds under the link box: open one (or close it), and shut the others.
+        function toggleQuickAdd(rowId, open) {
+            document.querySelectorAll('.quick-add-row [aria-controls]').forEach(button => {
+                const row = document.getElementById(button.getAttribute('aria-controls'));
+                const show = row.id === rowId && (open ?? row.hidden);
+                row.hidden = !show;
+                button.setAttribute('aria-expanded', String(show));
+            });
+            if (document.getElementById(rowId).hidden) return;
+            if (rowId === 'lbRow') document.getElementById('lbUsernameInput').focus();
+            if (rowId === 'telegramRow') loadTelegramChannels();
         }
 
         // A chart changes every week, so its playlist mirrors it: the settings
@@ -571,6 +566,68 @@
             const makeM3u = document.getElementById('watchedMakeM3u');
             if (makeM3u) makeM3u.checked = true;
             addWatchedPlaylist();
+        }
+
+        // Telegram channels, read through the account an administrator connected in Settings.
+        async function telegramJson(path) {
+            const response = await apiFetch('/api/telegram' + path);
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Telegram did not answer. Try again.');
+            return data;
+        }
+
+        async function loadTelegramChannels() {
+            const hint = document.getElementById('telegramRowHint');
+            const pick = document.getElementById('telegramPickRow');
+            const connect = document.getElementById('telegramConnectBtn');
+            pick.hidden = connect.hidden = true;
+            hint.textContent = 'Asking Telegram for your channels...';
+            try {
+                if ((await telegramJson('/connection')).status !== 'connected') {
+                    hint.textContent = 'Connect a Telegram account in Settings first; its channels then appear here.';
+                    connect.hidden = false;
+                    return;
+                }
+                const { channels } = await telegramJson('/channels');
+                if (!channels.length) {
+                    hint.textContent = 'No channels found. Join one in Telegram with the connected account, then open this again.';
+                    return;
+                }
+                document.getElementById('telegramChannelPicker')
+                    .replaceChildren(...channels.map(channel => new Option(channel.title, channel.id)));
+                hint.textContent = 'Songs you do not already own go straight into your library, so start small if the channel is new to you. New posts are added as they appear.';
+                pick.hidden = false;
+            } catch (error) {
+                hint.textContent = error.message;
+                connect.hidden = false;
+            }
+        }
+
+        function goToTelegramSettings() {
+            document.querySelector('.tab[data-tab="settings"]')?.click();
+            document.querySelector('#settingsModePills [data-value="connections"]')?.click();
+            document.getElementById('telegramConnection').scrollIntoView({ block: 'center' });
+        }
+
+        async function watchTelegramChannel() {
+            const channel = document.getElementById('telegramChannelPicker').value;
+            const lookback = document.getElementById('telegramLookback');
+            const button = document.getElementById('telegramWatchBtn');
+            if (!channel || !lookback.reportValidity() || addWatchedBtn.disabled) return;
+            button.disabled = true;
+            try {
+                const { url } = await telegramJson(`/channels/${encodeURIComponent(channel)}/link?last=${lookback.value}`);
+                watchedUrlInput.value = url;
+                // A channel only ever grows; the server insists on it too.
+                document.getElementById('watchedSyncModeSelect').value = 'append';
+                await addWatchedPlaylist();
+            } catch (error) {
+                watchedError.textContent = error.message;
+                watchedError.style.color = 'var(--error)';
+                watchedError.style.display = 'block';
+            } finally {
+                button.disabled = false;
+            }
         }
 
         // ---------------------------------------------------------------
@@ -692,7 +749,7 @@
                 const data = await response.json();
                 showToast(`Added ${data.created} ListenBrainz playlist(s)` + (data.skipped ? ` (${data.skipped} already watched)` : ''));
                 document.getElementById('lbUsernameInput').value = '';
-                toggleLbRow();
+                toggleQuickAdd('lbRow', false);
                 loadWatchedPlaylists();
             } catch (error) {
                 watchedError.textContent = error.message;

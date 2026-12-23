@@ -648,10 +648,13 @@
                         Watch
                     </button>
                 </div>
-                <div class="lb-toggle-row">
-                    <button type="button" id="lbToggleBtn" data-ui-click="toggleLbRow" class="lb-toggle-btn">+ ListenBrainz "Created for You" playlists</button>
+                <div class="quick-add-row">
+                    <span class="quick-add-label">Or add:</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ui-click="toggleQuickAdd" data-ui-click-args='["lbRow"]' aria-controls="lbRow" aria-expanded="false" title="ListenBrainz &quot;Created for You&quot; playlists"><i class="fa-solid fa-headphones" aria-hidden="true"></i> ListenBrainz</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ui-click="toggleQuickAdd" data-ui-click-args='["chartsRow"]' aria-controls="chartsRow" aria-expanded="false"><i class="fa-solid fa-ranking-star" aria-hidden="true"></i> UK Official Charts</button>
+                    <button type="button" class="btn btn-ghost btn-sm admin-only" data-ui-click="toggleQuickAdd" data-ui-click-args='["telegramRow"]' aria-controls="telegramRow" aria-expanded="false"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Telegram channel</button>
                 </div>
-                <div id="lbRow" style="display: none;" class="lb-row input-action">
+                <div id="lbRow" hidden class="lb-row input-action">
                     <input
                         type="text"
                         id="lbUsernameInput"
@@ -666,10 +669,7 @@
                         Add
                     </button>
                 </div>
-                <div class="lb-toggle-row">
-                    <button type="button" id="chartsToggleBtn" data-ui-click="toggleChartsRow" class="lb-toggle-btn">+ UK Official Charts</button>
-                </div>
-                <div id="chartsRow" style="display: none;" class="charts-row">
+                <div id="chartsRow" hidden class="charts-row">
                     <p class="settings-hint-sm">One tap watches a chart, with Sync set to Mirror and an M3U, so the playlist follows the chart week by week. Songs that drop out stay in your library.</p>
                     <div class="charts-presets">
                         <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/uk-top-40-singles-chart/"]'>UK Top 40</button>
@@ -678,6 +678,21 @@
                         <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/dance-singles-chart/"]'>Dance</button>
                         <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/rock-and-metal-singles-chart/"]'>Rock &amp; Metal</button>
                         <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/official-hip-hop-and-r-and-b-singles-chart/"]'>Hip Hop &amp; R&amp;B</button>
+                    </div>
+                </div>
+                <div id="telegramRow" hidden class="charts-row">
+                    <p id="telegramRowHint" class="settings-hint-sm" role="status"></p>
+                    <button type="button" id="telegramConnectBtn" class="btn btn-ghost btn-sm" data-ui-click="goToTelegramSettings" hidden>Connect Telegram</button>
+                    <div id="telegramPickRow" class="watched-controls-row" hidden>
+                        <label class="watched-control-label">
+                            Channel:
+                            <select id="telegramChannelPicker" class="watched-select"></select>
+                        </label>
+                        <label class="watched-control-label" title="How many of its latest songs to fetch now. New posts follow by themselves.">
+                            Songs to start with:
+                            <input type="number" id="telegramLookback" class="watched-select" min="1" max="500" value="10" required>
+                        </label>
+                        <button type="button" id="telegramWatchBtn" class="btn btn-primary btn-sm" data-ui-click="watchTelegramChannel">Watch Channel</button>
                     </div>
                 </div>
                 <div class="watched-controls-row">
@@ -1971,7 +1986,7 @@
 
             <div class="settings-section admin-only" id="telegramConnection">
                 <h3 class="settings-section-title">Telegram</h3>
-                <p class="settings-hint">Connect a Telegram account to choose channels it can read. Create an API ID and hash at <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>.</p>
+                <p class="settings-hint">Connect a Telegram account to watch the channels it can read. Create an API ID and hash at <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>.</p>
                 <div class="settings-form">
                 <div id="telegramStatus" role="status" class="test-result"></div>
                 <div id="telegramStart" class="settings-row" hidden>
@@ -2000,12 +2015,8 @@
                     <button type="button" id="telegramVerify" class="btn test-btn">Continue</button>
                 </div>
                 <div id="telegramConnected" class="settings-row" hidden>
-                    <button type="button" id="telegramListChannels" class="btn test-btn">List channels</button>
-                    <label for="telegramChannelPicker">Channel</label>
-                    <select id="telegramChannelPicker" class="settings-input-path" disabled></select>
-                    <label for="telegramLookback">Last X songs to check</label>
-                    <input type="number" id="telegramLookback" min="1" max="500" value="50" required>
-                    <button type="button" id="telegramWatchChannel" class="btn test-btn" disabled>Watch this channel</button>
+                    <p class="settings-hint">Add channels in Watched, Playlists, with the <strong>Telegram channel</strong> button.</p>
+                    <button type="button" id="telegramGoToWatched" class="btn test-btn">Add a channel</button>
                 </div>
                 <div id="telegramDisconnectRow" class="settings-row" hidden>
                     <button type="button" id="telegramDisconnect" class="btn test-btn">Disconnect</button>

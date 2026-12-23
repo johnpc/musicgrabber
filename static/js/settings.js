@@ -2457,7 +2457,6 @@
         const telegramConnection = (() => {
             const byId = id => document.getElementById(id);
             const base = '/api/telegram';
-            const picker = byId('telegramChannelPicker');
             const qrImage = byId('telegramQrImage');
             let state = 'disconnected';
             let qrPoll = 0;
@@ -2490,11 +2489,6 @@
                     ? 'Two-step verification password' : 'Sign-in code';
                 byId('telegramConnected').hidden = status !== 'connected';
                 byId('telegramDisconnectRow').hidden = status === 'disconnected' || status === 'qr_required';
-                if (status !== 'connected') {
-                    picker.replaceChildren();
-                    picker.disabled = true;
-                    byId('telegramWatchChannel').disabled = true;
-                }
             }
 
             async function request(path, method = 'GET', body) {
@@ -2574,23 +2568,11 @@
                 try { await request('/connection', 'DELETE'); }
                 finally { show((await request('/connection')).status); }
             });
-            bind('telegramListChannels', async () => {
-                const data = await request('/channels');
-                picker.replaceChildren(...data.channels.map(channel => new Option(channel.title, channel.id)));
-                picker.disabled = data.channels.length === 0;
-                byId('telegramWatchChannel').disabled = picker.disabled;
-                if (data.channels.length) say('Choose a channel from your Telegram account.', 'success');
-                else say('No broadcast channels found.', 'warning');
-            });
-            bind('telegramWatchChannel', async () => {
-                const lookback = byId('telegramLookback');
-                if (!picker.value || !lookback.reportValidity()) return;
-                const { url } = await request('/channels/' + encodeURIComponent(picker.value) + '/link?last=' + lookback.value);
+            byId('telegramGoToWatched').addEventListener('click', () => {
                 document.querySelector('.tab[data-tab="watched"]')?.click();
                 document.querySelector('#watchedModePills [data-value="playlists"]')?.click();
-                watchedUrlInput.value = url;
-                watchedUrlInput.focus();
-                watchedUrlInput.scrollIntoView({ block: 'center' });
+                toggleQuickAdd('telegramRow', true);
+                byId('telegramRow').scrollIntoView({ block: 'center' });
             });
             return { async load() {
                 try {

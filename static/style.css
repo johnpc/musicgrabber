@@ -5632,6 +5632,33 @@ body.player-off .lyric-queue {
     margin: 0 0 var(--space-2);
 }
 
+/* The easy ways to add a playlist: one line, wrapping when it must. One panel open at a time. */
+.quick-add-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.quick-add-label {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.quick-add-row .btn[aria-expanded="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Their own display rules would otherwise beat the hidden attribute. */
+.lb-row[hidden],
+#telegramRow [hidden] { display: none; }
+
+/* A channel can be called anything, at any length. */
+#telegramPickRow .watched-control-label,
+#telegramChannelPicker { min-width: 0; max-width: 100%; }
+
 .charts-presets {
     display: flex;
     flex-wrap: wrap;

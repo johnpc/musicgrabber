@@ -32,7 +32,7 @@ CEILINGS = {
     "artists.js": 3,
     "bulk.js": 2,
     "album-browser.js": 10,
-    "index.html": 99,
+    "index.html": 97,
     # Clean as a whistle; anything here is new.
     "core.js": 0,
     "search.js": 0,
