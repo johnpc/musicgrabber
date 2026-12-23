@@ -467,20 +467,42 @@ diagnostics run only from their own **Test Downloads** buttons; see
 
 ## Telegram account connection
 
-An administrator can connect a Telegram account under **Settings → Connections →
-Telegram**. Create an API ID and hash at [my.telegram.org](https://my.telegram.org)
-and enter them in Settings. Choose **Show sign-in QR code**. In Telegram on your
-phone, go to **Settings → Devices → Link Desktop Device**, then scan the code.
-The image refreshes while you wait. Select **Cancel QR sign-in** to return to
-the sign-in options. You can also choose **Sign in with a code
-instead** and enter your international phone number. Either method may ask for
-your Telegram two-step verification password.
+### 1. Get an API ID and hash
 
-**List channels** shows broadcast channels the connected account belongs to.
-Choose a channel, enter how many recent songs to check, and press **Watch this
-channel**. Review the pre-filled Watched Playlists form and save it to start
-watching. The number sets where the first check begins.
-The app stores the account session and API credentials on the MusicGrabber data
-volume. Keep that volume and its backups private. **Disconnect** removes the
-local session and asks Telegram to revoke it. If Telegram is unavailable during
-disconnect, check active sessions in Telegram and revoke it there.
+Sign in to [my.telegram.org](https://my.telegram.org), open **API development
+tools**, and fill in **Create application**. Give it a recognisable title, such
+as MusicGrabber. This registers an API client with Telegram and gives you an
+`api_id` and an `api_hash`. See [Telegram's setup instructions](https://core.telegram.org/api/obtaining_api_id).
+
+### 2. Connect MusicGrabber
+
+1. As a MusicGrabber administrator, open **Settings → Connections → Telegram**.
+   Enter the number in **API ID** and the hash in **API hash**.
+2. Select **Show sign-in QR code**. On your phone, switch to the Telegram account
+   that belongs to the channel, then open **Settings → Devices → Link Desktop
+   Device** and scan the code. The image renews while you wait. **Cancel QR sign-in**
+   returns you to the sign-in options.
+3. If prompted, enter your Telegram **Two-Step Verification** password. You can
+   check whether it is enabled in Telegram under **Settings → Privacy and Security →
+   Two-Step Verification**. When sign-in is complete, MusicGrabber says
+   **Connected to Telegram**.
+
+If you cannot scan, choose **Sign in with a code instead** and enter your
+international phone number. Use the new code delivered by the method shown
+in Settings. If Telegram says it sent the code to the app, look for its
+service chat on a device already signed in. If the code never arrives, try
+QR sign-in.
+
+### 3. Add a channel
+
+Follow [Watch a Telegram channel](watched-playlists.md#watch-a-telegram-channel)
+to pick a channel, choose where to start, and check what it files.
+
+Keep the API hash, QR image, sign-in code, and password private. MusicGrabber
+stores the account session and API credentials on its data volume. Keep the
+volume and backups private too. Each MusicGrabber server needs its own sign-in.
+If two servers write to the same library, watch each channel on just one of them.
+
+**Disconnect** removes the local session and asks Telegram to revoke it. If
+Telegram is unavailable during disconnect, open **Settings → Devices** in the
+Telegram app and end the session there.

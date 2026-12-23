@@ -101,11 +101,30 @@ or a feed that redirects to one, is turned away. Bulk Import does not take feeds
 
 A Telegram channel that posts music can be watched like a playlist, and the songs
 downloaded are the channel's own files. An administrator connects a Telegram account
-first, then picks the channel and how many of its latest songs to start with; see
+first, then picks the channel and how many of its latest songs to start with. See
 [Telegram account connection](integrations.md#telegram-account-connection).
 
-- **It only ever adds.** Each check reads every song from that starting point on, so
-  one that failed is tried again and a busy day is read in full
+### Watch a Telegram channel
+
+1. Join the broadcast channel in Telegram using the account you connected to
+   MusicGrabber. For a private channel, accept its invite in Telegram first.
+2. In MusicGrabber, open **Settings → Connections → Telegram**, click **List
+   channels**, and pick the channel. Set **Last X songs to check**. Start with
+   about five on a busy channel, since the first check can download everything
+   in that selection that is missing from your library.
+3. Click **Watch this channel**. Review the pre-filled form in **Watched
+   Playlists** and add it. The selection sets a fixed starting post, so later
+   checks also pick up new posts beyond those first few songs.
+4. To test the full flow, post an audio file you own or have permission to use
+   that is new to your library, with a filename such as `Artist - Title.flac`.
+   Post a non-music file alongside it. Click **Refresh** on the watched playlist
+   and check the queue and playlist folder. The song should be filed and the
+   other file ignored.
+
+### What gets filed
+
+- **It only ever adds.** A failed song can be retried while it is still within
+  the range covered by the check
 - **A post needs an artist and a title**, in the file's details or in a name such as
   `Artist - Title.flac` or `07-Artist-Song_Title.mp3`. Audio posts with neither are skipped, and the playlist says how many
 - **Every file is checked before it is filed**: it has to be music whatever its name
