@@ -108,13 +108,13 @@ first, then picks the channel and how many of its latest songs to start with. Se
 
 1. Join the broadcast channel in Telegram using the account you connected to
    MusicGrabber. For a private channel, accept its invite in Telegram first.
-2. In MusicGrabber, open **Settings → Connections → Telegram**, click **List
-   channels**, and pick the channel. Set **Last X songs to check**. Start with
-   about five on a busy channel, since the first check can download everything
-   in that selection that is missing from your library.
-3. Click **Watch this channel**. Review the pre-filled form in **Watched
-   Playlists** and add it. The selection sets a fixed starting post, so later
-   checks also pick up new posts beyond those first few songs.
+2. As a MusicGrabber administrator, open **Watched → Playlists**, select
+   **+ Telegram channel**, and pick the channel. If you need to sign in first,
+   open **Settings → Connections → Telegram**.
+3. Set **Songs to start with**, then select **Watch**. Start with about five
+   on a busy channel, since the first check can download everything in that
+   selection that is missing from your library. This sets a fixed starting
+   post, so later checks also pick up new posts beyond those first few songs.
 4. To test the full flow, post an audio file you own or have permission to use
    that is new to your library, with a filename such as `Artist - Title.flac`.
    Post a non-music file alongside it. Click **Refresh** on the watched playlist
