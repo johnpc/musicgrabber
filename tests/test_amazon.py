@@ -37,7 +37,7 @@ def test_a_handle_round_trips(handle, asin, isrc, duration):
 @pytest.mark.parametrize("handle", [
     "amazon://album/B0ABCDEFGH", "amazon://track/b0abcdefgh", "amazon://track/NOTANASIN",
     "amazon://track/B0ABCDEFGH#x", "amazon://track/B0ABCDEFGH?isrc=nope",
-    "amazon://track/B0ABCDEFGH?url=http://127.0.0.1", "amazon://track/B0ABCDEFGH?d=-1",
+    "amazon://track/B0ABCDEFGH?url=http://127.0.0.1", "amazon://track/B0ABCDEFGH?d=-1", "amazon://track/B0ABCDEFGH?e=2",
     "https://music.amazon.com/tracks/B0ABCDEFGH", "zarz://tidal/123", "",
 ])
 def test_a_bad_handle_is_not_owned(handle):
@@ -369,9 +369,14 @@ def test_preview_prefers_the_named_recording_and_rejects_wrong_lengths(monkeypat
     (404, "TRACK_NOT_FOUND", True, False),
     (404, "UNKNOWN", False, False),
     (503, "TRACK_UNAVAILABLE", False, False),
+    # What the gateway really sends for an ASIN that is not there (2026-12-23).
+    (404, {"error": "Upstream request failed"}, None, True),
+    (404, {"error": "Upstream request failed", "retryable": True}, None, False),
+    (502, {"error": "Upstream request failed"}, None, False),
+    (404, {}, None, False),
 ])
 def test_a_retired_listing_is_told_from_a_bad_day(status, code, retryable, missing):
-    response = httpx.Response(status, json={"code": code, "retryable": retryable})
+    response = httpx.Response(status, json=code if isinstance(code, dict) else {"code": code, "retryable": retryable})
     with pytest.raises(RuntimeError) as exc:
         session._response(response, session._DL_PATH)
     assert isinstance(exc.value, TrackUnavailable) is missing
@@ -384,7 +389,7 @@ def _listing(asin, title="Song", artist="Act", duration=200, explicit=False):
     return source._result(asin, title, artist, duration=duration, explicit=explicit)
 
 
-def _download_with_listings(monkeypatch, tmp_path, listed, error=TrackUnavailable, duration="?d=200"):
+def _download_with_listings(monkeypatch, tmp_path, listed, error=TrackUnavailable, known="?d=200&e=0"):
     calls = []
 
     def fetch(asin, path, seconds):
@@ -395,7 +400,7 @@ def _download_with_listings(monkeypatch, tmp_path, listed, error=TrackUnavailabl
     monkeypatch.setattr(source, "download_amazon", fetch)
     monkeypatch.setattr(source, "search", lambda query, limit: listed)
     try:
-        source.download(f"amazon://track/{OLD}{duration}", tmp_path / "a.flac", artist="Act", title="Song")
+        source.download(f"amazon://track/{OLD}{known}", tmp_path / "a.flac", artist="Act", title="Song")
     except RuntimeError as failed:
         assert str(failed) == "gone"
     return calls
@@ -412,17 +417,19 @@ def test_a_retired_listing_is_swapped_for_the_same_recording(monkeypatch, tmp_pa
     [_listing(OLD), _listing(NEW, artist="Tribute Act")],
     [_listing(OLD), _listing(NEW, duration=230)],
     [_listing(OLD), _listing(NEW, duration=0)],
-    [_listing(OLD, explicit=True), _listing(NEW)],
-    [_listing(NEW), _listing("B0AAAAAAA3", explicit=True)],
+    [_listing(NEW, explicit=True)],
+    [_listing(NEW, explicit=None)],
+    [_listing(NEW), _listing("B0AAAAAAA3")],
 ])
 def test_a_listing_that_might_be_another_recording_is_left_alone(monkeypatch, tmp_path, listed):
     assert _download_with_listings(monkeypatch, tmp_path, listed) == [OLD]
 
 
-def test_other_failures_and_unknown_lengths_do_not_swap_listings(monkeypatch, tmp_path):
+def test_other_failures_and_unknown_details_do_not_swap_listings(monkeypatch, tmp_path):
     listed = [_listing(OLD), _listing(NEW)]
     assert _download_with_listings(monkeypatch, tmp_path, listed, error=RuntimeError) == [OLD]
-    assert _download_with_listings(monkeypatch, tmp_path, listed, duration="") == [OLD]
+    assert _download_with_listings(monkeypatch, tmp_path, listed, known="?e=0") == [OLD]
+    assert _download_with_listings(monkeypatch, tmp_path, listed, known="?d=200") == [OLD]
 
 
 def test_the_amazon_road_reports_its_own_rate_limit(state):

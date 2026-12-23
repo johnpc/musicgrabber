@@ -330,6 +330,12 @@ ways:
   (`music.amazon.<tld>/tracks/<ASIN>`, or an album link carrying `trackAsin=`).
   The track opens in **Tracks**. An album link on its own goes to **Bulk Import**.
 
+Amazon sometimes retires a track's ID and lists the same recording under a new
+one. When a download finds its track gone, MusicGrabber looks for a listing with
+the same title, artist, length, and explicit badge, and fetches that before
+trying Tidal. If more than one fits, or a detail is unknown, it goes straight to
+Tidal rather than guess.
+
 Amazon's search results carry no track lengths, so MusicGrabber reads them off
 each result's album page (fetched side by side, and remembered while the app
 runs). An album that is slow to answer leaves its tracks without a length for that

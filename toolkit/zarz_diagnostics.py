@@ -19,9 +19,16 @@ class TrackUnavailable(RuntimeError):
 
 
 def permanently_missing(status, data, code):
-    """The track itself is gone, rather than the service having a bad day."""
-    return (status in (400, 404, 410, 422) and code in MISSING_TRACK_CODES
-            and data.get("retryable", False) is False)
+    """The track itself is gone, rather than the service having a bad day.
+
+    The gateway often says so with a bare 404 and {"error": "Upstream request
+    failed"}: no code at all. A 404 whose code we do not know is something else.
+    """
+    if data.get("retryable", False) is not False:
+        return False
+    if status in (400, 404, 410, 422) and code in MISSING_TRACK_CODES:
+        return True
+    return status == 404 and bool(data.get("error")) and not data.get("code")
 
 
 def gateway_stage(path):

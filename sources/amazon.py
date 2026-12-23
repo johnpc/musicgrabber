@@ -34,15 +34,17 @@ _MUSIC_HOST = re.compile(AMAZON_MUSIC_HOST_RE, re.ASCII)
 
 
 # ---------------------------------------------------------------------------
-# Our own handle: amazon://track/<ASIN>?isrc=...&d=...
+# Our own handle: amazon://track/<ASIN>?isrc=...&d=...&e=...
 # ---------------------------------------------------------------------------
 
-def _handle(asin, isrc="", duration=0):
+def _handle(asin, isrc="", duration=0, explicit=None):
     query = []
     if isrc:
         query.append(f"isrc={isrc}")
     if duration:
         query.append(f"d={int(duration)}")
+    if explicit is not None:
+        query.append(f"e={int(explicit)}")
     return f"amazon://track/{asin}" + ("?" + "&".join(query) if query else "")
 
 
@@ -53,7 +55,7 @@ def _parse(handle):
     if parts.scheme != "amazon" or parts.netloc != "track" or parts.fragment or not _ASIN.fullmatch(asin):
         raise ValueError("Invalid Amazon track handle")
     fields = dict(parse_qsl(parts.query))
-    if set(fields) - {"isrc", "d"}:
+    if set(fields) - {"isrc", "d", "e"} or fields.get("e", "0") not in ("0", "1"):
         raise ValueError("Unexpected Amazon handle parameters")
     isrc = fields.get("isrc", "").upper()
     if isrc and not _ISRC.fullmatch(isrc):
@@ -86,7 +88,7 @@ def _result(asin, title, artist, *, isrc="", duration=0, album="", cover="", que
         "video_id": f"amazon_{asin}", "title": title, "channel": artist,
         "album": album, "explicit": explicit, "duration": parse_duration(duration) if duration else "",
         "thumbnail": cover, "is_playlist": False, "video_count": None,
-        "source": "amazon", "source_url": _handle(asin, isrc, duration),
+        "source": "amazon", "source_url": _handle(asin, isrc, duration, explicit),
         "quality": "FLAC", "relevance_score": score, "score_breakdown": breakdown,
         "slskd_username": None, "slskd_filename": None, "slskd_size": None,
     }
@@ -243,30 +245,27 @@ def health():
     return True, ""
 
 
-def _alternate_release(asin, duration, artist, title):
+def _alternate_release(handle, artist, title):
     """Another Amazon listing of the same recording, or None.
 
     Amazon retires IDs and relists the song under a new one. The catalogue shows
-    no ISRC, so the name, credit, and length all have to agree, and so does the
-    explicit badge: with the old listing gone, copies that disagree on it are
-    left to the Tidal route, which can tell them apart.
+    no ISRC, so the title, credit, length, and explicit badge all have to be
+    known and agree, and only one listing may fit. Anything less certain is left
+    to the Tidal route.
     """
-    if not duration or not artist or not title:
+    asin, _isrc, duration = _parse(handle)
+    badge = dict(parse_qsl(urlsplit(handle).query)).get("e")
+    if not duration or badge is None or not artist or not title:
         return None
-    listed = search(f"{artist} {title}", SEARCH_MAX_PER_SOURCE_AMAZON)
-    gone = next((item for item in listed if _parse(item["source_url"])[0] == asin), None)
-    if gone:
-        artist, title = gone["channel"], gone["title"]
-    matches = [item for item in listed if item is not gone
-               and item["title"].casefold() == title.casefold()
-               and item["channel"].casefold() == artist.casefold()
-               and 0 < _parse(item["source_url"])[2]
-               and abs(_parse(item["source_url"])[2] - duration) <= 2]
-    if gone:
-        matches = [item for item in matches if item["explicit"] == gone["explicit"]]
-    elif len({item["explicit"] for item in matches}) > 1:
-        return None
-    return _parse(matches[0]["source_url"])[0] if matches else None
+    matches = []
+    for item in search(f"{artist} {title}", SEARCH_MAX_PER_SOURCE_AMAZON):
+        other, _isrc, seconds = _parse(item["source_url"])
+        if (other != asin and seconds and abs(seconds - duration) <= 2
+                and item["explicit"] is (badge == "1")
+                and item["title"].casefold() == title.casefold()
+                and item["channel"].casefold() == artist.casefold()):
+            matches.append(other)
+    return matches[0] if len(matches) == 1 else None
 
 
 def download(handle, output_path, artist="", title=""):
@@ -275,7 +274,7 @@ def download(handle, output_path, artist="", title=""):
         download_amazon(asin, output_path, float(duration))
     except TrackUnavailable:
         try:
-            other = _alternate_release(asin, duration, artist, title)
+            other = _alternate_release(handle, artist, title)
         except (httpx.HTTPError, RuntimeError, ValueError, TypeError, AttributeError, KeyError):
             other = None
         if not other:

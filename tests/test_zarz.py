@@ -1156,10 +1156,12 @@ def test_only_a_failed_browser_check_asks_for_a_person_until_verified(state, mon
     ("/dl/tid", 404, "TRACK_NOT_FOUND", True, False),
     ("/tickets", 404, "TRACK_NOT_FOUND", False, False),
     ("/dl/tid", 404, "UNKNOWN", False, False),
+    ("/dl/tid", 404, None, False, True),
+    ("/tickets", 404, None, False, False),
 ])
 def test_only_a_permanently_missing_release_allows_a_new_ticket(path, status, code, retryable, missing):
     with pytest.raises(RuntimeError) as exc:
-        session._response(httpx.Response(status, json={"code": code, "retryable": retryable}), path)
+        session._response(httpx.Response(status, json={"code": code, "error": "Upstream request failed", "retryable": retryable}), path)
     assert isinstance(exc.value, session.TrackUnavailable) is missing
 
 
