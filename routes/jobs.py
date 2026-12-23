@@ -595,7 +595,7 @@ def download_job_file(job_id: str, http_request: Request):
 
     # Fall back to walking the Singles layout (covers non-watched single downloads).
     if file_path is None:
-        file_path = check_duplicate(artist, title, user_id=user_id)
+        file_path = check_duplicate(artist, title, user_id=user_id, guests=False)
 
     if not file_path or not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found on disk")
@@ -635,7 +635,7 @@ def stream_job_file(job_id: str, http_request: Request):
 
     file_path = authoritative_audio_file(job.get("final_path"), user_id)
     if file_path is None:
-        file_path = check_duplicate(artist, title, user_id=user_id)
+        file_path = check_duplicate(artist, title, user_id=user_id, guests=False)
     if not file_path or not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found on disk")
 

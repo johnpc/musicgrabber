@@ -24,7 +24,10 @@ from core.constants import (
     EXCLUDED_SCAN_DIR_NAMES, EXCLUDED_SCAN_DIR_PREFIXES, EXCLUDED_SCAN_DIR_ROOT_ONLY,
 )
 from core.settings import get_singles_dir, get_albums_dir, get_download_dir, get_playlists_dir, get_trash_dir, get_setting
-from toolkit.matching import _CANONICAL_MIX_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, core_string, sequence_numbers, words_only
+from toolkit.matching import (
+    _CANONICAL_MIX_RE, _CREDIT_SEPARATOR_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, core_string,
+    sequence_numbers, strip_accents, words_only,
+)
 
 
 def truncate_to_bytes(name: str, max_bytes: int) -> str:
@@ -192,6 +195,14 @@ def _keep_version_bracket(match: re.Match) -> str:
     return ""
 
 
+# "- 2004 Remaster", "- Remastered 2011", "- Radio Edit": the same recording, said with a dash.
+_PLAIN_SUFFIX_RE = re.compile(
+    r"\s+[-\u2013\u2014]\s+(?:(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?"
+    r"|(?:radio|single|album|original)\s+(?:edit|version|mix))\s*$",
+    re.IGNORECASE,
+)
+
+
 def _normalise_duplicate_stem(stem: str) -> str:
     """Normalise a filename stem for duplicate comparisons.
 
@@ -203,12 +214,14 @@ def _normalise_duplicate_stem(stem: str) -> str:
     presentation and goes, so
     ``(feat. Someone)``, ``[Explicit]``, ``(Single Version)`` and
     ``(Original Mix)`` still match the plain title and do not earn you a
-    second copy of something you already own.
+    second copy of something you already own. The same goes for "Song - 2004
+    Remaster", which is how Spotify writes it. Accents are folded last, so
+    "Beyoncé" and "Beyonce" are one artist.
     """
-    s = clean_title(stem or "")
+    s = _PLAIN_SUFFIX_RE.sub("", clean_title(stem or ""))
     s = s.replace("’", "'").replace("‘", "'").replace("`", "'")
     s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", _keep_version_bracket, s)
-    return words_only(s.lower())
+    return strip_accents(words_only(s.lower()))
 
 
 _ANY_BRACKET_RE = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
@@ -712,8 +725,34 @@ def authoritative_audio_file(raw_path: str | None, user_id: str | None = None, *
 
 
 def _tag_identity(artist: str, title: str) -> tuple[str, str]:
-    """Return a stable Artist/Title key for library metadata lookups."""
-    return (_normalise_duplicate_stem(artist), _normalise_duplicate_stem(title))
+    """Return a stable Artist/Title key for library metadata lookups.
+
+    A guest named in the title without brackets ("SexyBack ft. Timbaland") is
+    dropped from the title only: the artist key is also how the players list artists.
+    """
+    song = _UNBRACKETED_GUEST_RE.sub("", title or "").strip() or title
+    return (_normalise_duplicate_stem(artist), _normalise_duplicate_stem(song))
+
+
+# "Metallica & San Francisco Symphony" is a different recording from Metallica's.
+_ORCHESTRA_WORDS = frozenset({"symphony", "orchestra", "orchestre", "orquesta", "philharmonic", "choir"})
+
+
+def _guest_credit_answers(asked: str, filed: str) -> bool:
+    """Whether a file credited to `filed` is the song `asked` for, guests aside.
+
+    "Rihanna, Calvin Harris" answers "Rihanna". The lead has to be the same act:
+    a cover featuring Dolly Parton is not Dolly Parton's. Nor may the guests
+    disagree, and an orchestra nobody mentioned makes it another recording.
+    """
+    wanted, got = (_artist_credit_tokens(strip_accents(credit)) for credit in (asked, filed))
+    if not (wanted <= got or got <= wanted) or (got - wanted) & _ORCHESTRA_WORDS:
+        return False
+    leads = {_normalise_duplicate_stem(variant) for variant in artist_credit_lookup_variants(asked)}
+    return any(
+        _normalise_duplicate_stem(filed[:separator.start()]) in leads
+        for separator in _CREDIT_SEPARATOR_RE.finditer(filed)
+    )
 
 
 def duplicate_album_key(album: str) -> str:
@@ -731,7 +770,7 @@ def album_variant_stem(stem: str, album: str) -> str:
 
 def _tagged_duplicate(
     artist: str, title: str, user_id: str | None = None,
-    accepts: Callable[[Path], bool] | None = None,
+    accepts: Callable[[Path], bool] | None = None, *, guests: bool = True,
 ) -> Optional[Path]:
     """A library file carrying these Artist and Title tags, wherever it is filed.
 
@@ -740,23 +779,37 @@ def _tagged_duplicate(
     its first scan of this root completes it answers None, and the filename
     checks before this are the whole answer in the meantime.
     """
-    from library.library_index import find_by_tags
+    from library.library_index import find_by_tags, find_with_guests
 
     root = Path(get_setting("music_dir", str(MUSIC_DIR), user_id=user_id))
     variants = artist_credit_lookup_variants(artist) or [artist]
-    for candidate in find_by_tags(str(root), variants, title) or []:
-        if path_has_excluded_scan_dir(candidate, root=root):
-            continue
-        safe_hit = authoritative_audio_file(str(candidate), user_id=user_id)
-        if safe_hit and (accepts is None or accepts(safe_hit)):
-            return safe_hit
-    return None
+
+    def first_usable(candidates: list[Path]) -> Optional[Path]:
+        for candidate in candidates:
+            if path_has_excluded_scan_dir(candidate, root=root):
+                continue
+            safe_hit = authoritative_audio_file(str(candidate), user_id=user_id)
+            if safe_hit and (accepts is None or accepts(safe_hit)):
+                return safe_hit
+        return None
+
+    owned = first_usable(find_by_tags(str(root), variants, title) or [])
+    if owned or not guests:
+        return owned
+    return first_usable([
+        path for path, credit in find_with_guests(str(root), variants, title)
+        if _guest_credit_answers(artist, credit)
+    ])
 
 
 def check_duplicate(
-    artist: str, title: str, user_id: str | None = None, *, album: str = "",
+    artist: str, title: str, user_id: str | None = None, *, album: str = "", guests: bool = True,
 ) -> Optional[Path]:
     """Check if a track already exists anywhere in the local library.
+
+    `guests=False` is for "which file did this job make?" rather than "do we own
+    this song?": a file credited to more people than were asked for is a fair
+    answer to the second, and no basis for playing or binning things on the first.
 
     Searches Singles in both flat and artist-subfolder layouts, then scans
     playlist folders too so a track already downloaded for one playlist can be
@@ -842,7 +895,7 @@ def check_duplicate(
                     return match
 
         # Last resort: query Artist/Title identity, which survives external renames.
-        return _tagged_duplicate(artist, title, user_id=user_id, accepts=accepts)
+        return _tagged_duplicate(artist, title, user_id=user_id, accepts=accepts, guests=guests)
     except Exception:
         return None
 

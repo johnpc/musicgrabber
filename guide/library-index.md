@@ -28,7 +28,8 @@ or `error`) and `scan_ready`; `GET /api/stats` includes `storage_scan_state`, wi
 `storage_bytes` and `file_count` set to `null` until a complete result is available.
 
 Duplicate detection checks familiar filenames first, then queries the persistent
-library index by Artist and Title, including featured-artist credit variants. A
+library index by Artist and Title, including featured-artist credit variants and
+spellings without the accents. A
 completed index survives restarts and remains usable while old or being refreshed.
 Matches are checked against real files inside the user's library; a vanished copy
 does not hide another valid match. No whole-library tag crawl runs for hits or

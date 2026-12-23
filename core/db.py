@@ -1879,7 +1879,7 @@ def reconcile_deleted_library_files(batch_size: int = 500) -> tuple[int, int]:
                 continue
         # Fall back to walking Singles layout.
         existing_single = check_duplicate(
-            row["artist"], row["title"], user_id=row["user_id"]
+            row["artist"], row["title"], user_id=row["user_id"], guests=False
         )
         if existing_single:
             recovered_paths.append((str(existing_single), job_id))

@@ -63,6 +63,7 @@ from core.db import db_conn
 from core.settings import get_setting
 from core.utils import artist_credit_lookup_variants, bare_title_key
 from library import discovery, library_index
+from toolkit.matching import strip_accents
 
 KIND_NEW = "new_artist"
 KIND_MISSING = "missing"
@@ -180,6 +181,8 @@ def dismissed(user_id: str | None) -> tuple[set[str], set[tuple[str, str]]]:
             (user_id,),
         ).fetchall()
     for artist_key, title_key in rows:
+        # Saved before the keys folded accents, perhaps.
+        artist_key, title_key = strip_accents(artist_key), strip_accents(title_key)
         if title_key:
             tracks.add((artist_key, title_key))
         else:
@@ -200,9 +203,10 @@ class _Avoid:
                    WHERE user_id IS ? AND created_at >= datetime('now', ?)""",
                 (user_id, f"-{WEEKLY_PICKS_REMEMBER_DAYS} days"),
             ).fetchall():
-                self.tracks.add((row["artist_key"], row["title_key"]))
+                artist_key, title_key = strip_accents(row["artist_key"]), strip_accents(row["title_key"])
+                self.tracks.add((artist_key, title_key))
                 if row["kind"] == KIND_NEW:
-                    self.recent_artists.add(row["artist_key"])
+                    self.recent_artists.add(artist_key)
 
     def remember(self, row: dict) -> None:
         """Count a track picked during this build, so it is not picked twice."""

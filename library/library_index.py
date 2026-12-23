@@ -57,7 +57,7 @@ from core.constants import (
 )
 from core.settings import get_setting
 from core.utils import iter_library_audio_files, path_has_excluded_scan_dir
-from toolkit.matching import sequence_clash
+from toolkit.matching import sequence_clash, strip_accents
 
 # 3: duplicate keys now keep version brackets ("(Instrumental)", "(Live at
 # Wembley)") and drop the rest. Same table shape, new key formula, so version 2
@@ -79,12 +79,14 @@ from toolkit.matching import sequence_clash
 # compilation flag, and the sample rate, bit depth, and channels, so the player
 # can group, date, and describe albums properly. Added in place, every row marked
 # stale, the same trick as 4 and 6 (see _add_sound_tags).
-SCHEMA_VERSION = 10
+# 11: duplicate keys fold accents, and drop "- 2004 Remaster" endings and guests
+# named in the title. New key formula only: re-keyed in place, like 3 and 8.
+SCHEMA_VERSION = 11
 
 # Versions whose rows only need their artist/title keys recomputing from the
 # tags they already store. Anything else is a shape change and starts again.
 # Every version since 2 keyed rows with an older formula than the current one.
-_REKEYABLE_VERSIONS = {2, 3, 4, 5, 6, 7, 8}
+_REKEYABLE_VERSIONS = {2, 3, 4, 5, 6, 7, 8, 9, 10}
 # Versions that predate some tag columns but are otherwise the right shape.
 # _add_sound_tags adds whichever columns are missing.
 # Version 4 marked a row "read me again" with an mtime of 0, which a file whose
@@ -325,6 +327,14 @@ def _rekey_tag_identities(conn) -> int:
         "UPDATE library_files SET artist_key = ?, title_key = ? WHERE root_path = ? AND relative_path = ?",
         updates,
     )
+    # Sound analysis keeps its own copy of the keys, to recognise a moved file.
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'track_sound'").fetchone():
+        conn.executemany(
+            "UPDATE track_sound SET artist_key = ?, title_key = ? WHERE rowid = ?",
+            [(strip_accents(artist_key), strip_accents(title_key), rowid) for rowid, artist_key, title_key in conn.execute(
+                "SELECT rowid, artist_key, title_key FROM track_sound "
+                "WHERE artist_key IS NOT NULL AND title_key IS NOT NULL").fetchall()],
+        )
     return len(updates)
 
 
@@ -543,6 +553,34 @@ def find_by_tags(root: Path | str, artist: str | list[str], title: str) -> list[
         return [Path(root) / row[1] for row in rows]
     except Exception:
         return None
+
+
+def find_with_guests(root: Path | str, variants: list[str], title: str) -> list[tuple[Path, str]]:
+    """Files of this title whose credit starts with one of these names and goes on.
+
+    Each comes with its Artist tag, for the caller to judge: "Queen Latifah"
+    starts with "Queen" too. Empty when the index cannot answer.
+    """
+    try:
+        found = {}
+        with index_conn(read_only=True) as conn:
+            if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION or not _root_is_published(conn, str(root)):
+                return []
+            for variant in variants:
+                artist_key, title_key = _tag_keys(variant, title)
+                if not artist_key:
+                    continue
+                # '!' is the next character after a space, so this is every longer
+                # name beginning with these words, straight off the identity index.
+                for rel, credit in conn.execute(
+                    """SELECT relative_path, artist FROM library_files
+                       WHERE root_path = ? AND artist_key > ? AND artist_key < ? AND title_key = ?""",
+                    (str(root), f"{artist_key} ", f"{artist_key}!", title_key),
+                ):
+                    found[rel] = credit
+        return [(Path(root) / rel, credit) for rel, credit in sorted(found.items())]
+    except Exception:
+        return []
 
 
 def find_near_misses(root: Path | str, artist: str | list[str], title: str) -> list[dict] | None:
