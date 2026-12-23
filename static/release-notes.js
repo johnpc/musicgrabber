@@ -37,6 +37,9 @@ const RELEASE_NOTES = {
             heading: "Another copy, same song",
             items: ["If a Tidal or Amazon release disappears, Zarz looks for the same recording under another listing. Albums from Tidal are now filed under the album's own artist, not everyone who popped in to sing on one track. Switching between Tidal and Amazon also checks track lengths and takes your clean or explicit preference along."]
         }, {
+            heading: "Settings, safe and sound",
+            items: ["If your settings fail to load, Save now switches itself off until they do. It used to be possible to save a blank page over the lot."]
+        }, {
             heading: "Less bookmark juggling",
             items: ["Replace your Send to MusicGrabber bookmark in Settings. It now waits for Monochrome to issue a pass and checks that MusicGrabber received it."]
         }, {

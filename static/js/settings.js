@@ -274,6 +274,15 @@
         async function loadSettings(reload = false) {
             if (settingsLoaded && !reload) return; // Only load once per session
 
+            // Save sends every field that differs from what was loaded, so with
+            // nothing loaded it would write the blank form over the real settings.
+            // It stays off until the form is complete, folder pickers included.
+            const saveBtn = document.getElementById('saveSettingsBtn');
+            const resultDiv = document.getElementById('settingsSaveResult');
+            saveBtn.disabled = true;
+            resultDiv.textContent = '';
+            resultDiv.classList.remove('error');
+
             const scopeBar = document.getElementById('settingsScope');
             if (scopeBar) {
                 scopeBar.hidden = !(isAdmin() && serverConfig && serverConfig.users_exist);
@@ -375,7 +384,7 @@
                 await _populatePlaylistsSubdirDropdown(settings['playlists_subdir'] || '');
                 // Populate albums subfolder dropdown
                 await _populateAlbumsSubdirDropdown(settings['albums_subdir'] || 'Albums');
-
+                saveBtn.disabled = false;
 
                 // Update browser API key status
                 updateBrowserApiKeyStatus();
@@ -390,6 +399,11 @@
             } catch (error) {
                 console.error('Failed to load settings:', error);
                 showToast('Failed to load settings', true);
+                if (saveBtn.disabled) {
+                    settingsLoaded = false; // Coming back to the tab tries again
+                    resultDiv.textContent = 'Your settings did not load, so Save is off to keep them safe. Open another tab, then come back here to try again.';
+                    resultDiv.classList.add('error');
+                }
             }
         }
 

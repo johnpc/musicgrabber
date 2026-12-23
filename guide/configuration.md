@@ -77,6 +77,10 @@ stays in the page whichever pill is showing, so **Save Settings** always saves t
 lot. On desktop, the **Back to top** arrow appears at the right of the save bar
 once you scroll down. It takes you to the top with the same pill selected.
 
+**Save Settings** stays off until your settings have loaded, so a bad connection cannot
+save a blank form over them. If they fail to load, open another tab and come back to
+try again.
+
 <img src="../assets/SettingsTab.png" alt="The Settings tab, on its Downloads pill" width="560">
 
 **Downloads**
