@@ -11,7 +11,7 @@ additions turn up in your library without any further help from you.
 ## Adding a watched playlist
 
 1. Open the **Watched** tab
-2. Paste a playlist URL. For ListenBrainz's weekly playlists, open **+ ListenBrainz "Created for You" playlists** and give a username instead
+2. Paste a playlist URL. For ListenBrainz's weekly playlists, press **ListenBrainz** beside **Or add** and give a username instead
 3. Choose its options:
    - **Sync mode:** Append or Mirror (see [below](#append-or-mirror))
    - **Check interval:** 30 minutes, hourly, 6 or 12 hours, daily, weekly, or monthly
@@ -50,7 +50,7 @@ keeps previously known tracks and warns that some entries could not be read.
 
 ## UK Official Charts
 
-New and not sure what to watch first? Open **+ UK Official Charts** under the URL box
+New and not sure what to watch first? Press **UK Official Charts** under the URL box
 and tap a chart: the UK Top 40, the Top 100, the End of Year chart, or the Dance, Rock
 & Metal, and Hip Hop & R&B singles charts. It is watched straight away with **Sync**
 set to Mirror and **Generate M3U** on (you can see both change in the form), so the
@@ -109,9 +109,9 @@ first, then picks the channel and how many of its latest songs to start with. Se
 1. Join the broadcast channel in Telegram using the account you connected to
    MusicGrabber. For a private channel, accept its invite in Telegram first.
 2. As a MusicGrabber administrator, open **Watched → Playlists**, select
-   **+ Telegram channel**, and pick the channel. If you need to sign in first,
+   **Telegram channel** under the URL box, and pick the channel. If you need to sign in first,
    open **Settings → Connections → Telegram**.
-3. Set **Songs to start with**, then select **Watch**. Start with about five
+3. Set **Songs to start with**, then select **Watch Channel**. Start with about five
    on a busy channel, since the first check can download everything in that
    selection that is missing from your library. This sets a fixed starting
    post, so later checks also pick up new posts beyond those first few songs.

@@ -17,7 +17,7 @@ const RELEASE_NOTES = {
             items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
         }, {
             heading: "Tune in to Telegram",
-            items: ["Follow a Telegram channel that posts music, and its songs turn up in your library by themselves. An administrator connects the account in Settings, picks a channel, and says how far back to start."]
+            items: ["Follow a Telegram channel that posts music, and its songs turn up in your library by themselves. An administrator connects the account in Settings, then picks a channel in Watched and says how many songs to start with."]
         }, {
             heading: "The song you actually asked for",
             items: ["Ask for one song and you no longer get another that happens to have its name in the title. Playlist folders are wiser too: the live version doesn't count as having the song.",
