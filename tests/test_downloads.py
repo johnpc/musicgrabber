@@ -128,6 +128,8 @@ def _temp_settings(api, base_url, **overrides):
     def current():
         return api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
 
+    # Navidrome remembers the last test's file for a while after it has been binned.
+    overrides.setdefault("navidrome_dupe_check", False)
     original = {k: current()[k] for k in overrides}
     api.put(f"{base_url}/api/settings", json=overrides, timeout=10).raise_for_status()
     try:

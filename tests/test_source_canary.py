@@ -65,6 +65,9 @@ def _search(api, base_url, source, query=QUERY):
     return data.get("results") or [], data.get("search_token")
 
 
+SHARE_LAG_SECONDS = 20
+
+
 def _search_patiently(api, base_url, source, query=QUERY):
     """A search, asked again if it comes back empty.
 
@@ -134,6 +137,14 @@ def test_the_canary_knows_every_source(api, base_url):
     assert albums == set(ALBUM_SOURCES), "ALBUM_SOURCES is out of step with the registry"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _no_navidrome_dupes(api, base_url):
+    """Every source fetches the same song, and Navidrome remembers the last one's for a while."""
+    from test_downloads import _temp_settings
+    with _temp_settings(api, base_url):
+        yield
+
+
 @pytest.mark.parametrize("source", TRACK_SOURCES)
 def test_source_finds_and_delivers_a_track(api, base_url, source):
     _require_enabled(api, base_url, source)
@@ -148,6 +159,12 @@ def test_source_finds_and_delivers_a_track(api, base_url, source):
     for result in candidates:
         job_id = _download(api, base_url, result, token)
         job = _wait(api, base_url, job_id)
+        if (job.get("error") or "").startswith("Already exists"):
+            # A network share goes on showing the last source's binned file for some
+            # seconds. Nothing was fetched, and there is nothing here to tidy.
+            time.sleep(SHARE_LAG_SECONDS)
+            job_id = _download(api, base_url, result, token)
+            job = _wait(api, base_url, job_id)
         try:
             delivered = (
                 job.get("status") == "completed"
