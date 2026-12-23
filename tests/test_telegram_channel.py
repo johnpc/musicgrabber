@@ -12,9 +12,10 @@ pytest.importorskip("telethon")
 
 import platforms
 import sources
-from downloads import acquisition_cycle
+from core import db
+from downloads import acquisition_cycle, worker_ytdlp
 from ingest import bulk_import
-from routes.common import _may_read_playlist
+from ingest.watched_playlists import fetch_playlist_tracks
 from search import engine
 from tests.test_bulk_import_worker import fresh_db  # noqa: F401
 from toolkit import telegram_channel, telegram_connection
@@ -121,15 +122,50 @@ def test_only_the_pickers_links_are_channels():
         telegram.match_playlist("https://t.me/s/some_channel")
 
 
-def test_only_an_administrator_reads_through_the_servers_account():
-    def asks(admin, platform):
-        _may_read_playlist(SimpleNamespace(state=SimpleNamespace(is_admin=admin)), platforms.get(platform))
+@pytest.fixture
+def accounts(fresh_db):  # noqa: F811
+    with db.db_conn() as conn:
+        for name, role, active in (("boss", "admin", 1), ("guest", "user", 1), ("gone", "admin", 0)):
+            conn.execute("INSERT INTO users (id, username, password_hash, role, is_active) VALUES (?, ?, 'x', ?, ?)",
+                         (name, name, role, active))
+        conn.commit()
 
-    asks(True, "telegram")
-    asks(False, "spotify")
-    with pytest.raises(HTTPException) as refused:
-        asks(False, "telegram")
-    assert refused.value.status_code == 403
+
+@pytest.mark.parametrize("who, allowed", [(None, True), ("boss", True), ("guest", False), ("gone", False), ("nobody", False)])
+def test_only_an_administrator_reads_or_downloads(channel, accounts, monkeypatch, who, allowed):
+    """Checked where every route ends up, so holding a real handle is not enough."""
+    channel(_post(5))
+    try:
+        assert fetch_playlist_tracks(LINK, "telegram", user_id=who).tracks and allowed
+    except HTTPException as refused:
+        assert refused.status_code == 403 and not allowed
+
+    reached = []
+    monkeypatch.setattr(worker_ytdlp, "_wait_for_library", lambda job: True)
+    monkeypatch.setattr(worker_ytdlp, "_process_direct_mp3_download", lambda *a, **k: reached.append(a[0]))
+    url = telegram_channel.handle(CHANNEL, 5)
+    with db.db_conn() as conn:
+        conn.execute("INSERT INTO jobs (id, video_id, title, artist, status, source, source_url, user_id) "
+                     "VALUES ('j', '', 'Song 2', 'Blur', 'queued', 'telegram', ?, ?)", (url, who))
+        conn.commit()
+    # Said to be an admin's by the caller; the job's own row knows better.
+    worker_ytdlp.process_download("j", "", source_url=url, user_id=None)
+    assert reached == (["j"] if allowed else [])
+
+
+def test_changing_the_account_part_way_through_keeps_nothing(channel, monkeypatch, tmp_path):
+    fake = channel(_post(5))
+    url = telegram_channel.handle(CHANNEL, 5)
+
+    async def swapped(message, file):
+        file.write(b"another account's file")
+        saved = json.loads(telegram_connection._path().read_text())
+        telegram_connection._path().write_text(json.dumps({**saved, "session": "somebody else"}))
+
+    monkeypatch.setattr(fake, "download_media", swapped)
+    with pytest.raises(telegram_connection.TelegramConnectionError, match="changed part-way"):
+        telegram_channel.download_post(url, tmp_path / "song.mp3")
+    assert list(tmp_path.glob("song*")) == []
 
 
 def test_a_handle_cannot_be_made_up_or_altered(channel):
@@ -164,7 +200,7 @@ def test_an_enormous_file_is_refused_before_it_is_fetched(channel, monkeypatch, 
     fake = channel(_post(5, size=telegram_channel.MAX_ATTACHMENT_BYTES + 1))
     monkeypatch.setattr(fake, "download_media", lambda *a, **k: pytest.fail("downloaded it"))
     with pytest.raises(telegram_connection.TelegramConnectionError, match="too big"):
-        telegram_channel.download_post(CHANNEL, 5, tmp_path / "song.mp3")
+        telegram_channel.download_post(telegram_channel.handle(CHANNEL, 5), tmp_path / "song.mp3")
 
 
 def test_it_is_never_searched_or_offered():

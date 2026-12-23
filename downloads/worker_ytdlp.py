@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from functools import partial
 
 from core.constants import TIMEOUT_YTDLP_INFO, TIMEOUT_YTDLP_DOWNLOAD
+from core.auth import account_is_admin
 from core.db import db_conn
 from core.notifications import send_notification
 from core.settings import get_setting_bool
@@ -85,6 +86,17 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         )
         print(f"[download] Refused unrecognised source_url for job {job_id}")
         return
+    # A pinned file is fetched through the administrator's own account, whoever
+    # got hold of its address and whichever route they queued it by.
+    if owner is not None and owner.pinned_only:
+        with db_conn() as conn:
+            row = conn.execute("SELECT user_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row or not account_is_admin(row[0]):
+            _update_job(
+                job_id, status="failed", error=f"Only an administrator can download from {owner.label}",
+                progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat(),
+            )
+            return
 
     policy = FallbackPolicy(
         attempted_ids=attempted_ids, exclude_sources=fallback_exclude_sources,

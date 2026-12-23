@@ -48,7 +48,6 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     channel_id, first = _parse(url)
     try:
         name, posts, nameless, partial = telegram_channel.audio_posts(channel_id, first)
-        handles = [telegram_channel.handle(channel_id, post.message_id) for post in posts]
     except TelegramConnectionError as exc:
         # Not a 404: a channel out of reach today is not a playlist that has gone.
         raise HTTPException(502, str(exc)) from None
@@ -56,7 +55,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     if nameless:
         warning = f"Skipped {nameless} audio post{'s' * (nameless != 1)} with no artist and title to go by."
     return with_details(
-        PlaylistRead([(p.artist, p.title) for p in posts], name, warning, handles, partial=partial),
+        PlaylistRead([(p.artist, p.title) for p in posts], name, warning, [p.url for p in posts], partial=partial),
         [length_item(p.artist, p.title, p.seconds) for p in posts],
     )
 

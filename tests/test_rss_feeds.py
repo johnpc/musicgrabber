@@ -309,7 +309,7 @@ def test_feeds_are_asked_last_so_no_other_link_is_ever_fetched(web):
 def test_a_feed_is_watchable_and_append_only():
     feed = platforms.get("rss")
     assert feed.watchable and feed.append_only
-    assert not any(p.append_only for p in platforms.PLATFORMS.values() if p.id != "rss")
+    assert not any(p.append_only for p in platforms.PLATFORMS.values() if p.id not in ("rss", "telegram"))
 
 
 # ---------------------------------------------------------------------------

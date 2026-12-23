@@ -356,3 +356,16 @@ def delete_user(user_id: str) -> None:
         conn.execute("DELETE FROM made_for_you WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM made_for_you_dismissed WHERE user_id = ?", (user_id,))
         conn.commit()
+
+
+def account_is_admin(user_id: str | None) -> bool:
+    """Whether background work done for this account may do what only an admin can.
+
+    No account means the single-user install or the API key, both of which are.
+    Asked at the time, not when the work was queued: people get demoted.
+    """
+    if user_id is None:
+        return True
+    with db_conn() as conn:
+        row = conn.execute("SELECT role, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+    return bool(row and row[0] == "admin" and row[1])

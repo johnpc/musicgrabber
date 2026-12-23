@@ -22,6 +22,7 @@ from core.constants import (
     AUDIO_EXTENSIONS,
     MAX_AUTO_ACQUISITION_CYCLES,
 )
+from core.auth import account_is_admin
 from core.db import db_conn
 from ingest.watch_scheduler import (
     WatchScheduler, acquire_refresh_lock, deleted_mid_refresh, finish_error,
@@ -745,6 +746,9 @@ def fetch_playlist_tracks(url: str, platform: str, user_id: str | None = None, q
     An importer that would not load is a 503 for its playlists alone.
     """
     importer = platforms.require(platform)
+    # Every way of reading a playlist comes through here, refreshes included.
+    if importer.admin_only and not account_is_admin(user_id):
+        raise HTTPException(status_code=403, detail="Admin access required")
     reader = (importer.read_playlist_quick if quick else None) or importer.read_playlist
     if reader is None:
         raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform}")

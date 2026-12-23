@@ -44,7 +44,7 @@ import platforms
 from platforms.base import read_lengths
 from routes.common import (
     bin_library_file, _enforce_peon_format, _expose_conversion_intent, _is_peon, _job_source_url, _user_scope,
-    _may_read_playlist, _require_admin,
+    _require_admin,
 )
 from search.engine import search_all
 
@@ -82,7 +82,6 @@ def add_watched_playlist(body: WatchedPlaylistRequest, http_request: Request):
     """Add a new playlist to watch for new tracks"""
     _enforce_peon_format(http_request, body)
     platform, platform_id = detect_playlist_platform(body.url)
-    _may_read_playlist(http_request, platforms.get(platform))
     if not getattr(platforms.get(platform), "watchable", True):
         raise HTTPException(
             status_code=400,

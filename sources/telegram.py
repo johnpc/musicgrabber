@@ -17,11 +17,8 @@ def _owns(url: str) -> bool:
 
 
 def _download(source_url: str, output_path: Path, artist: str = "", title: str = "") -> Path:
-    post = telegram_channel.read_handle(source_url)
-    if post is None:
-        raise RuntimeError("That Telegram post is not from the account connected now; refresh the playlist.")
     try:
-        return telegram_channel.download_post(*post, output_path)
+        return telegram_channel.download_post(source_url, output_path)
     except (ValueError, telegram_connection.TelegramConnectionError) as exc:
         exc.plain = str(exc)  # already fit for the Queue as it stands
         raise

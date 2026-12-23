@@ -46,25 +46,30 @@ class Post:
     artist: str
     title: str
     seconds: float | None
+    url: str  # its handle
 
 
-def _signature(channel_id: int, message_id: int) -> str:
-    key = hashlib.sha256(telegram_connection._load()["session"].encode()).digest()
+def _account() -> bytes:
+    """The key handles are signed with, which is also which account is connected."""
+    return hashlib.sha256(telegram_connection._load()["session"].encode()).digest()
+
+
+def _signature(channel_id: int, message_id: int, key: bytes) -> str:
     return hmac.new(key, f"{channel_id}/{message_id}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def handle(channel_id: int, message_id: int) -> str:
-    return f"telegram://{channel_id}/{message_id}/{_signature(channel_id, message_id)}"
+def handle(channel_id: int, message_id: int, key: bytes | None = None) -> str:
+    return f"telegram://{channel_id}/{message_id}/{_signature(channel_id, message_id, key or _account())}"
 
 
-def read_handle(text: str) -> tuple[int, int] | None:
+def read_handle(text: str, key: bytes | None = None) -> tuple[int, int] | None:
     """(channel, message) for a handle this server signed, else None."""
     match = _HANDLE_RE.match((text or "").strip())
     if not match:
         return None
     channel_id, message_id = int(match[1]), int(match[2])
     try:
-        genuine = hmac.compare_digest(match[3], _signature(channel_id, message_id))
+        genuine = hmac.compare_digest(match[3], _signature(channel_id, message_id, key or _account()))
     except TelegramConnectionError:
         return None  # disconnected, so nothing here is ours to fetch
     return (channel_id, message_id) if genuine else None
@@ -94,15 +99,24 @@ async def _channel(client, channel_id: int):
     raise TelegramConnectionError("The connected Telegram account is not in that channel (any more).")
 
 
-def _run(work, timeout: int):
-    """Run one piece of work against the connected account, from any thread."""
+def _run(work, timeout: int, account: bytes | None = None):
+    """Run one piece of work against the connected account, from any thread.
+
+    Somebody may connect a different account meanwhile, so what came back only
+    counts if the account is the same one after as before.
+    """
+    account = account or _account()
+
     async def session():
         async with telegram_connection.connected_client() as client:
             async with asyncio.timeout(timeout):
                 return await work(client)
 
     with _one_at_a_time:
-        return asyncio.run(session())
+        result = asyncio.run(session())
+    if _account() != account:
+        raise TelegramConnectionError("The Telegram account changed part-way through; try again.")
+    return result
 
 
 def first_post(channel_id: int, last: int) -> int:
@@ -129,6 +143,8 @@ def audio_posts(channel_id: int, first: int) -> tuple[str, list[Post], int, bool
     whose download failed stays on the list and is tried again, and a busy day
     cannot push anything off the end.
     """
+    account = _account()
+
     async def work(client):
         channel = await _channel(client, channel_id)
         posts, nameless, seen = [], 0, 0
@@ -143,18 +159,24 @@ def audio_posts(channel_id: int, first: int) -> tuple[str, list[Post], int, bool
             if names is None:
                 nameless += 1
                 continue
-            posts.append(Post(message.id, *names, float(file.duration) if file.duration else None))
+            posts.append(Post(message.id, *names, float(file.duration) if file.duration else None,
+                              handle(channel_id, message.id, account)))
         posts.reverse()
         return utils.get_display_name(channel), posts, nameless, seen > MAX_POSTS
-    return _run(work, LIST_TIMEOUT)
+    return _run(work, LIST_TIMEOUT, account)
 
 
-def download_post(channel_id: int, message_id: int, output_path: Path) -> Path:
-    """Fetch one post's file beside `output_path`, once it has proved to be music.
+def download_post(url: str, output_path: Path) -> Path:
+    """Fetch the file of the post this handle names beside `output_path`, once it has proved to be music.
 
     Named for what is in it, not for what the poster called it. Raises
     ValueError when it is not a whole song of about the length the post says.
     """
+    account = _account()
+    post = read_handle(url, account)
+    if post is None:
+        raise TelegramConnectionError("That Telegram post is not from the account connected now; refresh the playlist.")
+    channel_id, message_id = post
     arrived = output_path.with_suffix(".attachment")
 
     async def work(client):
@@ -170,7 +192,7 @@ def download_post(channel_id: int, message_id: int, output_path: Path) -> Path:
         return file.duration
 
     try:
-        claimed = _run(work, DOWNLOAD_TIMEOUT)
+        claimed = _run(work, DOWNLOAD_TIMEOUT, account)
         return check_attachment(arrived, claimed)
     finally:
         arrived.unlink(missing_ok=True)
