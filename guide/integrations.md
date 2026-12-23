@@ -468,9 +468,12 @@ diagnostics run only from their own **Test Downloads** buttons; see
 ## Telegram account connection
 
 An administrator can connect a Telegram account under **Settings → Connections →
-Telegram**. Create an API ID and hash at [my.telegram.org](https://my.telegram.org),
-enter them with your international phone number, and follow Telegram's prompts
-for a code and, if enabled, your two-step verification password.
+Telegram**. Create an API ID and hash at [my.telegram.org](https://my.telegram.org)
+and enter them in Settings. Choose **Show sign-in QR code**. In Telegram on your
+phone, go to **Settings → Devices → Link Desktop Device**, then scan the code.
+The image refreshes while you wait. You can also choose **Sign in with a code
+instead** and enter your international phone number. Either method may ask for
+your Telegram two-step verification password.
 
 **List channels** shows broadcast channels the connected account belongs to.
 Choose a channel, enter how many recent songs to check, and press **Watch this

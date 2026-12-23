@@ -34,3 +34,5 @@ seleniumbase>=4.60,<5
 
 # Optional channel connection uses the documented Telegram client.
 Telethon>=1.45,<2
+qrcode>=8,<9
+pypng>=0.20220715.0

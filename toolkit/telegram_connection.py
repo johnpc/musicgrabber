@@ -5,14 +5,19 @@ on the data volume and never returned by a route or copied into job parameters.
 """
 
 import asyncio
+from base64 import b64encode
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import tempfile
 import time
 
+import qrcode
+from qrcode.image.pure import PyPNGImage
 from telethon import TelegramClient, errors, utils
 from telethon.sessions import StringSession
 from telethon.tl.types import Channel, auth
@@ -37,6 +42,9 @@ class PendingLogin:
 
 _pending: PendingLogin | None = None
 _login_lock = asyncio.Lock()
+_qr_task: asyncio.Task | None = None
+_qr_image = ""
+_qr_error = ""
 
 
 def _path() -> Path:
@@ -73,12 +81,12 @@ def _load() -> dict:
 
 
 @asynccontextmanager
-async def _client(api_id: int, api_hash: str, session: str):
+async def _client(api_id: int, api_hash: str, session: str, *, receive_updates: bool = False):
     try:
         # Accounts live in different data centres, and the wrong one answers "ask over
         # there", which Telethon counts as a failed attempt. With no retries it moved
         # house and never asked again. raise_last_call_error keeps the real reason too.
-        client = TelegramClient(StringSession(session), api_id, api_hash, receive_updates=False,
+        client = TelegramClient(StringSession(session), api_id, api_hash, receive_updates=receive_updates,
                                 connection_retries=0, request_retries=2, flood_sleep_threshold=0,
                                 raise_last_call_error=True)
     except (ValueError, TypeError):
@@ -126,10 +134,69 @@ _DELIVERY = {
 }
 
 
+async def _cancel_qr() -> None:
+    global _qr_task, _qr_image, _qr_error
+    if _qr_task is not None and not _qr_task.done():
+        _qr_task.cancel()
+        await asyncio.gather(_qr_task, return_exceptions=True)
+    _qr_task = None
+    _qr_image = _qr_error = ""
+
+
+async def _scan_qr(api_id: int, api_hash: str) -> None:
+    global _pending, _qr_image, _qr_error
+    try:
+        async with asyncio.timeout(300), _client(api_id, api_hash, "", receive_updates=True) as client:
+            qr = await client.qr_login()
+            while True:
+                image = BytesIO()
+                qrcode.make(qr.url, image_factory=PyPNGImage).save(image)
+                remaining = (qr.expires - datetime.now(timezone.utc)).total_seconds()
+                if remaining > 0:
+                    _qr_image = b64encode(image.getvalue()).decode("ascii")
+                    try:
+                        await qr.wait(timeout=remaining)
+                    except TimeoutError:
+                        _qr_image = ""
+                    except errors.SessionPasswordNeededError:
+                        _pending = PendingLogin(api_id, api_hash, "", client.session.save(), "",
+                                                time.monotonic() + 300, needs_password=True)
+                        return
+                    else:
+                        _save({"api_id": api_id, "api_hash": api_hash, "session": client.session.save()})
+                        return
+                await qr.recreate()
+    except TimeoutError:
+        _qr_error = "The Telegram QR sign-in expired. Start again to scan a new code."
+    except TelegramConnectionError as exc:
+        _qr_error = str(exc)
+    except TypeError:
+        # Telethon may include a raw token in an unexpected QR response error.
+        _qr_error = "Telegram returned an unexpected sign-in response. Start again or sign in with a code."
+    finally:
+        _qr_image = ""
+
+
+async def start_qr(api_id: int, api_hash: str) -> None:
+    global _pending, _qr_task
+    async with _login_lock:
+        await _cancel_qr()
+        _pending = None
+        _qr_task = asyncio.create_task(_scan_qr(api_id, api_hash))
+
+
+def qr_status() -> dict:
+    if _qr_error:
+        raise TelegramConnectionError(_qr_error)
+    current = status()
+    return {"status": current, "image": _qr_image if current == "qr_required" else ""}
+
+
 async def start_login(api_id: int, api_hash: str, phone: str) -> str:
     """Request a code and return where Telegram says it sent it."""
     global _pending
     async with _login_lock:
+        await _cancel_qr()
         _pending = None
         async with _client(api_id, api_hash, "") as client:
             async with asyncio.timeout(30):
@@ -176,6 +243,8 @@ async def finish_login(*, code: str = "", password: str = "") -> str:
 
 
 def status() -> str:
+    if _qr_task is not None and not _qr_task.done():
+        return "qr_required"
     if _pending and _pending.expires > time.monotonic():
         return "password_required" if _pending.needs_password else "code_required"
     return "connected" if _path().is_file() else "disconnected"
@@ -184,6 +253,7 @@ def status() -> str:
 async def disconnect() -> None:
     global _pending
     async with _login_lock:
+        await _cancel_qr()
         _pending = None
         if not _path().is_file():
             return

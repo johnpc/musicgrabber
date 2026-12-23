@@ -1979,9 +1979,19 @@
                     <input type="number" id="telegramApiId" min="1">
                     <label for="telegramApiHash">API hash</label>
                     <input type="password" id="telegramApiHash" autocomplete="off">
+                    <button type="button" id="telegramStartQr" class="btn test-btn">Show sign-in QR code</button>
+                    <details>
+                    <summary>Sign in with a code instead</summary>
+                    <div class="settings-row">
                     <label for="telegramPhone">Phone number with country code</label>
                     <input type="tel" id="telegramPhone" autocomplete="off">
                     <button type="button" id="telegramSendCode" class="btn test-btn">Send sign-in code</button>
+                    </div>
+                    </details>
+                </div>
+                <div id="telegramQr" class="settings-row" hidden>
+                    <p class="settings-hint">In Telegram on your phone, open Settings, Devices, then Link Desktop Device and scan this code.</p>
+                    <img id="telegramQrImage" alt="Telegram sign-in QR code" width="220" height="220" hidden>
                 </div>
                 <div id="telegramFinish" class="settings-row" hidden>
                     <label for="telegramSecret" id="telegramSecretLabel">Sign-in code</label>

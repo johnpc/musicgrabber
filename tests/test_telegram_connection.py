@@ -198,3 +198,87 @@ async def test_a_code_that_cannot_arrive_is_not_promised(monkeypatch):
     with pytest.raises(telegram.TelegramConnectionError, match="official Telegram app"):
         await telegram.start_login(42, "a" * 32, "+441234567890")
     assert telegram.status() == "disconnected"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("needs_password", [False, True])
+async def test_qr_renews_and_preserves_the_migrated_session(monkeypatch, needs_password):
+    import asyncio
+    from base64 import b64decode
+    from contextlib import asynccontextmanager
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from telethon import functions, types
+    from telethon.tl.custom.qrlogin import QRLogin
+
+    ready = asyncio.Event()
+    scanned = asyncio.Event()
+    issued = 0
+    moved = []
+
+    class Client:
+        api_id = 42
+        api_hash = "a" * 32
+        session = SimpleNamespace(save=lambda: f"session-dc-{moved[-1]}")
+
+        async def __call__(self, request):
+            nonlocal issued
+            if isinstance(request, functions.auth.ImportLoginTokenRequest):
+                assert request.token == b"migration-token"
+                if needs_password:
+                    raise errors.SessionPasswordNeededError(request)
+                return types.auth.LoginTokenSuccess(SimpleNamespace(user=object()))
+            if scanned.is_set():
+                return types.auth.LoginTokenMigrateTo(4, b"migration-token")
+            issued += 1
+            return types.auth.LoginToken(
+                datetime.now(timezone.utc) + timedelta(seconds=0.05 if issued == 1 else 10),
+                b"qr-token",
+            )
+
+        def add_event_handler(self, handler, event):
+            self.handler = handler
+            if issued == 2:
+                ready.set()
+
+        def remove_event_handler(self, handler):
+            pass
+
+        async def _switch_dc(self, dc):
+            moved.append(dc)
+
+        async def _on_login(self, user):
+            pass
+
+        async def qr_login(self):
+            qr = QRLogin(self, [])
+            await qr.recreate()
+            return qr
+
+    client = Client()
+
+    @asynccontextmanager
+    async def connect(api_id, api_hash, session, *, receive_updates):
+        assert receive_updates
+        yield client
+
+    monkeypatch.setattr(telegram, "_client", connect)
+    try:
+        await telegram.start_qr(42, "a" * 32)
+        await asyncio.wait_for(ready.wait(), timeout=2)
+        result = telegram.qr_status()
+        assert result["status"] == "qr_required"
+        assert b64decode(result["image"]).startswith(b"\x89PNG")
+        scanned.set()
+        await client.handler(None)
+        await asyncio.wait_for(telegram._qr_task, timeout=2)
+        assert moved == [4]
+        if needs_password:
+            assert telegram.qr_status() == {"status": "password_required", "image": ""}
+            assert telegram._pending.session == "session-dc-4"
+        else:
+            assert telegram.qr_status() == {"status": "connected", "image": ""}
+            assert telegram._load()["session"] == "session-dc-4"
+    finally:
+        await telegram._cancel_qr()

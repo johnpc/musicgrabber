@@ -414,7 +414,9 @@ These endpoints require administrator access. The connection is shared by the se
 
 | Method | Endpoint | Behaviour |
 |---|---|---|
-| GET | `/api/telegram/connection` | Returns `status`: `disconnected`, `code_required`, `password_required`, or `connected` (a saved session is present) |
+| GET | `/api/telegram/connection` | Returns `status`: `disconnected`, `qr_required`, `code_required`, `password_required`, or `connected` (a saved session is present) |
+| POST | `/api/telegram/connection/qr` | Starts QR sign-in using `api_id` and `api_hash` |
+| GET | `/api/telegram/connection/qr` | Returns the sign-in status and, when ready, a rotating base64 PNG in `image`. Treat the image as a sign-in secret |
 | POST | `/api/telegram/connection/start` | Requests a code using `api_id`, `api_hash`, and `phone` with country code; answers `code_required` and a `message` saying how Telegram sent it |
 | POST | `/api/telegram/connection/finish` | Takes `code` or, when prompted, `password`. Returns the new status |
 | DELETE | `/api/telegram/connection` | Removes the saved session and asks Telegram to revoke it |

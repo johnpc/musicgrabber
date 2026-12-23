@@ -2458,7 +2458,9 @@
             const byId = id => document.getElementById(id);
             const base = '/api/telegram';
             const picker = byId('telegramChannelPicker');
+            const qrImage = byId('telegramQrImage');
             let state = 'disconnected';
+            let qrPoll = 0;
 
             // .test-result stays invisible until it is given a kind.
             function say(text, kind) {
@@ -2472,11 +2474,18 @@
                 const pending = status === 'code_required' || status === 'password_required';
                 say(message || {
                     connected: 'Connected to Telegram.',
+                    qr_required: 'Waiting for you to scan the QR code in Telegram.',
                     code_required: 'Enter the sign-in code. Telegram usually sends it as a message in its own app, not as a text.',
                     password_required: 'Enter your Telegram two-step verification password.',
                 }[status] || '', 'success');
                 byId('telegramStart').hidden = status !== 'disconnected';
                 byId('telegramFinish').hidden = !pending;
+                byId('telegramQr').hidden = status !== 'qr_required';
+                if (status !== 'qr_required') {
+                    qrPoll++;
+                    qrImage.hidden = true;
+                    qrImage.removeAttribute('src');
+                }
                 byId('telegramSecretLabel').textContent = status === 'password_required'
                     ? 'Two-step verification password' : 'Sign-in code';
                 byId('telegramConnected').hidden = status !== 'connected';
@@ -2510,6 +2519,36 @@
                 });
             }
 
+            async function pollQr(pollId) {
+                if (pollId !== qrPoll) return;
+                try {
+                    const result = await request('/connection/qr');
+                    if (pollId !== qrPoll) return;
+                    if (result.status !== 'qr_required') {
+                        show(result.status);
+                        return;
+                    }
+                    const src = result.image ? 'data:image/png;base64,' + result.image : '';
+                    if (src && qrImage.getAttribute('src') !== src) qrImage.src = src;
+                    if (!src) qrImage.removeAttribute('src');
+                    qrImage.hidden = !src;
+                    setTimeout(() => pollQr(pollId), 1000);
+                } catch (error) {
+                    if (pollId !== qrPoll) return;
+                    show('disconnected');
+                    say(error.message, 'error');
+                }
+            }
+
+            bind('telegramStartQr', async () => {
+                const hash = byId('telegramApiHash');
+                const result = await request('/connection/qr', 'POST', {
+                    api_id: Number(byId('telegramApiId').value), api_hash: hash.value,
+                });
+                hash.value = '';
+                show(result.status);
+                pollQr(++qrPoll);
+            });
             bind('telegramSendCode', async () => {
                 const hash = byId('telegramApiHash');
                 const phone = byId('telegramPhone');
@@ -2549,7 +2588,10 @@
                 watchedUrlInput.scrollIntoView({ block: 'center' });
             });
             return { async load() {
-                try { show((await request('/connection')).status); }
+                try {
+                    show((await request('/connection')).status);
+                    if (state === 'qr_required') pollQr(++qrPoll);
+                }
                 catch { /* settings may be open in a non-admin account */ }
             } };
         })();

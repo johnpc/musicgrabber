@@ -1,6 +1,6 @@
 """Administrator controls for the optional Telegram account."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from routes.common import _require_admin
 from toolkit import telegram_connection as telegram
@@ -26,18 +26,40 @@ def connection(request: Request):
     return {"status": telegram.status()}
 
 
+def _application(body: dict) -> tuple[int, str]:
+    api_id, api_hash = body.get("api_id"), body.get("api_hash")
+    if type(api_id) is not int or not 0 < api_id <= 2147483647:
+        raise HTTPException(400, "Enter the API ID from my.telegram.org.")
+    api_hash = api_hash.strip() if isinstance(api_hash, str) else ""
+    if len(api_hash) != 32 or any(c not in "0123456789abcdefABCDEF" for c in api_hash):
+        raise HTTPException(400, "Enter the API hash from my.telegram.org.")
+    return api_id, api_hash
+
+
+@router.post("/connection/qr")
+async def start_qr(request: Request):
+    _require_admin(request)
+    await telegram.start_qr(*_application(await _credentials(request)))
+    return {"status": "qr_required"}
+
+
+@router.get("/connection/qr")
+async def get_qr(request: Request, response: Response):
+    _require_admin(request)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return telegram.qr_status()
+    except telegram.TelegramConnectionError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
 @router.post("/connection/start")
 async def start(request: Request):
     _require_admin(request)
     body = await _credentials(request)
-    api_id, api_hash, phone = (body.get(key) for key in ("api_id", "api_hash", "phone"))
-    if type(api_id) is not int or not 0 < api_id <= 2147483647:
-        raise HTTPException(400, "Enter the API ID from my.telegram.org.")
-    if not isinstance(api_hash, str) or not isinstance(phone, str):
-        raise HTTPException(400, "Enter your Telegram API hash and phone number.")
-    api_hash, phone = api_hash.strip(), phone.strip()
-    if len(api_hash) != 32 or any(c not in "0123456789abcdefABCDEF" for c in api_hash):
-        raise HTTPException(400, "Enter the API hash from my.telegram.org.")
+    api_id, api_hash = _application(body)
+    phone = body.get("phone")
+    phone = phone.strip() if isinstance(phone, str) else ""
     if not phone.startswith("+") or not phone[1:].isascii() or not phone[1:].isdigit() or not 7 <= len(phone) <= 16:
         raise HTTPException(400, "Enter a phone number with its international dialling code.")
     try:
