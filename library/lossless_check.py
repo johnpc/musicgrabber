@@ -230,6 +230,10 @@ def engine_result(path: Path) -> dict | None:
 
     Raises EngineUnavailable if it cannot answer at all.
     """
+    if path.suffix.lower() != ".flac":
+        # FLAC in an .m4a or .ogg. The engine goes by the name and calls anything else an
+        # invalid path, exactly as it would if it were broken, which stopped the pass.
+        return _repacked_result(path)
     try:
         proc = subprocess.run(
             ["nice", "-n", "19", LOSSLESS_CHECK_BINARY,
@@ -250,6 +254,28 @@ def engine_result(path: Path) -> dict | None:
             return item
     tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["no output"]
     raise EngineUnavailable(f"exit {proc.returncode}: {tail[0][:300]}")
+
+
+def _repacked_result(path: Path) -> dict | None:
+    """engine_result for FLAC in another container: the same stream, moved to a throwaway .flac."""
+    with tempfile.TemporaryDirectory(prefix="lossless-check-") as scratch:
+        flac = Path(scratch) / "audio.flac"
+        try:
+            proc = subprocess.run(
+                ["nice", "-n", "19", "ffmpeg", "-y", "-v", "error", "-i", str(path),
+                 "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "copy", str(flac)],
+                capture_output=True, text=True, errors="replace", timeout=TIMEOUT_FFMPEG_CONVERT,
+            )
+        except subprocess.TimeoutExpired:
+            return None
+        except OSError as exc:
+            raise EngineUnavailable(str(exc)) from exc
+        if proc.returncode != 0 or not flac.is_file():
+            # This file's trouble, not the engine's, so the pass carries on.
+            return {"error": "Its FLAC audio could not be read out of the file"}
+        result = engine_result(flac)
+        # The album check finds its files again by the path in here.
+        return {**result, "ruta": str(path)} if result else result
 
 
 def label(check: dict | None) -> str:

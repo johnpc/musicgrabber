@@ -966,3 +966,26 @@ def test_track_upgrades_hears_about_a_weighed_album_if_it_is_listening(monkeypat
 
     monkeypatch.setattr(upgrades, "album_judged", grumpy, raising=False)
     lossless_check._tell_upgrades("/music", ALBUM)  # its trouble is not the check's
+
+
+def test_flac_in_an_m4a_is_repacked_and_a_bad_one_does_not_stop_the_pass(monkeypatch, tmp_path):
+    """Twelve .m4a tracks at the front of the queue kept 1,110 FLACs from ever being
+    checked: the engine turns them away by name, which looked like a broken engine."""
+    asked = []
+
+    def run(command, **_kwargs):
+        if "ffmpeg" in command:
+            if "bad.m4a" in command[command.index("-i") + 1]:
+                return SimpleNamespace(returncode=1, stdout="", stderr="moov atom not found")
+            assert command[command.index("-c:a") + 1] == "copy"  # the evidence must not change
+            Path(command[-1]).write_bytes(b"flac")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        asked.append(command[command.index("--path") + 1])
+        return SimpleNamespace(returncode=0, stdout='{"tipo": "resultado", "veredicto": "ok"}\n', stderr="")
+
+    monkeypatch.setattr(lossless_check.subprocess, "run", run)
+    assert lossless_check.engine_result(tmp_path / "good.m4a") == {
+        "tipo": "resultado", "veredicto": "ok", "ruta": str(tmp_path / "good.m4a")}
+    assert len(asked) == 1 and asked[0].endswith(".flac") and not Path(asked[0]).exists()
+    assert lossless_check.check_file(tmp_path / "bad.m4a")["verdict"] == "unreadable"
+    assert len(asked) == 1
