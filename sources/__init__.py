@@ -31,6 +31,7 @@ _MODULES = (
     "amazon",
     "prowlarr",
     "torrents",
+    "telegram",
 )
 
 SOURCES: dict[str, Source] = {}
@@ -79,6 +80,14 @@ def owner_of(url: str | None) -> Source | None:
         if source.owns_url(url):
             return source
     return None
+
+
+def pinned_original(url: str | None, artist: str, title: str) -> dict | None:
+    """The pick for a track whose playlist carries the file itself, or None."""
+    source = owner_of(url)
+    if not (source and source.pinned_only):
+        return None
+    return {"video_id": "", "source": source.id, "source_url": url, "artist": artist, "title": title, "channel": artist}
 
 
 def whole_release_of(source_id: str | None, handle: str = "") -> bool:

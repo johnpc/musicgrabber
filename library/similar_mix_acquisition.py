@@ -25,7 +25,10 @@ _started = False
 
 
 def has_download_sources() -> bool:
-    return any(source["enabled"] and not source["albums_only"] for source in get_available_sources())
+    return any(
+        source["enabled"] and not source["albums_only"] and not source["pinned_only"]
+        for source in get_available_sources()
+    )
 
 
 def wake() -> None:

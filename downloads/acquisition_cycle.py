@@ -80,6 +80,7 @@ def _requested_video_fallback_candidate(
     """Return the explicitly enabled original YouTube video as a final candidate."""
     if (
         not video_id
+        or "://" in video_id  # another source's pinned file, not a YouTube video
         or (allowed_sources is not None and "youtube" not in allowed_sources)
         or not get_setting_bool("youtube_requested_video_fallback", False, user_id=user_id)
     ):

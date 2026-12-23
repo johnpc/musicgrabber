@@ -112,6 +112,12 @@ def _require_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Admin access required")
 
 
+def _may_read_playlist(request: Request, platform) -> None:
+    """Admins only, for a playlist read through the server's own account."""
+    if platform is not None and platform.admin_only:
+        _require_admin(request)
+
+
 def _forbid_peons(request: Request, detail: str = "Not available to this account") -> None:
     """For things the UI already hides from peons; this is the server agreeing."""
     if _is_peon(request):

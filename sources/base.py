@@ -192,6 +192,9 @@ class Source:
     # Finds whole albums, never single tracks: left out of the track search and
     # the search source picker, and asked only when an album is wanted.
     albums_only: bool = False
+    # Delivers only what a playlist pinned to it by source_url (a Telegram post):
+    # it cannot be searched, so no search, picker, or health light offers it.
+    pinned_only: bool = False
     # () -> the Settings "does this actually download" report.
     diagnostic: Callable[..., dict] | None = None
     # Verification by hand, offered in Settings (see Verification above).

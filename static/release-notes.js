@@ -16,6 +16,9 @@ const RELEASE_NOTES = {
             heading: "MG Player for Android",
             items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
         }, {
+            heading: "Tune in to Telegram",
+            items: ["Follow a Telegram channel that posts music, and its songs turn up in your library by themselves. An administrator connects the account in Settings, picks a channel, and says how far back to start."]
+        }, {
             heading: "The song you actually asked for",
             items: ["Ask for one song and you no longer get another that happens to have its name in the title. Playlist folders are wiser too: the live version doesn't count as having the song.",
                 "Search results hold still while you point at one or play a preview. Late arrivals wait behind a button, so the song you tap is the song you get.",

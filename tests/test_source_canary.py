@@ -128,7 +128,7 @@ def _wait(api, base_url, job_id, timeout=DOWNLOAD_SECONDS):
 def test_the_canary_knows_every_source(api, base_url):
     """A new source joins one of the lists, or this says so."""
     listed = _listed(api, base_url)
-    tracks = {sid for sid, s in listed.items() if not s["albums_only"]}
+    tracks = {sid for sid, s in listed.items() if not s["albums_only"] and not s["pinned_only"]}
     albums = {sid for sid, s in listed.items() if s["albums_only"]}
     assert tracks == set(TRACK_SOURCES), "TRACK_SOURCES is out of step with the registry"
     assert albums == set(ALBUM_SOURCES), "ALBUM_SOURCES is out of step with the registry"

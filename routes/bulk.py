@@ -20,7 +20,7 @@ from ingest.bulk_import import (
     clean_bulk_import_line, process_bulk_import_worker, request_bulk_import_cancellation,
 )
 from ingest.watched_playlists import detect_playlist_platform, fetch_playlist_tracks
-from routes.common import _enforce_peon_format, _expose_conversion_intent, _forbid_peons, _user_scope
+from routes.common import _enforce_peon_format, _expose_conversion_intent, _forbid_peons, _may_read_playlist, _user_scope
 from toolkit.scoring import positive_seconds
 
 
@@ -280,6 +280,7 @@ def fetch_playlist(request: Request, body: PlaylistFetchRequest):
     """Fetch track list from a supported public playlist URL."""
     url = body.url.strip()
     platform, _ = detect_playlist_platform(url)
+    _may_read_playlist(request, platforms.get(platform))
 
     # fetch_playlist_tracks returns (artist, title) tuples - reformat to the
     # "Artist - Title" strings the bulk import UI expects, plus a playlist name.

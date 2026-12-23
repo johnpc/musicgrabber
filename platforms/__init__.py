@@ -34,6 +34,7 @@ _MODULES = (
     "officialcharts",
     "qobuz",
     "deezer",
+    "telegram",
     # Last, always: feed links have no shape of their own, so it fetches any
     # link nobody above claimed to see whether it is RSS or Atom.
     "rss",

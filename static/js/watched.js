@@ -235,7 +235,8 @@
                     beatport: '<img src="/static/images/BeatPortLogo.svg" title="Beatport" class="source-logo">',
                     officialcharts: '<i class="fa-solid fa-ranking-star" title="UK Official Charts"></i>',
                     qobuz: '<span title="Qobuz" class="source-text-logo">QOBUZ</span>',
-                    rss: '<i class="fa-solid fa-rss" title="Feed"></i>'
+                    rss: '<i class="fa-solid fa-rss" title="Feed"></i>',
+                    telegram: '<i class="fa-brands fa-telegram" title="Telegram"></i>'
                 };
                 const platformIcon = platformIcons[p.platform] || '<i class="fa-solid fa-list"></i>';
                 const lastChecked = p.last_checked ? formatTimeAgo(p.last_checked) : 'Never';
@@ -1335,7 +1336,7 @@
         // (Prowlarr) have no say in a playlist's tracks or a tie-break between them,
         // and a route (Amazon through Zarz) comes with the chip it is a road into.
         function _trackSources() {
-            return (_cachedSources || []).filter(s => s.enabled && !s.albums_only && !s.route_of);
+            return (_cachedSources || []).filter(s => s.enabled && !s.albums_only && !s.pinned_only && !s.route_of);
         }
 
         function renderSourceChips(playlistId, preferredSources) {

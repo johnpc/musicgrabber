@@ -55,8 +55,8 @@ _search_timeout_strikes: dict[str, int] = {}
 
 
 # source_id -> check callable, each source's own health(). Sources absent
-# here are assumed healthy.
-_CHECKS = {source_id: source.health for source_id, source in sources.SOURCES.items()}
+# here are assumed healthy; one nobody can search has no light to show.
+_CHECKS = {source_id: source.health for source_id, source in sources.SOURCES.items() if not source.pinned_only}
 _PERSISTENT_SOURCE_IDS = frozenset(_CHECKS)
 
 

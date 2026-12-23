@@ -97,6 +97,26 @@ title names a song, and that song goes through the normal search, so you get a p
 Feeds are only read from the public internet: an address on your own network,
 or a feed that redirects to one, is turned away. Bulk Import does not take feeds.
 
+## Telegram channels
+
+A Telegram channel that posts music can be watched like a playlist, and the songs
+downloaded are the channel's own files. An administrator connects a Telegram account
+first, then picks the channel and how many of its latest songs to start with; see
+[Telegram account connection](integrations.md#telegram-account-connection).
+
+- **It only ever adds.** Each check reads every song from that starting point on, so
+  one that failed is tried again and a busy day loses nothing
+- **A post needs an artist and a title**, in the file's details or in a name such as
+  `Artist - Title.flac`. Audio posts with neither are skipped, and the playlist says how many
+- **Every file is checked before it is filed**: it has to be music whatever its name
+  says, whole, about as long as the post claims, and no bigger than 500 MB. If the post's file will
+  not do, the song is looked for in your other sources instead, unless
+  **Fallback** is off in Settings
+- **Songs you already own are not fetched again**, whatever the channel's copy is like
+- **Channels whose owner has turned off saving are refused**
+- **Administrators only**, as it reads through the account connected for the whole server
+- The newest 2,000 songs are read; beyond that the playlist says it is only part of the channel
+
 ## Append or Mirror
 
 **Append** (the default): new tracks are downloaded and added to the M3U. Tracks

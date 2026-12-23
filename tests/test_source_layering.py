@@ -140,7 +140,7 @@ def test_every_registered_source_keeps_the_contract():
 
     assert set(sources.SOURCES) == {
         "youtube", "soundcloud", "zvu4no", "jiosaavn", "soulseek", "monochrome",
-        "zarz", "amazon", "prowlarr", "torrents",
+        "zarz", "amazon", "prowlarr", "torrents", "telegram",
     }
     assert not sources.UNAVAILABLE
     for source in sources.SOURCES.values():
@@ -154,7 +154,7 @@ def test_health_checks_cover_exactly_the_registered_sources():
     from search import servicecheck
     import sources
 
-    assert set(servicecheck._CHECKS) == set(sources.SOURCES)
+    assert set(servicecheck._CHECKS) == {s.id for s in sources.SOURCES.values() if not s.pinned_only}
 
 
 def test_undeclared_quality_still_ranks_in_the_long_standing_order():
@@ -167,6 +167,7 @@ def test_undeclared_quality_still_ranks_in_the_long_standing_order():
         "jiosaavn", "zvu4no", "soulseek", "soundcloud", "youtube", "monochrome",
         "zarz", "amazon",
         "prowlarr", "torrents",  # albums only, so they never have a search result to rank
+        "telegram",  # pinned posts only, likewise
     ]
 
 
@@ -235,7 +236,7 @@ def test_every_registered_importer_keeps_the_contract():
     assert set(platforms.PLATFORMS) == {
         "spotify", "spotify_likes", "youtube", "apple", "amazon", "listenbrainz",
         "listenbrainz_user", "soundcloud", "monochrome", "tidal", "beatport",
-        "officialcharts", "qobuz", "deezer", "rss",
+        "officialcharts", "qobuz", "deezer", "rss", "telegram",
     }
     assert not platforms.UNAVAILABLE
     for platform in platforms.PLATFORMS.values():

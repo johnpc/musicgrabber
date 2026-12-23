@@ -1195,7 +1195,10 @@ def process_bulk_import_worker(import_id: str):
                 # identically-titled tracks on different albums apart.
                 # Made silence first: it is exact by construction, and an album
                 # pick's matcher has been known to call "A Leaden Silence" one.
-                best_match = made_silence or album_picks.get(track_id)
+                # And a playlist that carries the file itself (a Telegram channel) has
+                # already said which one it means; a search is only for when it fails.
+                best_match = made_silence or album_picks.get(track_id) or sources.pinned_original(
+                    track.get("original_youtube_video_id"), artist, song)
                 # Usenet's singles of the track, when nothing else would do (see _singles_for).
                 singles: dict[str, list] = {}
 

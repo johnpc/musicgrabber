@@ -30,7 +30,7 @@ class PlaylistRead(NamedTuple):
     tracks: list[tuple[str, str]]
     name: str
     warning: str | None
-    video_ids: list[str | None]  # Original YouTube IDs, aligned with tracks.
+    video_ids: list[str | None]  # Original YouTube IDs, or a pinned source's own URLs, aligned with tracks.
     partial: bool = False
 
 
@@ -114,6 +114,14 @@ class Platform:
     # True for a list that forgets its own past, as a feed drops old episodes:
     # watching it is always append, since mirror would forget them too.
     append_only: bool = False
+
+    # True when reading it uses an account the administrator connected for the
+    # whole server, so nobody else may name what it reads.
+    admin_only: bool = False
+
+    # channel_link(channel id, first post) -> the link to watch, for a service
+    # whose playlists are picked from a list rather than pasted (Telegram).
+    channel_link: Callable[[int, int], str] | None = None
 
     # Optional, account-scoped browsing for Bulk Import.
     read_library: Callable[[str | None], dict] | None = None

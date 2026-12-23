@@ -407,7 +407,7 @@ def _enabled_sources(include_slow: bool = False) -> dict[str, Source]:
     """
     return {
         source_id: source for source_id, source in sources.SOURCES.items()
-        if (include_slow or source.quick) and source.enabled() and not source.albums_only
+        if (include_slow or source.quick) and source.enabled() and not source.albums_only and not source.pinned_only
     }
 
 
@@ -474,7 +474,7 @@ def search_source(source: str, query: str, limit: int,
     registered = sources.get(source)
     if registered is None:
         raise ValueError(f"Unknown search source: {source}")
-    if not registered.enabled() or registered.albums_only:
+    if not registered.enabled() or registered.albums_only or registered.pinned_only:
         return []
     if deep:
         claimed = _claimed_link(query, {source: registered})
@@ -523,7 +523,7 @@ def search_plain(source: str, query: str, limit: int, slot_wait: float = SEARCH_
     registered = sources.get(source)
     if registered is None:
         raise ValueError(f"Unknown search source: {source}")
-    if not registered.enabled() or registered.albums_only:
+    if not registered.enabled() or registered.albums_only or registered.pinned_only:
         return []
     return _run_source_search(registered, query, limit, slot_wait=slot_wait)
 
@@ -980,6 +980,7 @@ def get_available_sources() -> list[dict]:
             "has_preview": source.preview is not None,
             "pipeline": source.pipeline,
             "albums_only": source.albums_only,
+            "pinned_only": source.pinned_only,
             # Downloads whole releases (Usenet, torrents): what the album
             # browser's "also the Dolby Atmos version" needs to be there.
             "fetches_releases": source.fetch_album is not None,
