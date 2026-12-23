@@ -53,6 +53,12 @@ async def get_qr(request: Request, response: Response):
         raise HTTPException(400, str(exc)) from None
 
 
+@router.delete("/connection/qr")
+async def cancel_qr(request: Request):
+    _require_admin(request)
+    return {"status": await telegram.cancel_qr()}
+
+
 @router.post("/connection/start")
 async def start(request: Request):
     _require_admin(request)

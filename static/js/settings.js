@@ -2489,7 +2489,7 @@
                 byId('telegramSecretLabel').textContent = status === 'password_required'
                     ? 'Two-step verification password' : 'Sign-in code';
                 byId('telegramConnected').hidden = status !== 'connected';
-                byId('telegramDisconnectRow').hidden = status === 'disconnected';
+                byId('telegramDisconnectRow').hidden = status === 'disconnected' || status === 'qr_required';
                 if (status !== 'connected') {
                     picker.replaceChildren();
                     picker.disabled = true;
@@ -2548,6 +2548,10 @@
                 hash.value = '';
                 show(result.status);
                 pollQr(++qrPoll);
+            });
+            bind('telegramCancelQr', async () => {
+                const result = await request('/connection/qr', 'DELETE');
+                show(result.status);
             });
             bind('telegramSendCode', async () => {
                 const hash = byId('telegramApiHash');

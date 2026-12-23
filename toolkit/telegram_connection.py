@@ -18,7 +18,7 @@ import time
 
 import qrcode
 from qrcode.image.pure import PyPNGImage
-from telethon import TelegramClient, errors, utils
+from telethon import TelegramClient, errors, functions, utils
 from telethon.sessions import StringSession
 from telethon.tl.types import Channel, auth
 
@@ -147,34 +147,51 @@ async def _scan_qr(api_id: int, api_hash: str) -> None:
     global _pending, _qr_image, _qr_error
     try:
         async with asyncio.timeout(300), _client(api_id, api_hash, "", receive_updates=True) as client:
-            qr = await client.qr_login()
-            while True:
-                image = BytesIO()
-                qrcode.make(qr.url, image_factory=PyPNGImage).save(image)
-                remaining = (qr.expires - datetime.now(timezone.utc)).total_seconds()
-                if remaining > 0:
-                    _qr_image = b64encode(image.getvalue()).decode("ascii")
-                    try:
-                        await qr.wait(timeout=remaining)
-                    except TimeoutError:
-                        _qr_image = ""
-                    except errors.SessionPasswordNeededError:
-                        _pending = PendingLogin(api_id, api_hash, "", client.session.save(), "",
-                                                time.monotonic() + 300, needs_password=True)
-                        return
-                    else:
-                        _save({"api_id": api_id, "api_hash": api_hash, "session": client.session.save()})
-                        return
-                await qr.recreate()
+            try:
+                await _wait_for_qr(client)
+            except errors.SessionPasswordNeededError:
+                _pending = PendingLogin(api_id, api_hash, "", client.session.save(), "",
+                                        time.monotonic() + 300, needs_password=True)
+            else:
+                _save({"api_id": api_id, "api_hash": api_hash, "session": client.session.save()})
     except TimeoutError:
         _qr_error = "The Telegram QR sign-in expired. Start again to scan a new code."
     except TelegramConnectionError as exc:
         _qr_error = str(exc)
-    except TypeError:
-        # Telethon may include a raw token in an unexpected QR response error.
+    except Exception:
+        # Do not expose or log raw responses, which may contain login tokens.
         _qr_error = "Telegram returned an unexpected sign-in response. Start again or sign in with a code."
     finally:
         _qr_image = ""
+
+
+async def _wait_for_qr(client) -> None:
+    global _qr_image
+    qr = await client.qr_login()
+    while True:
+        # A scan can land while the token is being renewed. Telethon exposes
+        # token properties only for LoginToken, but keeps every export response.
+        response = qr._resp
+        if isinstance(response, auth.LoginTokenMigrateTo):
+            await client._switch_dc(response.dc_id)
+            response = await client(functions.auth.ImportLoginTokenRequest(response.token))
+        if isinstance(response, auth.LoginTokenSuccess):
+            await client._on_login(response.authorization.user)
+            return
+        if not isinstance(response, auth.LoginToken):
+            raise TelegramConnectionError("Telegram returned an unexpected QR sign-in response.")
+
+        remaining = (qr.expires - datetime.now(timezone.utc)).total_seconds()
+        if remaining > 0:
+            image = BytesIO()
+            qrcode.make(qr.url, image_factory=PyPNGImage).save(image)
+            _qr_image = b64encode(image.getvalue()).decode("ascii")
+            try:
+                await qr.wait(timeout=remaining)
+                return
+            except TimeoutError:
+                _qr_image = ""
+        await qr.recreate()
 
 
 async def start_qr(api_id: int, api_hash: str) -> None:
@@ -183,6 +200,15 @@ async def start_qr(api_id: int, api_hash: str) -> None:
         await _cancel_qr()
         _pending = None
         _qr_task = asyncio.create_task(_scan_qr(api_id, api_hash))
+
+
+async def cancel_qr() -> str:
+    global _pending
+    async with _login_lock:
+        await _cancel_qr()
+        if _pending is not None and not _pending.phone:
+            _pending = None
+        return status()
 
 
 def qr_status() -> dict:

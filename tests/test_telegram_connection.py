@@ -202,7 +202,8 @@ async def test_a_code_that_cannot_arrive_is_not_promised(monkeypatch):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("needs_password", [False, True])
-async def test_qr_renews_and_preserves_the_migrated_session(monkeypatch, needs_password):
+@pytest.mark.parametrize("outcome", ["notification", "renewal_migrate", "renewal_success"])
+async def test_qr_renews_and_saves_the_session(monkeypatch, needs_password, outcome):
     import asyncio
     from base64 import b64decode
     from contextlib import asynccontextmanager
@@ -220,20 +221,24 @@ async def test_qr_renews_and_preserves_the_migrated_session(monkeypatch, needs_p
     class Client:
         api_id = 42
         api_hash = "a" * 32
-        session = SimpleNamespace(save=lambda: f"session-dc-{moved[-1]}")
+        session = SimpleNamespace(save=lambda: f"session-dc-{moved[-1] if moved else 2}")
 
         async def __call__(self, request):
             nonlocal issued
-            if isinstance(request, functions.auth.ImportLoginTokenRequest):
-                assert request.token == b"migration-token"
+            imported = isinstance(request, functions.auth.ImportLoginTokenRequest)
+            renewed = issued == 2 and outcome == "renewal_success"
+            if imported or renewed:
+                if imported:
+                    assert request.token == b"migration-token"
                 if needs_password:
                     raise errors.SessionPasswordNeededError(request)
                 return types.auth.LoginTokenSuccess(SimpleNamespace(user=object()))
-            if scanned.is_set():
+            if scanned.is_set() or (issued == 2 and outcome == "renewal_migrate"):
                 return types.auth.LoginTokenMigrateTo(4, b"migration-token")
             issued += 1
+            lifetime = 10 if issued == 2 and outcome == "notification" else 0.15
             return types.auth.LoginToken(
-                datetime.now(timezone.utc) + timedelta(seconds=0.05 if issued == 1 else 10),
+                datetime.now(timezone.utc) + timedelta(seconds=lifetime),
                 b"qr-token",
             )
 
@@ -270,15 +275,43 @@ async def test_qr_renews_and_preserves_the_migrated_session(monkeypatch, needs_p
         result = telegram.qr_status()
         assert result["status"] == "qr_required"
         assert b64decode(result["image"]).startswith(b"\x89PNG")
-        scanned.set()
-        await client.handler(None)
+        if outcome == "notification":
+            scanned.set()
+            await client.handler(None)
         await asyncio.wait_for(telegram._qr_task, timeout=2)
-        assert moved == [4]
+        expected_session = "session-dc-4" if outcome != "renewal_success" else "session-dc-2"
+        assert moved == ([4] if outcome != "renewal_success" else [])
         if needs_password:
             assert telegram.qr_status() == {"status": "password_required", "image": ""}
-            assert telegram._pending.session == "session-dc-4"
+            assert telegram._pending.session == expected_session
         else:
             assert telegram.qr_status() == {"status": "connected", "image": ""}
-            assert telegram._load()["session"] == "session-dc-4"
+            assert telegram._load()["session"] == expected_session
     finally:
         await telegram._cancel_qr()
+
+
+@pytest.mark.anyio
+async def test_cancelling_qr_closes_the_client_without_removing_a_saved_session(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    connected = asyncio.Event()
+    closed = asyncio.Event()
+
+    @asynccontextmanager
+    async def connect(*args, **kwargs):
+        connected.set()
+        try:
+            await asyncio.Future()
+            yield
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(telegram, "_client", connect)
+    telegram._save({"api_id": 42, "api_hash": "a" * 32, "session": "saved"})
+    await telegram.start_qr(42, "a" * 32)
+    await asyncio.wait_for(connected.wait(), timeout=2)
+    assert await telegram.cancel_qr() == "connected"
+    assert closed.is_set()
+    assert telegram.qr_status() == {"status": "connected", "image": ""}

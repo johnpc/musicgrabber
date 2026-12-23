@@ -471,7 +471,8 @@ An administrator can connect a Telegram account under **Settings → Connections
 Telegram**. Create an API ID and hash at [my.telegram.org](https://my.telegram.org)
 and enter them in Settings. Choose **Show sign-in QR code**. In Telegram on your
 phone, go to **Settings → Devices → Link Desktop Device**, then scan the code.
-The image refreshes while you wait. You can also choose **Sign in with a code
+The image refreshes while you wait. Select **Cancel QR sign-in** to return to
+the sign-in options. You can also choose **Sign in with a code
 instead** and enter your international phone number. Either method may ask for
 your Telegram two-step verification password.
 
