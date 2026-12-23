@@ -335,10 +335,9 @@ def test_what_acoustid_contradicted_reaches_the_backstop(stages, monkeypatch):
     ("Kiss From A Rose", "Kiss From a Rose", ("Seal", "Kiss From a Rose", "Seal II", "1994")),
 ])
 def test_a_file_the_playlist_carries_keeps_the_name_it_was_posted_under(stages, monkeypatch, posted, found, tagged):
-    from types import SimpleNamespace
-
     calls, mb, audio = stages
-    monkeypatch.setattr(downloads.sources, "owner_of", lambda url: SimpleNamespace(pinned_only=True))
+    # Telegram may have been disconnected since the file arrived, which voids its address.
+    monkeypatch.setattr(downloads.sources, "owner_of", lambda url: None)
     mb["value"] = {"artist": "Seal", "title": found, "album": "Seal II", "year": "1994",
                    "metadata_source": "acoustid_fingerprint"}
 

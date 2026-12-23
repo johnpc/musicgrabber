@@ -591,7 +591,7 @@ def _finish_track(
     # A playlist that carries the file itself has already said what it is. A
     # fingerprint hears Seal in the piano instrumental and calls it the song, which
     # then "is owned already"; such an answer is about something else, album and all.
-    owner = sources.owner_of(source_url)
+    owner = sources.get(source)
     if owner and owner.pinned_only and mb_metadata and not _names_the_same(artist, title, mb_metadata):
         print(f"Keeping the posted name {artist} - {title}, not '{mb_metadata.get('title')}'")
         mb_metadata = None
