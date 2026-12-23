@@ -21,8 +21,9 @@ async def _credentials(request: Request) -> dict:
 
 
 @router.get("/connection")
-def connection(request: Request):
+def connection(request: Request, response: Response):
     _require_admin(request)
+    response.headers["Cache-Control"] = "no-store"
     return {"status": telegram.status(), "message": telegram.password_help()}
 
 

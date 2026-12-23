@@ -158,6 +158,9 @@ async def _password_help(client) -> str:
         details = None
     if details is not None:
         logger.warning("Telegram asked for a two-step password (account has one: %s)", bool(details.has_password))
+        if not details.has_password:
+            return ("Telegram asked for a two-step password, yet says this account does not have one. "
+                    "Press Disconnect, then start again.")
     hint = f' Your hint is "{details.hint}".' if details is not None and details.hint else ""
     return ("Telegram says this account has a two-step verification password." + hint
             + " Forgotten it? In Telegram on your phone, open Settings, Privacy and Security, Two-Step Verification.")

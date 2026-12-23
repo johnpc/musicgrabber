@@ -4,7 +4,7 @@ import time
 from contextlib import asynccontextmanager
 
 import pytest
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 
 pytest.importorskip("telethon")
 from telethon import errors
@@ -32,7 +32,7 @@ async def test_every_connection_route_requires_admin():
             await route(request())
         assert exc.value.status_code == 403
     with pytest.raises(HTTPException) as exc:
-        routes.connection(request())
+        routes.connection(request(), Response())
     assert exc.value.status_code == 403
 
 
@@ -287,7 +287,7 @@ async def test_qr_renews_and_saves_the_session(monkeypatch, needs_password, outc
             result = telegram.qr_status()
             assert (result["status"], result["image"]) == ("password_required", "")
             assert 'Your hint is "first pet"' in result["message"]
-            assert "Two-Step Verification" in routes.connection(request(True))["message"]
+            assert "Two-Step Verification" in routes.connection(request(True), Response())["message"]
             assert telegram._pending.session == expected_session
         else:
             assert telegram.qr_status() == {"status": "connected", "image": "", "message": ""}
@@ -344,3 +344,20 @@ async def test_unexpected_qr_error_reports_only_its_type(monkeypatch, caplog):
         assert "private-token" not in caplog.text
     finally:
         await telegram.cancel_qr()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("details, expected", [
+    ({"has_password": True, "hint": None}, "has a two-step verification password. Forgotten"),
+    ({"has_password": False, "hint": None}, "does not have one"),
+    (None, "Two-Step Verification"),
+])
+async def test_password_help_matches_what_telegram_says(details, expected):
+    from types import SimpleNamespace
+
+    async def client(_request):
+        if details is None:
+            raise ConnectionError("gone")
+        return SimpleNamespace(**details)
+
+    assert expected in await telegram._password_help(client)
