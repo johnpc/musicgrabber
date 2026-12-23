@@ -69,7 +69,7 @@ attempt, source and decision written down, in case you ever want to know why.
 - **Long DJ mixes** on YouTube cut into proper tracks, by chapters or cue sheet
 
 **Keep it current**
-- **Watched playlists** download new additions on a schedule and keep an M3U in step, appending or mirroring; the UK Top 40 and friends are one tap away
+- **Watched playlists** download new additions on a schedule and keep an M3U in step, appending or mirroring; the UK Top 40 and friends are one tap away, and a Telegram channel that posts music can be watched too
 - **Watched artists** bring in new singles, and new albums if you like, without ever hoovering up the back catalogue
 
 **Look after the library**
