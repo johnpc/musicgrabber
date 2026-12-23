@@ -46,6 +46,7 @@ def _path() -> Path:
 def _save(connection: dict) -> None:
     path = _path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.chmod(0o700)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temp:
         scratch = Path(temp.name)
         try:
@@ -58,23 +59,38 @@ def _save(connection: dict) -> None:
 
 def _load() -> dict:
     try:
-        return json.loads(_path().read_text(encoding="utf-8"))
+        data = json.loads(_path().read_text(encoding="utf-8"))
+        if (not isinstance(data, dict) or set(data) != {"api_id", "api_hash", "session"}
+                or type(data["api_id"]) is not int or not 0 < data["api_id"] <= 2147483647
+                or not isinstance(data["api_hash"], str) or len(data["api_hash"]) != 32
+                or not isinstance(data["session"], str) or not data["session"]):
+            raise ValueError("Invalid saved credentials")
+        return data
     except FileNotFoundError:
         raise TelegramConnectionError("Connect a Telegram account in Settings first.") from None
     except (ValueError, OSError):
-        raise TelegramConnectionError("The Telegram session could not be read.") from None
+        raise TelegramConnectionError("The saved Telegram session is unreadable. Reconnect in Settings.") from None
 
 
 @asynccontextmanager
 async def _client(api_id: int, api_hash: str, session: str):
-    client = TelegramClient(StringSession(session), api_id, api_hash, receive_updates=False,
-                            connection_retries=0, request_retries=0, flood_sleep_threshold=0)
+    try:
+        client = TelegramClient(StringSession(session), api_id, api_hash, receive_updates=False,
+                                connection_retries=0, request_retries=0, flood_sleep_threshold=0)
+    except (ValueError, TypeError):
+        raise TelegramConnectionError("The saved Telegram session is invalid. Reconnect in Settings.") from None
     try:
         async with asyncio.timeout(30):
             await client.connect()
         yield client
     except errors.FloodWaitError as exc:
         raise TelegramConnectionError(f"Telegram asks you to wait {exc.seconds} seconds before trying again.") from None
+    except errors.ApiIdInvalidError:
+        raise TelegramConnectionError("Telegram did not accept the API ID or hash.") from None
+    except errors.PhoneNumberInvalidError:
+        raise TelegramConnectionError("Telegram did not accept the phone number.") from None
+    except errors.PhoneCodeExpiredError:
+        raise TelegramConnectionError("That Telegram code expired. Request a new one.") from None
     except (errors.RPCError, OSError, TimeoutError):
         raise TelegramConnectionError("Telegram could not complete the request. Try again or reconnect.") from None
     finally:
@@ -121,6 +137,9 @@ async def finish_login(*, code: str = "", password: str = "") -> str:
                 pending.needs_password = True
                 pending.session = client.session.save()
                 return "password_required"
+            except errors.PhoneCodeExpiredError:
+                _pending = None
+                raise
             except (errors.PhoneCodeInvalidError, errors.PasswordHashInvalidError):
                 raise TelegramConnectionError("Telegram did not accept the code or password.") from None
             _save({"api_id": pending.api_id, "api_hash": pending.api_hash, "session": client.session.save()})

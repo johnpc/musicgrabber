@@ -78,3 +78,22 @@ async def channels(request: Request):
         return {"channels": await telegram.channels()}
     except telegram.TelegramConnectionError as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+@router.get("/channels/{channel_id}/link")
+def channel_link(channel_id: str, request: Request, last: int = 50):
+    _require_admin(request)
+    if (not channel_id.startswith("-100") or not channel_id[4:].isascii()
+            or not channel_id[4:].isdigit() or len(channel_id) > 20 or not 1 <= last <= 500):
+        raise HTTPException(400, "Choose a Telegram channel and between 1 and 500 recent posts.")
+    from platforms import require
+    from toolkit.telegram_channel import first_post
+
+    make_link = require("telegram").channel_link
+    if make_link is None:
+        raise HTTPException(503, "Telegram channel links are unavailable.")
+    try:
+        channel = int(channel_id)
+        return {"url": make_link(channel, first_post(channel, last))}
+    except telegram.TelegramConnectionError as exc:
+        raise HTTPException(409, str(exc)) from None

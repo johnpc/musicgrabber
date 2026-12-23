@@ -1991,6 +1991,9 @@
                     <button type="button" id="telegramListChannels" class="btn test-btn">List channels</button>
                     <label for="telegramChannelPicker">Channel</label>
                     <select id="telegramChannelPicker" disabled></select>
+                    <label for="telegramLookback">Last X songs to check</label>
+                    <input type="number" id="telegramLookback" min="1" max="500" value="50" required>
+                    <button type="button" id="telegramWatchChannel" class="btn test-btn" disabled>Watch this channel</button>
                 </div>
                 <button type="button" id="telegramDisconnect" class="btn test-btn" hidden>Disconnect</button>
             </div>

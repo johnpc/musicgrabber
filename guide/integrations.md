@@ -473,6 +473,9 @@ enter them with your international phone number, and follow Telegram's prompts
 for a code and, if enabled, your two-step verification password.
 
 **List channels** shows broadcast channels the connected account belongs to.
+Choose a channel, enter how many recent songs to check, and press **Watch this
+channel**. Review the pre-filled Watched Playlists form and save it to start
+watching. The number sets where the first check begins.
 The app stores the account session and API credentials on the MusicGrabber data
 volume. Keep that volume and its backups private. **Disconnect** removes the
 local session and asks Telegram to revoke it. If Telegram is unavailable during

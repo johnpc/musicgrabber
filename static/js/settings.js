@@ -2478,6 +2478,7 @@
                 if (status !== 'connected') {
                     picker.replaceChildren();
                     picker.disabled = true;
+                    byId('telegramWatchChannel').disabled = true;
                 }
             }
 
@@ -2527,8 +2528,19 @@
                 const data = await request('/channels');
                 picker.replaceChildren(...data.channels.map(channel => new Option(channel.title, channel.id)));
                 picker.disabled = data.channels.length === 0;
+                byId('telegramWatchChannel').disabled = picker.disabled;
                 byId('telegramStatus').textContent = data.channels.length
                     ? 'Choose a channel from your Telegram account.' : 'No broadcast channels found.';
+            });
+            bind('telegramWatchChannel', async () => {
+                const lookback = byId('telegramLookback');
+                if (!picker.value || !lookback.reportValidity()) return;
+                const { url } = await request('/channels/' + encodeURIComponent(picker.value) + '/link?last=' + lookback.value);
+                document.querySelector('.tab[data-tab="watched"]')?.click();
+                document.querySelector('#watchedModePills [data-value="playlists"]')?.click();
+                watchedUrlInput.value = url;
+                watchedUrlInput.focus();
+                watchedUrlInput.scrollIntoView({ block: 'center' });
             });
             return { async load() {
                 try { show((await request('/connection')).status); }

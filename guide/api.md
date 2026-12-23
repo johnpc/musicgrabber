@@ -407,3 +407,18 @@ server, and username are ordinary settings (`listenbrainz_token`, `listenbrainz_
 | `POST` | `/api/trash/restore` | Restore a file from trash to its original library location (`?path=relative/path.flac`); `409` if something already sits there |
 | `DELETE` | `/api/trash` | Permanently empty the caller's trash bin; available to every account |
 | `DELETE` | `/api/trash/file` | Permanently delete a single file from trash (`?path=relative/path.flac`) |
+
+### Telegram connection
+
+These endpoints require administrator access. The connection is shared by the server.
+
+| Method | Endpoint | Behaviour |
+|---|---|---|
+| GET | `/api/telegram/connection` | Returns `status`: `disconnected`, `code_required`, `password_required`, or `connected` (a saved session is present) |
+| POST | `/api/telegram/connection/start` | Requests a code using `api_id`, `api_hash`, and `phone` with country code |
+| POST | `/api/telegram/connection/finish` | Takes `code` or, when prompted, `password`. Returns the new status |
+| DELETE | `/api/telegram/connection` | Removes the saved session and asks Telegram to revoke it |
+| GET | `/api/telegram/channels` | Lists broadcast channels for the connected account with marked string IDs and titles |
+| GET | `/api/telegram/channels/{id}/link?last=50` | Returns a watched-playlist URL starting at the oldest of up to `last` recent songs. Accepts 1–500 |
+
+Responses exclude API credentials, codes, passwords, and session data.
