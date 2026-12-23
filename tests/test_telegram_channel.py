@@ -232,3 +232,18 @@ def test_a_pinned_post_is_not_mistaken_for_a_youtube_video(monkeypatch):
 def test_the_picker_makes_links_the_importer_reads():
     link = platforms.require("telegram").channel_link(CHANNEL, 5)
     assert link == LINK and platforms.detect_playlist(link) == ("telegram", link)
+
+
+@pytest.mark.parametrize("file_name, expected", [
+    ("07-Seal-Kiss_From_A_Rose_Piano_Instrumental.mp3", ("Seal", "Kiss From A Rose Piano Instrumental")),
+    ("12-daft_punk-one_more_time.flac", ("daft punk", "one more time")),
+    ("07-Anti-Hero.mp3", None),               # could just be track 7, "Anti-Hero"
+    ("Anti-Hero_(Acoustic).mp3", None),
+    ("07-Jay-Z-99_Problems.mp3", None),       # which hyphen?
+    ("07-_-Kiss_From_A_Rose.mp3", None),
+    ("07 - Seal - Kiss From A Rose.mp3", ("Seal", "Kiss From A Rose")),
+])
+def test_a_compact_file_name_is_read_only_when_it_is_unmistakable(file_name, expected):
+    from toolkit.telegram_channel import names_of
+
+    assert names_of(None, None, file_name) == expected

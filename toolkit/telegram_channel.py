@@ -34,6 +34,9 @@ DOWNLOAD_TIMEOUT = 1800
 _HANDLE_RE = re.compile(r"^telegram://(-?\d{1,20})/(\d{1,12})/([0-9a-f]{32})$")
 # "01. ", "07 - " and friends in front of a file name.
 _TRACK_NUMBER_RE = re.compile(r"^\d{1,3}(?:\s*[.)]\s*|\s+-\s+)")
+# "07-Seal-Kiss_From_A_Rose": track number, artist, title, underscores for spaces.
+# All four signs are needed, and no third hyphen, or "07-Anti-Hero" becomes a song by Anti.
+_COMPACT_NAME_RE = re.compile(r"^\d{1,3}-([^-\s]+)-([^-\s]+)$")
 
 # One conversation with Telegram at a time: it bans accounts that behave like
 # a crowd, and this one is somebody's own.
@@ -85,6 +88,11 @@ def names_of(performer: str | None, title: str | None, file_name: str | None) ->
         artist, dash, song = text.partition(" - ")
         if dash and artist.strip() and song.strip():
             return artist.strip(), song.strip()
+    compact = _COMPACT_NAME_RE.match(Path(file_name or "").stem)
+    if compact and "_" in compact[0]:
+        artist, song = (part.replace("_", " ").strip() for part in compact.groups())
+        if artist and song:
+            return artist, song
     return None
 
 

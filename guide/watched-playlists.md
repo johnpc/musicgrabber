@@ -107,7 +107,7 @@ first, then picks the channel and how many of its latest songs to start with; se
 - **It only ever adds.** Each check reads every song from that starting point on, so
   one that failed is tried again and a busy day is read in full
 - **A post needs an artist and a title**, in the file's details or in a name such as
-  `Artist - Title.flac`. Audio posts with neither are skipped, and the playlist says how many
+  `Artist - Title.flac` or `07-Artist-Song_Title.mp3`. Audio posts with neither are skipped, and the playlist says how many
 - **Every file is checked before it is filed**: it has to be music whatever its name
   says, whole, about as long as the post claims, and no bigger than 500 MB. If the post's file will
   not do, the song is looked for in your other sources instead, unless
