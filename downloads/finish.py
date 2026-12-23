@@ -29,7 +29,10 @@ from core.settings import (
     get_setting, get_setting_bool, get_setting_int, get_download_dir, get_playlists_dir,
     resolve_custom_subdir,
 )
-from core.utils import sanitize_playlist_name, check_duplicate, duplicate_album_key, move_to_trash
+from core.utils import (
+    _normalise_duplicate_stem, artist_credits_match, check_duplicate, duplicate_album_key,
+    move_to_trash, sanitize_playlist_name,
+)
 from metadata.coverart import (
     fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art,
     _fetch_caa_cover,
@@ -70,6 +73,14 @@ from metadata.versions import _title_has_live_annotation
 
 _destination_lock = threading.Lock()
 _active_destinations: Counter[Path] = Counter()
+
+
+def _names_the_same(artist: str, title: str, found: dict) -> bool:
+    """Is what a lookup *found* this very recording, version words and all?"""
+    return (
+        _normalise_duplicate_stem(found.get("title") or title) == _normalise_duplicate_stem(title)
+        and artist_credits_match(artist, found.get("artist") or artist)
+    )
 
 
 @contextmanager
@@ -577,6 +588,13 @@ def _finish_track(
         mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
     if look_up and not mb_metadata:
         mb_metadata = lookup_metadata(artist, title, audio_file, acoustid_contrary=acoustid_contrary)
+    # A playlist that carries the file itself has already said what it is. A
+    # fingerprint hears Seal in the piano instrumental and calls it the song, which
+    # then "is owned already"; such an answer is about something else, album and all.
+    owner = sources.owner_of(source_url)
+    if owner and owner.pinned_only and mb_metadata and not _names_the_same(artist, title, mb_metadata):
+        print(f"Keeping the posted name {artist} - {title}, not '{mb_metadata.get('title')}'")
+        mb_metadata = None
     metadata_source = (mb_metadata or {}).get("metadata_source") or (
         _default_metadata_source(source) if look_up else "musicbrainz_tracklist")
 
