@@ -2525,7 +2525,7 @@
                     const result = await request('/connection/qr');
                     if (pollId !== qrPoll) return;
                     if (result.status !== 'qr_required') {
-                        show(result.status);
+                        show(result.status, result.message);
                         return;
                     }
                     const src = result.image ? 'data:image/png;base64,' + result.image : '';
@@ -2567,7 +2567,8 @@
                 const value = input.value;
                 input.value = '';
                 const key = state === 'password_required' ? 'password' : 'code';
-                show((await request('/connection/finish', 'POST', { [key]: value })).status);
+                const result = await request('/connection/finish', 'POST', { [key]: value });
+                show(result.status, result.message);
             });
             bind('telegramDisconnect', async () => {
                 try { await request('/connection', 'DELETE'); }
@@ -2593,7 +2594,8 @@
             });
             return { async load() {
                 try {
-                    show((await request('/connection')).status);
+                    const result = await request('/connection');
+                    show(result.status, result.message);
                     if (state === 'qr_required') pollQr(++qrPoll);
                 }
                 catch { /* settings may be open in a non-admin account */ }

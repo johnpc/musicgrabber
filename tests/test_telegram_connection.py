@@ -225,6 +225,8 @@ async def test_qr_renews_and_saves_the_session(monkeypatch, needs_password, outc
 
         async def __call__(self, request):
             nonlocal issued
+            if isinstance(request, functions.account.GetPasswordRequest):
+                return SimpleNamespace(has_password=True, hint="first pet")
             imported = isinstance(request, functions.auth.ImportLoginTokenRequest)
             renewed = issued == 2 and outcome == "renewal_success"
             if imported or renewed:
@@ -271,21 +273,24 @@ async def test_qr_renews_and_saves_the_session(monkeypatch, needs_password, outc
     monkeypatch.setattr(telegram, "_client", connect)
     try:
         await telegram.start_qr(42, "a" * 32)
-        await asyncio.wait_for(ready.wait(), timeout=2)
+        await asyncio.wait_for(ready.wait(), timeout=5)
         result = telegram.qr_status()
         assert result["status"] == "qr_required"
         assert b64decode(result["image"]).startswith(b"\x89PNG")
         if outcome == "notification":
             scanned.set()
             await client.handler(None)
-        await asyncio.wait_for(telegram._qr_task, timeout=2)
+        await asyncio.wait_for(telegram._qr_task, timeout=5)
         expected_session = "session-dc-4" if outcome != "renewal_success" else "session-dc-2"
         assert moved == ([4] if outcome != "renewal_success" else [])
         if needs_password:
-            assert telegram.qr_status() == {"status": "password_required", "image": ""}
+            result = telegram.qr_status()
+            assert (result["status"], result["image"]) == ("password_required", "")
+            assert 'Your hint is "first pet"' in result["message"]
+            assert "Two-Step Verification" in routes.connection(request(True))["message"]
             assert telegram._pending.session == expected_session
         else:
-            assert telegram.qr_status() == {"status": "connected", "image": ""}
+            assert telegram.qr_status() == {"status": "connected", "image": "", "message": ""}
             assert telegram._load()["session"] == expected_session
     finally:
         await telegram._cancel_qr()
@@ -314,7 +319,7 @@ async def test_cancelling_qr_closes_the_client_without_removing_a_saved_session(
     await asyncio.wait_for(connected.wait(), timeout=2)
     assert await telegram.cancel_qr() == "connected"
     assert closed.is_set()
-    assert telegram.qr_status() == {"status": "connected", "image": ""}
+    assert telegram.qr_status() == {"status": "connected", "image": "", "message": ""}
 
 
 @pytest.mark.anyio

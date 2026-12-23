@@ -23,7 +23,7 @@ async def _credentials(request: Request) -> dict:
 @router.get("/connection")
 def connection(request: Request):
     _require_admin(request)
-    return {"status": telegram.status()}
+    return {"status": telegram.status(), "message": telegram.password_help()}
 
 
 def _application(body: dict) -> tuple[int, str]:
@@ -86,7 +86,7 @@ async def finish(request: Request):
         result = await telegram.finish_login(code=code.strip(), password=password)
     except telegram.TelegramConnectionError as exc:
         raise HTTPException(400, str(exc)) from None
-    return {"status": result}
+    return {"status": result, "message": telegram.password_help()}
 
 
 @router.delete("/connection")

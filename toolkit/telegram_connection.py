@@ -42,6 +42,7 @@ class PendingLogin:
     phone_code_hash: str
     expires: float
     needs_password: bool = False
+    password_help: str = ""
 
 
 _pending: PendingLogin | None = None
@@ -147,6 +148,21 @@ async def _cancel_qr() -> None:
     _qr_image = _qr_error = ""
 
 
+async def _password_help(client) -> str:
+    """What to tell someone who has forgotten they ever set a two-step password."""
+    try:
+        async with asyncio.timeout(15):
+            details = await client(functions.account.GetPasswordRequest())
+    except Exception as exc:
+        logger.warning("Telegram password details unavailable (%s)", type(exc).__name__)
+        details = None
+    if details is not None:
+        logger.warning("Telegram asked for a two-step password (account has one: %s)", bool(details.has_password))
+    hint = f' Your hint is "{details.hint}".' if details is not None and details.hint else ""
+    return ("Telegram says this account has a two-step verification password." + hint
+            + " Forgotten it? In Telegram on your phone, open Settings, Privacy and Security, Two-Step Verification.")
+
+
 async def _scan_qr(api_id: int, api_hash: str) -> None:
     global _pending, _qr_image, _qr_error
     try:
@@ -155,7 +171,8 @@ async def _scan_qr(api_id: int, api_hash: str) -> None:
                 await _wait_for_qr(client)
             except errors.SessionPasswordNeededError:
                 _pending = PendingLogin(api_id, api_hash, "", client.session.save(), "",
-                                        time.monotonic() + 300, needs_password=True)
+                                        time.monotonic() + 300, needs_password=True,
+                                        password_help=await _password_help(client))
             else:
                 _save({"api_id": api_id, "api_hash": api_hash, "session": client.session.save()})
     except TimeoutError:
@@ -196,6 +213,8 @@ async def _wait_for_qr(client) -> None:
                 return
             except TimeoutError:
                 _qr_image = ""
+        # A server clock running fast sees every code as expired; do not hammer Telegram over it.
+        await asyncio.sleep(1)
         await qr.recreate()
 
 
@@ -220,7 +239,12 @@ def qr_status() -> dict:
     if _qr_error:
         raise TelegramConnectionError(_qr_error)
     current = status()
-    return {"status": current, "image": _qr_image if current == "qr_required" else ""}
+    return {"status": current, "image": _qr_image if current == "qr_required" else "",
+            "message": password_help()}
+
+
+def password_help() -> str:
+    return _pending.password_help if _pending and status() == "password_required" else ""
 
 
 async def start_login(api_id: int, api_hash: str, phone: str) -> str:
@@ -262,6 +286,7 @@ async def finish_login(*, code: str = "", password: str = "") -> str:
             except errors.SessionPasswordNeededError:
                 pending.needs_password = True
                 pending.session = client.session.save()
+                pending.password_help = await _password_help(client)
                 return "password_required"
             except errors.PhoneCodeExpiredError:
                 _pending = None
