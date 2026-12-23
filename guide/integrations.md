@@ -464,3 +464,16 @@ diagnostics run only from their own **Test Downloads** buttons; see
 | Apprise and email | A test notification arrives |
 | Monochrome | **Test Downloads** proves the whole route: it searches, downloads and probes a real track, then deletes it |
 | SoundCloud | **Test Downloads** checks your optional device file, downloads and verifies a protected track, then deletes it |
+
+## Telegram account connection
+
+An administrator can connect a Telegram account under **Settings → Connections →
+Telegram**. Create an API ID and hash at [my.telegram.org](https://my.telegram.org),
+enter them with your international phone number, and follow Telegram's prompts
+for a code and, if enabled, your two-step verification password.
+
+**List channels** shows broadcast channels the connected account belongs to.
+The app stores the account session and API credentials on the MusicGrabber data
+volume. Keep that volume and its backups private. **Disconnect** removes the
+local session and asks Telegram to revoke it. If Telegram is unavailable during
+disconnect, check active sessions in Telegram and revoke it there.

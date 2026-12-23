@@ -111,7 +111,7 @@ _AREAS = (
     "basic", "library", "auth", "settings", "connection_tests", "config_check", "stats", "sources", "search",
     "discover", "downloads", "jobs", "rescue", "trash", "blacklist", "bulk", "longform",
     "watched_playlists", "watched_artists", "upgrades", "audio_audit", "albums", "player", "retag",
-    "scrobbling",
+    "scrobbling", "telegram_connection",
 )
 for _area in _AREAS:
     app.include_router(importlib.import_module(f"routes.{_area}").router)

@@ -31,3 +31,6 @@ certifi>=2026.11.20
 # does not break. test_amazon_album_names_itself (slow) is the safety net; <5
 # keeps out a major rewrite.
 seleniumbase>=4.60,<5
+
+# Optional channel connection uses the documented Telegram client.
+Telethon>=1.45,<2

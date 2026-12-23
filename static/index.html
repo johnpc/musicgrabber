@@ -1969,6 +1969,32 @@
                 </div>
             </div>
 
+            <div class="settings-section admin-only" id="telegramConnection">
+                <h3 class="settings-section-title">Telegram</h3>
+                <p class="settings-hint">Connect a Telegram account to choose channels it can read. Create an API ID and hash at <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>.</p>
+                <div id="telegramStatus" role="status" class="test-result"></div>
+                <div id="telegramStart" class="settings-row" hidden>
+                    <label for="telegramApiId">API ID</label>
+                    <input type="number" id="telegramApiId" min="1">
+                    <label for="telegramApiHash">API hash</label>
+                    <input type="password" id="telegramApiHash" autocomplete="off">
+                    <label for="telegramPhone">Phone number with country code</label>
+                    <input type="tel" id="telegramPhone" autocomplete="off">
+                    <button type="button" id="telegramSendCode" class="btn test-btn">Send sign-in code</button>
+                </div>
+                <div id="telegramFinish" class="settings-row" hidden>
+                    <label for="telegramSecret" id="telegramSecretLabel">Sign-in code</label>
+                    <input type="password" id="telegramSecret" autocomplete="off">
+                    <button type="button" id="telegramVerify" class="btn test-btn">Continue</button>
+                </div>
+                <div id="telegramConnected" class="settings-row" hidden>
+                    <button type="button" id="telegramListChannels" class="btn test-btn">List channels</button>
+                    <label for="telegramChannelPicker">Channel</label>
+                    <select id="telegramChannelPicker" disabled></select>
+                </div>
+                <button type="button" id="telegramDisconnect" class="btn test-btn" hidden>Disconnect</button>
+            </div>
+
             <!-- Zarz: verification by hand, for a server Cloudflare will not wave through.
                  One gateway, two roads (Tidal and Amazon Music), each with its own session. -->
             <div id="zarzVerifySection" class="settings-section admin-only">

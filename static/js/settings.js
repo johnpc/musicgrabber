@@ -360,6 +360,7 @@
 
                 settingsLoaded = true;
                 loadZarzVerification();
+                telegramConnection.load();
                 amazonVerification.load();
                 monochromeVerification.load();
                 loadSoundAnalysisStatus();
@@ -2451,3 +2452,86 @@
                 alert('Error flagging user for password reset.');
             }
         }
+
+
+        const telegramConnection = (() => {
+            const byId = id => document.getElementById(id);
+            const base = '/api/telegram';
+            const picker = byId('telegramChannelPicker');
+            let state = 'disconnected';
+
+            function show(status) {
+                state = status;
+                const pending = status === 'code_required' || status === 'password_required';
+                byId('telegramStatus').textContent = {
+                    connected: 'Telegram session saved.',
+                    disconnected: 'Telegram is disconnected.',
+                    code_required: 'Enter the sign-in code from Telegram.',
+                    password_required: 'Enter your Telegram two-step verification password.',
+                }[status] || '';
+                byId('telegramStart').hidden = status !== 'disconnected';
+                byId('telegramFinish').hidden = !pending;
+                byId('telegramSecretLabel').textContent = status === 'password_required'
+                    ? 'Two-step verification password' : 'Sign-in code';
+                byId('telegramConnected').hidden = status !== 'connected';
+                byId('telegramDisconnect').hidden = status === 'disconnected';
+                if (status !== 'connected') {
+                    picker.replaceChildren();
+                    picker.disabled = true;
+                }
+            }
+
+            async function request(path, method = 'GET', body) {
+                const options = { method };
+                if (body) {
+                    options.headers = { 'Content-Type': 'application/json' };
+                    options.body = JSON.stringify(body);
+                }
+                const response = await apiFetch(base + path, options);
+                const data = await response.json();
+                if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Telegram request failed.');
+                return data;
+            }
+
+            function bind(id, action) {
+                const button = byId(id);
+                button.addEventListener('click', async () => {
+                    button.disabled = true;
+                    try { await action(); }
+                    catch (error) { byId('telegramStatus').textContent = error.message; }
+                    finally { button.disabled = false; }
+                });
+            }
+
+            bind('telegramSendCode', async () => {
+                const hash = byId('telegramApiHash');
+                const phone = byId('telegramPhone');
+                const result = await request('/connection/start', 'POST', {
+                    api_id: Number(byId('telegramApiId').value), api_hash: hash.value, phone: phone.value,
+                });
+                hash.value = phone.value = '';
+                show(result.status);
+            });
+            bind('telegramVerify', async () => {
+                const input = byId('telegramSecret');
+                const value = input.value;
+                input.value = '';
+                const key = state === 'password_required' ? 'password' : 'code';
+                show((await request('/connection/finish', 'POST', { [key]: value })).status);
+            });
+            bind('telegramDisconnect', async () => {
+                try { await request('/connection', 'DELETE'); }
+                finally { show((await request('/connection')).status); }
+            });
+            bind('telegramListChannels', async () => {
+                const data = await request('/channels');
+                picker.replaceChildren(...data.channels.map(channel => new Option(channel.title, channel.id)));
+                picker.disabled = data.channels.length === 0;
+                byId('telegramStatus').textContent = data.channels.length
+                    ? 'Choose a channel from your Telegram account.' : 'No broadcast channels found.';
+            });
+            return { async load() {
+                try { show((await request('/connection')).status); }
+                catch { /* settings may be open in a non-admin account */ }
+            } };
+        })();
