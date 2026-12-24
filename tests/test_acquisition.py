@@ -1186,7 +1186,12 @@ def test_a_shared_part_and_higher_quality_cannot_rescue_the_wrong_volume(monkeyp
     ("Fifteen Years - Live", "Fifteen Years", "Live at Glastonbury", True),
     ("Fifteen Years (Slacker's Magic mix)", "Fifteen Years", "", False),
     ("Fifteen Years (Slacker's Magic mix)", "Fifteen Years (Slackers Magic Remix)", "", True),
-    # These name the same recording, so the plain song will do.
+    ("Fifteen Years (11-09 version)", "Fifteen Years", "", False),
+    ("Fifteen Years (multitrack)", "Fifteen Years", "", False),
+    ("Fifteen Years (Jason Nevins radio edit)", "Fifteen Years", "", False),
+    ("Fifteen Years (Sequential One 1999 remix)", "Fifteen Years (Sequential One Mix)", "", True),
+    # A subtitle is not a version, and these name the same recording, so the plain song will do.
+    ("Fifteen Years (I Get Knocked Down)", "Fifteen Years", "", True),
     ("Fifteen Years (2019 Mix)", "Fifteen Years", "", True),
     ("Fifteen Years (Radio Edit)", "Fifteen Years", "", True),
     ("Fifteen Years (feat. Somebody)", "Fifteen Years", "", True),

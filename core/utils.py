@@ -26,7 +26,7 @@ from core.constants import (
 from core.settings import get_singles_dir, get_albums_dir, get_download_dir, get_playlists_dir, get_trash_dir, get_setting
 from toolkit.matching import (
     _CANONICAL_MIX_RE, _CREDIT_SEPARATOR_RE, _HEAVY_VERSION_KEYWORDS, _NAMED_MIX_RE, core_string,
-    sequence_numbers, strip_accents, words_only,
+    _SEQUENCE_RE, sequence_numbers, strip_accents, words_only,
 )
 
 
@@ -260,27 +260,53 @@ def _version_words(title: str) -> tuple[set[str], frozenset]:
     return words, sequence_numbers(" ".join(extras))
 
 
-# "(2019 Mix)", "(Stereo Mix)": how the same recording was mixed down, not another one.
-_MIXDOWN_RE = re.compile(r"\b(?:\d{4}|mono|stereo|new|album|digital)\s+(?:stereo\s+|mono\s+)?(?:mix|remix)\b", re.IGNORECASE)
+# What a bracket may say without meaning another recording: guests, a remaster or a
+# new mixdown, the album or single cut, a lyrics rating, a bonus track, the film it is
+# from. Listed rather than the words that do, because the list of those never ends.
+_HARMLESS_EXTRA_RE = re.compile(
+    r"\b(?:(?:feat|ft|featuring|from|aka)\b.*$"
+    r"|(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+(?:version|edition))?"
+    r"|(?:\d{4}|mono|stereo|digital)\s+(?:(?:mono|stereo)\s+)?(?:re)?mix"
+    r"|(?:radio|single|album|original|main|lp|full[ -]length)\s+(?:edit|version|mix)"
+    r"|(?:mono|stereo|explicit|clean|uncensored|censored|deluxe|bonus|hidden)(?:\s+(?:version|edition|track))?)(?!\w)",
+    re.IGNORECASE,
+)
+_VERSION_SHAPE_RE = re.compile(
+    r"\b(?:mix|remix(?:es)?|edit|dub|version|takes?|sessions?|multitrack|outtakes?|reprise|commentary)(?:\s+by\b.*|\W*)$", re.IGNORECASE)
+# Words that say a bracket is a version without saying which.
+_VERSION_FILLER = frozenset("version take takes recording track mix edit the a at in of s".split())
+
+
+def _title_extras(title: str) -> list[str]:
+    """A title's brackets and dash suffixes, without those that are harmless as a
+    whole: "(Radio Edit)" goes, "(Jason Nevins Radio Edit)" stays."""
+    title = _UNBRACKETED_GUEST_RE.sub("", title or "")
+    extras = _ANY_BRACKET_RE.findall(title) + re.split(r"\s+[-\u2013\u2014]\s+", _ANY_BRACKET_RE.sub("", title))[1:]
+    return [extra for extra in extras if re.search(r"\w", _HARMLESS_EXTRA_RE.sub("", extra))
+            and not re.fullmatch(r"\W*edit\W*", extra, re.IGNORECASE)]
+
+
+def _telling_words(extras: list[str]) -> set[str]:
+    return {word for extra in extras
+            for word in re.findall(r"[^\W_]+", _SEQUENCE_RE.sub("", extra).casefold())} - _VERSION_FILLER
 
 
 def version_named(title: str) -> set[str]:
-    """The words of the version a title's brackets or dash suffix name: {"acoustic",
-    "session"}. Empty for the plain song, and for a new mixdown of it."""
-    return _version_words(_MIXDOWN_RE.sub("", title))[0]
-
-
-_REPEAT_TAKE_RE = re.compile(r"\b(?:reprise|sessions?)\b", re.IGNORECASE)
+    """The words of the version a title says it is: {"acoustic", "session"} for "Song
+    (Acoustic Session)". Empty for the plain song, whatever subtitle it carries."""
+    return _telling_words([extra for extra in _title_extras(title)
+                           if _VERSION_BRACKET_RE.search(extra) or _VERSION_SHAPE_RE.search(extra)])
 
 
 def names_another_version(title: str, other: str) -> bool:
-    """Whether title's brackets or dash suffix call it a version, a session, or a
-    part that other does not say it is. "Song (Acoustic Session)" does beside
-    "Song", and not beside "Song (Acoustic)"; "Song (Radio Edit)" never does."""
-    (words, part), (others, other_part) = _version_words(title), _version_words(other)
-    if part - other_part or (words and not (others and (words <= others or others <= words))):
+    """Whether title's brackets or dash suffix say something that other does not, and
+    that is not known to be harmless. Strict: for pairing two track lists, where a
+    pair refused costs one search and a wrong one files the wrong song."""
+    extras, others = _title_extras(title), _title_extras(other)
+    if sequence_numbers(" ".join(extras)) - sequence_numbers(other):
         return True
-    return bool(not words and _REPEAT_TAKE_RE.search(title) and not _REPEAT_TAKE_RE.search(other))
+    words, known = _telling_words(extras), _telling_words(others)
+    return bool(words) and not (known and (words <= known or known <= words))
 
 
 def file_title_answers(wanted: str, filed: str) -> bool:

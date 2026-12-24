@@ -22,7 +22,7 @@ from core.constants import (
 from core.db import db_conn
 from core.settings import get_setting
 from core.utils import version_named
-from toolkit.matching import compute_match_confidence, volume_clash
+from toolkit.matching import compute_match_confidence, volume_clash, words_only
 from toolkit.scoring import (
     lyrics_preference_rank, lyrics_search_query, parse_duration_string, version_kinds, within_length,
 )
@@ -379,17 +379,14 @@ def automatic_candidate_sort_key(
 
 
 def _not_the_version(expected_title: str, candidate: dict) -> bool:
-    """Whether the title asked for is a version (acoustic, a remix, live) and the
-    candidate is the plain song, or some other version of it. Nobody is watching an
-    automatic pick, so no song beats the wrong one filed under the right name. The
-    album counts: a plain title on "Live at Wembley" is live."""
-    if not version_named(expected_title):
-        return False
-    title, album = candidate.get("title") or "", candidate.get("album") or ""
-    asked, offered = version_kinds(expected_title), version_kinds(f"{title} {album}")
-    if asked & offered:
-        return False
-    return bool(asked and offered) or not version_named(f"({title}) ({album})")
+    """Whether the title asked for is a version (acoustic, a remix, an early take) and
+    nothing about the candidate says it is that one. Nobody is watching an automatic
+    pick, so no song beats the wrong one filed under the right name. The album
+    counts: a plain title on "Live at Wembley" is live."""
+    asked = version_named(expected_title)
+    offered = f"{candidate.get('title') or ''} {candidate.get('album') or ''}"
+    return bool(asked) and not (asked & set(words_only(offered.casefold()).split())
+                                or version_kinds(expected_title) & version_kinds(offered))
 
 
 def rank_automatic_candidates(

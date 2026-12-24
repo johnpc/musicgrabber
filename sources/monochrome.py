@@ -43,7 +43,7 @@ from core.constants import (
     TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
-from core.utils import artist_credit_match_score, names_another_version
+from core.utils import artist_credit_match_score, names_another_version, version_named
 from toolkit.matching import compute_match_confidence, fold_script, words_only
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
 from sources.base import Source, Verification, scheme
@@ -424,8 +424,8 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
     # the standard album's "The Fear" is not "The Fear (acoustic session)". An album
     # that is live or remixed throughout often says so on one side only, so there
     # the version merely decides between two songs of the same name.
-    throughout = names_another_version(f"({album['title']})", "") or sum(
-        names_another_version(song["title"], "") for song in album_tracks) * 2 > len(album_tracks)
+    throughout = bool(version_named(f"({album['title']})")) or sum(
+        bool(version_named(song["title"])) for song in album_tracks) * 2 > len(album_tracks)
     claimed: set[int] = set()
     pairs: list[tuple[int, dict]] = []
     for idx, title in enumerate(titles):

@@ -163,6 +163,14 @@ def _paired(name, wanted, offered):
     ("Him (reprise)", "Him"),
     ("Him (Maida Vale session)", "Him"),
     ("Chinese (Part 2)", "Chinese"),
+    # Nobody could list them all, so anything not known to be harmless is refused.
+    ("1 Ghosts I (multitrack)", "1 Ghosts I"),
+    ("Don't Bother (Jrsnchz radio mix)", "Don't Bother"),
+    ("Runaway (11-09 version)", "Runaway"),
+    ("Papercut (Japan edit)", "Papercut"),
+    ("Him (outtake)", "Him"),
+    ("Him (Spanish version)", "Him"),
+    ("Him (commentary)", "Him"),
     ("The Fear", "The Fear (Acoustic)"),
     ("The Fear", "The Fear - Live"),
     ("22 (live)", "22 (Style of Eye Remix)"),
@@ -180,6 +188,13 @@ def test_another_version_of_a_song_is_not_the_song(wanted, offered):
     ("The Fear", "The Fear (feat. Somebody)"),
     ("The Fear", "The Fear (2009 Remaster)"),
     ("The Count (aka Herve)", "The Count"),
+    ("The Fear (album version)", "The Fear"),
+    ("The Fear (2011 mix)", "The Fear"),
+    ("The Fear (mono)", "The Fear"),
+    ("The Fear", "The Fear (Explicit)"),
+    ("The Fear", 'The Fear (From "A Film")'),
+    ("The Fear (Part II)", "The Fear (Pt. 2)"),
+    ("The Fear (live)", "The Fear (Live at Wembley)"),
 ])
 def test_brackets_that_say_nothing_about_the_version_still_pair(wanted, offered):
     assert _paired("Album", [wanted], [offered, "Him", "Chinese"]) == {wanted: offered}
