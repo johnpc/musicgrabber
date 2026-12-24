@@ -1173,3 +1173,35 @@ def test_a_shared_part_and_higher_quality_cannot_rescue_the_wrong_volume(monkeyp
     )
     assert [row["video_id"] for row in ranked] == ["4"]
     assert rejected[0]["_acquisition_match_breakdown"] == ["volume_mismatch"]
+
+
+@pytest.mark.parametrize("wanted,offered,album,taken", [
+    # What a real fill did: the "outtake" was the ordinary song, saved as the acoustic one.
+    ("Fifteen Years (acoustic version)", "Fifteen Years (Outtake)", "", False),
+    ("Fifteen Years (acoustic version)", "Fifteen Years", "", False),
+    ("Fifteen Years (acoustic version)", "Fifteen Years (Live)", "", False),
+    ("Fifteen Years (acoustic version)", "Fifteen Years (Acoustic)", "", True),
+    ("Fifteen Years (acoustic version)", "Fifteen Years Acoustic", "", True),
+    ("Fifteen Years - Live", "Fifteen Years", "", False),
+    ("Fifteen Years - Live", "Fifteen Years", "Live at Glastonbury", True),
+    ("Fifteen Years (Slacker's Magic mix)", "Fifteen Years", "", False),
+    ("Fifteen Years (Slacker's Magic mix)", "Fifteen Years (Slackers Magic Remix)", "", True),
+    # These name the same recording, so the plain song will do.
+    ("Fifteen Years (2019 Mix)", "Fifteen Years", "", True),
+    ("Fifteen Years (Radio Edit)", "Fifteen Years", "", True),
+    ("Fifteen Years (feat. Somebody)", "Fifteen Years", "", True),
+    ("Fifteen Years - 2004 Remaster", "Fifteen Years", "", True),
+    ("Live Forever", "Live Forever", "", True),
+    ("Fifteen Years", "Fifteen Years", "", True),
+])
+def test_an_automatic_pick_is_the_version_asked_for(monkeypatch, wanted, offered, album, taken):
+    """On its own, with the confidence floor out of the way."""
+    monkeypatch.setattr(acquisition, "get_setting", lambda key, default=None, **_k: default)
+    monkeypatch.setattr(acquisition, "FALLBACK_MATCH_CONFIDENCE_FLOOR", 0)
+    candidate = {**_candidate("monochrome", "x", "FLAC"), "title": offered, "artist": "Levellers", "album": album}
+
+    eligible, rejected = acquisition.rank_automatic_candidates([candidate], "Levellers", wanted)
+
+    assert [len(eligible), len(rejected)] == ([1, 0] if taken else [0, 1])
+    if not taken:
+        assert rejected[0]["_acquisition_match_breakdown"] == ["version_mismatch"]

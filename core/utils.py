@@ -260,6 +260,16 @@ def _version_words(title: str) -> tuple[set[str], frozenset]:
     return words, sequence_numbers(" ".join(extras))
 
 
+# "(2019 Mix)", "(Stereo Mix)": how the same recording was mixed down, not another one.
+_MIXDOWN_RE = re.compile(r"\b(?:\d{4}|mono|stereo|new|album|digital)\s+(?:stereo\s+|mono\s+)?(?:mix|remix)\b", re.IGNORECASE)
+
+
+def version_named(title: str) -> set[str]:
+    """The words of the version a title's brackets or dash suffix name: {"acoustic",
+    "session"}. Empty for the plain song, and for a new mixdown of it."""
+    return _version_words(_MIXDOWN_RE.sub("", title))[0]
+
+
 _REPEAT_TAKE_RE = re.compile(r"\b(?:reprise|sessions?)\b", re.IGNORECASE)
 
 

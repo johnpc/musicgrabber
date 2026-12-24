@@ -21,8 +21,11 @@ from core.constants import (
 )
 from core.db import db_conn
 from core.settings import get_setting
+from core.utils import version_named
 from toolkit.matching import compute_match_confidence, volume_clash
-from toolkit.scoring import lyrics_preference_rank, lyrics_search_query, parse_duration_string, within_length
+from toolkit.scoring import (
+    lyrics_preference_rank, lyrics_search_query, parse_duration_string, version_kinds, within_length,
+)
 from search.engine import quality_tier_of_result
 
 
@@ -375,6 +378,20 @@ def automatic_candidate_sort_key(
     )
 
 
+def _not_the_version(expected_title: str, candidate: dict) -> bool:
+    """Whether the title asked for is a version (acoustic, a remix, live) and the
+    candidate is the plain song, or some other version of it. Nobody is watching an
+    automatic pick, so no song beats the wrong one filed under the right name. The
+    album counts: a plain title on "Live at Wembley" is live."""
+    if not version_named(expected_title):
+        return False
+    title, album = candidate.get("title") or "", candidate.get("album") or ""
+    asked, offered = version_kinds(expected_title), version_kinds(f"{title} {album}")
+    if asked & offered:
+        return False
+    return bool(asked and offered) or not version_named(f"({title}) ({album})")
+
+
 def rank_automatic_candidates(
     candidates: list[dict],
     expected_artist: str,
@@ -404,6 +421,11 @@ def rank_automatic_candidates(
         if volume_clash(expected_title, candidate.get("title") or ""):
             candidate["_acquisition_confidence"] = 0.0
             candidate["_acquisition_match_breakdown"] = ["volume_mismatch"]
+            rejected.append(candidate)
+            continue
+        if _not_the_version(expected_title, candidate):
+            candidate["_acquisition_confidence"] = 0.0
+            candidate["_acquisition_match_breakdown"] = ["version_mismatch"]
             rejected.append(candidate)
             continue
         confidence, breakdown = compute_match_confidence(

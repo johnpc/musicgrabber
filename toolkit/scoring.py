@@ -178,7 +178,7 @@ _VERSION_KINDS = {
 }
 
 
-def _version_kinds(text: str) -> set[str]:
+def version_kinds(text: str) -> set[str]:
     return {kind for kind, words in _VERSION_KINDS.items() if words.search(text.lower())}
 
 
@@ -350,7 +350,7 @@ def _score_search_result_with_breakdown(
     if re.search(_cover_re, title_lower) or re.search(_cover_re, album_lower):
         # Don't penalise a remix result when we're explicitly searching for a remix,
         # nor an acoustic version when that is what was asked for
-        asked_for_it = _version_kinds(query_lower) & _version_kinds(f"{title_lower} {album_lower}")
+        asked_for_it = version_kinds(query_lower) & version_kinds(f"{title_lower} {album_lower}")
         if not asked_for_it and not re.search(r'\b(remix|edit|mix)\b', query_lower):
             _bump(-40, "cover_or_variant")
 
@@ -409,7 +409,7 @@ def _score_search_result_with_breakdown(
         # Nobody types the é in Beyoncé. Whole words only here, or DELÁ is also
         # found in Glenn DeLaune.
         unaccented = set(strip_accents(combined_norm).split())
-        versions_offered = _version_kinds(f"{title} {album or ''}")
+        versions_offered = version_kinds(f"{title} {album or ''}")
 
         stopwords = {
             "official", "music", "video", "lyrics", "lyric", "audio",
@@ -426,7 +426,7 @@ def _score_search_result_with_breakdown(
             # The one word worth reading in brackets is the version they asked for.
             missing = sum(1 for t in query_tokens
                           if strip_accents(t) not in unaccented
-                          and not _version_kinds(t) & versions_offered)
+                          and not version_kinds(t) & versions_offered)
             if not missing:
                 _bump(20, "query_full_coverage")
             else:
@@ -482,7 +482,7 @@ def _score_search_result_with_breakdown(
         # it can tell the title from the artist. The version they named beats the
         # plain song, and the plain song beats some other version. A version they
         # did not name costs a little regardless: "live forever" is not a demo.
-        elif asked := _version_kinds(query):
+        elif asked := version_kinds(query):
             if asked <= versions_offered:
                 _bump(30, "version_requested")
                 if versions_offered - asked:
