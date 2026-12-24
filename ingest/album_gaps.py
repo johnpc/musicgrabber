@@ -322,6 +322,10 @@ def _check(user_id: str | None, root: str) -> None:
         for release_mbid in releases:
             try:
                 release = fetch_album_release(release_mbid)
+                if not release["tracks"] and known.get(release_mbid, {}).get("tracks"):
+                    # This refresh is for edition evidence. A missing upstream
+                    # response must not throw away the tracklist we already have.
+                    raise MusicBrainzUnavailable("MusicBrainz returned no tracks for a cached release")
                 editions = _check_editions(release_mbid, release, releases[release_mbid], known)
                 failures = 0
             except MusicBrainzUnavailable:
@@ -360,15 +364,17 @@ def _check_editions(release_mbid: str, release: dict, albums: list[dict], known:
     seen = set()
     for candidate, edition in browse_album_editions(group) if group else ():
         tracks = _wanted_tracks(edition)
-        count = str(len(tracks))
-        if candidate == release_mbid or count not in checked:
+        edition_size = len(tracks)
+        relevant = [count for count in counts if ALBUM_GAP_MIN_TRACKS <= edition_size <= int(count)]
+        if candidate == release_mbid or not relevant:
             continue
         # Country and format variants frequently repeat exactly the same recordings.
         key = tuple((t["disc_number"], t["track_number"], t.get("recording_mbid"),
                      t["title"], t["artist"]) for t in tracks)
         if key not in seen:
             seen.add(key)
-            checked[count].append({"tracks": edition["tracks"]})
+            for count in relevant:
+                checked[count].append({"tracks": edition["tracks"]})
     return checked
 
 

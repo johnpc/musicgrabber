@@ -213,6 +213,46 @@ def test_same_track_count_does_not_hide_a_real_gap(library):
     assert [track["title"] for track in result["albums"][0]["missing"]] == ["Three"]
 
 
+def test_empty_edition_refetch_keeps_a_good_tracklist(library, monkeypatch):
+    library["add"]("Artists/Act/Album", [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+    library["known"]["rel"].pop("edition_checks")
+    conn = sqlite3.connect(":memory:")
+    conn.execute("""CREATE TABLE album_tracklists (release_mbid TEXT PRIMARY KEY, year TEXT, title TEXT,
+                 tracks TEXT, edition_checks TEXT, fetched_at TIMESTAMP)""")
+    conn.execute("INSERT INTO album_tracklists VALUES ('rel', '2001', 'Album', ?, '{}', '2001-01-01')",
+                 (json.dumps(FOUR["tracks"]),))
+
+    @contextmanager
+    def connection():
+        yield conn
+
+    monkeypatch.setattr(gaps, "db_conn", connection)
+    monkeypatch.setattr(gaps, "fetch_album_release", lambda _: _release())
+    monkeypatch.setitem(gaps._checks, "root", {"done": 0, "total": 0, "error": None})
+    try:
+        gaps._check(None, "root")
+        tracks, editions = conn.execute("SELECT tracks, edition_checks FROM album_tracklists").fetchone()
+        assert json.loads(tracks) == FOUR["tracks"]
+        assert json.loads(editions) == {}
+    finally:
+        conn.close()
+
+
+def test_standard_edition_with_one_extra_stays_complete(library, monkeypatch):
+    big = _release(*FOUR["tracks"], _track("Bonus A", 5), _track("Bonus B", 6))
+    big["release_group_mbid"] = "group"
+    library["known"]["rel"] = {**big, "stale": False}
+    library["add"]("Artists/Act/Album", [_file(t["title"], n) for n, t in enumerate(big["tracks"][:5], 1)])
+    album = gaps._library_albums(None)[0]
+    monkeypatch.setattr(gaps, "browse_album_editions", lambda group: [("standard", FOUR)])
+    assert gaps.list_gaps(None)["unchecked"] == 1
+    library["known"]["rel"]["edition_checks"] = gaps._check_editions("rel", big, [album], {})
+
+    result = gaps.list_gaps(None)
+    assert result["albums"] == []
+    assert [track["title"] for track in result["edition_extras"][0]["missing"]] == ["Bonus B"]
+
+
 def test_browse_editions_follows_pages_and_reads_recordings(monkeypatch):
     import httpx
     from metadata import releases
