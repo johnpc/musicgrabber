@@ -262,7 +262,7 @@ def test_nothing_talks_to_musicbrainz_behind_the_queues_back():
     offenders = []
     for path in REPO.rglob("*.py"):
         rel = path.relative_to(REPO).as_posix()
-        if rel.startswith(("tests/", ".venv/")) or "/." in rel or rel == "metadata/mbclient.py":
+        if rel.startswith("tests/") or "/." in f"/{rel}" or rel == "metadata/mbclient.py":
             continue
         lines = path.read_text(errors="replace").splitlines()
         for i, line in enumerate(lines):
