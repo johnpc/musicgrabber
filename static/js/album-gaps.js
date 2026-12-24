@@ -59,7 +59,7 @@
         function _albumGapSummary(album) {
             const size = album.complete_tracks;
             if (!size) return `${album.have} of ${album.total} tracks`;
-            const extra = Math.max(0, album.have - size);
+            const extra = album.extra_tracks;
             const owned = extra ? `, plus ${extra} extra${extra === 1 ? '' : 's'}` : '';
             return `Complete album, ${size} tracks${owned}. A bigger edition has ${album.missing.length} more.`;
         }

@@ -299,6 +299,8 @@ def list_gaps(user_id: str | None) -> dict:
                     "folder": album["folder"], "album": album["album"], "artist": _album_artist(album["files"]),
                     "release": album["release"], "have": gap["have"], "total": gap["total"],
                     "complete_tracks": complete,
+                    # From the files: `have` also counts repeated titles _missing was unsure about.
+                    "extra_tracks": max(0, min(gap["have"], len(album["files"])) - complete) if complete else 0,
                     "filling": any(d == folder or d.startswith(f"{folder}/") for d in filling),
                     "missing": [{"disc": t["disc_number"], "discs": t["disc_total"], "number": t["track_number"],
                                  "title": t["title"], "artist": t["artist"]} for t in gap["missing"]],
