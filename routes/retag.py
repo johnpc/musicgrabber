@@ -55,7 +55,8 @@ def _saved_defaults(user_id: str | None) -> tuple[dict, str]:
     Broken defaults, most likely a typo in RETAG_DEFAULT_POLICY, fall back to
     the built-in ones and say so, rather than refusing every retag."""
     try:
-        return retag.parse_defaults(get_setting(_DEFAULTS_KEY, "", user_id=user_id)), ""
+        return retag.parse_defaults(get_setting(_DEFAULTS_KEY, "", user_id=user_id),
+                                    saved_in_app=not _is_env_override(_DEFAULTS_KEY, user_id)), ""
     except ValueError as exc:
         where = "RETAG_DEFAULT_POLICY" if _is_env_override(_DEFAULTS_KEY, user_id) else "The saved defaults"
         return retag.builtin_defaults(), f"{where} could not be used ({exc}), so the built-in defaults apply."

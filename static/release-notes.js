@@ -12,7 +12,8 @@ const RELEASE_NOTES = {
         sections: [{
             heading: "Mind the gaps",
             items: ["Got eleven of an album's twelve songs? Manage, Library, Incomplete albums finds the ones with holes in and gives each a Fill button. If you already have a complete smaller edition, bonus tracks get their own Fill extras button.",
-                "Retag now keeps an album's many, many pressings in a dropdown, with the ones that match your track count at the top. Your scrolling thumb can stand down."]
+                "Retag now keeps an album's many, many pressings in a dropdown, with the ones that match your track count at the top. Your scrolling thumb can stand down.",
+                "Pick a different release in Retag and the album really does move to it. Navidrome may leave play counts and stars behind when that happens, so Retag still asks first."]
         }, {
             heading: "MG Player for Android",
             items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]

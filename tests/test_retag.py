@@ -135,9 +135,11 @@ def test_a_format_with_nowhere_to_put_tags_says_so(tmp_path):
 
 # --- the plan ------------------------------------------------------------------
 
-def test_policy_defaults_keep_the_ids_and_follow_the_release_for_the_rest():
+def test_policy_defaults_follow_the_release_but_keep_the_recording_and_artist_ids():
     policy = retag.default_policy()
-    assert policy["musicbrainz_albumid"] == policy["musicbrainz_trackid"] == policy["isrc"] == "keep"
+    kept = {key for key, value in policy.items() if value == "keep"}
+    assert kept == {"albumartist", "artist", "musicbrainz_albumartistid", "musicbrainz_trackid",
+                    "musicbrainz_artistid", "isrc"}
     assert policy["album"] == policy["label"] == "overwrite"
     assert retag.normalise_policy({"label": "clear"})["label"] == "clear"
 
@@ -195,16 +197,65 @@ def test_keep_fills_a_blank_but_never_replaces_an_id(tmp_path):
     blank = _audio(album, "01", title="Airbag", track=1)
     tagged = _audio(album, "02", title="Paranoid Android", track=2)
     write_musicbrainz_tags(tagged, {"musicbrainz_albumid": OTHER_ALBUM_ID})
-    plan = retag.build_plan([blank, tagged], RELEASE)
+    plan = retag.build_plan([blank, tagged], RELEASE, {"musicbrainz_albumid": "keep"})
     files = _by_name(plan)
     assert files["01.flac"]["fields"]["musicbrainz_albumid"]["action"] == "write"
     assert files["02.flac"]["fields"]["musicbrainz_albumid"]["action"] == "keep"
     assert plan["replaces_ids"] == 0
+    assert any("1 file(s) will keep their old release ID" in w for w in plan["warnings"])
     # Still split across two album IDs afterwards, and the preview says so.
     assert any("different album IDs" in w for w in plan["warnings"])
     retag.apply_plan(plan)
     assert read_musicbrainz_tags(tagged)["musicbrainz_albumid"] == [OTHER_ALBUM_ID]
     assert read_musicbrainz_tags(blank)["musicbrainz_albumid"] == [RELEASE_ID]
+
+
+@needs_ffmpeg
+def test_picking_another_release_moves_the_whole_album_to_it(tmp_path):
+    # A deluxe edition's IDs, the plain CD picked, and one bonus track.
+    album = tmp_path / "OK Computer"
+    song = _audio(album, "01", title="Airbag", track=1)
+    bonus = _audio(album, "02", title="Lull (B-side)", track=9)
+    old_track, recording = "55555555-0000-0000-0000-00000000000", "44444444-0000-0000-0000-000000000001"
+    for n, path in enumerate((song, bonus)):
+        write_musicbrainz_tags(path, {"musicbrainz_albumid": OTHER_ALBUM_ID, "isrc": "USWB10300001",
+                                      "musicbrainz_releasetrackid": f"{old_track}{n}",
+                                      **({"musicbrainz_trackid": recording} if path == song else {})})
+    plan = retag.build_plan([song, bonus], RELEASE)
+    assert plan["replaces_ids"] == 2 and any("play counts" in w for w in plan["warnings"])
+    assert not any("old release ID" in w or "different album IDs" in w for w in plan["warnings"])
+    retag.apply_plan(plan)
+
+    tags, extra = read_musicbrainz_tags(song), read_musicbrainz_tags(bonus)
+    assert tags["musicbrainz_albumid"] == extra["musicbrainz_albumid"] == [RELEASE_ID]
+    assert tags["musicbrainz_releasegroupid"] == extra["musicbrainz_releasegroupid"] == [GROUP_ID]
+    assert tags["musicbrainz_releasetrackid"] != [f"{old_track}0"]
+    assert "musicbrainz_releasetrackid" not in extra
+    assert tags["musicbrainz_trackid"] == [recording] and tags["isrc"] == extra["isrc"] == ["USWB10300001"]
+    assert retag.build_plan([song, bonus], RELEASE)["replaces_ids"] == 0
+
+
+@needs_ffmpeg
+def test_a_bonus_dvd_does_not_make_the_folder_look_short(tmp_path):
+    release = copy.deepcopy(RELEASE)
+    release["media"].append({"position": 2, "format": "DVD-Video", "track-count": 1, "tracks": []})
+    files = [_audio(tmp_path / "OK Computer", f"0{n}", title=t["title"], track=n)
+             for n, t in enumerate(RELEASE["media"][0]["tracks"], 1)]
+    assert not any("The folder has" in w for w in retag.build_plan(files, release)["warnings"])
+    assert any("has 2 track(s) and this release has 3" in w for w in retag.build_plan(files[:2], release)["warnings"])
+
+
+def test_defaults_saved_before_4_8_let_go_of_the_release_ids():
+    old = {**retag.default_policy(), "musicbrainz_albumid": "keep", "musicbrainz_releasegroupid": "keep",
+           "musicbrainz_releasetrackid": "clear", "label": "keep", "cover": "replace", "names": "credited"}
+    policy = retag.parse_defaults(json.dumps(old), saved_in_app=True)["policy"]
+    assert policy["musicbrainz_albumid"] == policy["musicbrainz_releasegroupid"] == "overwrite"
+    assert policy["musicbrainz_releasetrackid"] == "clear" and policy["label"] == "keep"
+    # Chosen since, or spelt out in the environment: that is a decision, and it stands.
+    assert retag.parse_defaults(json.dumps(old))["policy"]["musicbrainz_albumid"] == "keep"
+    text = retag.dump_defaults({"musicbrainz_albumid": "keep"}, "keep", "credited")
+    assert retag.parse_defaults(text, saved_in_app=True)["policy"]["musicbrainz_albumid"] == "keep"
+    assert json.loads(text) == {"musicbrainz_albumid": "keep", "cover": "keep", "names": "credited"}
 
 
 @needs_ffmpeg

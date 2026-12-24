@@ -91,10 +91,17 @@ NAME_CHOICES = ("credited", "musicbrainz", "alias")
 _NAME_KEYS = {"albumartist", "artist"}
 
 
+# These name the release itself, so they follow the one picked: a file with the
+# US CD's details and the Russian CD's ID is still the Russian CD to everything
+# that asks. Picking the release a file already names changes none of them.
+_RELEASE_ID_KEYS = {"musicbrainz_albumid", "musicbrainz_releasegroupid", "musicbrainz_releasetrackid"}
+
+
 def default_policy() -> dict:
-    """IDs and artist names keep what a file has and fill what it lacks;
-    everything else follows the release."""
-    return {key: ("keep" if group == "ids" or key in _NAME_KEYS else "overwrite") for key, _label, group in FIELDS}
+    """The recording and artist IDs, the ISRC, and artist names keep what a file
+    has and fill what it lacks; everything else follows the release."""
+    return {key: ("keep" if key in _NAME_KEYS or (group == "ids" and key not in _RELEASE_ID_KEYS) else "overwrite")
+            for key, _label, group in FIELDS}
 
 
 def normalise_policy(policy: dict | None, base: dict | None = None) -> dict:
@@ -114,11 +121,14 @@ def builtin_defaults() -> dict:
     return {"policy": default_policy(), "cover": "keep", "names": "credited"}
 
 
-def parse_defaults(text: str | None) -> dict:
+def parse_defaults(text: str | None, *, saved_in_app: bool = False) -> dict:
     """Saved defaults, from the setting or RETAG_DEFAULT_POLICY: one JSON object
     of field policies, with "cover" and "names" alongside if wanted, such as
     {"label": "keep", "cover": "replace", "names": "alias"}. Anything left out
-    takes the built-in default. ValueError for anything else."""
+    takes the built-in default. ValueError for anything else.
+
+    *saved_in_app*: before 4.8.0 Save as default wrote out every field, so its
+    Keep on a release ID was the built-in of the day and nobody's decision."""
     defaults = builtin_defaults()
     if not (text or "").strip():
         return defaults
@@ -130,6 +140,8 @@ def parse_defaults(text: str | None) -> dict:
         raise ValueError("The saved retag defaults should be a JSON object of field policies")
     data = dict(data)
     cover, names = data.pop("cover", "keep"), data.pop("names", "credited")
+    if saved_in_app and data.keys() >= set(FIELD_KEYS):
+        data = {k: v for k, v in data.items() if k not in _RELEASE_ID_KEYS or v != "keep"}
     if cover not in COVER_CHOICES:
         raise ValueError(f"Unknown cover choice: {cover}")
     if names not in NAME_CHOICES:
@@ -138,12 +150,15 @@ def parse_defaults(text: str | None) -> dict:
 
 
 def dump_defaults(policy: dict | None, cover: str, names: str) -> str:
-    """The setting's text for these choices, checked as parse_defaults checks it."""
+    """The setting's text for these choices, checked as parse_defaults checks it.
+    Only what differs from the built-in defaults, so a saved field is a chosen one."""
     if cover not in COVER_CHOICES:
         raise ValueError(f"Unknown cover choice: {cover}")
     if names not in NAME_CHOICES:
         raise ValueError(f"Unknown artist name choice: {names}")
-    return json.dumps({**normalise_policy(policy), "cover": cover, "names": names}, sort_keys=True)
+    builtin = default_policy()
+    chosen = {key: value for key, value in normalise_policy(policy).items() if value != builtin[key]}
+    return json.dumps({**chosen, "cover": cover, "names": names}, sort_keys=True)
 
 
 def _latin(text: str) -> bool:
@@ -579,10 +594,17 @@ def build_plan(files: list[Path], release: dict, policy: dict | None = None, *, 
             # nothing that claims to know which recording this is.
             new = {key: value for key, value in new.items() if key not in _TRACK_KEYS}
 
+        # A bonus track moves to the new release with its album, and the old
+        # release's track ID does not come with it.
+        old_album_id = current.get("musicbrainz_albumid") or []
+        left_behind = (not track and old_album_id and policy["musicbrainz_albumid"] == "overwrite"
+                       and not _same("musicbrainz_albumid", old_album_id, new.get("musicbrainz_albumid") or []))
         mb_write, mb_clear, basic_write, basic_clear = {}, [], {}, []
         for key in FIELD_KEYS:
             old, proposed = current.get(key) or [], new.get(key) or []
             action = _resolve(key, policy[key], old, proposed)
+            if left_behind and old and key == "musicbrainz_releasetrackid" and policy[key] == "overwrite":
+                action = "clear"
             if old or proposed:
                 entry["fields"][key] = {"old": "; ".join(old), "new": "; ".join(proposed), "action": action}
             if action in ("write", "clear") and old and key in _ID_KEYS:
@@ -645,8 +667,9 @@ def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0
     # One file of a shared folder, or files picked one by one: the folder's
     # shape says nothing about them.
     if not single and not selected:
-        if not mixed and summary["track_count"] and len(usable) != summary["track_count"]:
-            warnings.append(f"The folder has {len(usable)} track(s) and this release has {summary['track_count']}. "
+        tracks = summary["audio_track_count"] or summary["track_count"]
+        if not mixed and tracks and len(usable) not in (tracks, summary["track_count"]):
+            warnings.append(f"The folder has {len(usable)} track(s) and this release has {tracks}. "
                             "Check it is the right pressing.")
         if skipped:
             warnings.append(f"{skipped} file(s) in this shared folder do not match the release and will be left "
@@ -661,6 +684,11 @@ def _warnings(entries: list[dict], summary: dict, clashes: int, skipped: int = 0
         if not mixed and len({_final_album_id(e) for e in usable}) > 1:
             warnings.append("Afterwards the tracks would still carry different album IDs, which music servers show "
                             "as separate albums. Set Album ID to overwrite to put them back together.")
+    staying = sum(1 for e in usable if (e["fields"].get("musicbrainz_albumid") or {}).get("action") == "keep")
+    if staying:
+        warnings.append(f"{staying} file(s) will keep their old release ID, because Album ID is set to Keep, so "
+                        "MusicGrabber and your music server will still take them for the old release. Set Album ID, "
+                        "Release group ID, and Release track ID to Overwrite to change that.")
     replacing = sum(1 for e in usable if e["replaces_ids"])
     if replacing:
         warnings.append(f"{replacing} file(s) already carry MusicBrainz IDs this would replace or remove. Navidrome "

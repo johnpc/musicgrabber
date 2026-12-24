@@ -195,8 +195,12 @@ and how**:
 The fields are the album, album artist, artist, year, track and disc numbers and
 totals, every MusicBrainz ID and the ISRC, and the full-tag set above (label,
 catalogue number, and so on), whether or not Full MusicBrainz Tags is on. The
-IDs, album artist, and artist default to **Keep**, and everything else to
-**Overwrite**. Filenames are not changed.
+recording and artist IDs, the ISRC, album artist, and artist default to **Keep**,
+and everything else to **Overwrite**. That includes the three IDs that name the
+release itself (Album ID, Release group ID, and Release track ID), so picking a
+different release really does move the album to it. Set Album ID to Keep and the
+preview says that the files will still count as the old release. Filenames are not
+changed.
 
 **Artist names.** A release can credit an artist differently from how your
 library names them: *Variety* credits 竹内まりや, where your files may say
@@ -224,12 +228,15 @@ the built-in defaults apply and the preview says why.
 
 > **Navidrome and play counts.** Navidrome identifies albums and tracks by their
 > MusicBrainz IDs, so replacing IDs a file already carries can leave its play
-> counts and stars attached to the old album or track. That is why the IDs
-> default to Keep, why the preview counts the files whose IDs would be replaced
-> or removed, and why applying them asks you to confirm. There is no undo.
+> counts and stars attached to the old album or track. That is why the preview
+> counts the files whose IDs would be replaced or removed, and why applying them
+> asks you to confirm. To leave Navidrome's records alone, set Album ID, Release
+> group ID, and Release track ID to Keep, and Save as default if you always want
+> that. There is no undo.
 
-A track that cannot be matched to the release still gets the album's details and
-IDs, so the album stays in one piece, but no track number or track IDs. Two files
+A track that cannot be matched to the release, such as a bonus track, still gets
+the album's details and IDs, so the album stays in one piece, but no track number
+or track IDs, and it loses the release track ID of a release it has left. Two files
 that match the same release track (usually a duplicate copy) are both treated as
 unmatched. The preview also warns when the folder and the release have different
 track counts, and when the tracks would still carry different album IDs
