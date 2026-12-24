@@ -115,7 +115,7 @@ _ALBUM_RESCUE_NOTE = "validated by album-level master consistency"
 # Older engines that speak the same protocol, and the verdicts of theirs the
 # pinned one would only repeat. Those stand; anything else they said is asked
 # again, so 9,000 FLACs need not queue up for the sake of a few. v4.1.4 and
-# Engine 18.0 (v4.3.x) are kinder to genuine hi-res and DSD masters, and v4.2.2
+# Engine 18.0 (v4.3.x) set out to spare genuine hi-res and DSD masters, and v4.2.2
 # reads FLACs that v4.1.x could not. None of them is out to convict files that
 # were cleared before, so clean verdicts stand, and what was flagged or could not
 # be checked is asked again.

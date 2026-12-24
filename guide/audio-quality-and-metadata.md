@@ -548,7 +548,7 @@ Off by default. An admin turns it on in **Settings**, under Track Upgrades
   verdict. Files with a previous verdict still count as checked in the Audit
   whilst the pass runs. The re-check takes about as long as the first pass. When a
   newer version only changes its mind about some files, only those are checked
-  again, which is much quicker: v4.3.1 is fairer to genuine hi-res files, so only what
+  again, which is much quicker: v4.3.1 is more careful with hi-res files, so only what
   v4.1.3 to v4.2.2 flagged or could not check is.
 - **Watched → Audit** says how far it has got and what it found, shows each FLAC's
   verdict, and filters by it. A verdict sits beside the file's classification and

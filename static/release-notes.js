@@ -80,7 +80,7 @@ const RELEASE_NOTES = {
             items: ["Playlists filed anywhere in your music folder now show up in Playlists and the players, not just the ones in your playlist folder. You can edit those too, or switch that off in Settings if you'd rather MusicGrabber kept its hands off other people's playlists."]
         }, {
             heading: "A kinder lossless check",
-            items: ["The lossless check has the latest FLAC Verifier by FraysKosher (thank you again!), which is fairer to genuine hi-res files. If you have it switched on, anything it had doubts about gets a second hearing in the background."]
+            items: ["The lossless check has the latest FLAC Verifier by FraysKosher (thank you again!), which its author has made more careful with hi-res files. If you have it switched on, anything it had doubts about gets a second hearing in the background."]
         }]
     },
     "4.7.3": {
