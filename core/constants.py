@@ -447,7 +447,7 @@ MANAGE_BIN_MAX_TRACKS = 200
 # with them; every verdict recorded under another version is then checked
 # again by the background pass.
 LOSSLESS_CHECK_BINARY = "/opt/flac-verifier/flac-verifier-rs"
-LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 4.2.2"
+LOSSLESS_CHECK_ENGINE_VERSION = "flac-verifier 4.3.1"
 # A file usually takes two or three seconds; a long live recording, longer.
 LOSSLESS_CHECK_TIMEOUT_SECONDS = 300
 # Files checked at once by the background library pass. Each is one CPU core

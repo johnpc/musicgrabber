@@ -114,14 +114,16 @@ _ALBUM_RESCUE_NOTE = "validated by album-level master consistency"
 
 # Older engines that speak the same protocol, and the verdicts of theirs the
 # pinned one would only repeat. Those stand; anything else they said is asked
-# again, so 9,000 FLACs need not queue up for the sake of a few. v4.1.4 only
-# added a false-positive fix for 24-bit 44.1 and 48 kHz analogue tape masters,
-# so v4.1.3's flagged files were asked again. v4.2.2 keeps Engine 17.6 and every
-# verdict, but now reads FLACs that v4.1.x could not (a stray ID3 tag, a Rice
-# escape), so only what those called Could not check is asked again.
+# again, so 9,000 FLACs need not queue up for the sake of a few. v4.1.4 and
+# Engine 18.0 (v4.3.x) are kinder to genuine hi-res and DSD masters, and v4.2.2
+# reads FLACs that v4.1.x could not. None of them is out to convict files that
+# were cleared before, so clean verdicts stand, and what was flagged or could not
+# be checked is asked again.
+_CLEAN = ("genuine", "probably_genuine")
 _STILL_CURRENT = {
-    "flac-verifier 4.1.3": ("genuine", "probably_genuine"),
-    "flac-verifier 4.1.4": ("genuine", "probably_genuine", "suspicious", "transcode", "padded"),
+    "flac-verifier 4.1.3": _CLEAN,
+    "flac-verifier 4.1.4": _CLEAN,
+    "flac-verifier 4.2.2": _CLEAN,
 }
 # "(c.engine = ? AND c.verdict IN (?, ...)) OR ...": one bracket per entry of
 # the fixed table above, with its values bound from _STANDS_ARGS.

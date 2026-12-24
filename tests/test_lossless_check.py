@@ -619,44 +619,23 @@ def test_a_verdict_from_an_older_engine_is_checked_again_once(library, monkeypat
     assert asked == []  # one new engine, one re-check, not one a pass
 
 
-def test_a_compatible_older_engine_has_only_its_flagged_files_checked_again(library, monkeypatch):
-    # v4.1.4 only fixes false positives, so v4.1.3's clean verdicts stand and
-    # only what it flagged is asked again: a few hundred files, not 9,000.
-    asked = _verdicts(monkeypatch)
+@pytest.mark.parametrize("older", ["4.1.3", "4.1.4", "4.2.2"])
+@pytest.mark.parametrize("doubtful", ["transcode", "suspicious", "padded", "unreadable"])
+def test_a_compatible_older_engine_has_only_its_doubtful_files_checked_again(library, monkeypatch, older, doubtful):
+    # What these engines cleared, the new one clears too, so only what they
+    # flagged or could not read is asked again: a few hundred files, not 9,000.
+    monkeypatch.setattr(lossless_check, "check_file", lambda path: {
+        "verdict": doubtful if path.name == "fake.flac" else "genuine", "score": 0.5, "codec": None, "detail": "",
+    })
     current_engine = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION
-    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", "flac-verifier 4.1.3")
+    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", f"flac-verifier {older}")
     _run(library.root)
     monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", current_engine)
-    asked.clear()
 
     assert [rel for rel, _size, _mtime in lossless_check.pending(library.root)] == ["Singles/fake.flac"]
-    _run(library.root)
-    assert asked == ["fake.flac"]
-    assert lossless_check.pending(library.root) == []
-    assert lossless_check.status(library.root)["counts"] == {"genuine": 1, "transcode": 1}
-
-
-def test_an_engine_that_reads_more_files_has_only_the_unreadable_ones_checked_again(library, monkeypatch):
-    # v4.2.2 changes no verdict but decodes FLACs v4.1.4 could not: its
-    # transcode stands, its Could not check is asked again.
-    asked = []
-
-    def old_engine(path):
-        asked.append(path.name)
-        if path.name == "fake.flac":
-            return {"verdict": "transcode", "score": 0.0, "codec": "mp3", "detail": "MP3 lattice"}
-        return {"verdict": "unreadable", "score": None, "codec": None, "detail": "Rice escape not implemented"}
-
-    monkeypatch.setattr(lossless_check, "check_file", old_engine)
-    current_engine = lossless_check.LOSSLESS_CHECK_ENGINE_VERSION
-    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", "flac-verifier 4.1.4")
-    _run(library.root)
-    monkeypatch.setattr(lossless_check, "LOSSLESS_CHECK_ENGINE_VERSION", current_engine)
-
-    assert [rel for rel, _size, _mtime in lossless_check.pending(library.root)] == ["Singles/real.flac"]
     asked = _verdicts(monkeypatch)
     _run(library.root)
-    assert asked == ["real.flac"]
+    assert asked == ["fake.flac"]
     assert lossless_check.pending(library.root) == []
     assert lossless_check.status(library.root)["counts"] == {"genuine": 1, "transcode": 1}
 

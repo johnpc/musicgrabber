@@ -127,11 +127,11 @@ RUN python3 -m venv /opt/soundcloud-drm && \
     rm /tmp/soundcloud-plugin.tar.gz
 
 # The lossless check: the FLAC Verifier by FraysKosher, which reads a FLAC's
-# audio to say whether it was ever lossy. Pinned at v4.2.2 (Engine 17.6), the
+# audio to say whether it was ever lossy. Pinned at v4.3.1 (Engine 18.0), the
 # release's static musl binary for this architecture, about 2 MB with no
 # runtime of its own to drag in. AGPL-3.0-or-later; it runs unmodified, as a
 # separate program, with its LICENSE beside it, and its source is the tagged
-# commit 4f02ae7c3edf46db8dbcaa7d2d0aaf338a5f4745. Upstream ships amd64 and
+# commit b76be0ee3c153049ca1bb53f8fbfb7b79f476400. Upstream ships amd64 and
 # arm64; anything else builds without it and the check reports itself not
 # installed. Moving the pin means the version and both checksums here,
 # LOSSLESS_CHECK_ENGINE_VERSION in core/constants.py to match, the source
@@ -142,11 +142,11 @@ RUN python3 -m venv /opt/soundcloud-drm && \
 ARG TARGETARCH
 RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
     case "$ARCH" in \
-      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=2305430aaba393766e844a31a49129ad3110c0f08030a41ae87310da4321b2a8 ;; \
-      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=f69e23b2716b7536b76763880fdce34addc6fbedc7757804bf0d649f95eca6df ;; \
+      amd64) TRIPLE=x86_64-unknown-linux-musl; SUM=1ea32619d3b7f533c926d385150386aee62983d6db371411f1140a17f85cc8de ;; \
+      arm64) TRIPLE=aarch64-unknown-linux-musl; SUM=0e0322139d23ff94e184d6c6146eb9d95cc60512dbf33bbb944d49d8f0ab0646 ;; \
       *) echo "FLAC Verifier: no build for $ARCH, the lossless check will be unavailable"; exit 0 ;; \
     esac && \
-    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.2.2/flac-verifier-cli-4.2.2-${TRIPLE}.tar.gz" \
+    curl -fSL "https://github.com/FraysKosher/flac-verifier/releases/download/v4.3.1/flac-verifier-cli-4.3.1-${TRIPLE}.tar.gz" \
       -o /tmp/flac-verifier.tar.gz && \
     echo "${SUM}  /tmp/flac-verifier.tar.gz" | sha256sum -c - && \
     mkdir -p /opt/flac-verifier && \
