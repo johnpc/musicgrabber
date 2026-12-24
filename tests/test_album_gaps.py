@@ -263,6 +263,19 @@ def test_a_sampler_does_not_make_an_unfinished_album_complete(library):
     assert result["edition_extras"] == []
 
 
+@pytest.mark.parametrize("title,artist,duration,matches", [
+    ("One (Remastered)", "Act", 203, True),
+    ("One", "Act", 204, False),
+    ("One", "Act", None, False),
+    ("One (Live)", "Act", 200, False),
+    ("One", "Tribute Act", 200, False),
+])
+def test_duration_corroborates_title_and_artist_when_recording_ids_differ(title, artist, duration, matches):
+    tracks = [dict(_track("One", 1), track_number=1, recording_mbid="standard-recording")]
+    files = [dict(_file(title, recording="expanded-recording"), artist=artist, duration=duration)]
+    assert gaps._same_edition_tracks(tracks, files) is matches
+
+
 def test_browse_editions_follows_pages_and_reads_recordings(monkeypatch):
     import httpx
     from metadata import releases

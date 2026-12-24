@@ -25,7 +25,7 @@ from core.constants import (
 from core.db import db_conn
 from core.paths import resolve_inside
 from core.settings import get_playlists_dir, get_setting, get_setting_bool, get_singles_dir
-from core.utils import _normalise_duplicate_stem, artist_credits_match, file_title_answers, spawn_daemon_thread
+from core.utils import _normalise_duplicate_stem, artist_credit_match_score, file_title_answers, spawn_daemon_thread
 from ingest.albums import album_track_numbers
 from library import library_index
 from metadata.musicbrainz import MusicBrainzUnavailable
@@ -128,12 +128,20 @@ def _same_edition_tracks(tracks: list[dict], files: list[dict]) -> bool:
     for track in unresolved:
         wanted = _normalise_duplicate_stem(track["title"])
         matches = [f for f in remaining if wanted and wanted == _normalise_duplicate_stem(f["title"] or "")
-                   and artist_credits_match(track["artist"], f["artist"])
-                   and not (track.get("recording_mbid") and f.get("recording_mbid"))]
+                   and artist_credit_match_score(track["artist"], f["artist"]) >= 1.0
+                   and _compatible_edition_recording(track, f)]
         if len(matches) != 1:
             return False
         remaining.remove(matches[0])
     return True
+
+
+def _compatible_edition_recording(track: dict, file: dict) -> bool:
+    """Different MusicBrainz recording IDs need corroborating running times."""
+    if not (track.get("recording_mbid") and file.get("recording_mbid")):
+        return True
+    expected, actual = track.get("seconds"), file.get("duration")
+    return bool(expected and actual and abs(expected - actual) <= 3)
 
 
 def _possible_smaller_edition(album: dict, release: dict) -> bool:

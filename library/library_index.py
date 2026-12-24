@@ -1447,7 +1447,7 @@ def album_files(root: Path | str) -> dict[tuple[str, str], list[dict]] | None:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 "SELECT relative_path, artist, title, album, album_artist, track_no, disc_no, "
-                "release_mbid, recording_mbid FROM library_files "
+                "release_mbid, recording_mbid, duration FROM library_files "
                 "WHERE root_path = ? AND album IS NOT NULL AND album != '' ORDER BY relative_path",
                 (target,),
             ).fetchall()
