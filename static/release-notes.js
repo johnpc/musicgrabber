@@ -16,7 +16,7 @@ const RELEASE_NOTES = {
                 "Pick a different release in Retag and the album really does move to it. Navidrome may leave play counts and stars behind when that happens, so Retag still asks first."]
         }, {
             heading: "MG Player for Android",
-            items: ["Once the Android app is available, the Player button on compatible phones offers the APK. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
+            items: ["MG Player has arrived: your library in a proper Android app. On Android 14 or later, the Player button offers you the download. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
         }, {
             heading: "Tune in to Telegram",
             items: ["Follow a Telegram channel that posts music, and its songs turn up in your library by themselves. An administrator connects the account in Settings, then picks a channel in Watched and says how many songs to start with."]
