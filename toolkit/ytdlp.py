@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from core.constants import (
     BOT_BACKOFF_MIN_SECONDS, BOT_BACKOFF_MAX_SECONDS,
@@ -506,7 +507,7 @@ def stream_url(target_url: str, fmt: str, base_args: list[str] | None = None) ->
         "-f", fmt,
         "-g",  # Get URL only, don't download
         "--no-warnings",
-        target_url,
+        "--", target_url,
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_YTDLP_PREVIEW)
     if result.returncode != 0:
@@ -548,3 +549,39 @@ def canonical_youtube_video_url(url: str) -> str | None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
         return None
     return youtube_watch_url(video_id)
+
+
+class YouTubePlaylistLink(NamedTuple):
+    playlist_id: str
+    # Rebuilt from checked parts, keeping the host and any video that seeds a Mix.
+    url: str
+
+
+def youtube_playlist_link(url: str) -> YouTubePlaylistLink | None:
+    """A YouTube /playlist or /watch link that names one playlist, or None.
+
+    The whole text has to be the link. Finding a YouTube address somewhere in
+    it is not enough: that let through yt-dlp options and addresses on the
+    server's own network, with the YouTube part tacked on the end."""
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or host not in _YOUTUBE_WATCH_HOSTS:
+        return None
+    if parts.path not in ("/playlist", "/watch"):
+        return None
+    query = parse_qs(parts.query)
+    lists = query.get("list") or []
+    if len(lists) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+", lists[0]):
+        return None
+    playlist_id = lists[0]
+    videos = query.get("v") or []
+    if parts.path == "/watch" and videos:
+        if len(videos) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{11}", videos[0]):
+            return None
+        return YouTubePlaylistLink(playlist_id, f"https://{host}/watch?v={videos[0]}&list={playlist_id}")
+    return YouTubePlaylistLink(playlist_id, f"https://{host}/playlist?list={playlist_id}")

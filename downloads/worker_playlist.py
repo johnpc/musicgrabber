@@ -66,7 +66,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
             "--dump-json",
             "--flat-playlist",
             "--no-warnings",
-            f"https://{host}/playlist?list={playlist_id}"
+            "--", f"https://{host}/playlist?list={playlist_id}",
         ]
 
         info_result, info_timed_out = run_ytdlp_with_retries(
@@ -129,7 +129,7 @@ def process_playlist_download(job_id: str, playlist_id: str, playlist_name: str,
                     *_ytdlp_base_args(user_id),
                     "--dump-json",
                     "--no-warnings",
-                    f"https://www.youtube.com/watch?v={video_id}"
+                    "--", f"https://www.youtube.com/watch?v={video_id}",
                 ]
                 has_cookies = "--cookies" in detail_cmd
 

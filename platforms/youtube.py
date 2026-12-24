@@ -25,10 +25,9 @@ from toolkit.ytdlp import (
     is_personalised_youtube_playlist,
     resolve_cookie_file,
     run_ytdlp_with_retries,
+    youtube_playlist_link,
 )
 
-# /playlist?list=... or /watch?v=...&list=... (Mixes, Radio, etc.)
-_PLAYLIST_RE = re.compile(r'https?://(www\.|music\.)?youtube\.com/(?:playlist|watch)\?[^"]*list=([a-zA-Z0-9_-]+)')
 # YouTube's auto-generated album playlists are the ones prefixed OLAK5uy_, on
 # either the music. or www. host. That prefix is the whole signal: an ordinary
 # user playlist (PL...) or a mix (RD...) is not an album and must not be
@@ -47,24 +46,27 @@ _LIBRARY_AUTH_ERROR = (
 
 
 def _match_playlist(url: str) -> str | None:
-    found = _PLAYLIST_RE.search(url)
-    return found.group(2) if found else None
+    link = youtube_playlist_link(url)
+    return link.playlist_id if link else None
 
 
 def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
     # Use yt-dlp to get playlist info
-    m = re.search(r'list=([a-zA-Z0-9_-]+)', url)
-    if not m:
-        raise HTTPException(status_code=400, detail="Invalid YouTube playlist URL: no list= parameter found")
-    playlist_id = m.group(1)
+    # Checked here as well as when the link is matched: a watched playlist's
+    # saved link comes straight here on every refresh.
+    link = youtube_playlist_link(url)
+    if not link:
+        raise HTTPException(status_code=400, detail="That is not a YouTube playlist link")
+    playlist_id = link.playlist_id
 
-    # Mix/Radio playlists (RD prefix) only work when seeded with the original watch URL  - 
-    # YouTube refuses the bare /playlist?list=RD... form. Pass the URL as-is in that case.
-    # Personalised playlists keep their original URL too, music.youtube.com host and all,
-    # because rewriting them to www.youtube.com is one more way to lose the account context.
-    personalised = is_personalised_youtube_playlist(url, playlist_id)
+    # Mix/Radio playlists (RD prefix) only work when seeded with the original video  - 
+    # YouTube refuses the bare /playlist?list=RD... form. Personalised playlists keep
+    # their own host too, music.youtube.com and all, because rewriting them to
+    # www.youtube.com is one more way to lose the account context. Either way the
+    # address is rebuilt from checked parts, never the text that was pasted.
+    personalised = is_personalised_youtube_playlist("", playlist_id)
     if playlist_id.startswith("RD") or personalised:
-        ytdlp_url = url
+        ytdlp_url = link.url
     else:
         ytdlp_url = f"https://www.youtube.com/playlist?list={playlist_id}"
 
@@ -86,7 +88,7 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
         "--dump-json",
         "--flat-playlist",
         "--no-warnings",
-        ytdlp_url
+        "--", ytdlp_url,
     ]
 
     result, timed_out = run_ytdlp_with_retries(
@@ -182,7 +184,7 @@ def _name_album(playlist_id: str) -> dict:
             "--dump-single-json",
             "--flat-playlist",
             "--no-warnings",
-            f"https://music.youtube.com/playlist?list={playlist_id}",
+            "--", f"https://music.youtube.com/playlist?list={playlist_id}",
         ]
         result, timed_out = run_ytdlp_with_retries(
             cmd,

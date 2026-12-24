@@ -33,7 +33,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--check-device')
     parser.add_argument('--device-file')
-    args, remaining = parser.parse_known_args(argv)
+    # Our option and its value always come first; the rest is yt-dlp's, untouched.
+    argv = sys.argv[1:] if argv is None else argv
+    args, remaining = parser.parse_args(argv[:2]), argv[2:]
     path = args.check_device or args.device_file
     try:
         from pywidevine.device import Device
@@ -62,7 +64,8 @@ def main(argv=None):
     metadata_only = any(flag in remaining for flag in ('--dump-json', '--dump-single-json', '-g', '--get-url'))
     if not metadata_only:
         options += ['--use-postprocessor', f'Mp4Decrypt:when=before_dl;devicepath={path}']
-    yt_dlp.main([*remaining, *options])
+    # Ours go first: after the "--" in remaining they would be read as links.
+    yt_dlp.main([*options, *remaining])
     return 0
 
 

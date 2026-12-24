@@ -10,6 +10,9 @@ const RELEASE_NOTES = {
     "4.8.0": {
         title: "What's New in v4.8.0: Christmas #1",
         sections: [{
+            heading: "A security fix, so do update",
+            items: ["YouTube playlist links are now checked properly. Before this, someone with an account on your server could sneak in instructions disguised as a playlist link. If you share MusicGrabber with friends, this is the update to take. A big thank you to the user who spotted it and told us privately."]
+        }, {
             heading: "Mind the gaps",
             items: ["Got eleven of an album's twelve songs? Manage, Library, Incomplete albums finds the ones with holes in and gives each a Fill button. If you already have a complete smaller edition, bonus tracks get their own Fill extras button.",
                 "Retag now keeps an album's many, many pressings in a dropdown, with the ones that match your track count at the top. Your scrolling thumb can stand down.",

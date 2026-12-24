@@ -219,7 +219,7 @@ def run_download_diagnostic(verify_audio, query: str = "") -> dict:
             command = soundcloud_drm.command([
                 "yt-dlp", "--no-playlist", "-f", "bestaudio", "--no-warnings",
                 "-o", str(Path(folder) / "probe.%(ext)s"),
-                "https://soundcloud.com/da-fokin/sonnenfinsternis",
+                "--", "https://soundcloud.com/da-fokin/sonnenfinsternis",
             ])
             result = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_YTDLP_DOWNLOAD)
             if result.returncode:

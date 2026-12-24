@@ -3,6 +3,7 @@
 ## v4.8.0 (2026-12-24)
 
 ### Security
+- **YouTube playlist links are checked properly: please update.** Up to and including 4.7.3, anyone signed in who could import or watch a playlist could disguise yt-dlp options, or an address on the server's own network, as a YouTube link, and MusicGrabber would pass it on. The whole link now has to be YouTube's own, and yt-dlp only sees an address rebuilt from the video and playlist IDs, which goes for watched playlists saved before this fix too. Every yt-dlp command also marks where its options end, as a second lock. If you share your server with people you would not hand the keys to, update today. Our thanks to the user who found it, reported it privately, and explained it better than most manuals.
 - **4.7.3 gets a fresh coat of Debian**: the Monday scan of `:latest` on 21 December found CVE-2026-150246, a HIGH-rated local privilege escalation in shadow-utils (`passwd` and `login.defs`), which Debian fixed in `1:4.17.5-0+deb13u1` a few days after 4.7.3 was built. The attack as published goes through AccountsService, which the image does not have, so the risk was slim; but a fixable HIGH gets fixed, not debated. The 4.7.3 image was rebuilt from its tag, same code on a patched OS, and pushed again as `:latest` and `:4.7.3`. Pull it and recreate the container. 4.8.0 carries the fix from the start.
 - **The image scan moves to Trivy 0.77.0**, checksum checked against the one Aqua publishes.
 

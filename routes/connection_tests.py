@@ -469,7 +469,7 @@ def test_youtube_cookies(http_request: Request, body: TestYouTubeCookiesRequest 
             "--dump-json",
             "--no-warnings",
             "--playlist-items", "1",
-            TEST_URL,
+            "--", TEST_URL,
         ]
 
         result = subprocess.run(test_cmd, capture_output=True, text=True, timeout=TIMEOUT_YTDLP_INFO)

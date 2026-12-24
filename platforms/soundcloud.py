@@ -42,10 +42,9 @@ def _read_playlist(url: str, user_id: str | None) -> PlaylistRead:
         "--dump-single-json",
         "--no-warnings",
         "--ignore-no-formats-error",
+        *(["--ignore-errors"] if likes else []),
+        "--", url,
     ]
-    if likes:
-        cmd.append("--ignore-errors")
-    cmd.append(url)
     result, timed_out = run_ytdlp_with_retries(
         cmd,
         TIMEOUT_YTDLP_PLAYLIST,

@@ -179,7 +179,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
             *base_args,
             "--dump-json",
             "--no-warnings",
-            target_url,
+            "--", target_url,
         ]
         if owner is not None and owner.ytdlp_command is not None:
             info_cmd = owner.ytdlp_command(info_cmd, user_id=user_id)

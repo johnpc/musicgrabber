@@ -144,7 +144,7 @@ def _build_ytdlp_download_cmd(
         "--parse-metadata", "%(track,title)s:%(meta_title)s",
         "-o", output_template,
         "--no-warnings",
-        url,
+        "--", url,
     ]
     owner = sources.owner_of(source_url) if source_url else None
     if owner is not None and owner.ytdlp_command is not None:

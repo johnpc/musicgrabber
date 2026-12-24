@@ -74,7 +74,7 @@ def search_youtube(query: str, limit: int) -> list[dict]:
             "--dump-json",
             "--flat-playlist",
             "--no-warnings",
-            f"ytsearch{fetch_limit}:{query}",
+            "--", f"ytsearch{fetch_limit}:{query}",
         ]
 
         result, timed_out = run_ytdlp_with_retries(
@@ -167,7 +167,7 @@ def resolve_link(text):
     video_id = match.group(1)
     cmd = [
         "yt-dlp", *_ytdlp_base_args(), "--dump-json", "--no-playlist", "--skip-download",
-        "--ignore-no-formats-error", "--no-warnings", f"https://www.youtube.com/watch?v={video_id}",
+        "--ignore-no-formats-error", "--no-warnings", "--", f"https://www.youtube.com/watch?v={video_id}",
     ]
     result, timed_out = run_ytdlp_with_retries(cmd, TIMEOUT_YTDLP_SEARCH, operation=f"YouTube link {video_id}")
     if timed_out or result is None or result.returncode != 0:
