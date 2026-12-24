@@ -166,9 +166,10 @@ can be tagged in one go from **Manage, Retag** (not available to peon accounts):
    included, and symlinks are skipped. To do one song on its own, see
    [One file at a time](#one-file-at-a-time)
 2. **Pick the release.** Search by album name, or paste a MusicBrainz release or
-   release-group link, then choose the exact pressing: date, country, format,
-   label, and track count are listed so you can tell the 12-track CD from the
-   3-disc anniversary box. If the folder's tracks or its `.albuminfo` already name
+   release-group link, then choose the album and the exact pressing from the
+   dropdowns: date, country, format, label, and track count are listed so you can
+   tell the 12-track CD from the 3-disc anniversary box. Pressings with as many
+   tracks as your folder come first. If the folder's tracks or its `.albuminfo` already name
    a release, that one is picked for you
 3. **Check the preview.** Every track shows the release track it was matched to
    (by its recording ID, then its disc and track number, then a title that is

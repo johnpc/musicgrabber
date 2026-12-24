@@ -8748,6 +8748,12 @@ body.player-off .lyric-queue {
     margin-top: var(--space-3);
 }
 
+.retag-list .watched-select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
 .retag-list:empty {
     display: none;
 }

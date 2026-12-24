@@ -3474,16 +3474,11 @@
                     box.innerHTML = '<p class="watched-empty-text">MusicBrainz knows the song but not an album it is on. Search for the album by name, or paste a link.</p>';
                     return;
                 }
-                box.innerHTML = '<p class="watched-schedule-info">This song is on these. Pick the one it came from; then the exact pressing.</p>'
-                    + groups.map(g => {
-                        const kind = [g.primary_type, ...(g.secondary_types || [])].filter(Boolean).join(', ');
-                        const sub = [g.artist, (g.first_release_date || '').slice(0, 4), kind,
-                            `${g.releases.length} release(s)`].filter(Boolean).join(' · ');
-                        return `<button type="button" class="library-picker-row" ${uiAction('loadRetagGroup', [g.release_group_mbid])}>
-                            <span class="library-picker-title">${escapeHtml(g.title)}</span>
-                            <span class="library-picker-sub">${escapeHtml(sub)}</span>
-                        </button>`;
-                    }).join('');
+                _renderRetagGroups(groups.map(g => {
+                    const kind = [g.primary_type, ...(g.secondary_types || [])].filter(Boolean).join(', ');
+                    return { ...g, text: [g.title, g.artist, (g.first_release_date || '').slice(0, 4), kind,
+                        `${g.releases.length} release(s)`].filter(Boolean).join(' · ') };
+                }), 'This song is on these. Pick the one it came from; then the exact pressing.');
             } catch (e) {
                 if (lookupSeq === retagState.lookupSeq) {
                     box.innerHTML = `<p class="watched-empty-text">Could not look the song up: ${escapeHtml(e.message)} Search for the album by name instead.</p>`;
@@ -3525,11 +3520,9 @@
                     box.innerHTML = '<p class="watched-empty-text">MusicBrainz has nothing by that name. Try fewer words, or paste a link.</p>';
                     return;
                 }
-                box.innerHTML = groups.map(g => `
-                    <button type="button" class="library-picker-row" ${uiAction('loadRetagGroup', [g.release_group_mbid])}>
-                        <span class="library-picker-title">${escapeHtml(g.title)}</span>
-                        <span class="library-picker-sub">${escapeHtml([g.artist, g.year, g.primary_type].filter(Boolean).join(' · '))}</span>
-                    </button>`).join('');
+                _renderRetagGroups(groups.map(g => ({
+                    ...g, text: [g.title, g.artist, g.year, g.primary_type].filter(Boolean).join(' · '),
+                })), 'Which album is it?');
             } catch (e) {
                 if (lookupSeq === retagState.lookupSeq) {
                     box.innerHTML = `<p class="watched-empty-text">Search failed: ${escapeHtml(e.message)}</p>`;
@@ -3537,29 +3530,55 @@
             }
         }
 
-        function _retagPressingRow(p) {
-            const head = [p.date || 'No date', p.country, (p.formats || []).filter(Boolean).join(' + '),
-                `${p.track_count} tracks`].filter(Boolean).join(' · ');
+        // Popular albums have dozens of pressings, so they share a dropdown. The ones
+        // with as many tracks as the folder go first: that is usually the giveaway.
+        function _retagPressingText(p, showTitle) {
             const label = [(p.labels || []).join(', '), (p.catalogue_numbers || []).join(', ')].filter(Boolean).join(' ');
-            const sub = [label, p.status, p.disambiguation].filter(Boolean).join(' · ');
-            const selected = p.release_mbid === retagState.releaseMbid ? ' retag-selected' : '';
-            return `<button type="button" class="library-picker-row${selected}" ${uiAction('selectRetagPressing', [p.release_mbid])}>
-                <span class="library-picker-title">${escapeHtml(head)}</span>
-                <span class="library-picker-sub">${escapeHtml(p.title)}${p.artist ? ` by ${escapeHtml(p.artist)}` : ''}</span>
-                ${sub ? `<span class="library-picker-path">${escapeHtml(sub)}</span>` : ''}
-            </button>`;
+            return [p.date || 'No date', p.country, (p.formats || []).filter(Boolean).join(' + '),
+                `${p.track_count} tracks`, showTitle && p.title, label,
+                p.status !== 'Official' && p.status, p.disambiguation].filter(Boolean).join(' · ');
         }
 
         function _renderRetagPressings() {
             const box = document.getElementById('retagPressings');
-            if (!retagState.pressings.length) {
+            const pressings = retagState.pressings;
+            if (!pressings.length) {
                 box.innerHTML = '<p class="watched-empty-text">MusicBrainz lists no releases there.</p>';
                 return;
             }
+            const showTitle = new Set(pressings.map(p => p.title)).size > 1;
+            const options = list => list.map(p => `<option value="${escapeAttr(p.release_mbid)}">${escapeHtml(_retagPressingText(p, showTitle))}</option>`).join('');
+            const count = retagState.file || retagState.selected.length ? 0 : retagState.files.length;
+            const same = pressings.filter(p => count && p.track_count === count);
+            const rest = pressings.filter(p => !same.includes(p));
+            const grouped = same.length && rest.length;
             const prompt = retagState.file ? 'Pick the pressing to tag this file from.'
                 : 'Pick the pressing your files are. The track count is usually the giveaway.';
-            box.innerHTML = `<p class="watched-schedule-info">${prompt}</p>`
-                + retagState.pressings.map(_retagPressingRow).join('');
+            box.innerHTML = `<label class="watched-schedule-info" for="retagPressingSelect">${prompt}</label>
+                <select id="retagPressingSelect" class="watched-select" ${uiAction('selectRetagPressing', [], 'change')}>
+                    <option value="" selected disabled>Choose a pressing (${pressings.length})&hellip;</option>
+                    ${grouped ? `<optgroup label="Same number of tracks as your folder">${options(same)}</optgroup>
+                    <optgroup label="Other track counts">${options(rest)}</optgroup>` : options(pressings)}
+                </select>
+                <p id="retagPressingDetail" class="watched-schedule-info" hidden></p>`;
+        }
+
+        // A closed dropdown cuts long text short on a phone, so the pick is spelt out below it.
+        function _showRetagPressing() {
+            const picked = retagState.pressings.find(p => p.release_mbid === retagState.releaseMbid);
+            const detail = document.getElementById('retagPressingDetail');
+            if (!detail) return;
+            document.getElementById('retagPressingSelect').value = picked?.release_mbid || '';
+            detail.hidden = !picked;
+            detail.textContent = picked ? `${picked.title}${picked.artist ? ` by ${picked.artist}` : ''} · ${_retagPressingText(picked, false)}` : '';
+        }
+
+        function _renderRetagGroups(groups, prompt) {
+            document.getElementById('retagGroups').innerHTML = `<label class="watched-schedule-info" for="retagGroupSelect">${prompt}</label>
+                <select id="retagGroupSelect" class="watched-select" ${uiAction('loadRetagGroup', [], 'change')}>
+                    <option value="" selected disabled>Choose an album (${groups.length})&hellip;</option>
+                    ${groups.map(g => `<option value="${escapeAttr(g.release_group_mbid)}">${escapeHtml(g.text)}</option>`).join('')}
+                </select>`;
         }
 
         async function loadRetagPressings(params) {
@@ -3586,7 +3605,7 @@
         async function selectRetagPressing(mbid) {
             retagState.releaseMbid = mbid;
             retagState.trackMbid = '';
-            _renderRetagPressings();
+            _showRetagPressing();
             await previewRetag();
         }
 
