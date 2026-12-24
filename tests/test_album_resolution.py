@@ -169,6 +169,8 @@ def _paired(name, wanted, offered):
     ("Runaway (11-09 version)", "Runaway"),
     ("Papercut (Japan edit)", "Papercut"),
     ("Him (outtake)", "Him"),
+    ("Him (Armed mix)", "Him (Armed Club Mix)"),
+    ("Him (Style of Eye remix)", "Him (Remix)"),
     ("Him (Spanish version)", "Him"),
     ("Him (commentary)", "Him"),
     ("The Fear", "The Fear (Acoustic)"),

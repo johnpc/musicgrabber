@@ -274,6 +274,7 @@ _HARMLESS_EXTRA_RE = re.compile(
 _VERSION_SHAPE_RE = re.compile(
     r"\b(?:mix|remix(?:es)?|edit|dub|version|takes?|sessions?|multitrack|outtakes?|reprise|commentary)(?:\s+by\b.*|\W*)$", re.IGNORECASE)
 # Words that say a bracket is a version without saying which.
+_LOOSE_VERSIONS = frozenset({"live", "acoustic", "unplugged", "demo", "instrumental"})
 _VERSION_FILLER = frozenset("version take takes recording track mix edit the a at in of s".split())
 
 
@@ -306,7 +307,9 @@ def names_another_version(title: str, other: str) -> bool:
     if sequence_numbers(" ".join(extras)) - sequence_numbers(other):
         return True
     words, known = _telling_words(extras), _telling_words(others)
-    return bool(words) and not (known and (words <= known or known <= words))
+    # "(Live)" may leave out where; "(Remix)" may not leave out whose.
+    fewer, more = sorted((words, known), key=len)
+    return bool(words) and words != known and not (fewer and fewer <= more and fewer <= _LOOSE_VERSIONS)
 
 
 def file_title_answers(wanted: str, filed: str) -> bool:
