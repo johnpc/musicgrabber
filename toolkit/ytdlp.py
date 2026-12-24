@@ -574,14 +574,15 @@ def youtube_playlist_link(url: str) -> YouTubePlaylistLink | None:
         return None
     if parts.path not in ("/playlist", "/watch"):
         return None
-    query = parse_qs(parts.query)
-    lists = query.get("list") or []
-    if len(lists) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+", lists[0]):
+    # Blanks kept, so a link that names two playlists or videos is refused even
+    # when one of them is empty.
+    query = parse_qs(parts.query, keep_blank_values=True)
+    lists, videos = query.get("list") or [], query.get("v") or []
+    if len(videos) > 1 or len(lists) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+", lists[0]):
         return None
     playlist_id = lists[0]
-    videos = query.get("v") or []
     if parts.path == "/watch" and videos:
-        if len(videos) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{11}", videos[0]):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", videos[0]):
             return None
         return YouTubePlaylistLink(playlist_id, f"https://{host}/watch?v={videos[0]}&list={playlist_id}")
     return YouTubePlaylistLink(playlist_id, f"https://{host}/playlist?list={playlist_id}")

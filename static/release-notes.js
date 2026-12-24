@@ -11,7 +11,7 @@ const RELEASE_NOTES = {
         title: "What's New in v4.8.0: Christmas #1",
         sections: [{
             heading: "A security fix, so do update",
-            items: ["YouTube playlist links are now checked properly. Before this, someone with an account on your server could sneak in instructions disguised as a playlist link. If you share MusicGrabber with friends, this is the update to take. A big thank you to the user who spotted it and told us privately."]
+            items: ["YouTube playlist links are now checked properly. Before this, someone could sneak instructions to your server disguised as a playlist link: anyone with an account, or anyone who can reach it if you have no sign-in. If that could be more than just you, this is the update to take. A big thank you to the user who spotted it and told us privately."]
         }, {
             heading: "Mind the gaps",
             items: ["Got eleven of an album's twelve songs? Manage, Library, Incomplete albums finds the ones with holes in and gives each a Fill button. If you already have a complete smaller edition, bonus tracks get their own Fill extras button.",
