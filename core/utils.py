@@ -260,6 +260,19 @@ def _version_words(title: str) -> tuple[set[str], frozenset]:
     return words, sequence_numbers(" ".join(extras))
 
 
+_REPEAT_TAKE_RE = re.compile(r"\b(?:reprise|sessions?)\b", re.IGNORECASE)
+
+
+def names_another_version(title: str, other: str) -> bool:
+    """Whether title's brackets or dash suffix call it a version, a session, or a
+    part that other does not say it is. "Song (Acoustic Session)" does beside
+    "Song", and not beside "Song (Acoustic)"; "Song (Radio Edit)" never does."""
+    (words, part), (others, other_part) = _version_words(title), _version_words(other)
+    if part - other_part or (words and not (others and (words <= others or others <= words))):
+        return True
+    return bool(not words and _REPEAT_TAKE_RE.search(title) and not _REPEAT_TAKE_RE.search(other))
+
+
 def file_title_answers(wanted: str, filed: str) -> bool:
     """Whether a file with this title can stand for the track asked for.
 

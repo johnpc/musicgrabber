@@ -21,6 +21,7 @@ const RELEASE_NOTES = {
         }, {
             heading: "The song you actually asked for",
             items: ["Ask for one song and you no longer get another that happens to have its name in the title. Playlist folders are wiser too: the live version doesn't count as having the song.",
+                "Filling in a special edition no longer brings home the ordinary song with \"acoustic session\" written on the label.",
                 "Search results hold still while you point at one or play a preview. Late arrivals wait behind a button, so the song you tap is the song you get.",
                 "Type \"everlong acoustic\" or \"beyonce halo\" however it comes out. The acoustic one comes first, and nobody makes you find the é key.",
                 "No more second copies because of a missing accent, a guest's name, or the words \"2004 Remaster\". If you own it, MusicGrabber knows.",

@@ -43,7 +43,7 @@ from core.constants import (
     TIER_LOSSLESS, TIER_LOSSY_320,
     TIMEOUT_MONOCHROME_DOWNLOAD, TIMEOUT_MONOCHROME_TRANSFER_IDLE,
 )
-from core.utils import artist_credit_match_score
+from core.utils import artist_credit_match_score, names_another_version
 from toolkit.matching import compute_match_confidence, fold_script, words_only
 from toolkit.scoring import score_search_result_with_breakdown, parse_duration, _parse_query_artist_title
 from sources.base import Source, Verification, scheme
@@ -420,6 +420,12 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
     # Match on normalised title, claiming each album track at most once so a
     # hidden reprise can't be handed out twice. Position is the tiebreak for
     # albums that genuinely repeat a title (interludes love doing this).
+    # The normalised title has lost its brackets, so the version is compared too:
+    # the standard album's "The Fear" is not "The Fear (acoustic session)". An album
+    # that is live or remixed throughout often says so on one side only, so there
+    # the version merely decides between two songs of the same name.
+    throughout = names_another_version(f"({album['title']})", "") or sum(
+        names_another_version(song["title"], "") for song in album_tracks) * 2 > len(album_tracks)
     claimed: set[int] = set()
     pairs: list[tuple[int, dict]] = []
     for idx, title in enumerate(titles):
@@ -430,8 +436,11 @@ def resolve_album_tracks(artist: str, album_title: str, titles: list[str], *, va
         for pos, song in enumerate(album_tracks):
             if pos in claimed or _normalise_album_text(song["title"]) != want:
                 continue
-            if best is None or abs(pos - idx) < abs(best[0] - idx):
-                best = (pos, song)
+            clash = names_another_version(title, song["title"]) or names_another_version(song["title"], title)
+            if clash and not throughout:
+                continue
+            if best is None or (clash, abs(pos - idx)) < best[2]:
+                best = (pos, song, (clash, abs(pos - idx)))
         if best:
             claimed.add(best[0])
             # Taking Apple's ISRC rather than MusicBrainz's is the whole point:

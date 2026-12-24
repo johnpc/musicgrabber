@@ -144,6 +144,62 @@ def test_unmatched_titles_are_left_for_the_per_track_fallback():
     assert sorted(resolved) == [0, 2]  # index 1 falls through, as it should
 
 
+def _one_album(name, titles):
+    return _FakeApple([(7, name, "Act", len(titles))],
+                      {7: [(100 + n, title, f"GBAAA00000{n:02d}") for n, title in enumerate(titles)]})
+
+
+def _paired(name, wanted, offered):
+    """{wanted title: the album's title it was paired with}"""
+    monochrome = _import_monochrome_or_skip()
+    found = _run(monochrome, "Act", name, wanted, _one_album(name, offered))
+    return {wanted[n]: result["title"] for n, result in found.items()}
+
+
+@pytest.mark.parametrize("wanted,offered", [
+    ("The Fear (acoustic session)", "The Fear"),
+    ("Not Fair (Style of Eye remix)", "Not Fair"),
+    ("22 (demo)", "22"),
+    ("Him (reprise)", "Him"),
+    ("Him (Maida Vale session)", "Him"),
+    ("Chinese (Part 2)", "Chinese"),
+    ("The Fear", "The Fear (Acoustic)"),
+    ("The Fear", "The Fear - Live"),
+    ("22 (live)", "22 (Style of Eye Remix)"),
+])
+def test_another_version_of_a_song_is_not_the_song(wanted, offered):
+    """Filling a special edition's extras took the standard album's songs for
+    them, and would have filed "The Fear" as "The Fear (acoustic session)"."""
+    others = ["Everyone's at It", "Back to the Start", "Never Gonna Happen"]
+    assert _paired("Album", [wanted, *others], [offered, *others]) == {t: t for t in others}
+
+
+@pytest.mark.parametrize("wanted,offered", [
+    ("The Fear (acoustic session)", "The Fear (Acoustic)"),
+    ("The Fear", "The Fear (Radio Edit)"),
+    ("The Fear", "The Fear (feat. Somebody)"),
+    ("The Fear", "The Fear (2009 Remaster)"),
+    ("The Count (aka Herve)", "The Count"),
+])
+def test_brackets_that_say_nothing_about_the_version_still_pair(wanted, offered):
+    assert _paired("Album", [wanted], [offered, "Him", "Chinese"]) == {wanted: offered}
+
+
+def test_each_version_on_a_special_edition_finds_its_own():
+    songs = ["The Fear", "22", "Him"]
+    extras = ["The Fear (acoustic session)", "22 (acoustic session)"]
+    offered = [*reversed(extras), *songs]  # so position alone would get it wrong
+    assert _paired("Album", songs + extras, offered) == {t: t for t in songs + extras}
+
+
+@pytest.mark.parametrize("name,wanted,offered", [
+    ("Album", ["The Fear", "Him"], ["The Fear (Live)", "Him (Live)"]),
+    ("Live at Wembley", ["The Fear (live)", "Him (live)"], ["The Fear", "Him"]),
+])
+def test_an_album_live_throughout_may_say_so_on_one_side_only(name, wanted, offered):
+    assert _paired(name, wanted, offered) == dict(zip(wanted, offered))
+
+
 def test_album_text_matches_across_scripts():
     """MusicBrainz names this album "Этажи" and a catalogue may list it romanised;
     album mode has to pair the two rather than give up on the album."""
