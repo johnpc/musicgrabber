@@ -55,6 +55,15 @@
             }).join('');
         }
 
+        // No "Deluxe" or "Remaster" here: MusicBrainz often gives both editions the same name.
+        function _albumGapSummary(album) {
+            const size = album.complete_tracks;
+            if (!size) return `${album.have} of ${album.total} tracks`;
+            const extra = Math.max(0, album.have - size);
+            const owned = extra ? `, plus ${extra} extra${extra === 1 ? '' : 's'}` : '';
+            return `Complete album, ${size} tracks${owned}. A bigger edition has ${album.missing.length} more.`;
+        }
+
         function renderAlbumGaps() {
             const data = albumGapsData, list = _albumGapsList();
             if (!data.index_ready) {
@@ -68,7 +77,7 @@
                     <div class="job-item is-static library-manage-track">
                         <div class="job-info">
                             <div class="job-title">${escapeHtml(album.album)}</div>
-                            <div class="job-meta">${escapeHtml(album.artist)} &middot; ${album.have} of ${album.total} tracks</div>
+                            <div class="job-meta">${escapeHtml(album.artist)} &middot; ${_albumGapSummary(album)}</div>
                             <details data-gap-key="${escapeAttr(key)}"${open.has(key) ? ' open' : ''}>
                                 <summary class="job-meta">${n} ${extras ? 'extras available' : 'missing'}</summary>
                                 ${_albumGapTracks(album)}

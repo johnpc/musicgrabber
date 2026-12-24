@@ -1,7 +1,9 @@
 """Incomplete albums (Manage, Library): what counts as missing, and where it is put."""
 
 import json
+import shutil
 import sqlite3
+import subprocess
 from contextlib import contextmanager
 
 import pytest
@@ -251,6 +253,7 @@ def test_standard_edition_with_one_extra_stays_complete(library, monkeypatch):
     result = gaps.list_gaps(None)
     assert result["albums"] == []
     assert [track["title"] for track in result["edition_extras"][0]["missing"]] == ["Bonus B"]
+    assert (result["edition_extras"][0]["complete_tracks"], result["edition_extras"][0]["have"]) == (4, 5)
 
 
 def test_a_sampler_does_not_make_an_unfinished_album_complete(library):
@@ -260,6 +263,7 @@ def test_a_sampler_does_not_make_an_unfinished_album_complete(library):
 
     result = gaps.list_gaps(None)
     assert [track["title"] for track in result["albums"][0]["missing"]] == ["Song 11", "Song 12"]
+    assert result["albums"][0]["complete_tracks"] == 0
     assert result["edition_extras"] == []
 
 
@@ -321,3 +325,22 @@ def test_the_page_is_kept_from_peons_and_wired_up():
     assert "js/album-gaps.js" in html
     routes = (ROOT / "routes/library.py").read_text(encoding="utf-8")
     assert routes.count("_forbid_peons(http_request, _NO_LIBRARY)") == 3
+
+
+@pytest.mark.ui
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize("size,have,missing,line", [
+    (0, 9, 3, "9 of 12 tracks"),
+    (12, 12, 9, "Complete album, 12 tracks. A bigger edition has 9 more."),
+    (12, 13, 1, "Complete album, 12 tracks, plus 1 extra. A bigger edition has 1 more."),
+    (12, 15, 6, "Complete album, 12 tracks, plus 3 extras. A bigger edition has 6 more."),
+])
+def test_each_album_says_what_is_here_and_what_a_bigger_edition_adds(size, have, missing, line):
+    from app_source import ROOT
+    js = (ROOT / "static/js/album-gaps.js").read_text(encoding="utf-8")
+    start = js.index("function _albumGapSummary(")
+    body = js[start:js.index("function renderAlbumGaps(")]
+    album = {"complete_tracks": size, "have": have, "total": have + missing, "missing": [{}] * missing}
+    out = subprocess.run(["node", "-e", f"{body}\nconsole.log(_albumGapSummary({json.dumps(album)}))"],
+                         capture_output=True, text=True, check=True, timeout=30).stdout
+    assert out.strip() == line

@@ -155,7 +155,7 @@ def _possible_smaller_edition(album: dict, release: dict) -> bool:
 
 def _needs_edition_check(album: dict, release: dict) -> bool:
     return (str(len(album["files"])) not in release.get("edition_checks", {})
-            and _possible_smaller_edition(album, release) and not _has_complete_edition(album, release))
+            and _possible_smaller_edition(album, release) and not _complete_edition_size(album, release))
 
 
 def _missing(tracks: list[dict], files: list[dict]) -> list[dict]:
@@ -233,8 +233,9 @@ def _gap(album: dict, release: dict, user_id: str | None, root: str, from_librar
     return {"have": len(wanted) - len(missing), "total": len(wanted), "missing": missing}
 
 
-def _has_complete_edition(album: dict, release: dict) -> bool:
-    files = album["files"]
+def _complete_edition_size(album: dict, release: dict) -> int:
+    """How many tracks the biggest edition this folder holds all of has, or 0 for none."""
+    files, size = album["files"], 0
     for count, candidates in release.get("edition_checks", {}).items():
         if int(count) > len(files):
             continue
@@ -243,8 +244,8 @@ def _has_complete_edition(album: dict, release: dict) -> bool:
             # A three-song sampler of the album is an edition too, and owning its
             # songs must not hide the ones missing here.
             if len(tracks) * 2 >= len(files) and _same_edition_tracks(tracks, files):
-                return True
-    return False
+                size = max(size, len(tracks))
+    return size
 
 
 def _album_artist(files: list[dict]) -> str:
@@ -288,7 +289,7 @@ def list_gaps(user_id: str | None) -> dict:
             unidentified += 1
         else:
             checked += 1
-            complete = _has_complete_edition(album, release)
+            complete = _complete_edition_size(album, release)
             gap = _gap(album, release, user_id, root, from_library)
             if gap:
                 if complete:
@@ -297,6 +298,7 @@ def list_gaps(user_id: str | None) -> dict:
                 (extras if complete else found).append({
                     "folder": album["folder"], "album": album["album"], "artist": _album_artist(album["files"]),
                     "release": album["release"], "have": gap["have"], "total": gap["total"],
+                    "complete_tracks": complete,
                     "filling": any(d == folder or d.startswith(f"{folder}/") for d in filling),
                     "missing": [{"disc": t["disc_number"], "discs": t["disc_total"], "number": t["track_number"],
                                  "title": t["title"], "artist": t["artist"]} for t in gap["missing"]],
@@ -410,7 +412,7 @@ def fill_album(user_id: str | None, folder: str, album_name: str, *, include_ext
     release = _tracklists().get(album["release"]) if album else None
     if release and release["tracks"] and _needs_edition_check(album, release):
         raise AlbumGapError(409, "Check albums to confirm which edition this folder contains before filling it")
-    complete = bool(release and _has_complete_edition(album, release))
+    complete = bool(release and _complete_edition_size(album, release))
     if complete and not include_extras:
         raise AlbumGapError(404, "This folder already contains a complete edition of the album")
     if include_extras and not complete:
