@@ -253,6 +253,16 @@ def test_standard_edition_with_one_extra_stays_complete(library, monkeypatch):
     assert [track["title"] for track in result["edition_extras"][0]["missing"]] == ["Bonus B"]
 
 
+def test_a_sampler_does_not_make_an_unfinished_album_complete(library):
+    songs = [_track(f"Song {n}", n) for n in range(1, 13)]
+    library["known"]["rel"] = {**_release(*songs), "stale": False, "edition_checks": {"10": [_release(*songs[:3])]}}
+    library["add"]("Artists/Act/Album", [_file(t["title"], n) for n, t in enumerate(songs[:10], 1)])
+
+    result = gaps.list_gaps(None)
+    assert [track["title"] for track in result["albums"][0]["missing"]] == ["Song 11", "Song 12"]
+    assert result["edition_extras"] == []
+
+
 def test_browse_editions_follows_pages_and_reads_recordings(monkeypatch):
     import httpx
     from metadata import releases

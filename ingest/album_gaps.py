@@ -232,7 +232,9 @@ def _has_complete_edition(album: dict, release: dict) -> bool:
             continue
         for edition in candidates:
             tracks = _wanted_tracks(edition)
-            if _same_edition_tracks(tracks, files):
+            # A three-song sampler of the album is an edition too, and owning its
+            # songs must not hide the ones missing here.
+            if len(tracks) * 2 >= len(files) and _same_edition_tracks(tracks, files):
                 return True
     return False
 
