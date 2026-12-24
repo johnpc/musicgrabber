@@ -385,8 +385,11 @@ def _not_the_version(expected_title: str, candidate: dict) -> bool:
     counts: a plain title on "Live at Wembley" is live."""
     asked = version_named(expected_title)
     offered = f"{candidate.get('title') or ''} {candidate.get('album') or ''}"
-    return bool(asked) and not (asked & set(words_only(offered.casefold()).split())
-                                or version_kinds(expected_title) & version_kinds(offered))
+    offered_words = set(words_only(offered.casefold()).split())
+    remixer = asked - {"remix", "remixed", "rmx", "dub"}
+    if remixer and remixer != asked:
+        return not remixer & offered_words  # Somebody's remix has to be theirs
+    return bool(asked) and not (asked & offered_words or version_kinds(expected_title) & version_kinds(offered))
 
 
 def rank_automatic_candidates(
