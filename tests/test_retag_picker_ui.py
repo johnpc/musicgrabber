@@ -11,13 +11,13 @@ pytestmark = pytest.mark.ui
 
 PRESSINGS = [
     {"release_mbid": "deluxe", "title": "Meteora", "artist": "Linkin Park", "date": "2023-04-07", "country": "US",
-     "formats": ["CD", "CD"], "track_count": 24, "labels": ["Warner"], "catalogue_numbers": ["W1"],
+     "formats": ["CD", "CD"], "track_count": 24, "audio_track_count": 24, "labels": ["Warner"], "catalogue_numbers": ["W1"],
      "status": "Official", "disambiguation": "20th anniversary"},
     {"release_mbid": "cd", "title": "Meteora", "artist": "Linkin Park", "date": "2003-03-25", "country": "US",
-     "formats": ["CD"], "track_count": 13, "labels": ["Warner"], "catalogue_numbers": ["48186-2"],
+     "formats": ["CD"], "track_count": 13, "audio_track_count": 13, "labels": ["Warner"], "catalogue_numbers": ["48186-2"],
      "status": "Official", "disambiguation": ""},
     {"release_mbid": "promo", "title": "Meteora <promo>", "artist": "Linkin Park", "date": "", "country": "",
-     "formats": ["CD"], "track_count": 13, "labels": [], "catalogue_numbers": [],
+     "formats": ["CD", "DVD-Video"], "track_count": 14, "audio_track_count": 13, "labels": [], "catalogue_numbers": [],
      "status": "Promotion", "disambiguation": ""},
 ]
 
@@ -74,6 +74,23 @@ def test_choosing_an_album_then_a_pressing(browser):  # noqa: F811
             "Meteora by Linkin Park · 2003-03-25 · US · CD · 13 tracks · Warner 48186-2"
         select, step = page.locator("#retagPressingSelect").bounding_box(), page.locator("#retagReleaseStep").bounding_box()
         assert select["x"] + select["width"] <= step["x"] + step["width"]
+
+
+def test_a_bonus_track_still_finds_the_original_not_the_dvd(browser):  # noqa: F811
+    # Meteora with My December added: 14 files, and the only 14-track pressings are 13 songs and a DVD.
+    with closing(_retag(browser, files=14)) as page:
+        page.evaluate("loadRetagPressings({url: 'x'})")
+        likely = page.locator("#retagPressingSelect optgroup").nth(0)
+        assert likely.get_attribute("label") == "Closest to your folder"
+        assert likely.locator("option").evaluate_all("els => els.map(e => e.value)") == ["cd", "promo"]
+        assert "13 audio tracks, 14 in all" in likely.locator("option").nth(1).text_content()
+
+
+def test_a_folder_smaller_than_every_pressing_gets_a_plain_list(browser):  # noqa: F811
+    with closing(_retag(browser, files=5)) as page:
+        page.evaluate("loadRetagPressings({url: 'x'})")
+        assert page.locator("#retagPressingSelect optgroup").count() == 0
+        assert page.locator("#retagPressingSelect option").count() == 4
 
 
 def test_a_release_already_in_the_tags_arrives_chosen(browser):  # noqa: F811

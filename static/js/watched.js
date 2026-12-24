@@ -3531,11 +3531,13 @@
         }
 
         // Popular albums have dozens of pressings, so they share a dropdown. The ones
-        // with as many tracks as the folder go first: that is usually the giveaway.
+        // with as many songs as the folder go first, or failing that the biggest that
+        // fits in it: thirteen songs and a bonus track are still the thirteen-song album.
         function _retagPressingText(p, showTitle) {
             const label = [(p.labels || []).join(', '), (p.catalogue_numbers || []).join(', ')].filter(Boolean).join(' ');
+            const songs = p.audio_track_count;
             return [p.date || 'No date', p.country, (p.formats || []).filter(Boolean).join(' + '),
-                `${p.track_count} tracks`, showTitle && p.title, label,
+                songs && songs !== p.track_count ? `${songs} audio tracks, ${p.track_count} in all` : `${p.track_count} tracks`, showTitle && p.title, label,
                 p.status !== 'Official' && p.status, p.disambiguation].filter(Boolean).join(' · ');
         }
 
@@ -3549,15 +3551,16 @@
             const showTitle = new Set(pressings.map(p => p.title)).size > 1;
             const options = list => list.map(p => `<option value="${escapeAttr(p.release_mbid)}">${escapeHtml(_retagPressingText(p, showTitle))}</option>`).join('');
             const count = retagState.file || retagState.selected.length ? 0 : retagState.files.length;
-            const same = pressings.filter(p => count && p.track_count === count);
-            const rest = pressings.filter(p => !same.includes(p));
-            const grouped = same.length && rest.length;
+            const closest = Math.max(0, ...pressings.map(p => p.audio_track_count).filter(n => n <= count));
+            const likely = pressings.filter(p => closest && p.audio_track_count === closest);
+            const rest = pressings.filter(p => !likely.includes(p));
+            const heading = closest === count ? 'Same number of tracks as your folder' : 'Closest to your folder';
             const prompt = retagState.file ? 'Pick the pressing to tag this file from.'
                 : 'Pick the pressing your files are. The track count is usually the giveaway.';
             box.innerHTML = `<label class="watched-schedule-info" for="retagPressingSelect">${prompt}</label>
                 <select id="retagPressingSelect" class="watched-select" ${uiAction('selectRetagPressing', [], 'change')}>
                     <option value="" selected disabled>Choose a pressing (${pressings.length})&hellip;</option>
-                    ${grouped ? `<optgroup label="Same number of tracks as your folder">${options(same)}</optgroup>
+                    ${likely.length && rest.length ? `<optgroup label="${heading}">${options(likely)}</optgroup>
                     <optgroup label="Other track counts">${options(rest)}</optgroup>` : options(pressings)}
                 </select>
                 <p id="retagPressingDetail" class="watched-schedule-info" hidden></p>`;

@@ -1227,3 +1227,9 @@ def test_a_pasted_recording_link_lists_its_albums(library, client, monkeypatch):
     assert client.post("/api/retag/preview", json={
         "folder": ALBUM, "release_mbid": RELEASE_ID, "recording_mbid": "a5efcc7d-b28a-4917-bc4c-a23b6c59dee2",
     }).status_code == 422
+
+
+def test_a_bonus_dvd_is_not_counted_as_audio():
+    from metadata.retag import release_summary
+    summary = release_summary({"media": [{"format": "CD", "track-count": 13}, {"format": "DVD-Video", "track-count": 1}]})
+    assert (summary["track_count"], summary["audio_track_count"]) == (14, 13)

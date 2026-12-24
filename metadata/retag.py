@@ -33,6 +33,7 @@ from mutagen import File as MutagenFile
 
 from core.utils import set_file_permissions
 from metadata.mbtags import _find_track, release_tags, track_title_keys
+from metadata.releases import video_or_surround_medium
 from metadata.tags import (
     BASIC_TAGS, MB_ALL_TAGS, MB_ID_TAGS, read_artist_title, read_basic_tags, read_embedded_cover,
     read_musicbrainz_tags, write_basic_tags, write_cover, write_musicbrainz_tags,
@@ -194,6 +195,8 @@ def release_summary(release: dict) -> dict:
         "disambiguation": release.get("disambiguation") or "",
         "formats": [m.get("format") or "" for m in media],
         "track_count": sum(_medium_track_count(m) for m in media) or int(release.get("track-count") or 0),
+        # Without the DVD: what a folder of music files can be held against.
+        "audio_track_count": sum(_medium_track_count(m) for m in media if not video_or_surround_medium(m)),
         "labels": list(dict.fromkeys((i.get("label") or {}).get("name") for i in labels
                                      if (i.get("label") or {}).get("name"))),
         "catalogue_numbers": list(dict.fromkeys(i.get("catalog-number") for i in labels if i.get("catalog-number"))),

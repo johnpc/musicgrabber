@@ -209,12 +209,12 @@ def parse_musicbrainz_release_url(url: str) -> tuple[str, str] | None:
 _VIDEO_OR_SURROUND_FORMATS = ("blu-ray", "dvd", "vhs", "laserdisc", "vcd", "sacd layer", "multichannel")
 
 
+def video_or_surround_medium(medium: dict) -> bool:
+    return any(word in (medium.get("format") or "").lower() for word in _VIDEO_OR_SURROUND_FORMATS)
+
+
 def _video_or_surround(release: dict) -> bool:
-    return any(
-        word in (medium.get("format") or "").lower()
-        for medium in release.get("media") or []
-        for word in _VIDEO_OR_SURROUND_FORMATS
-    )
+    return any(video_or_surround_medium(medium) for medium in release.get("media") or [])
 
 
 def _sortable_date(release: dict) -> str:
