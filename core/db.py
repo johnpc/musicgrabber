@@ -655,6 +655,8 @@ def init_db():
         )
     """)
 
+        _add_columns(conn, "album_tracklists", "edition_checks TEXT NOT NULL DEFAULT '{}'")
+
         # Phase 2: per-candidate search cache. Populated on demand when the user views the
         # Watched Upgrades page; found_at gives the TTL so revisits don't re-hammer sources.
         # found_searched distinguishes "searched, nothing better" from "not searched yet".

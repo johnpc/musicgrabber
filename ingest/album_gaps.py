@@ -25,11 +25,11 @@ from core.constants import (
 from core.db import db_conn
 from core.paths import resolve_inside
 from core.settings import get_playlists_dir, get_setting, get_setting_bool, get_singles_dir
-from core.utils import file_title_answers, spawn_daemon_thread
+from core.utils import _normalise_duplicate_stem, artist_credits_match, file_title_answers, spawn_daemon_thread
 from ingest.albums import album_track_numbers
 from library import library_index
 from metadata.musicbrainz import MusicBrainzUnavailable
-from metadata.releases import fetch_album_release
+from metadata.releases import browse_album_editions, fetch_album_release
 from toolkit.matching import core_string
 
 
@@ -93,18 +93,61 @@ def _tracklists() -> dict[str, dict]:
     with db_conn() as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT release_mbid, year, title, tracks, "
+            "SELECT release_mbid, year, title, tracks, edition_checks, "
             "fetched_at < datetime('now', ?) AS stale FROM album_tracklists",
             (f"-{ALBUM_GAP_RETRY_DAYS} days",),
         ).fetchall()
     return {r["release_mbid"]: {"year": r["year"], "title": r["title"], "stale": bool(r["stale"]),
-                                "tracks": json.loads(r["tracks"])} for r in rows}
+                                "tracks": json.loads(r["tracks"]),
+                                "edition_checks": json.loads(r["edition_checks"])} for r in rows}
 
 
 def _needs_fetching(album: dict, known: dict[str, dict]) -> bool:
     """Never asked, or asked long enough ago to be worth asking again after no answer."""
     entry = known.get(album["release"])
-    return bool(album["release"]) and (entry is None or (not entry["tracks"] and entry["stale"]))
+    if not album["release"]:
+        return False
+    if entry is None or not entry["tracks"]:
+        return entry is None or entry["stale"]
+    return _needs_edition_check(album, entry)
+
+
+def _same_edition_tracks(tracks: list[dict], files: list[dict]) -> bool:
+    """Require a distinct file for every track, allowing different numbering."""
+    if not tracks or len(tracks) > len(files):
+        return False
+    remaining = list(files)
+    unresolved = []
+    for track in tracks:
+        recording = track.get("recording_mbid")
+        file = next((f for f in remaining if recording and f.get("recording_mbid") == recording), None)
+        if file is None:
+            unresolved.append(track)
+        else:
+            remaining.remove(file)
+    for track in unresolved:
+        wanted = _normalise_duplicate_stem(track["title"])
+        matches = [f for f in remaining if wanted and wanted == _normalise_duplicate_stem(f["title"] or "")
+                   and artist_credits_match(track["artist"], f["artist"])
+                   and not (track.get("recording_mbid") and f.get("recording_mbid"))]
+        if len(matches) != 1:
+            return False
+        remaining.remove(matches[0])
+    return True
+
+
+def _possible_smaller_edition(album: dict, release: dict) -> bool:
+    count = len(album["files"])
+    wanted = _wanted_tracks(release)
+    if len(wanted) <= count:
+        return False
+    missing = _missing(wanted, album["files"])
+    return bool(missing) and (len(wanted) - len(missing)) * 2 >= len(wanted)
+
+
+def _needs_edition_check(album: dict, release: dict) -> bool:
+    return (str(len(album["files"])) not in release.get("edition_checks", {})
+            and _possible_smaller_edition(album, release) and not _has_complete_edition(album, release))
 
 
 def _missing(tracks: list[dict], files: list[dict]) -> list[dict]:
@@ -182,6 +225,18 @@ def _gap(album: dict, release: dict, user_id: str | None, root: str, from_librar
     return {"have": len(wanted) - len(missing), "total": len(wanted), "missing": missing}
 
 
+def _has_complete_edition(album: dict, release: dict) -> bool:
+    files = album["files"]
+    for count, candidates in release.get("edition_checks", {}).items():
+        if int(count) > len(files):
+            continue
+        for edition in candidates:
+            tracks = _wanted_tracks(edition)
+            if _same_edition_tracks(tracks, files):
+                return True
+    return False
+
+
 def _album_artist(files: list[dict]) -> str:
     named = Counter(f["album_artist"] for f in files if f["album_artist"]).most_common(1)
     if named:
@@ -208,10 +263,13 @@ def list_gaps(user_id: str | None) -> dict:
             "to_do": check.get("total", 0), "error": check.get("error")}
     albums = _library_albums(user_id)
     if albums is None:
-        return {**base, "index_ready": False, "albums": [], "unchecked": 0, "unidentified": 0, "checked": 0}
+        return {**base, "index_ready": False, "albums": [], "edition_extras": [],
+                "unchecked": 0, "unidentified": 0, "checked": 0,
+                "complete_other_edition": 0}
     known, filling = _tracklists(), _filling()
     from_library = get_setting_bool("album_tracks_from_library", False)
-    found, unchecked, unidentified, checked = [], 0, 0, 0
+    found, extras = [], []
+    unchecked, unidentified, checked, complete_other_edition = 0, 0, 0, 0
     for album in albums:
         release = known.get(album["release"]) if album["release"] else None
         if _needs_fetching(album, known):
@@ -220,18 +278,24 @@ def list_gaps(user_id: str | None) -> dict:
             unidentified += 1
         else:
             checked += 1
+            complete = _has_complete_edition(album, release)
             gap = _gap(album, release, user_id, root, from_library)
             if gap:
+                if complete:
+                    complete_other_edition += 1
                 folder = str(Path(root) / album["folder"])
-                found.append({
+                (extras if complete else found).append({
                     "folder": album["folder"], "album": album["album"], "artist": _album_artist(album["files"]),
                     "release": album["release"], "have": gap["have"], "total": gap["total"],
                     "filling": any(d == folder or d.startswith(f"{folder}/") for d in filling),
                     "missing": [{"disc": t["disc_number"], "discs": t["disc_total"], "number": t["track_number"],
                                  "title": t["title"], "artist": t["artist"]} for t in gap["missing"]],
                 })
-    found.sort(key=lambda a: (a["artist"].casefold(), a["album"].casefold(), a["folder"]))
-    return {**base, "albums": found, "unchecked": unchecked, "unidentified": unidentified, "checked": checked}
+    for items in (found, extras):
+        items.sort(key=lambda a: (a["artist"].casefold(), a["album"].casefold(), a["folder"]))
+    return {**base, "albums": found, "edition_extras": extras,
+            "unchecked": unchecked, "unidentified": unidentified, "checked": checked,
+            "complete_other_edition": complete_other_edition}
 
 
 def start_check(user_id: str | None) -> bool:
@@ -249,13 +313,16 @@ def _check(user_id: str | None, root: str) -> None:
     progress = _checks[root]
     try:
         known = _tracklists()
-        releases = list(dict.fromkeys(
-            a["release"] for a in _library_albums(user_id) or [] if _needs_fetching(a, known)))
+        releases: dict[str, list[dict]] = {}
+        for album in _library_albums(user_id) or []:
+            if _needs_fetching(album, known):
+                releases.setdefault(album["release"], []).append(album)
         progress["total"] = len(releases)
         failures = 0
         for release_mbid in releases:
             try:
                 release = fetch_album_release(release_mbid)
+                editions = _check_editions(release_mbid, release, releases[release_mbid], known)
                 failures = 0
             except MusicBrainzUnavailable:
                 failures += 1
@@ -265,10 +332,13 @@ def _check(user_id: str | None, root: str) -> None:
                 continue
             with db_conn() as conn:
                 conn.execute(
-                    "INSERT OR REPLACE INTO album_tracklists (release_mbid, year, title, tracks, fetched_at) "
-                    "VALUES (?, ?, ?, ?, datetime('now'))",
+                    """INSERT INTO album_tracklists (release_mbid, year, title, tracks, edition_checks, fetched_at)
+                       VALUES (?, ?, ?, ?, ?, datetime('now'))
+                       ON CONFLICT(release_mbid) DO UPDATE SET year=excluded.year, title=excluded.title,
+                           tracks=excluded.tracks, fetched_at=excluded.fetched_at,
+                           edition_checks=json_patch(album_tracklists.edition_checks, excluded.edition_checks)""",
                     (release_mbid, release.get("year") or "", release.get("title") or "",
-                     json.dumps(release["tracks"])))
+                     json.dumps(release["tracks"]), json.dumps(editions)))
                 conn.commit()
             progress["done"] += 1
     except Exception as exc:
@@ -276,6 +346,30 @@ def _check(user_id: str | None, root: str) -> None:
         progress["error"] = "The check stopped early. Try it again."
     finally:
         progress["finished"] = True
+
+
+def _check_editions(release_mbid: str, release: dict, albums: list[dict], known: dict) -> dict:
+    if not release["tracks"]:
+        return {}
+    previous = known.get(release_mbid, {}).get("edition_checks", {})
+    counts = {str(len(a["files"])) for a in albums if _possible_smaller_edition(a, release)} - previous.keys()
+    if not counts:
+        return {}
+    group = release.get("release_group_mbid")
+    checked = {count: [] for count in counts}
+    seen = set()
+    for candidate, edition in browse_album_editions(group) if group else ():
+        tracks = _wanted_tracks(edition)
+        count = str(len(tracks))
+        if candidate == release_mbid or count not in checked:
+            continue
+        # Country and format variants frequently repeat exactly the same recordings.
+        key = tuple((t["disc_number"], t["track_number"], t.get("recording_mbid"),
+                     t["title"], t["artist"]) for t in tracks)
+        if key not in seen:
+            seen.add(key)
+            checked[count].append({"tracks": edition["tracks"]})
+    return checked
 
 
 def _disc_folder(album_dir: Path, album: dict, disc: int) -> Path:
@@ -290,7 +384,7 @@ def _disc_folder(album_dir: Path, album: dict, disc: int) -> Path:
     return album_dir / re.sub(r"\d+", lambda m: str(disc).zfill(len(m[0])), next(iter(parents.values())), count=1)
 
 
-def fill_album(user_id: str | None, folder: str, album_name: str) -> dict:
+def fill_album(user_id: str | None, folder: str, album_name: str, *, include_extras: bool = False) -> dict:
     """Queue one album's missing tracks into the folder the album already lives in."""
     from ingest.bulk_import import start_bulk_import_for_tracks
 
@@ -298,6 +392,13 @@ def fill_album(user_id: str | None, folder: str, album_name: str) -> dict:
     album = next((a for a in _library_albums(user_id) or []
                   if a["folder"] == folder and a["album"].casefold() == album_name.casefold()), None)
     release = _tracklists().get(album["release"]) if album else None
+    if release and release["tracks"] and _needs_edition_check(album, release):
+        raise AlbumGapError(409, "Check albums to confirm which edition this folder contains before filling it")
+    complete = bool(release and _has_complete_edition(album, release))
+    if complete and not include_extras:
+        raise AlbumGapError(404, "This folder already contains a complete edition of the album")
+    if include_extras and not complete:
+        raise AlbumGapError(409, "The complete edition could not be confirmed. Check albums again.")
     gap = _gap(album, release, user_id, root, get_setting_bool("album_tracks_from_library", False)) \
         if release and release["tracks"] else None
     if not gap:

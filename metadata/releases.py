@@ -53,6 +53,11 @@ def fetch_album_release(release_mbid: str) -> dict:
     except Exception as e:
         print(f"MusicBrainz tracklist parse error for {release_mbid}: {e}")
         return empty
+    return _album_release_from_response(data)
+
+
+def _album_release_from_response(data: dict) -> dict:
+    """Read a release's tracks from either a lookup or a release-group browse."""
     # MB dates come as "1973", "1973-05" or "1973-05-25"; we only ever want the front.
     year_match = re.match(r"(\d{4})", data.get("date") or "")
     year = year_match.group(1) if year_match else ""
@@ -352,6 +357,35 @@ def browse_release_pressings(group_mbid: str) -> list[dict]:
     except ValueError as exc:
         raise MusicBrainzUnavailable(str(exc))
     return sorted((r for r in releases if r.get("id")), key=_sortable_date)
+
+
+def browse_album_editions(group_mbid: str):
+    """Yield official audio editions and their tracklists in bounded pages."""
+    page_size = 50
+    offset = 0
+    while True:
+        response = _mb_get_with_retry(
+            "https://musicbrainz.org/ws/2/release/",
+            params={"release-group": group_mbid, "inc": "recordings+media+artist-credits",
+                    "limit": page_size, "offset": offset, "fmt": "json"},
+            headers=MB_HEADERS, timeout=TIMEOUT_MUSICBRAINZ_ARTIST,
+        )
+        if response.status_code == 404:
+            return
+        if response.status_code != 200:
+            raise MusicBrainzUnavailable(f"HTTP {response.status_code}")
+        try:
+            page = response.json()
+        except ValueError as exc:
+            raise MusicBrainzUnavailable(str(exc)) from exc
+        releases = page.get("releases") or []
+        for data in releases:
+            if (data.get("id") and (data.get("status") or "").lower() == "official"
+                    and not _video_or_surround(data)):
+                yield data["id"], _album_release_from_response(data)
+        offset += len(releases)
+        if len(releases) < page_size or offset >= int(page.get("release-count") or offset):
+            return
 
 
 def fetch_release_summary(kind: str, mbid: str) -> dict | None:

@@ -1,6 +1,8 @@
 """Incomplete albums (Manage, Library): what counts as missing, and where it is put."""
 
+import json
 import sqlite3
+from contextlib import contextmanager
 
 import pytest
 
@@ -66,7 +68,8 @@ def test_videos_and_data_tracks_are_not_missing_songs():
 @pytest.fixture
 def library(tmp_path, monkeypatch):
     """A library of one album folder, with its tracklist known and the importer faked."""
-    state = {"files": {}, "known": {"rel": {**FOUR, "stale": False}}, "queued": [], "elsewhere": []}
+    state = {"files": {}, "known": {"rel": {**FOUR, "stale": False, "edition_checks": {"3": []}}},
+             "queued": [], "elsewhere": []}
     monkeypatch.setattr(gaps, "_root", lambda user_id: str(tmp_path))
     monkeypatch.setattr(gaps, "_skipped_folders", lambda user_id, root: ["Singles/", "Playlists/"])
     monkeypatch.setattr(gaps.library_index, "album_files", lambda root: state["files"])
@@ -120,7 +123,7 @@ def test_fill_puts_the_track_beside_the_others(library, tmp_path):
 
 
 def test_a_set_filed_by_disc_is_filled_by_disc(library, tmp_path):
-    library["known"]["rel"] = {"stale": False, **_release(
+    library["known"]["rel"] = {"stale": False, "edition_checks": {"3": []}, **_release(
         *(_track(t, n, 1, 3) for n, t in enumerate(("One", "Two", "Three"), 1)),
         _track("Four", 1, 2, 3), _track("Five", 1, 3, 3))}
     library["add"]("Artists/Act/Album", [
@@ -153,6 +156,83 @@ def test_a_song_owned_elsewhere_counts_only_when_the_setting_says_so(library):
     assert len(gaps.list_gaps(None)["albums"]) == 1
     library["album_tracks_from_library"] = True
     assert gaps.list_gaps(None)["albums"] == []
+
+
+def test_deluxe_tags_do_not_offer_extras_for_a_complete_standard_edition(library, monkeypatch):
+    folder = "Artists/Act/Album"
+    library["add"](folder, [_file("One", 1), _file("Two", 2), _file("Three", 3)])
+    library["known"]["rel"].pop("edition_checks")
+
+    assert gaps.list_gaps(None)["unchecked"] == 1
+    with pytest.raises(gaps.AlbumGapError, match="confirm which edition") as unchecked:
+        gaps.fill_album(None, folder, "Album")
+    assert unchecked.value.status == 409
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("""CREATE TABLE album_tracklists (release_mbid TEXT PRIMARY KEY, year TEXT, title TEXT,
+                 tracks TEXT, edition_checks TEXT, fetched_at TIMESTAMP)""")
+
+    @contextmanager
+    def connection():
+        yield conn
+
+    def fetch(release):
+        tracks = FOUR["tracks"] if release == "rel" else FOUR["tracks"][:3]
+        return {**_release(*tracks), "release_group_mbid": "group"}
+
+    monkeypatch.setattr(gaps, "db_conn", connection)
+    monkeypatch.setattr(gaps, "fetch_album_release", fetch)
+    monkeypatch.setattr(gaps, "browse_album_editions",
+                        lambda group: [("standard", fetch("standard")), ("rel", fetch("rel"))])
+    monkeypatch.setitem(gaps._checks, "root", {"done": 0, "total": 0, "error": None})
+    try:
+        gaps._check(None, "root")
+        edition_checks = conn.execute("SELECT edition_checks FROM album_tracklists").fetchone()
+        assert edition_checks
+        library["known"]["rel"]["edition_checks"] = json.loads(edition_checks[0])
+    finally:
+        conn.close()
+    assert gaps._checks["root"]["done"] == 1
+
+    result = gaps.list_gaps(None)
+    assert result["unchecked"] == 0 and result["complete_other_edition"] == 1
+    assert result["albums"] == []
+    assert [track["title"] for track in result["edition_extras"][0]["missing"]] == ["Four"]
+    with pytest.raises(gaps.AlbumGapError, match="complete edition"):
+        gaps.fill_album(None, folder, "Album")
+    assert library["queued"] == []
+    assert gaps.fill_album(None, folder, "Album", include_extras=True) == {"queued": 1}
+    assert library["queued"][0]["tracks"] == [("Act", "Four")]
+
+
+def test_same_track_count_does_not_hide_a_real_gap(library):
+    library["known"]["rel"]["edition_checks"]["3"] = [_release(*FOUR["tracks"][:3])]
+    library["add"]("Artists/Act/Album", [_file("One", 1), _file("Two", 2), _file("Four", 4)])
+    result = gaps.list_gaps(None)
+    assert result["complete_other_edition"] == 0
+    assert [track["title"] for track in result["albums"][0]["missing"]] == ["Three"]
+
+
+def test_browse_editions_follows_pages_and_reads_recordings(monkeypatch):
+    import httpx
+    from metadata import releases
+
+    offsets = []
+    official = {"id": "standard", "status": "Official", "media": [
+        {"format": "CD", "position": 1, "tracks": [
+            {"title": "One", "position": 1, "recording": {"id": "recording"}},
+        ]},
+    ]}
+    dvd = {"id": "video", "status": "Official", "media": [{"format": "DVD-Video"}]}
+
+    def get(url, *, params, **_):
+        offsets.append(params["offset"])
+        page = [dvd] * 50 if params["offset"] == 0 else [official]
+        return httpx.Response(200, json={"release-count": 51, "releases": page})
+
+    monkeypatch.setattr(releases, "_mb_get_with_retry", get)
+    [(edition_id, standard)] = releases.browse_album_editions("group")
+    assert (edition_id, standard["tracks"][0]["recording_mbid"], offsets) == ("standard", "recording", [0, 50])
 
 
 def test_a_check_gives_up_when_musicbrainz_does(library, monkeypatch):

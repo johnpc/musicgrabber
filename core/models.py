@@ -764,6 +764,7 @@ class AlbumFillRequest(BaseModel):
     """One album from the Incomplete albums list, as the list named it."""
     folder: str
     album: str
+    include_extras: bool = False
 
 
 class LibraryBinRequest(BaseModel):

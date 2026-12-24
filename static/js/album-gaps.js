@@ -26,7 +26,8 @@
             } catch (e) {
                 if (!albumGapsData) list.innerHTML = `<p class="watched-empty-text">Could not look for incomplete albums: ${escapeHtml(e.message || 'unknown error')}</p>`;
             }
-            const busy = albumGapsData?.running || albumGapsData?.albums?.some(a => a.filling);
+            const busy = albumGapsData?.running || albumGapsData?.albums?.some(a => a.filling)
+                || albumGapsData?.edition_extras?.some(a => a.filling);
             if (busy && _albumGapsOpen()) albumGapsTimer = setTimeout(() => _albumGapsOpen() && loadAlbumGaps(), ALBUM_GAPS_POLL_MS);
         }
 
@@ -37,6 +38,7 @@
             }
             const bits = [];
             if (data.checked) bits.push(`${plural(data.albums.length, 'incomplete album')} out of ${data.checked} checked.`);
+            if (data.complete_other_edition) bits.push(`${plural(data.complete_other_edition, 'album')} matched a complete smaller edition.`);
             if (data.unchecked) {
                 const minutes = Math.ceil(data.unchecked / 50);
                 bits.push(`${plural(data.unchecked, 'album')} still to check, about ${plural(minutes, 'minute')} or more.`);
@@ -60,12 +62,7 @@
                 return;
             }
             const open = new Set([...list.querySelectorAll('details[open]')].map(d => d.dataset.gapKey));
-            list.innerHTML = `
-                <div class="library-manage-crumb">
-                    <div class="trash-summary album-gaps-status" role="status">${_albumGapsStatus(data)}${data.error ? ` ${escapeHtml(data.error)}` : ''}</div>
-                    ${data.unchecked && !data.running ? '<button type="button" class="btn accent-btn" data-gaps-check>Check albums</button>' : ''}
-                </div>
-                ${data.albums.map((album, index) => {
+            const rows = (albums, extras = false) => albums.map((album, index) => {
                     const key = `${album.folder}|${album.album}`, n = album.missing.length;
                     return `
                     <div class="job-item is-static library-manage-track">
@@ -73,16 +70,24 @@
                             <div class="job-title">${escapeHtml(album.album)}</div>
                             <div class="job-meta">${escapeHtml(album.artist)} &middot; ${album.have} of ${album.total} tracks</div>
                             <details data-gap-key="${escapeAttr(key)}"${open.has(key) ? ' open' : ''}>
-                                <summary class="job-meta">${n} missing</summary>
+                                <summary class="job-meta">${n} ${extras ? 'extras available' : 'missing'}</summary>
                                 ${_albumGapTracks(album)}
                                 <div class="job-meta library-manage-path">${escapeHtml(album.folder)}</div>
                             </details>
                         </div>
                         <div class="trash-actions">
-                            <button type="button" class="row-action-btn is-accent" data-gap-fill="${index}"${album.filling ? ' disabled' : ''} title="Download the missing track${n === 1 ? '' : 's'} into this album's folder">${album.filling ? 'Filling&hellip;' : 'Fill'}</button>
+                            <button type="button" class="row-action-btn is-accent" data-gap-fill="${index}"${extras ? ' data-gap-extras' : ''}${album.filling ? ' disabled' : ''}>${album.filling ? 'Filling&hellip;' : extras ? 'Fill extras' : 'Fill'}</button>
                         </div>
                     </div>`;
-                }).join('')}`;
+                }).join('');
+            const extras = data.edition_extras || [];
+            list.innerHTML = `
+                <div class="library-manage-crumb">
+                    <div class="trash-summary album-gaps-status" role="status">${_albumGapsStatus(data)}${data.error ? ` ${escapeHtml(data.error)}` : ''}</div>
+                    ${data.unchecked && !data.running ? '<button type="button" class="btn accent-btn" data-gaps-check>Check albums</button>' : ''}
+                </div>
+                ${rows(data.albums)}
+                ${extras.length ? `<h3>Complete editions with optional extras</h3>${rows(extras, true)}` : ''}`;
         }
 
         async function _albumGapsPost(path, body) {
@@ -105,8 +110,12 @@
                 if (check) {
                     await _albumGapsPost('/api/library/incomplete-albums/check');
                 } else {
-                    const album = albumGapsData.albums[Number(fill.dataset.gapFill)];
-                    const { queued } = await _albumGapsPost('/api/library/incomplete-albums/fill', { folder: album.folder, album: album.album });
+                    const extras = fill.hasAttribute('data-gap-extras');
+                    const albums = extras ? albumGapsData.edition_extras : albumGapsData.albums;
+                    const album = albums[Number(fill.dataset.gapFill)];
+                    const { queued } = await _albumGapsPost('/api/library/incomplete-albums/fill', {
+                        folder: album.folder, album: album.album, include_extras: extras,
+                    });
                     showToast(`Fetching ${queued} missing track${queued === 1 ? '' : 's'} for "${album.album}"`);
                 }
             } catch (e) {

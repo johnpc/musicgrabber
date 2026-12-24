@@ -269,6 +269,7 @@ def fill_incomplete_album(body: AlbumFillRequest, http_request: Request):
     """Queue one album's missing tracks into the folder it already lives in."""
     _forbid_peons(http_request, _NO_LIBRARY)
     try:
-        return album_gaps.fill_album(http_request.state.user_id, body.folder, body.album)
+        return album_gaps.fill_album(http_request.state.user_id, body.folder, body.album,
+                                     include_extras=body.include_extras)
     except album_gaps.AlbumGapError as error:
         raise HTTPException(status_code=error.status, detail=error.detail) from error
