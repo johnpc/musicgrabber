@@ -613,6 +613,11 @@ def _finish_track(
         mb_metadata = lookup_musicbrainz_by_isrc(isrc, expected_artist=artist, expected_title=title)
     if look_up and not mb_metadata:
         mb_metadata = lookup_metadata(artist, title, audio_file, acoustid_contrary=acoustid_contrary)
+    # An ISRC says what the source claims it served. For a download nobody is
+    # watching, the audio itself still has to be heard.
+    heard = mb_metadata
+    if job.requested and mb_metadata and mb_metadata.get("metadata_source") == "musicbrainz_isrc":
+        heard = lookup_metadata(artist, title, audio_file, acoustid_contrary=acoustid_contrary) or mb_metadata
     # A playlist that carries the file itself has already said what it is. A
     # fingerprint hears Seal in the piano instrumental and calls it the song, which
     # then "is owned already"; such an answer is about something else, album and all.
@@ -716,7 +721,7 @@ def _finish_track(
         gate_reason = artist_gate(
             job_id, audio_file, job.requested, claim or SourceClaim(uploader=uploader, title=f"{artist} - {title}"),
             source=source, result_id=result_id,
-            mb_metadata=mb_metadata, acoustid_contrary=acoustid_contrary,
+            mb_metadata=heard, acoustid_contrary=acoustid_contrary,
             duration_secs=duration_secs,
             expected_duration_secs=job.playlist_duration_secs or (mb_metadata or {}).get("expected_duration_secs"),
             user_id=user_id, bin_as=final_path,
