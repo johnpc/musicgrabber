@@ -38,7 +38,7 @@ KNIFE_PARTY_MBID = "82a8aee6-0772-4399-9238-b5903eab413f"
 
 def _import_metadata_or_skip():
     try:
-        import metadata
+        from package_view import metadata
     except ModuleNotFoundError as exc:
         pytest.skip(f"metadata module dependencies unavailable: {exc.name}")
     return metadata
@@ -217,9 +217,10 @@ def test_a_remix_ep_is_excluded_the_same_as_a_remix_album(monkeypatch):
     assert titles == ["Rage Valley"]
 
 
-def test_pagination_advances_by_offset_and_sleeps_between_pages(monkeypatch):
+def test_pagination_advances_by_offset_through_the_queue(monkeypatch):
     """A discography long enough to need a second page should ask for it at
-    the next offset, and respect MusicBrainz's one-request-per-second limit."""
+    the next offset, and every page request should go through the MusicBrainz
+    queue (mb_get), which is what keeps us to one request a second."""
     metadata = _import_metadata_or_skip()
     page_one = {
         "release-group-count": 2,
@@ -231,15 +232,18 @@ def test_pagination_advances_by_offset_and_sleeps_between_pages(monkeypatch):
     }
     calls = _patch_httpx(monkeypatch, metadata, [_FakeResp(200, page_one), _FakeResp(200, page_two)])
 
-    import time
-    slept = []
-    monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
+    real_mb_get = metadata.mb_get
+    queued = []
+
+    def counting_mb_get(url, **kwargs):
+        queued.append(url)
+        return real_mb_get(url, **kwargs)
+
+    monkeypatch.setattr(metadata, "mb_get", counting_mb_get)
 
     titles = [a["title"] for a in metadata.fetch_artist_albums(KNIFE_PARTY_MBID)]
 
     assert titles == ["First", "Second"]
     assert len(calls) == 2
     assert calls[1]["params"]["offset"] == 1
-    assert slept == [1]
-
-# lightening-scan-68
+    assert len(queued) == 2

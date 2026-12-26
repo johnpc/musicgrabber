@@ -1,0 +1,355 @@
+/* Native player. Shared fonts, colours, spacing, and library rows come from the app. */
+.native-page .player-bar { margin: 0; min-height: 64px; padding: var(--space-3) var(--space-5); flex-wrap: wrap; }
+.native-page button, .native-page select, .native-page input { accent-color: var(--accent); }
+.native-page button:focus-visible, .native-page select:focus-visible, .native-page input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.native-page [hidden] { display: none !important; }
+.native-page .player-shell {
+    --native-library-width: clamp(320px, 26vw, 440px);
+    --native-player-min: 360px;
+    --native-queue-min: 280px;
+    --native-divider-width: 12px;
+    grid-template-columns: minmax(0, 1fr) var(--native-library-width);
+}
+.native-page .player-shell.library-hidden { grid-template-columns: minmax(0, 1fr); }
+/* The queue beside the player (player2.js decides when there is room): a column of its own between the player and the library. */
+.native-page .player-shell.queue-side {
+    --native-queue-fit: clamp(var(--native-queue-min), var(--native-queue-width, clamp(320px, 24vw, 440px)),
+        calc(100% - var(--native-library-width) - var(--native-divider-width) - var(--native-player-min)));
+    grid-template-columns: minmax(var(--native-player-min), 1fr) var(--native-divider-width) var(--native-queue-fit) var(--native-library-width);
+}
+.native-page .player-shell.queue-side.library-hidden {
+    --native-library-width: 0px;
+    grid-template-columns: minmax(var(--native-player-min), 1fr) var(--native-divider-width) var(--native-queue-fit);
+}
+.np-queue-divider { display: grid; place-items: center; cursor: col-resize; touch-action: none; user-select: none; }
+.np-queue-divider::before { content: ''; width: 2px; height: 32px; border-radius: var(--radius-pill); background: var(--text-secondary); }
+.np-queue-divider:hover::before, .np-queue-divider:focus-visible::before, .np-queue-divider.is-dragging::before { background: var(--accent); }
+.np-queue-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.player-shell.is-resizing-queue, .player-shell.is-resizing-queue * { cursor: col-resize; user-select: none; }
+.np-edition, .np-eyebrow { font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: .14em; color: var(--text-secondary); }
+.np-edition { border-left: 1px solid var(--border); padding-left: var(--space-3); }
+.np-toolbar-btn, .np-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; transition: color .15s, background .15s; }
+.np-toolbar-btn { min-height: 36px; padding: var(--space-2) var(--space-3); font-size: 12px; }
+.np-quality { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: 12px; }
+.np-icon-btn { position: relative; width: 40px; height: 40px; flex-shrink: 0; font-size: 16px; }
+.np-toolbar-btn:hover, .np-icon-btn:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+#nativeLockScreen[data-mode="lock"], #nativeLockScreen[data-mode="awake"], .np-toolbar-btn[aria-pressed="true"], .np-toolbar-btn[aria-expanded="true"], .np-icon-btn[aria-pressed="true"] { color: var(--accent); }
+.np-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: var(--space-5); gap: var(--space-4); }
+/* 250px is the least that holds the pinned status strip (about 42px) above the now-playing
+   block (pinned 54px from the bottom) with a gap between them. At 220px, an iPad in landscape
+   squeezed the display to its floor and "PAUSED GAPLESS READY" sat on the album name. */
+.np-display { position: relative; flex: 1 0 250px; min-height: 250px; overflow: hidden; isolation: isolate; border: 1px solid var(--border); border-radius: var(--radius-lg); background: radial-gradient(ellipse at 35% 80%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%), var(--bg-secondary); }
+.np-display canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .8; }
+.np-display::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, var(--bg-secondary), transparent 24%, transparent 40%, color-mix(in srgb, var(--bg-primary) 94%, transparent)); }
+.np-display-top, .np-display-foot { position: absolute; z-index: 3; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.np-display-top { top: 0; }
+.np-display-foot { bottom: 0; font: 9px var(--font-mono); letter-spacing: .12em; color: var(--text-secondary); }
+.np-signal { display: flex; align-items: center; gap: var(--space-2); font: 10px var(--font-mono); letter-spacing: .12em; color: var(--text-secondary); }
+.np-gapless { color: var(--accent); font-size: 8px; letter-spacing: .06em; }
+.np-live-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: .5; }
+.np-live-dot.is-playing { opacity: 1; box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
+.np-visual-controls { display: flex; align-items: center; gap: var(--space-1); }
+.np-fullscreen-transport { display: none; align-items: center; gap: var(--space-1); }
+.np-display:fullscreen .np-fullscreen-transport { display: inline-flex; }
+.np-display:fullscreen .np-display-foot > span:first-child { max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-display-foot > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-stereo { flex-shrink: 0; }
+.native-page select { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.np-visual-controls .np-icon-btn, .np-queue-actions .np-icon-btn { width: 32px; height: 32px; font-size: 12px; }
+/* Side padding matches the top and foot bars at every width, so the idle words line up with READY TO PLAY. */
+.np-idle { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; min-height: 220px; height: 100%; padding: var(--space-6) var(--space-5); }
+.np-idle h1 { margin: var(--space-4) 0; font-size: clamp(30px, 3.4vw, 68px); line-height: 1.08; letter-spacing: -.045em; font-weight: 500; }
+.np-idle h1 span { color: var(--accent); }
+.np-idle p { color: var(--text-secondary); font-size: 13px; }
+.np-now { position: absolute; z-index: 2; bottom: 54px; left: 0; right: 0; display: flex; align-items: center; gap: var(--space-5); padding: var(--space-5) var(--space-6); pointer-events: none; }
+.np-art { position: relative; flex-shrink: 0; display: grid; place-items: center; width: clamp(64px, 7vw, 108px); aspect-ratio: 1; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-tertiary); color: var(--accent); font-size: 28px; overflow: hidden; }
+.np-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-track { flex: 1; min-width: 0; }
+.np-track h1 { margin: 0; padding: var(--space-2) 0; font-size: clamp(22px, 2.7vw, 48px); font-weight: 500; line-height: 1.12; letter-spacing: -.035em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long title scrolls (fitTitle in player2.js): the span only becomes a block while it moves, so a still title keeps its ellipsis.
+   The padding is the title's padding (not margin) so descenders sit inside the clip, and the scrolling span carries room on its
+   right so the glide stops with the last letter clear of the edge rather than shaved by it. */
+.np-track h1.is-scrolling { text-overflow: clip; }
+.np-track h1.is-scrolling .np-title-text { display: inline-block; padding-right: var(--space-4); will-change: transform; }
+.np-track p { color: var(--text-secondary); font-size: clamp(13px, 1.1vw, 18px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-format { display: inline-block; margin-top: var(--space-3); color: var(--accent); font: 10px var(--font-mono); letter-spacing: .06em; }
+.np-clock { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); font: clamp(25px, 3vw, 54px) var(--font-mono); font-weight: 300; font-variant-numeric: tabular-nums; }
+.np-stereo { display: flex; align-items: center; gap: var(--space-2); }
+.np-meter { width: 64px; height: 4px; background: var(--bg-tertiary); }
+.np-meter > span { display: block; width: 0; height: 100%; background: var(--accent); transition: width .08s linear; }
+.np-visual-note { position: absolute; z-index: 4; top: 64px; left: var(--space-5); right: var(--space-5); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; color: var(--text-secondary); background: var(--bg-secondary); }
+.np-transport { flex-shrink: 0; padding: 0 var(--space-2) var(--space-1); container: np-controls / inline-size; }
+.np-seek-row { display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; }
+.np-seek-row > span { min-width: 40px; }
+.np-seek-row > span:last-child { text-align: right; }
+.native-page input[type="range"] { height: 24px; cursor: pointer; background: transparent; }
+.np-seek-row input { flex: 1; width: 0; }
+.np-control-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "extras primary volume"; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
+.np-control-group { display: flex; align-items: center; gap: var(--space-2); }
+.np-primary-controls { grid-area: primary; gap: var(--space-5); }
+.np-extra-controls { grid-area: extras; flex-wrap: wrap; }
+.np-play { display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: var(--accent); color: var(--bg-primary); font-size: 20px; cursor: pointer; transition: filter .15s, transform .15s; }
+.np-play:hover { filter: brightness(1.1); transform: scale(1.04); }
+.np-play:disabled { opacity: .5; cursor: wait; }
+.np-volume { grid-area: volume; position: relative; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+/* The slider sits in the row above 900px and in a popover at narrower widths. */
+.np-volume-pop { display: contents; }
+#nativeMutePop { display: none; }
+.np-volume input { width: clamp(60px, 8vw, 120px); min-width: 0; }
+.np-volume output { width: 26px; text-align: right; font: 10px var(--font-mono); color: var(--text-secondary); }
+@container np-controls (max-width: 650px) {
+    .np-control-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "primary primary" "extras volume"; }
+    .np-primary-controls { justify-content: center; }
+}
+#nativeRepeatOne { position: absolute; right: 3px; top: 2px; font: 9px var(--font-mono); }
+#nativeAddToPlaylist:disabled { opacity: .4; cursor: default; }
+#nativeAddToPlaylist:disabled:hover { color: var(--text-secondary); background: transparent; }
+/* The add-to-playlist picker: the shared modal, with the library's rows inside. */
+.np-playlist-picker { display: flex; padding: var(--space-4); }
+.np-playlist-picker .modal-card { width: min(440px, 100%); }
+.np-playlist-picker .modal-header > div { min-width: 0; }
+.np-picker-track { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
+.np-picker-list { min-height: 120px; padding: 0; line-height: normal; }
+.np-picker-list .player-row-main[aria-pressed="true"] { color: var(--accent); }
+.np-picker-list .player-row:has([aria-pressed="true"]) { background: var(--bg-tertiary); box-shadow: inset 2px 0 0 var(--accent); }
+.np-picker-list .player-row-main[aria-pressed="true"] .player-row-icon { color: var(--accent); }
+.np-picker-list .player-row-main:disabled { cursor: not-allowed; opacity: .5; }
+/* Save the queue: the same modal, holding a name box instead of a list. */
+.np-queue-save-dialog { width: 100%; height: 100%; max-width: none; max-height: none; border: 0; }
+.np-queue-save-dialog:not([open]) { display: none; }
+.np-queue-save-dialog::backdrop { background: transparent; }
+.np-queue-save-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.np-queue-save-body .form-input { width: 100%; }
+.np-queue-save-error { margin: 0; font-size: 12px; color: var(--error); }
+.np-queue-room-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+.np-queue, .np-equaliser { flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); overflow: hidden; }
+/* Underneath, the queue and the display share whatever height is spare. */
+.np-queue { display: flex; flex-direction: column; flex: 1 0 200px; }
+.player-shell > .np-queue { margin: var(--space-5) var(--space-5) var(--space-5) 0; }
+.np-queue-actions { display: flex; align-items: center; gap: var(--space-1); }
+.np-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.np-panel-head h2 { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.np-queue-heading { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.np-queue-heading > span { font: 10px var(--font-mono); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-queue-actions { flex-shrink: 0; }
+.np-queue-actions .np-toolbar-btn { padding: var(--space-2); }
+.player-shell > .np-queue .np-queue-actions .np-toolbar-btn > span { display: none; }
+.np-mix-title, .np-mix-status { margin: 0; padding: var(--space-2) var(--space-4); overflow-wrap: anywhere; }
+.np-mix-title { color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.np-mix-status { color: var(--text-secondary); font-size: 11px; }
+.np-mix-title:not([hidden]) + .np-mix-status { padding-top: 0; }
+.np-mix-reason { color: var(--accent); white-space: normal; overflow-wrap: anywhere; }
+.np-track-menu { display: none; position: fixed; inset: auto; margin: 0; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-primary); }
+.np-track-menu:popover-open { display: block; }
+.is-offline .np-track-actions { display: none; }
+.np-track-menu .np-toolbar-btn { white-space: nowrap; }
+.np-queue-track-actions { display: flex; flex-direction: column; align-items: stretch; }
+.np-queue-track-actions .np-toolbar-btn { justify-content: flex-start; }
+.np-queue-track-actions .np-toolbar-btn:disabled { opacity: .5; cursor: default; }
+.np-queue-list { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: var(--space-2); }
+.np-queue-row { display: flex; align-items: center; border-radius: var(--radius-sm); gap: var(--space-2); padding: 0 var(--space-2); }
+.np-queue-row:hover { background: var(--bg-tertiary); }
+.np-queue-row.is-current { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.np-queue-row.is-current .np-queue-number, .np-queue-row.is-current .player-row-title { color: var(--accent); }
+.np-queue-number { width: 22px; flex-shrink: 0; text-align: center; font: 11px var(--font-mono); color: var(--text-secondary); }
+.np-queue-row .player-row-title { font-size: 13px; }
+.np-queue-row .player-row-sub { font-size: 11px; }
+.np-queue-actions-fallback { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 76px; }
+.np-eq-actions { display: flex; align-items: center; gap: var(--space-2); }
+.np-equaliser .np-eyebrow { display: block; margin-bottom: var(--space-1); font-size: 9px; }
+.np-eq-bands { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: var(--space-2); padding: var(--space-4); }
+.np-eq-band { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); min-width: 0; font: 10px var(--font-mono); color: var(--text-secondary); }
+.np-eq-band:first-child { border-right: 1px solid var(--border); }
+.np-eq-band input[type="range"] { writing-mode: vertical-lr; direction: rtl; width: 24px; height: 90px; }
+.np-eq-band output { font-size: 9px; }
+.np-eq-note { padding: 0 var(--space-4) var(--space-3); color: var(--text-secondary); font-size: 11px; }
+.np-library-title { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-1) var(--space-5); }
+.native-page .player-library { min-width: 0; padding-top: var(--space-2); }
+.native-page .player-library-head { padding: var(--space-4) var(--space-3); }
+.native-page .player-row-main { padding: var(--space-3) var(--space-2); }
+.native-page .player-row-btn { width: 34px; height: 34px; }
+.native-page .np-queue-row .player-row-main { padding: var(--space-1-5) var(--space-2); }
+/* Installed with a see-through status bar (iPad, iPhone), the header keeps clear of the clock and the notch. */
+.native-page .player-bar { padding-top: max(var(--space-3), env(safe-area-inset-top)); padding-left: max(var(--space-5), env(safe-area-inset-left)); padding-right: max(var(--space-5), env(safe-area-inset-right)); }
+.native-page .player-shell { padding-bottom: env(safe-area-inset-bottom); }
+/* Five views share the library's width: a little less padding each so the names fit. */
+.native-page .player-library .pill { flex-basis: auto; padding-left: var(--space-1); padding-right: var(--space-1); font-size: 12px; }
+/* Offline: a chip in the header, and anything that needs the server greyed until it is back. */
+.np-offline { display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); font: 10px var(--font-mono); letter-spacing: .12em; color: var(--warning); }
+body.is-offline .np-save-btn, body.is-offline .player-row.is-web { opacity: .4; pointer-events: none; }
+.np-offline-note { display: none; }
+.native-page.is-offline .np-offline-note { display: block; }
+.native-page.is-offline .player-mode:not([data-mode="saved"]) > :not(.np-offline-note) { display: none; }
+#nativeQueueSave:disabled, #nativeQueueDevice:disabled, #nativeSaveTrack:disabled { opacity: .4; cursor: default; }
+#nativeQueueDevice:disabled:hover, #nativeSaveTrack:disabled:hover { color: var(--text-secondary); background: transparent; }
+#nativeQueueDevice:has(.fa-circle-check), #nativeSaveTrack:has(.fa-circle-check) { opacity: 1; color: var(--accent); }
+.np-queue-row.is-unavailable { opacity: .45; }
+.np-queue-row.is-unavailable .player-row-main { cursor: not-allowed; }
+.np-saved-dot, .np-saved-mark { display: inline-grid; place-items: center; flex-shrink: 0; color: var(--accent); font-size: 11px; }
+.np-saved-mark { cursor: default; }
+.np-saving-dot { color: var(--text-secondary); }
+/* The strip under the header while music is being saved. */
+.np-save-progress { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1-5) var(--space-5); border-bottom: 1px solid var(--border); background: var(--bg-secondary); font: 11px var(--font-mono); color: var(--text-secondary); }
+.np-save-progress-track { flex: 1; height: 3px; border-radius: var(--radius-pill); background: var(--bg-tertiary); overflow: hidden; }
+.np-save-progress-track > span { display: block; width: 0; height: 100%; background: var(--accent); transition: width .3s; }
+/* The Saved view: a summary, its two settings, and the list. */
+.np-saved-summary { margin: 0 0 var(--space-2); font: 11px var(--font-mono); letter-spacing: .06em; color: var(--text-secondary); }
+.np-saved-settings { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-2) 0; font-size: 12px; color: var(--text-secondary); }
+.np-saved-settings label { display: inline-flex; align-items: center; gap: var(--space-2); }
+.np-saved-note { margin: var(--space-1) 0 var(--space-2); font-size: 11px; line-height: 1.4; color: var(--text-secondary); }
+/* Saved copies whose files have changed or left the library, and what to do about it. */
+.np-saved-updates { display: grid; gap: var(--space-2); margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 6%, var(--bg-secondary)); font-size: 12px; }
+.np-saved-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* In line with the buttons and list either side of them. */
+.np-saved-summary, .np-saved-settings, .np-saved-note, .np-saved-updates { margin-left: var(--space-3); margin-right: var(--space-3); }
+.np-saved-updates[hidden], .np-saved-update[hidden] { display: none; }
+.np-signin-dialog #playerSignInSso { width: 100%; }
+.np-install-body ol { margin: 0 0 var(--space-3); padding-left: var(--space-5); display: grid; gap: var(--space-2); }
+.np-install-body p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.np-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.np-display:fullscreen { border: 0; border-radius: 0; background: var(--bg-primary); }
+.np-display:fullscreen .np-now { bottom: 70px; }
+.np-display.visuals-off canvas { display: none; }
+.np-display.lyrics-open {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    background: var(--bg-secondary);
+}
+.np-display.lyrics-open::after,
+.np-display.lyrics-open canvas,
+.np-display.lyrics-open .np-idle,
+.np-display.lyrics-open .np-display-foot,
+.np-display.lyrics-open .np-visual-note,
+.np-display.lyrics-open .np-visual-controls select,
+.np-display.lyrics-open #nativePresetNext { display: none; }
+.np-display.lyrics-open .np-display-top { grid-row: 1; position: relative; padding-block: var(--space-2); }
+.np-display.lyrics-open .np-now { grid-row: 2; position: relative; inset: auto; padding-block: var(--space-2); }
+.np-display.lyrics-open .np-art { width: clamp(40px, 5vw, 64px); font-size: 20px; }
+.np-display.lyrics-open .np-track h1 { font-size: clamp(18px, 2vw, 28px); padding-block: var(--space-0-5); }
+.np-display.lyrics-open .np-clock { font-size: clamp(18px, 2vw, 28px); }
+.np-display.lyrics-open .np-format { margin-top: var(--space-1); }
+.np-lyrics {
+    grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: var(--space-2) var(--space-5) var(--space-3);
+    border-top: 1px solid var(--border);
+}
+.np-lyrics-head { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; min-height: 36px; }
+.np-lyrics-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.np-lyrics-status { margin: var(--space-2) 0; font-size: 13px; color: var(--text-secondary); }
+.np-lyrics-status:empty { display: none; }
+.np-lyrics-transcript {
+    position: relative;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    scrollbar-gutter: stable;
+    padding-block: var(--space-1);
+}
+.np-lyrics-transcript:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.np-lyrics-text { margin: 0; padding: var(--space-1) var(--space-3); white-space: pre-wrap; line-height: 1.6; }
+.np-lyric-line {
+    display: block;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: clamp(15px, 1.45vw, 22px);
+    line-height: 1.4;
+    text-align: start;
+    cursor: pointer;
+}
+.np-lyrics .np-lyric-line:focus-visible { outline-offset: -2px; }
+.np-lyric-line:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+.np-lyric-line[aria-current="true"] {
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg-secondary));
+    color: var(--text-primary);
+    box-shadow: inset 2px 0 var(--accent);
+}
+@media (min-width: 1800px) {
+    .np-main { padding: var(--space-6); gap: var(--space-5); }
+    .player-shell > .np-queue { margin: var(--space-6) var(--space-6) var(--space-6) 0; }
+    .np-display-top, .np-display-foot { padding: var(--space-5) var(--space-6); }
+    .np-idle { padding-inline: var(--space-6); }
+    .np-now { bottom: 64px; }
+}
+@media (max-width: 900px) {
+    .native-page .player-shell { grid-template-columns: minmax(0, 1fr) 320px; }
+    .np-main { padding: var(--space-3); gap: var(--space-3); }
+    .np-edition, .np-clock, .np-toolbar-btn > span { display: none; }
+    .np-track-menu .np-toolbar-btn > span { display: inline; }
+    .np-now { gap: var(--space-3); padding: var(--space-4); }
+    .np-lyrics { margin-inline: var(--space-4); }
+    .np-display-top, .np-display-foot { padding: var(--space-3); }
+    .np-idle { padding-inline: var(--space-3); }
+    .np-stereo .np-meter { width: 35px; }
+    /* Two rows: the big three on their own, and everything else underneath, evenly
+       spread. Volume shares the extras' row as one more icon; in its own grid column
+       it sat 16px closer to its neighbour than the others did to theirs. */
+    .np-control-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2) 0; }
+    .np-primary-controls { flex: 0 0 100%; justify-content: center; }
+    .np-extra-controls { display: contents; }
+    .np-transport .np-icon-btn { width: 44px; height: 44px; }
+    .np-play { width: 60px; height: 60px; }
+    /* The speaker opens a vertical slider above itself (player2.js toggles is-open). */
+    .np-volume-pop { position: absolute; z-index: 5; right: 0; bottom: calc(100% + var(--space-2)); display: none; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-1) var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
+    .np-volume-pop.is-open { display: flex; }
+    .np-volume-pop output { order: -1; width: auto; text-align: center; }
+    /* touch-action: none, or a drag down the slider scrolls the page instead on a phone. */
+    .np-volume-pop input[type="range"] { writing-mode: vertical-lr; direction: rtl; width: 44px; height: 140px; touch-action: none; }
+    #nativeMutePop { display: inline-flex; }
+}
+@media (max-width: 720px) {
+    .np-gapless { display: block; flex-basis: 100%; font-size: 7px; letter-spacing: 0; }
+    .np-signal { flex-wrap: wrap; row-gap: var(--space-1); }
+    body.native-page { overflow: auto; height: auto; min-height: 100dvh; }
+    .native-page .player-bar { position: sticky; top: 0; z-index: 10; padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) var(--space-2) max(var(--space-3), env(safe-area-inset-left)); min-height: 56px; gap: var(--space-1); }
+    .np-save-progress { padding: var(--space-1-5) var(--space-3); }
+    .native-page .player-home { font-size: 14px; }
+    .native-page .player-home img { width: 22px; height: 22px; }
+    .native-page .np-toolbar-btn { padding: var(--space-2); }
+    .native-page .player-shell { display: flex; flex-direction: column; flex: 1; }
+    .np-main { flex: none; overflow: visible; }
+    .np-display { flex: none; height: clamp(260px, 44vh, 430px); }
+    .np-now { bottom: 44px; }
+    .np-track h1 { font-size: 25px; }
+    .np-queue { flex: none; height: clamp(320px, 55svh, 440px); }
+    .native-page .player-library { flex: none; height: 470px; border-left: 0; border-top: 1px solid var(--border); }
+    .np-eq-bands { gap: var(--space-1); padding: var(--space-3) var(--space-1); }
+    .np-eq-band { font-size: 8px; }
+    .np-eq-band input[type="range"] { width: 20px; }
+    .np-icon-btn { width: 34px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .native-page *, .native-page *::after { transition: none !important; }
+}
+
+
+/* Carry on from another player: offered on opening, never automatic. */
+.np-carry-on {
+    position: fixed;
+    left: 50%;
+    bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 99999;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    width: max-content;
+    max-width: calc(100% - 2 * var(--space-4));
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 14px;
+}
+.np-carry-on[hidden] { display: none; }
+.np-carry-on-text { flex: 1 1 16rem; }

@@ -1,0 +1,7 @@
+# Findings in the image that have been looked at and are not ours to fix.
+#
+# One CVE per line, with the reason and the date on the line above. An entry here
+# is a decision, so it needs a name on it; "it was noisy" is not a reason.
+#
+# Empty on 2026-10-28: the first scan's fixable HIGH and CRITICAL findings were all
+# fixed rather than ignored.

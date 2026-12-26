@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import apple
+from platforms import apple
 
 
 def test_auth_headers_send_both_spellings():
@@ -42,7 +42,7 @@ def test_catalog_path_carries_the_user_token(monkeypatch):
         return {"data": [{"attributes": {"artistName": "Blur", "name": "Song 2"}}]}
 
     monkeypatch.setattr(apple, "_fetch_json", fake_fetch_json)
-    monkeypatch.setattr(apple, "_extract_web_bundle_url", lambda *_a: "https://x/bundle.js")
+    monkeypatch.setattr(apple.apple_catalogue, "web_bundle_url", lambda *_a: "https://x/bundle.js")
     monkeypatch.setattr(apple, "_extract_web_tokens", lambda _u: ["devtoken"])
 
     html = '<link rel="canonical" href="https://music.apple.com/gb/playlist/x/pl.abc">'
@@ -66,7 +66,7 @@ def test_refused_with_user_token_retries_without_it(monkeypatch):
         return {"data": [{"attributes": {"artistName": "Blur", "name": "Song 2"}}]}
 
     monkeypatch.setattr(apple, "_fetch_json", fake_fetch_json)
-    monkeypatch.setattr(apple, "_extract_web_bundle_url", lambda *_a: "https://x/bundle.js")
+    monkeypatch.setattr(apple.apple_catalogue, "web_bundle_url", lambda *_a: "https://x/bundle.js")
     monkeypatch.setattr(apple, "_extract_web_tokens", lambda _u: ["dev1", "dev2"])
 
     html = '<link rel="canonical" href="https://music.apple.com/gb/playlist/x/pl.abc">'
@@ -86,6 +86,7 @@ def test_html_fallback_warns_when_it_hits_apple_s_cap(monkeypatch):
     )
     result = apple._fetch_via_html("<html></html>", "Opluisteren")
     assert "truncated" in result["warning"]
+    assert result["partial"] is True
     # Public playlists need no token, so the warning must not send anyone for one.
     assert "token" not in result["warning"].lower()
 
@@ -169,10 +170,10 @@ def test_a_401_moves_on_to_the_next_candidate(monkeypatch):
     """The whole point: one token's 401 must not end the attempt."""
     dud, player = _jwt("M62YD85FTQ"), _jwt("AMPWebPlay")
     monkeypatch.setattr(apple, "_extract_web_tokens", lambda _u: [dud, player])
-    monkeypatch.setattr(apple, "_extract_web_bundle_url", lambda *_a: "https://x/b.js")
+    monkeypatch.setattr(apple.apple_catalogue, "web_bundle_url", lambda *_a: "https://x/b.js")
     tried = []
 
-    def fake_fetch_all(_sf, _kind, _id, token, _lang, _mut=None):
+    def fake_fetch_all(_sf, _kind, _id, token, _lang, _mut=None, **_kw):
         tried.append(token)
         if token == dud:
             raise RuntimeError("Apple amp-api returned HTTP 401: ")
@@ -190,7 +191,7 @@ def test_a_401_moves_on_to_the_next_candidate(monkeypatch):
 def test_a_non_auth_failure_is_not_retried_on_every_token(monkeypatch):
     """A genuinely broken playlist should fail once, not four times."""
     monkeypatch.setattr(apple, "_extract_web_tokens", lambda _u: [_jwt("a"), _jwt("b")])
-    monkeypatch.setattr(apple, "_extract_web_bundle_url", lambda *_a: "https://x/b.js")
+    monkeypatch.setattr(apple.apple_catalogue, "web_bundle_url", lambda *_a: "https://x/b.js")
     calls = []
 
     def fake_fetch_all(*_a, **_kw):
@@ -269,5 +270,3 @@ def test_library_playlist_non_auth_failure_is_not_retried(monkeypatch):
     with pytest.raises(RuntimeError, match="HTTP 500"):
         apple.fetch_apple_music_playlist(_LIBRARY_URL, music_user_token="user-token")
     assert len(calls) == 1
-
-# lightening-scan-104

@@ -16,12 +16,12 @@ from mutagen import File as MutagenFile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import albums
-import app
-import db
-import downloads
-import metadata
-from models import AlbumTrackRepairRequest, DownloadRequest
+from ingest import albums
+from package_view import app
+from core import db
+from package_view import downloads
+from package_view import metadata
+from core.models import AlbumTrackRepairRequest, DownloadRequest
 
 
 RELEASE = "11111111-1111-4111-8111-111111111111"
@@ -50,11 +50,20 @@ def repair_library(monkeypatch, tmp_path):
     monkeypatch.setattr(albums, "get_albums_dir", lambda user_id=None: root)
     monkeypatch.setattr(app, "get_albums_dir", lambda user_id=None: root)
     monkeypatch.setenv("MUSIC_DIR", str(tmp_path / "music"))
-    import settings
+    from core import settings
     monkeypatch.setattr(settings, "TRASH_ROOT", tmp_path / "trash")
     monkeypatch.setattr(albums, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
+    monkeypatch.setattr(app, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
     monkeypatch.setattr(app, "fetch_album_tracks", lambda mbid: TRACKS)
-    import library_index
+    # The naming rules ask for the tracklist themselves, and without this they ask the
+    # real MusicBrainz about a made-up release, unless an earlier test happened to cache it.
+    from downloads import naming
+    monkeypatch.setattr(naming, "fetch_album_release", lambda mbid: {"year": "2026", "tracks": TRACKS})
+    # The sidecar above predates release groups; nobody here should be asking
+    # the real MusicBrainz which album it holds.
+    from package_view import downloads
+    monkeypatch.setattr(downloads, "release_group_of", lambda mbid: None)
+    from library import library_index
     monkeypatch.setattr(library_index, "move_file", lambda *args, **kwargs: None)
     selection = {"artist": "Various Artists", "album_title": "Record", "release_mbid": RELEASE, "track_index": 2}
     return folder, selection
@@ -68,7 +77,7 @@ def test_context_uses_actual_folder_pressing_performer_year_and_disc(repair_libr
         "album_artist": "Various Artists", "album_name": "Record",
         "track_artist": "Guest Two", "track_title": "Same Song",
         "track_number": 1, "track_total": 1, "disc_number": 2, "disc_total": 2,
-        "year": "2005", "title_unique": False,
+        "year": "2005", "title_unique": False, "stem_unique": False,
     }
 
 
@@ -101,7 +110,7 @@ def test_existing_track_requires_confirmation_and_failed_trash_keeps_it(repair_l
         app.albums_repair_track(AlbumTrackRepairRequest(**selection), REQUEST)
     assert error.value.status_code == 409
     assert bad.exists()
-    import utils
+    from core import utils
     monkeypatch.setattr(utils, "move_to_trash", lambda *args, **kwargs: None)
     with pytest.raises(HTTPException) as error:
         app.albums_repair_track(AlbumTrackRepairRequest(**selection, trash_existing=True), REQUEST)
@@ -164,6 +173,8 @@ def test_queue_retry_retains_repair_disc_context(repair_library, monkeypatch):
 def test_existing_folder_uses_stored_pressing_in_track_list(repair_library, monkeypatch):
     _, _ = repair_library
     calls = []
+    monkeypatch.setattr(app, "fetch_album_release",
+                        lambda mbid: (calls.append(mbid) or {"year": "2026", "tracks": TRACKS}))
     monkeypatch.setattr(app, "fetch_album_tracks", lambda mbid: (calls.append(mbid) or TRACKS))
     result = app.albums_missing_tracks(OTHER_RELEASE, "Various Artists", "Record", REQUEST)
     assert result["release_mbid"] == RELEASE
@@ -203,7 +214,7 @@ def test_album_m3u_orders_discs_and_rebuilds_after_trashing(make_audio, repair_l
     playlist = downloads.rebuild_album_m3u(folder, "My Album")
     entries = [line for line in playlist.read_text().splitlines() if not line.startswith("#")]
     assert entries == [first.name, second.name]
-    import utils
+    from core import utils
     trash = tmp_path / "rescued.flac"
     monkeypatch.setattr(utils, "move_to_trash", lambda path, **kwargs: (path.rename(trash) or trash))
     prepared = app.albums_repair_track(AlbumTrackRepairRequest(**selection, trash_existing=True), REQUEST)
@@ -264,7 +275,7 @@ def test_repair_does_not_overwrite_an_earlier_copy_in_trash(repair_library):
     folder, selection = repair_library
     bad = folder / "Same Song.mp3"
     bad.write_bytes(b"current bad copy")
-    from settings import get_trash_dir
+    from core.settings import get_trash_dir
     music_root = folder.parents[2]
     earlier = get_trash_dir() / bad.relative_to(music_root)
     earlier.parent.mkdir(parents=True)
@@ -291,7 +302,7 @@ def test_trashing_only_audio_keeps_existing_m3u_without_stale_entry(repair_libra
 def test_track_status_musicbrainz_outage_is_a_retryable_error(repair_library, monkeypatch):
     def unavailable(mbid):
         raise metadata.MusicBrainzUnavailable("offline")
-    monkeypatch.setattr(app, "fetch_album_tracks", unavailable)
+    monkeypatch.setattr(app, "fetch_album_release", unavailable)
     with pytest.raises(HTTPException) as error:
         app.albums_missing_tracks(RELEASE, "Various Artists", "Record", REQUEST)
     assert error.value.status_code == 503
@@ -373,7 +384,7 @@ def test_unique_title_repair_can_remove_a_copy_with_wrong_number_tags(repair_lib
 def test_missing_only_album_import_keeps_release_positions(repair_library, monkeypatch, make_audio):
     """A top-up of a double album must tag and name each track by its place on
     the release, not by the order it happened to be queued in."""
-    import bulk_import
+    from ingest import bulk_import
     folder, _selection = repair_library
     monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args, **kwargs: None)
     # Disc 1 track 1 is already on disk, so only two of the three are queued.
@@ -411,6 +422,45 @@ def test_missing_only_album_import_keeps_release_positions(repair_library, monke
     assert downloads._album_repair_output_stem(repeat, "job-b", None) == "02-01 - Same Song"
 
 
+def test_album_download_queues_only_the_ticked_tracks(repair_library, monkeypatch, make_audio):
+    """Unticked tracks stay behind, a ticked one already on disk is not fetched
+    twice, and each queued track keeps its place on the release."""
+    from ingest import bulk_import
+    folder, _selection = repair_library
+    monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args, **kwargs: None)
+    existing = make_audio(folder / "Guest One - Same Song.flac")
+    tags = MutagenFile(str(existing), easy=True)
+    tags["tracknumber"], tags["discnumber"] = "1", "1"
+    tags.save()
+
+    result = albums.queue_album_download(
+        "Various Artists", "Record", RELEASE, convert_audio=False, track_indexes=[0, 2],
+    )
+
+    assert (result["queued_count"], result["missing_count"]) == (1, 2)
+    assert "1 unticked track(s) left out" in result["warning"]
+    with db.db_conn() as conn:
+        rows = conn.execute(
+            """SELECT artist, song, album_track_number, album_disc_number
+               FROM bulk_import_tracks WHERE import_id = ?""",
+            (result["import_id"],),
+        ).fetchall()
+    assert [tuple(r) for r in rows] == [("Guest Two", "Same Song", 1, 2)]
+
+
+def test_album_download_with_only_present_tracks_ticked_queues_nothing(repair_library, make_audio):
+    folder, _selection = repair_library
+    existing = make_audio(folder / "Guest One - Same Song.flac")
+    tags = MutagenFile(str(existing), easy=True)
+    tags["tracknumber"], tags["discnumber"] = "1", "1"
+    tags.save()
+    result = albums.queue_album_download(
+        "Various Artists", "Record", RELEASE, convert_audio=False, track_indexes=[0],
+    )
+    assert result["import_id"] is None
+    assert result["warning"].startswith("None of the ticked tracks are missing")
+
+
 def test_old_album_import_rows_still_fall_back_to_their_line(repair_library):
     """Rows queued before positions were stored keep the old behaviour."""
     folder, _selection = repair_library
@@ -429,7 +479,46 @@ def test_old_album_import_rows_still_fall_back_to_their_line(repair_library):
 
     context = downloads._get_job_album_context("old-job")
     assert (context["track_number"], context["track_total"], context["disc_number"]) == (3, 3, None)
-    assert downloads._album_repair_output_stem(context, "old-job", None) is None
+    # No disc to put in the name, but "Same Song" repeats on this release, so it
+    # is numbered rather than left to share a filename with its namesake.
+    assert downloads._album_repair_output_stem(context, "old-job", None) == "03 - Same Song"
+
+
+def test_a_rescued_album_track_keeps_its_place_on_the_album(repair_library, monkeypatch):
+    """The rescue's own row names the folder and the release, and nothing else;
+    the import row it now serves knows the rest (the VM's Coal Chamber job)."""
+    from downloads import finish
+    from ingest import bulk_import
+    from routes import rescue
+    folder, _selection = repair_library
+    monkeypatch.setattr(bulk_import, "spawn_daemon_thread", lambda *args, **kwargs: None)
+    result = albums.queue_album_download("Various Artists", "Record", RELEASE, convert_audio=False)
+    with db.db_conn() as conn:
+        target_id = conn.execute(
+            """SELECT acquisition_target_id FROM bulk_import_tracks
+               WHERE import_id = ? AND artist = 'Guest Two'""",
+            (result["import_id"],),
+        ).fetchone()[0]
+        conn.execute("UPDATE bulk_import_tracks SET job_id = 'first-try' WHERE acquisition_target_id = ?",
+                     (target_id,))
+        conn.execute(
+            """INSERT INTO jobs (id, video_id, title, artist, status, download_type, source, acquisition_target_id)
+               VALUES ('first-try', '', 'Same Song', 'Guest Two', 'failed', 'single', 'youtube', ?)""",
+            (target_id,),
+        )
+        conn.commit()
+    before = downloads._get_job_album_context("first-try")
+
+    job, destination = rescue._rescue_context("first-try", None, True)
+    rescue_id, _cycle = rescue._create_rescue_job(job, destination)
+
+    after = downloads._get_job_album_context(rescue_id)
+    assert after == before
+    assert (after["override_dir"], after["release_mbid"]) == (str(folder), RELEASE)
+    assert (after["track_artist"], after["track_title"], after["disc_number"], after["disc_total"]) == (
+        "Guest Two", "Same Song", 2, 2)
+    assert after["year"]
+    assert finish._mb_track_title(after) == "Same Song"
 
 
 @pytest.mark.parametrize("sidecar,expected", [(None, "Record"), ({"album": "Record Proper"}, "Record Proper")])
@@ -454,4 +543,40 @@ def test_add_to_album_keeps_the_folder_year_out_of_the_album_tag(repair_library,
         ).fetchone()
     assert (override_dir, album_name) == (str(target), expected)
 
-# lightening-scan-64
+
+def test_direct_sources_get_the_unwanted_version_backstop_too(repair_library, monkeypatch, make_audio, tmp_path):
+    """The Soulseek and yt-dlp workers always binned a confidently identified
+    live take or reject-listed version; the direct worker (Monochrome, JioSaavn
+    and friends) never asked. It does now, before fetching lyrics for it."""
+    folder, selection = repair_library
+    source = make_audio(tmp_path / "source.m4a")
+    monkeypatch.setattr(app, "spawn_daemon_thread", lambda *args, **kwargs: None)
+    result = app.download(DownloadRequest(video_id="abcdefghijk", title="Provider song", album_repair=selection, convert_audio=False), REQUEST)
+    monkeypatch.setattr(downloads, "get_album_art_context", lambda *args, **kwargs: (None, None))
+    monkeypatch.setattr(downloads, "lookup_metadata", lambda *args, **kwargs: {
+        "artist": "Guest Two", "title": "Same Song (Live)", "metadata_source": "acoustid_fingerprint",
+    })
+    monkeypatch.setattr(downloads, "fetch_cover_art", lambda *args, **kwargs: None)
+    asked = []
+    monkeypatch.setattr(downloads, "_reject_if_unwanted_version",
+                        lambda job_id, path, meta, **kw: asked.append(kw) or "live_version")
+    monkeypatch.setattr(downloads, "fetch_lyrics", lambda *args, **kwargs: pytest.fail("rejected file got lyrics"))
+    for name in ("trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan", "send_notification", "_apply_replaygain", "_apply_album_replaygain", "_copy_to_auto_import", "_normalise_loudness"):
+        monkeypatch.setattr(downloads, name, lambda *args, **kwargs: None)
+    monkeypatch.setattr(downloads.library_index, "index_file", lambda *args, **kwargs: None)
+
+    downloads._process_direct_mp3_download(
+        result["job_id"], "test://audio", "Guest Two", "Same Song",
+        convert_audio=False, source_label="jiosaavn", skip_dupe_check=True, video_id="js_123",
+        download_fn=lambda url, path: shutil.copyfile(source, path),
+    )
+
+    with db.db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        job = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (result["job_id"],)).fetchone())
+    assert job["status"] == "failed"
+    assert job["error"] == "live_version"
+    assert asked == [{"artist": "Guest Two", "title": "Same Song", "video_id": "js_123",
+                      "source": "jiosaavn", "user_id": None,
+                      # Never left staging, so it is binned where it would have lived.
+                      "bin_as": folder / "02-01 - Same Song.m4a"}]

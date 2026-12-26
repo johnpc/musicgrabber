@@ -1,0 +1,620 @@
+/* =============================================================================
+   MusicGrabber - player.css
+   The Webamp player page (/player). Leans on style.css for tokens, fonts,
+   buttons and pills; this is only the page's own layout. Webamp brings its own
+   styles for everything inside its windows, and would like us not to touch them.
+   ============================================================================= */
+
+html, body.player-page {
+    height: 100%;
+}
+
+body.player-page {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+}
+
+body.winamp-page {
+    height: 100dvh;
+    min-height: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.player-bar {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    padding-top: max(var(--space-2), env(safe-area-inset-top));
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+
+.player-home {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.player-home img {
+    border-radius: var(--radius-sm);
+}
+
+.player-quality { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); }
+.player-quality select { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+
+.player-bar-spacer {
+    flex: 1;
+}
+
+.player-shell {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.player-shell.library-hidden {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.player-shell.library-hidden .player-library {
+    display: none;
+}
+
+/* Webamp positions its windows inside this, centred, and drags them about
+   within it. The backdrop is the closest thing a browser has to a desktop. */
+.player-stage {
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    background:
+        radial-gradient(ellipse at 30% 20%, rgba(34, 197, 94, 0.08), transparent 60%),
+        var(--bg-primary);
+}
+
+/* What Webamp renders into. On a computer player.js sizes it to the windows
+   exactly, pinned top left, because Webamp centres its windows in whatever it
+   is given and only grows in 25x29 steps: given the whole stage, the windows
+   float a few pixels adrift of the library panel. On a phone it is the stage. */
+.player-webamp {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+/* Once a skin is loaded, Webamp appends a zero-size <svg> of clip paths to
+   <body>, wrapped in a plain div that still takes a line of height. In this
+   flex column that line came out of the stage after the windows had been
+   sized to it, so they ran off the bottom. Out of the flow it goes. */
+body.player-page > div:has(> svg[height="0"]) {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
+/* Milkdrop's Desktop Mode (right-click it): Webamp moves the visualiser out of
+   its window into a div of its own on <body>, across the whole page at z-index
+   -1, which here is behind every panel with nothing left to right-click to
+   bring it back. Instead it is pinned to the stage, by the rectangle player.js
+   keeps in these properties, above the stage's backdrop and below the windows
+   (Webamp stacks those at 10), so Milkdrop becomes the wallpaper. Right-click
+   the wallpaper to put it back in its window. Black, like the window it came
+   from: Milkdrop only draws while something plays, and otherwise picking
+   Desktop Mode would look like it had simply wandered off. */
+body.player-page > .webamp-desktop {
+    background: #000;
+    position: fixed;
+    top: var(--player-stage-top, 0);
+    left: var(--player-stage-left, 0);
+    right: auto;
+    bottom: auto;
+    width: var(--player-stage-width, 100%);
+    height: var(--player-stage-height, 100%);
+    z-index: 1;
+    overflow: hidden;
+}
+
+/* Webamp renders it at the size of the whole page, measured once on the way
+   in; cover keeps the swirls round in a stage of another shape. */
+body.player-page > .webamp-desktop canvas {
+    object-fit: cover;
+}
+
+.player-stage-note {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-5);
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.player-stage-note[hidden] {
+    display: none;
+}
+
+.player-library {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+
+.player-library-head {
+    padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+/* The view pills share the panel's width evenly and stay on one row, however
+   narrow the panel or wide the browser's idea of the font. */
+.player-library .pill-group {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+}
+
+.player-library .pill {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A choice within a view (Folders or Artists, Recent or Most played): quieter
+   than the pills above it and than Play all below, so the eye knows which of
+   the three green things is the one that makes a noise. Both classes, or
+   .player-actions below wins with its wider gap. */
+.player-actions.player-switch {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
+/* Nothing between Recent and Clear but whatever is left over, or Clear wraps */
+.player-switch .player-bar-spacer {
+    flex: 1 0 0;
+    min-width: 0;
+}
+
+.player-switch .btn {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-secondary);
+    box-shadow: none;
+}
+
+.player-switch .btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-tertiary);
+}
+
+.player-switch .btn.btn-primary {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.player-mode {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.player-mode[hidden] {
+    display: none;
+}
+
+.player-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-3) var(--space-2);
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.player-crumbs button {
+    padding: var(--space-0-5) var(--space-1);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+}
+
+.player-crumbs button:hover {
+    color: var(--text-primary);
+}
+
+.player-crumbs button:last-child {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.player-actions {
+    display: flex;
+    gap: var(--space-2);
+    padding: 0 var(--space-3) var(--space-2);
+}
+
+.player-actions[hidden] {
+    display: none;
+}
+
+.player-search {
+    margin: 0 var(--space-3) var(--space-2);
+    padding: var(--space-2-5) var(--space-3);
+    font-size: 15px;
+    font-family: inherit;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.player-artist-filter,
+.player-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-3) var(--space-2);
+}
+
+.player-artist-filter[hidden],
+.player-filter-row[hidden],
+.player-night[hidden] {
+    display: none;
+}
+
+.player-artist-filter .player-search,
+.player-filter-row .player-search {
+    flex: 1 1 10rem;
+    min-width: 0;
+    margin: 0;
+}
+
+/* Played, By time: two labelled times side by side, wrapping on a phone. */
+.player-night-field {
+    display: flex;
+    flex: 1 1 12rem;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.player-filter-row .player-night-field .player-search {
+    flex: none;
+}
+
+.player-night-summary {
+    padding: 0 var(--space-3);
+}
+
+.player-search:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.1);
+}
+
+.player-list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0 var(--space-2) var(--space-3);
+    overflow-y: auto;
+    list-style: none;
+}
+
+.player-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    border-radius: var(--radius-sm);
+    transition: background 0.15s;
+}
+
+.player-row:hover {
+    background: var(--bg-tertiary);
+}
+
+.player-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-2);
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.player-row-icon {
+    width: 16px;
+    flex-shrink: 0;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.player-row.is-gone {
+    opacity: 0.55;
+}
+
+.player-row.is-web .player-row-icon {
+    color: var(--accent);
+}
+
+.player-row.is-folder .player-row-icon {
+    color: var(--accent);
+}
+
+.player-row-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.player-row-title,
+.player-row-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.player-row-title {
+    font-size: 14px;
+}
+
+.player-row-sub {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.player-row-meta {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* A watched playlist's earlier versions, opened beneath it and set in a step. */
+.player-versions {
+    list-style: none;
+}
+
+.player-version-list {
+    flex: none;
+    overflow: visible;
+    padding: 0 0 var(--space-2) var(--space-5);
+}
+
+.player-row-btn {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+
+.player-row-btn:hover {
+    color: var(--accent);
+    background: var(--bg-primary);
+}
+
+.player-list-heading {
+    padding: var(--space-3) var(--space-3) var(--space-1);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+}
+
+.player-row-lyric {
+    font-style: italic;
+}
+
+.player-empty {
+    padding: var(--space-6) var(--space-4);
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-secondary);
+}
+
+.player-not-ready {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-3);
+}
+
+.player-toast {
+    position: fixed;
+    left: 50%;
+    bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    z-index: 100000;
+    max-width: calc(100% - 2 * var(--space-4));
+    padding: var(--space-2-5) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 14px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, var(--space-2));
+    transition: opacity 0.2s, transform 0.2s;
+}
+
+.player-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+/* A phone, or a narrow pop-out: player.js fits Webamp above the library. */
+@media (max-width: 720px) {
+    .winamp-page .player-bar {
+        gap: var(--space-1-5);
+        padding-inline: var(--space-3);
+    }
+
+    /* An empty spacer still costs a gap either side; an auto margin does not. */
+    .winamp-page .player-bar-spacer { display: none; }
+    .winamp-page .player-quality { margin-left: auto; }
+
+    .winamp-page .player-home {
+        min-width: 0;
+    }
+
+    .winamp-page .player-home span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .winamp-page .player-bar :is(img, .player-quality, button) {
+        flex-shrink: 0;
+    }
+
+    /* The signal icon is decoration (the select has its own label), and the
+       28px it took were what cut the wordmark to "MusicG...". */
+    .winamp-page .player-quality > .fa-signal {
+        display: none;
+    }
+
+    .player-shell,
+    .player-shell.library-hidden {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .player-stage {
+        flex-shrink: 0;
+        align-self: center;
+        width: 275px;
+    }
+
+    .player-shell.library-hidden .player-stage {
+        flex: 1;
+    }
+
+    .player-webamp {
+        inset: 0;
+    }
+
+    .player-library {
+        flex: 1;
+        border-left: none;
+        border-top: 1px solid var(--border);
+    }
+
+    /* On short screens the filters and breadcrumbs can fill the space above
+       the rows. Let all of them scroll together under the view tabs. */
+    .winamp-page .player-mode:not([hidden]) {
+        display: block;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+    }
+
+    .winamp-page .player-list {
+        overflow: visible;
+    }
+
+    .player-row-btn {
+        width: 40px;
+        height: 40px;
+    }
+}
+
+/* Winamp skins: a small dialog off the header's palette button. */
+.player-skins {
+    margin: auto;
+    width: min(420px, 92vw);
+    padding: var(--space-5);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+.player-skins::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.player-skins-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.player-skins-head h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.player-skins-hint {
+    margin: var(--space-2) 0 var(--space-3);
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.player-skins-list {
+    margin: 0 0 var(--space-3);
+    padding: 0;
+    list-style: none;
+    max-height: 50vh;
+    overflow-y: auto;
+}
+
+.player-skins-list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1-5) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.player-skins-list label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.player-skins-list .player-skins-note {
+    color: var(--text-secondary);
+    font-size: 12px;
+}

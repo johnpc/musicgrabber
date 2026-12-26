@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 @pytest.fixture
@@ -39,22 +39,23 @@ def fresh_db(monkeypatch, tmp_path):
 def spawned(monkeypatch):
     """Catch worker spawns instead of letting them run."""
     calls = []
-    import utils
+    from core import utils
     monkeypatch.setattr(utils, "spawn_daemon_thread", lambda fn, *a, **k: calls.append(a[0] if a else None))
     return calls
 
 
 def _add_import(import_id, *, age_seconds=0, quiet_seconds=0, resume_count=0,
-                watch_playlist_id=None, watch_artist_id=None, tracks=("pending",)):
+                watch_playlist_id=None, watch_artist_id=None, tracks=("pending",),
+                status="processing"):
     """Insert one import plus its tracks, aged to order."""
     with db.db_conn() as conn:
         conn.execute(
             """INSERT INTO bulk_imports
                (id, status, total_tracks, created_at, progress_at, resume_count,
                 watch_playlist_id, watch_artist_id)
-               VALUES (?, 'processing', ?, datetime('now', ? || ' seconds'),
+               VALUES (?, ?, ?, datetime('now', ? || ' seconds'),
                        datetime('now', ? || ' seconds'), ?, ?, ?)""",
-            (import_id, len(tracks), str(-age_seconds), str(-quiet_seconds),
+            (import_id, status, len(tracks), str(-age_seconds), str(-quiet_seconds),
              resume_count, watch_playlist_id, watch_artist_id)
         )
         for line_num, status in enumerate(tracks, 1):
@@ -93,6 +94,23 @@ def test_a_stalled_import_is_resumed_and_its_worker_respawned(fresh_db, spawned)
     assert spawned == ["stalled1"]
     assert _import_row("stalled1")["status"] == "processing"
     assert _import_row("stalled1")["resume_count"] == 1
+
+
+def test_an_import_whose_worker_never_started_is_picked_up(fresh_db, spawned):
+    """Inserted, then the process died before its thread began: still 'pending'."""
+    _add_import("never-started", age_seconds=7200, quiet_seconds=7200, status="pending")
+
+    assert db.cleanup_stale_bulk_imports() == (1, 0)
+    assert spawned == ["never-started"]
+
+
+def test_a_pending_import_is_picked_up_at_boot_whatever_its_age(fresh_db, spawned):
+    """Nothing survives a restart, so a pending row at boot has no worker coming."""
+    _add_import("pending-at-boot", age_seconds=5, quiet_seconds=5, status="pending")
+
+    assert db.cleanup_stale_bulk_imports() == (0, 0)  # young, and maybe about to start
+    assert db.cleanup_stale_bulk_imports(orphaned=True) == (1, 0)
+    assert spawned == ["pending-at-boot"]
 
 
 def test_a_track_caught_mid_search_goes_back_in_the_queue(fresh_db, spawned):
@@ -260,5 +278,3 @@ def test_the_periodic_sweep_still_times_out_a_silent_download(fresh_db):
     _add_job("dead1", "downloading", quiet_seconds=db.STALE_JOB_TIMEOUT + 60)
     db.cleanup_stale_jobs()
     assert _job("dead1")[:2] == ("failed", "Timed out (no progress)")
-
-# lightening-scan-119

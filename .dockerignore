@@ -1,0 +1,58 @@
+# Git
+.git/
+.gitignore
+
+# Claude
+.claude/
+CLAUDE.md
+.codex/
+.agents/
+AGENTS.md
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Application data
+/data/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Docs
+README.md
+LICENSE
+docs/
+
+# Local credentials
+.gitlab-token
+tests/.test-credentials
+tests/sp_dc.txt
+
+# Widevine device credentials stay outside Git and Docker images
+CDMs/
+**/*.wvd

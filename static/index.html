@@ -11,16 +11,10 @@
     <link rel="preload" as="font" type="font/woff2" crossorigin href="__ROOT_PATH__/static/fonts/suse-mono-400-latin.woff2">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="__ROOT_PATH__/static/style.css?v=__CACHE_BUST__">
-    <script>
-        // Apply the saved theme before first paint, so neither the boot panel nor
-        // the app underneath it flashes dark at somebody who picked light.
-        try {
-            document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark');
-        } catch (e) {}
-    </script>
+    <script src="__ROOT_PATH__/static/theme.js?v=__CACHE_BUST__"></script>
     <style>
         /* Boot panel. Deliberately inline and self-contained: it needs to paint
-           the moment the DOM does, which is a good while before 400KB of app.js
+           the moment the DOM does, which is a good while before 400KB of scripts
            has turned up and populated anything. Without it the first thing you
            see is an empty, uninitialised app shell, which looks convincingly
            like a broken one. */
@@ -78,13 +72,18 @@
     <div id="loginScreen" style="display:none;" class="auth-screen">
         <div class="auth-card">
             <h2 class="auth-title">MusicGrabber</h2>
+            <button id="oidcLoginBtn" data-ui-click="doOidcLogin"
+                    class="btn btn-primary btn-block auth-submit-btn" hidden>
+                Sign in with SSO
+            </button>
+            <div id="loginOidcDivider" class="auth-divider" hidden>or</div>
             <input id="loginUsername" type="text" placeholder="Username" autocomplete="username"
                    class="auth-input"
-                   onkeydown="if(event.key==='Enter') document.getElementById('loginPassword').focus()">
+                   data-ui-keydown="focusLoginPassword">
             <input id="loginPassword" type="password" placeholder="Password" autocomplete="current-password"
                    class="auth-input mb-16"
-                   onkeydown="if(event.key==='Enter') doLogin()">
-            <button id="loginBtn" onclick="doLogin()" class="btn btn-primary btn-block auth-submit-btn">
+                   data-ui-keydown="loginOnEnter">
+            <button id="loginBtn" data-ui-click="doLogin" class="btn btn-primary btn-block auth-submit-btn">
                 Sign In
             </button>
             <div id="loginError" style="display:none;" class="auth-error"></div>
@@ -104,8 +103,8 @@
                    class="auth-input">
             <input id="changePasswordConfirm" type="password" placeholder="Confirm new password"
                    class="auth-input mb-16"
-                   onkeydown="if(event.key==='Enter') doChangePassword()">
-            <button onclick="doChangePassword()" class="btn btn-primary btn-block auth-submit-btn">
+                   data-ui-keydown="changePasswordOnEnter">
+            <button data-ui-click="doChangePassword" class="btn btn-primary btn-block auth-submit-btn">
                 Update Password
             </button>
             <div id="changePasswordError" style="display:none;" class="auth-error"></div>
@@ -114,8 +113,10 @@
 
     <div id="app" class="container">
         <header>
-            <img src="__ROOT_PATH__/static/favicon.png" class="logo" alt="Music Grabber">
-            <h1>Music Grabber</h1>
+            <a href="__ROOT_PATH__/" class="header-home" title="Back to an empty search" data-ui-click="goHome">
+                <img src="__ROOT_PATH__/static/favicon.png" class="logo" alt="">
+                <h1>Music Grabber</h1>
+            </a>
             <div class="header-controls">
                 <label class="header-format-label peon-hide" title="Choose whether downloads keep their source format or are converted to the format selected in Settings.">
                     <span id="headerFormatLabel" class="header-format-text"><i class="fa-solid fa-triangle-exclamation header-lossy-icon"></i><span id="headerFormatText">Keep source</span></span>
@@ -124,12 +125,37 @@
                         <span class="toggle-slider"></span>
                     </div>
                 </label>
-                <button id="themeToggle" class="theme-toggle-btn" title="Toggle light/dark theme"><i class="fa-solid fa-moon"></i></button>
-                <span id="versionLabel" class="version-label"></span>
-                <span id="currentUserDisplay" style="display:none;" class="header-user-text"></span>
-                <button id="logoutBtn" style="display:none;" class="btn btn-ghost logout-btn" onclick="doLogout()">Sign out</button>
+                <!-- A row of buttons on a desktop, a menu behind the button below on a
+                     phone. popover gives the menu its tap-outside and Escape for free. -->
+                <div id="headerActions" class="header-actions" popover>
+                    <button type="button" class="theme-toggle-btn header-menu-only peon-hide" data-ui-click="openTabFromMenu" data-ui-click-args='["stats"]' popovertarget="headerActions" popovertargetaction="hide"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i><span class="header-menu-label">Stats</span></button>
+                    <button type="button" class="theme-toggle-btn header-menu-only peon-hide" data-ui-click="openTabFromMenu" data-ui-click-args='["settings"]' popovertarget="headerActions" popovertargetaction="hide"><i class="fa-solid fa-gear" aria-hidden="true"></i><span class="header-menu-label">Settings</span></button>
+                    <button id="playerLaunch" class="theme-toggle-btn" title="Open the player" aria-label="Open the player" data-ui-click="openPlayer"><i class="fa-solid fa-headphones"></i><span class="header-menu-label">Player</span></button>
+                    <button id="themeToggle" class="theme-toggle-btn" title="Toggle light/dark theme"><i class="fa-solid fa-moon"></i></button>
+                    <span id="versionLabel" class="version-label"></span>
+                    <span id="currentUserDisplay" style="display:none;" class="header-user-text"></span>
+                    <button id="logoutBtn" style="display:none;" class="btn btn-ghost logout-btn" data-ui-click="doLogout"><i class="fa-solid fa-right-from-bracket header-menu-label" aria-hidden="true"></i>Sign out</button>
+                </div>
+                <button type="button" id="headerMenuBtn" class="theme-toggle-btn header-menu-btn" popovertarget="headerActions" title="Menu" aria-label="Menu"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
             </div>
         </header>
+
+        <div id="libraryBanner" class="update-banner library-banner" style="display:none;" role="alert">
+            <i class="fa-solid fa-triangle-exclamation update-banner-icon" aria-hidden="true"></i>
+            <span class="update-banner-text"><strong>Downloads are paused.</strong> <span id="libraryBannerText"></span> Watched playlists and artists wait too. If a network share mounted after the container started, restart the container and everything carries on by itself. <a href="https://gitlab.com/g33kphr33k/musicgrabber/-/blob/main/guide/troubleshooting.md#downloads-paused-because-the-music-library-is-not-the-one-it-was" target="_blank" rel="noopener noreferrer">More in the guide</a></span>
+            <div class="update-banner-actions">
+                <button type="button" id="libraryBannerAccept" class="btn btn-ghost update-banner-btn" data-ui-click="acceptLibraryMount" title="Only if you moved the library on purpose: use what is mounted now as the music library from here on">It moved on purpose</button>
+            </div>
+        </div>
+
+        <div id="verifyBanner" class="update-banner library-banner" role="alert" hidden>
+            <i class="fa-solid fa-user-check update-banner-icon" aria-hidden="true"></i>
+            <span class="update-banner-text"><strong id="verifyBannerTitle"></strong> MusicGrabber tried to tick its "Verify you are human" box itself and was turned away, so it waits for you. It takes a minute; other sources carry on meanwhile.</span>
+            <div class="update-banner-actions">
+                <button type="button" class="btn btn-primary update-banner-btn" data-ui-click="goToVerification">Verify now</button>
+                <button type="button" class="modal-close-btn update-banner-close" data-ui-click="dismissVerifyBanner" title="Hide until this page is reloaded" aria-label="Dismiss verification notice">&#x2715;</button>
+            </div>
+        </div>
 
         <div id="updateBanner" class="update-banner" style="display:none;" role="status">
             <i class="fa-solid fa-gift update-banner-icon" aria-hidden="true"></i>
@@ -137,7 +163,7 @@
             <div class="update-banner-actions">
                 <a id="updateBannerChangelog" class="btn btn-ghost update-banner-btn" href="https://gitlab.com/g33kphr33k/musicgrabber/-/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">What's new</a>
                 <a class="donation-link update-banner-coffee" href="https://ko-fi.com/geekphreek" target="_blank" rel="noopener noreferrer" title="Support Music Grabber on Ko-fi"><i class="fa-solid fa-mug-hot"></i> Buy me a coffee</a>
-                <button type="button" class="modal-close-btn update-banner-close" onclick="dismissUpdateBanner()" title="Hide until the next release" aria-label="Dismiss update notice">&#x2715;</button>
+                <button type="button" class="modal-close-btn update-banner-close" data-ui-click="dismissUpdateBanner" title="Hide until the next release" aria-label="Dismiss update notice">&#x2715;</button>
             </div>
         </div>
 
@@ -145,9 +171,23 @@
             <i class="fa-solid fa-rotate update-banner-icon" aria-hidden="true"></i>
             <span class="update-banner-text">MusicGrabber was updated while this tab was open. Reload to swap yesterday's code for today's.</span>
             <div class="update-banner-actions">
-                <button type="button" class="btn btn-primary update-banner-btn" onclick="location.reload()">Reload</button>
-                <button type="button" class="modal-close-btn update-banner-close" onclick="dismissReloadBanner()" title="Hide until the next update" aria-label="Dismiss reload notice">&#x2715;</button>
+                <button type="button" class="btn btn-primary update-banner-btn" data-ui-click="reloadPage">Reload</button>
+                <button type="button" class="modal-close-btn update-banner-close" data-ui-click="dismissReloadBanner" title="Hide until the next update" aria-label="Dismiss reload notice">&#x2715;</button>
             </div>
+        </div>
+
+        <!-- Along the top on a desktop; a bar along the bottom on a phone, where the
+             icons show and Stats and Settings move into the header menu. It sits
+             above the Tracks search so switching tabs no longer jolts it up and
+             down the page (GitLab #128). -->
+        <div class="tabs">
+            <button class="tab active" data-tab="results"><i class="fa-solid fa-music tab-icon" aria-hidden="true"></i>Tracks</button>
+            <button class="tab" data-tab="bulk"><i class="fa-solid fa-file-import tab-icon" aria-hidden="true"></i><span class="tab-label-extra">Bulk </span>Import</button>
+            <button class="tab" data-tab="artists" id="artistsTabBtn"><i class="fa-solid fa-microphone-lines tab-icon" aria-hidden="true"></i>Artists</button>
+            <button class="tab" data-tab="watched"><i class="fa-solid fa-eye tab-icon" aria-hidden="true"></i>Watched</button>
+            <button class="tab" data-tab="queue"><i class="fa-solid fa-sliders tab-icon" aria-hidden="true"></i>Manage</button>
+            <button class="tab peon-hide" data-tab="stats">Stats</button>
+            <button class="tab peon-hide" data-tab="settings">Settings</button>
         </div>
 
         <div class="search-box" id="singleTrackSearch">
@@ -166,13 +206,14 @@
                 <button class="source-option active" data-source="all" title="Search all sources">All</button>
             </div>
             <button class="search-clear-btn" id="searchClearBtn" title="Clear search" aria-label="Clear search" style="display:none">&#x2715;</button>
+            <button type="button" class="search-lyric-btn" id="lyricSearchToggle" aria-pressed="false" title="Search by lyrics: remember a line but not the song? Tap this, type the line, and search" aria-label="Search by lyrics"><i class="fa-solid fa-music" aria-hidden="true"></i></button>
             <button class="btn btn-primary search-btn" id="searchBtn">Search</button>
             <div class="search-history" id="searchHistory"></div>
         </div>
         <div id="sourceHealthStrip" class="source-health-strip" style="display:none" aria-live="polite"></div>
         <div id="albumRepairBanner" class="album-search-note" style="display:none;" role="status">
             <strong id="albumRepairLabel"></strong>
-            <p>Choose a replacement below. Its release, album folder, disc and track numbers will be kept, and existing album M3Us will be updated. Any copy moved to Trash can be restored through Queue.</p>
+            <p>Choose a replacement below. Its release, album folder, disc and track numbers will be kept, and existing album M3Us will be updated. Any copy moved to the bin can be restored from Manage, Bin.</p>
             <button type="button" id="cancelAlbumRepairBtn" class="btn btn-ghost btn-sm">Cancel album repair</button>
         </div>
 
@@ -220,16 +261,6 @@
             </div>
         </div>
 
-        <div class="tabs">
-            <button class="tab active" data-tab="results">Tracks</button>
-            <button class="tab" data-tab="bulk">Bulk Import</button>
-            <button class="tab" data-tab="artists" id="artistsTabBtn">Artists</button>
-            <button class="tab" data-tab="watched">Watched</button>
-            <button class="tab" data-tab="queue">Queue</button>
-            <button class="tab peon-hide" data-tab="stats">Stats</button>
-            <button class="tab peon-hide" data-tab="settings">Settings</button>
-        </div>
-
         <div id="relatedSuggestions" style="display: none;"></div>
         <div id="exploreBar" style="display: none;"></div>
         <div id="searchProgress" class="search-progress" style="display: none;" role="status" aria-live="polite" aria-label="Search progress"></div>
@@ -249,16 +280,18 @@
             <span id="qualityFilterCount" class="quality-filter-count" aria-live="polite"></span>
             <span
                 id="qualityFilterTooltip"
-                title="Only Soulseek, Monochrome, FreeMp3Cloud and JioSaavn state a quality before you download. YouTube and SoundCloud say nothing, so they count as undeclared and are hidden once you set a minimum. Tick this to keep them anyway. Note that results are ordered by how well they match your search, not by audio quality."
+                title="Soulseek, Monochrome, Zarz, and JioSaavn state a quality before you download. YouTube and SoundCloud say nothing, so they count as undeclared and are hidden once you set a minimum. Tick this to keep them anyway. Note that results are ordered by how well they match your search, not by audio quality."
                 class="info-badge"
             >i</span>
         </div>
         <div id="resultsTab" class="tab-panel tab-visible"></div>
+        <button type="button" id="heldResultsBtn" class="btn btn-primary held-results-btn" hidden>Show more results</button>
 
         <div id="bulkTabContainer" class="tab-panel">
             <div class="bulk-intro">
                 <p class="bulk-intro-text">
                     Upload a text file or paste your song list below (one per line in format: Artist - Song Title).
+                    Or fetch one: a playlist or album URL, a MusicBrainz link, or an album name to search for.
                 </p>
                 <div class="bulk-file-row">
                     <label class="btn file-upload">
@@ -272,7 +305,7 @@
                         <input
                             type="text"
                             id="spotifyUrlInput"
-                            placeholder="Playlist/album URL, MusicBrainz link, or an album name to search"
+                            placeholder="URL or album name"
                             class="bulk-url-input"
                         >
                         <button
@@ -285,16 +318,25 @@
                     <div id="spotifyError" style="display: none;" class="form-error"></div>
                     <div id="albumMatchPanel" style="display: none;" class="album-match-panel"></div>
                     <div id="longformSplitPanel" style="display: none;" class="album-existing-warning longform-split-panel"></div>
-                    <div class="bulk-services-row">
-                        <span id="playlistServicesHint" class="bulk-services-hint">Supported services: Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, ListenBrainz, MusicBrainz (release URLs and Spotify/Apple Music album URLs download as proper albums). No URL? Type an artist and album name (e.g. "Portishead - Dummy") or just an album name to search MusicBrainz.</span>
-                        <span
-                            id="playlistServicesTooltip"
-                            title="Supported services: Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, Tidal, ListenBrainz, MusicBrainz (release URLs and Spotify/Apple Music album URLs download as proper albums). No URL? Type an artist and album name (e.g. Portishead - Dummy) or just an album name to search MusicBrainz. YouTube, Amazon, Beatport and Monochrome album URLs aren't supported yet, only playlists."
-                            class="info-badge"
-                        >i</span>
-                    </div>
+                    <details class="album-search-note url-types-note">
+                        <summary>Which links work?</summary>
+                        <p><strong>Albums</strong>, downloaded as proper albums: MusicBrainz releases, and album links from Spotify, Apple Music, YouTube Music, Tidal, Amazon Music, Beatport, Monochrome and Qobuz.</p>
+                        <p><strong>Playlists</strong>: Spotify playlists, artist discographies, and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, Qobuz and Deezer playlists, ListenBrainz playlists, Beatport Top 100, genre and DJ charts, and any UK Official Charts song chart.</p>
+                        <p><strong>No link?</strong> Type an artist and album (e.g. "Portishead - Dummy") or just an album name to search MusicBrainz.</p>
+                        <p>For a playlist that keeps growing, add it in Watched instead: it fetches new tracks on its own, in the best quality the sources can find.</p>
+                    </details>
                     <div class="bulk-services-note">
                         Large Spotify playlists may take a few seconds to load. YouTube playlists are unlimited.
+                    </div>
+                    <div class="section-with-top-margin peon-hide">
+                        <button type="button" id="youtubeMusicLibraryBtn" class="btn btn-ghost">Browse YouTube Music library</button>
+                        <div id="youtubeMusicLibraryStatus" role="status"></div>
+                        <div id="youtubeMusicLibraryPicker" hidden>
+                            <div class="bulk-url-flex input-action">
+                                <select id="youtubeMusicLibraryItem" class="form-select bulk-url-input" aria-label="YouTube Music library item"></select>
+                                <button type="button" id="youtubeMusicLibraryLoadBtn" class="btn btn-primary input-action-btn" disabled>Load tracks</button>
+                            </div>
+                        </div>
                     </div>
                     <!-- The old Albums tab's artist browsing, rehoused. Same
                          component the Artists tab uses, tucked away until asked
@@ -333,10 +375,14 @@
                     <input
                         type="text"
                         id="playlistNameInput"
-                        placeholder="Playlist name (e.g., My Mixtape 2026)"
+                        placeholder="Playlist name: pick one to add to it, or type a new one"
+                        list="playlistNameSuggestions"
+                        autocomplete="off"
                         style="display: none;"
                         class="bulk-playlist-name-input"
                     >
+                    <datalist id="playlistNameSuggestions"></datalist>
+                    <div id="playlistNameHint" class="bulk-services-note" style="display: none;"></div>
                     <label id="usePlaylistsDirRow" style="display: none;" class="bulk-playlists-dir-label">
                         <input type="checkbox" id="usePlaylistsDirCheckbox" class="bulk-checkbox">
                         <span>Save files to Playlists folder</span>
@@ -447,7 +493,7 @@
                 <div id="artistAlbumsFollowPanel" style="display: none;" class="artist-add-panel">
                     <div id="artistAlbumsFollowName" class="artist-selected-name"></div>
                     <div class="album-search-note">
-                        Album mode uses best-effort single-track matching, not full release mirroring. It will try to source each track intelligently, but it may not produce a perfect 1:1 album copy. For exact album hunting, use Lidarr (with Usenet/torrents) or Soulseek.
+                        Albums come down whole where they can, from Usenet, a Soulseek folder or a torrent, whichever you have switched on. Anything still missing is found track by track, so the odd song may come from a different pressing.
                     </div>
                     <label class="watched-control-label" title="Switching this on does NOT fetch the back catalogue; it only picks up albums that appear from now on, same idea as the singles from-date. Leave it off and nothing is followed, you just get whatever you tick below.">
                         Automatically download future albums
@@ -474,7 +520,7 @@
                 <div id="artistOneOffPanel" style="display: none;" class="artist-add-panel">
                     <div id="artistOneOffName" class="artist-selected-name"></div>
                     <div class="album-search-note">
-                        Album mode uses best-effort single-track matching, not full release mirroring. It will try to source each track intelligently, but it may not produce a perfect 1:1 album copy. For exact album hunting, use Lidarr (with Usenet/torrents) or Soulseek.
+                        Albums come down whole where they can, from Usenet, a Soulseek folder or a torrent, whichever you have switched on. Anything still missing is found track by track, so the odd song may come from a different pressing.
                     </div>
                     <div id="artistOneOffBrowserMount"></div>
                     <button class="btn btn-ghost artist-cancel-btn" id="cancelArtistOneOffBtn">Cancel</button>
@@ -508,6 +554,23 @@
                  Hidden by default; the pill above swaps it in, and its first showing
                  lazily triggers the /api/discover/rows fetch (see initDiscoverPanel). -->
             <div id="findNewArtistsPanel" style="display: none;">
+                <!-- Made for you: this week's track list, built on the first visit of the
+                     week (/api/discover/weekly) and kept until the next one. -->
+                <section id="madeForYouCard" class="made-for-you" aria-labelledby="madeForYouHeading">
+                    <div class="discover-row-header made-for-you-header">
+                        <h3 class="discover-row-heading" id="madeForYouHeading">Made for you</h3>
+                        <div class="made-for-you-header-actions">
+                            <button type="button" class="btn btn-sm btn-ghost" id="madeForYouRebuildBtn" disabled
+                                    title="Throw this week's list away and draw another">Rebuild</button>
+                            <button type="button" class="btn btn-sm btn-primary" id="madeForYouGrabAllBtn" disabled
+                                    title="Queue everything you do not have yet, as one playlist">Grab the lot</button>
+                        </div>
+                    </div>
+                    <div id="madeForYouBody" class="made-for-you-body">
+                        <div class="loading"><div class="spinner"></div></div>
+                    </div>
+                </section>
+
                 <div class="watched-add-panel">
                     <p class="watched-panel-text">
                         Fancy chasing a specific lead? Name an artist and we'll dig up some lookalikes.
@@ -516,7 +579,7 @@
                         <input
                             type="text"
                             id="discoverSimilarInput"
-                            placeholder="Recommend based on..."
+                            placeholder="Artist name"
                             class="panel-text-input"
                         >
                         <button
@@ -542,38 +605,40 @@
                     <button type="button" class="pill active" data-value="playlists">Playlists</button>
                     <button type="button" class="pill" data-value="upgrades">Upgrades</button>
                     <button type="button" class="pill peon-hide" data-value="audit">Audit</button>
-                    <button type="button" class="pill peon-hide" data-value="m3u">M3U Files</button>
                     <span class="pill-indicator"></span>
                 </div>
-                <div class="watched-mode-actions" data-mode="playlists">
+                <div class="mode-actions" data-mode="playlists">
                     <button class="btn accent-btn" id="refreshAllWatchedBtn">Check All Now</button>
                 </div>
-                <div class="upgrade-header-actions watched-mode-actions watched-mode-hidden" data-mode="upgrades">
-                    <button class="btn btn-ghost" id="upgradeAllBtn" onclick="upgradeAll()" title="Best-effort: download and swap in every proposed upgrade">Upgrade All</button>
+                <div class="upgrade-header-actions mode-actions mode-hidden" data-mode="upgrades">
+                    <button class="btn btn-ghost" id="upgradeAllBtn" data-ui-click="upgradeAll" title="Best-effort: download and swap in every proposed upgrade">Upgrade All</button>
                     <button class="btn btn-ghost" id="quarantineToggleBtn" title="Files an upgrade swapped out: restore or delete them">Quarantine</button>
-                    <button class="btn accent-btn" id="rescanUpgradesBtn">Rescan Library</button>
+                    <button class="btn accent-btn library-scan-btn peon-hide" data-ui-click="startLibraryScan" title="Refresh the library index, rank upgrade candidates, tidy empty files, and rebuild the Audit report">Scan Library</button>
                 </div>
-                <div class="audio-audit-header-actions watched-mode-actions watched-mode-hidden" data-mode="audit">
-                    <button class="btn btn-ghost" id="audioAuditExportCsvBtn" onclick="exportAudioAudit('csv')">Export CSV</button>
-                    <button class="btn btn-ghost" id="audioAuditExportJsonBtn" onclick="exportAudioAudit('json')">Export JSON</button>
-                    <button class="btn accent-btn" id="runAudioAuditBtn" onclick="runAudioAudit()">Run Audit</button>
-                </div>
-                <div class="watched-mode-actions watched-mode-hidden" data-mode="m3u">
-                    <button class="btn accent-btn" id="m3uRefreshBtn" onclick="loadM3uFiles()">Refresh</button>
+                <div class="audio-audit-header-actions mode-actions mode-hidden" data-mode="audit">
+                    <button class="btn btn-ghost" id="audioAuditExportCsvBtn" data-ui-click="exportAudioAuditCsv">Export CSV</button>
+                    <button class="btn btn-ghost" id="audioAuditExportJsonBtn" data-ui-click="exportAudioAuditJson">Export JSON</button>
+                    <button class="btn accent-btn library-scan-btn" data-ui-click="startLibraryScan" title="Refresh the library index, rank upgrade candidates, tidy empty files, and rebuild this report">Scan Library</button>
                 </div>
             </div>
 
-            <div id="watchedPlaylistsPanel" class="watched-mode-panel" data-mode="playlists">
+            <div id="watchedPlaylistsPanel" class="mode-panel" data-mode="playlists">
             <div class="watched-add-panel">
                 <p class="watched-panel-text">
-                    Add a Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, or ListenBrainz playlist to automatically download new tracks when they're added.
+                    Add a playlist to automatically download new tracks when they're added.
                 </p>
+                <details class="album-search-note url-types-note">
+                    <summary>Which links work?</summary>
+                    <p>Spotify playlists, artist discographies, and your Liked Songs (Liked Songs needs Spotify cookies in Settings), YouTube and YouTube Music playlists and mixes, Apple Music playlists, Amazon Music playlists, SoundCloud sets and likes, Tidal and Monochrome playlists, Qobuz playlists, ListenBrainz playlists or a ListenBrainz username, Beatport Top 100, genre and DJ charts, and any UK Official Charts song chart (album charts are not supported). Spotify and Apple Music album links can be watched too.</p>
+                    <p>RSS and Atom feeds work too, like a station's song of the day. Paste the feed's address, not the web page, and each item's title must name one song, such as <code>Artist - Title</code>; items it cannot read are skipped and counted. A feed is always Append, since it forgets old episodes and the playlist should not.</p>
+                    <p>A ListenBrainz username follows its "Created for You" playlists; the button below sets that up for you.</p>
+                </details>
                 <p id="watchedScheduleInfo" class="watched-schedule-info"></p>
                 <div class="watched-url-row input-action">
                     <input
                         type="text"
                         id="watchedUrlInput"
-                        placeholder="Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, or ListenBrainz playlist URL"
+                        placeholder="Playlist URL"
                         class="panel-text-input"
                     >
                     <button
@@ -583,23 +648,52 @@
                         Watch
                     </button>
                 </div>
-                <div class="lb-toggle-row">
-                    <button type="button" id="lbToggleBtn" onclick="toggleLbRow()" class="lb-toggle-btn">+ ListenBrainz "Created for You" playlists</button>
+                <div class="quick-add-row">
+                    <span class="quick-add-label">Or add:</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ui-click="toggleQuickAdd" data-ui-click-args='["lbRow"]' aria-controls="lbRow" aria-expanded="false" title="ListenBrainz &quot;Created for You&quot; playlists"><i class="fa-solid fa-headphones" aria-hidden="true"></i> ListenBrainz</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ui-click="toggleQuickAdd" data-ui-click-args='["chartsRow"]' aria-controls="chartsRow" aria-expanded="false"><i class="fa-solid fa-ranking-star" aria-hidden="true"></i> UK Official Charts</button>
+                    <button type="button" class="btn btn-ghost btn-sm admin-only" data-ui-click="toggleQuickAdd" data-ui-click-args='["telegramRow"]' aria-controls="telegramRow" aria-expanded="false"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Telegram channel</button>
                 </div>
-                <div id="lbRow" style="display: none;" class="lb-row input-action">
+                <div id="lbRow" hidden class="lb-row input-action">
                     <input
                         type="text"
                         id="lbUsernameInput"
-                        placeholder="Your ListenBrainz username"
+                        placeholder="ListenBrainz user"
                         class="panel-text-input"
                     >
                     <button
                         id="addLbBtn"
-                        onclick="addListenBrainzPlaylists()"
+                        data-ui-click="addListenBrainzPlaylists"
                         class="btn btn-primary input-action-btn panel-action-btn"
                     >
                         Add
                     </button>
+                </div>
+                <div id="chartsRow" hidden class="charts-row">
+                    <p class="settings-hint-sm">One tap watches a chart, with Sync set to Mirror and an M3U, so the playlist follows the chart week by week. Songs that drop out stay in your library.</p>
+                    <div class="charts-presets">
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/uk-top-40-singles-chart/"]'>UK Top 40</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/singles-chart/"]'>UK Top 100</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/end-of-year-singles-chart/"]'>End of Year</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/dance-singles-chart/"]'>Dance</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/rock-and-metal-singles-chart/"]'>Rock &amp; Metal</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ui-click="watchChartPreset" data-ui-click-args='["https://www.officialcharts.com/charts/official-hip-hop-and-r-and-b-singles-chart/"]'>Hip Hop &amp; R&amp;B</button>
+                    </div>
+                </div>
+                <div id="telegramRow" hidden class="charts-row">
+                    <p id="telegramRowHint" class="settings-hint-sm" role="status"></p>
+                    <button type="button" id="telegramConnectBtn" class="btn btn-ghost btn-sm" data-ui-click="goToTelegramSettings" hidden>Connect Telegram</button>
+                    <div id="telegramPickRow" class="watched-controls-row" hidden>
+                        <label class="watched-control-label">
+                            Channel:
+                            <select id="telegramChannelPicker" class="watched-select"></select>
+                        </label>
+                        <label class="watched-control-label" title="How many of its latest songs to fetch now. New posts follow by themselves.">
+                            Songs to start with:
+                            <input type="number" id="telegramLookback" class="watched-select" min="1" max="500" value="10" required>
+                        </label>
+                        <button type="button" id="telegramWatchBtn" class="btn btn-primary btn-sm" data-ui-click="watchTelegramChannel">Watch Channel</button>
+                    </div>
                 </div>
                 <div class="watched-controls-row">
                     <label class="watched-control-label">
@@ -614,7 +708,7 @@
                             <option value="720">Monthly</option>
                         </select>
                     </label>
-                    <label class="watched-control-label" title="Append: M3U grows as new tracks are added. Mirror: M3U stays in sync with upstream - removed tracks drop out (audio files are never deleted).">
+                    <label class="watched-control-label" title="Append: M3U grows as new tracks are added. Mirror: M3U stays in sync with upstream - removed tracks drop out (audio files are never deleted). Feeds are always Append.">
                         Sync:
                         <select id="watchedSyncModeSelect" class="watched-select">
                             <option value="append" selected>Append</option>
@@ -660,11 +754,11 @@
                 <div class="watched-controls-row" id="watchedDestRow">
                     <div class="watched-dest-add-row">
                         <span class="watched-dest-hint">To save to a different folder than the default playlist location:</span>
-                        <button type="button" id="watchedSetDestBtn" class="watched-dest-set-btn" onclick="openDestPicker(document.getElementById('watchedCustomSubdir').value, v => { document.getElementById('watchedCustomSubdir').value = v; updateWatchedDestDisplay(); })">
+                        <button type="button" id="watchedSetDestBtn" class="watched-dest-set-btn" data-ui-click="chooseWatchedCustomFolder">
                             <i class="fa-solid fa-folder-open"></i> Set Destination
                         </button>
                         <span id="watchedDestDisplay" class="watched-dest-display"></span>
-                        <button type="button" id="watchedClearDestBtn" class="watched-dest-clear" title="Reset to default" style="display:none;" onclick="clearWatchedCustomSubdir()">&#x2715;</button>
+                        <button type="button" id="watchedClearDestBtn" class="watched-dest-clear" title="Reset to default" style="display:none;" data-ui-click="clearWatchedCustomSubdir">&#x2715;</button>
                         <input type="hidden" id="watchedCustomSubdir">
                     </div>
                 </div>
@@ -676,8 +770,8 @@
             <!-- Orphaned playlist tracks: what mirror-mode removals leave behind -->
             <div id="orphansSection" class="watched-add-panel section-with-top-margin">
                 <div class="input-action">
-                    <span class="watched-panel-text" style="flex:1; margin:0;">Mirror-mode removals leave audio files behind in playlist folders (deleting music is not our department). Scan for these orphans and, if you like, rehome them in Singles.</span>
-                    <button class="btn accent-btn" id="findOrphansBtn" onclick="findPlaylistOrphans()">Find Orphans</button>
+                    <span class="watched-panel-text is-flush">Mirror-mode removals leave audio files behind in playlist folders (deleting music is not our department). Scan for these orphans and, if you like, rehome them in Singles.</span>
+                    <button class="btn accent-btn" id="findOrphansBtn" data-ui-click="findPlaylistOrphans">Find Orphans</button>
                 </div>
                 <div id="orphansResult" style="display:none;"></div>
             </div>
@@ -686,14 +780,15 @@
             </div>
 
             <!-- Watched Upgrades -->
-            <div id="watchedUpgrades" class="watched-mode-panel watched-mode-hidden" data-mode="upgrades">
+            <div id="watchedUpgrades" class="mode-panel mode-hidden" data-mode="upgrades">
             <div class="watched-add-panel">
                 <p class="watched-panel-text">
                     Files MusicGrabber downloaded that are sitting below the quality you currently download at. Each proposal shows the downloaded source quality, then the format MusicGrabber will actually store after conversion. A lossless source converted to Opus, MP3, or AAC remains a lossy output. Hover a proposed upgrade to preview it before you commit. Your Albums are never touched, only Singles and playlist tracks.
                 </p>
                 <p id="upgradesDisabledNote" class="watched-schedule-info" style="display: none;">
-                    Track Upgrades are switched off. Turn them on in Settings, then run a scan, to see candidates here.
+                    Track Upgrades are switched off. Turn them on in Settings, then press Scan Library, to see candidates here.
                 </p>
+                <div id="upgradeAllStatus" class="watched-status-box upgrade-all-status" hidden role="status" aria-live="polite"></div>
             </div>
             <div id="watchedUpgradesList" class="results"></div>
             <div id="upgradesPager" class="upgrades-pager" style="display: none;">
@@ -713,84 +808,92 @@
             </div>
 
             <!-- Read-only Audio Provenance Audit -->
-            <div id="audioAudit" class="watched-mode-panel watched-mode-hidden" data-mode="audit">
+            <div id="audioAudit" class="mode-panel mode-hidden" data-mode="audit">
             <div class="watched-add-panel peon-hide">
                 <p class="watched-panel-text">
-                    A read-only census of every supported audio file under your music directory, including Albums and historical files. It reports observed storage and recorded acquisition evidence; it does not pretend a large bitrate and a confident waistcoat can prove genuine lossless audio.
+                    A census of every audio file under your music directory, Albums and historical files included, rebuilt by the daily library scan (or Scan Library, whenever you like). It reports observed storage and recorded acquisition evidence; it does not pretend a large bitrate and a confident waistcoat can prove genuine lossless audio. The scan changes nothing here except empty (0 byte) files, which it moves to the bin a few at a time.
                 </p>
                 <p id="audioAuditStatus" class="watched-schedule-info">
                     No audit loaded yet.
                 </p>
+                <p id="audioAuditCheckStatus" class="watched-schedule-info" hidden></p>
                 <div id="audioAuditSummary" class="audio-audit-summary"></div>
                 <div class="audio-audit-filters" aria-label="Audio audit filters">
                     <label>
                         Classification
-                        <select id="audioAuditClassification" class="watched-select" onchange="audioAuditFiltersChanged()">
+                        <select id="audioAuditClassification" class="watched-select" data-ui-change="audioAuditFiltersChanged">
                             <option value="">All classifications</option>
                         </select>
                     </label>
                     <label>
                         Container
-                        <select id="audioAuditContainer" class="watched-select" onchange="audioAuditFiltersChanged()">
+                        <select id="audioAuditContainer" class="watched-select" data-ui-change="audioAuditFiltersChanged">
                             <option value="">All containers</option>
                         </select>
                     </label>
                     <label>
                         Codec
-                        <select id="audioAuditCodec" class="watched-select" onchange="audioAuditFiltersChanged()">
+                        <select id="audioAuditCodec" class="watched-select" data-ui-change="audioAuditFiltersChanged">
                             <option value="">All codecs</option>
                         </select>
                     </label>
                     <label>
                         Acquisition source
-                        <select id="audioAuditSource" class="watched-select" onchange="audioAuditFiltersChanged()">
+                        <select id="audioAuditSource" class="watched-select" data-ui-change="audioAuditFiltersChanged">
                             <option value="">All sources</option>
                         </select>
                     </label>
                     <label>
                         Effective quality
-                        <select id="audioAuditEffective" class="watched-select" onchange="audioAuditFiltersChanged()">
+                        <select id="audioAuditEffective" class="watched-select" data-ui-change="audioAuditFiltersChanged">
                             <option value="">All effective qualities</option>
                         </select>
                     </label>
                     <label>
                         Lossless view
-                        <select id="audioAuditLossless" class="watched-select" onchange="audioAuditFiltersChanged()">
+                        <select id="audioAuditLossless" class="watched-select" data-ui-change="audioAuditFiltersChanged">
                             <option value="">All files</option>
                             <option value="stored">Stored in a lossless codec</option>
                             <option value="recorded">Recorded lossless acquisition</option>
+                        </select>
+                    </label>
+                    <label>
+                        Lossless check
+                        <select id="audioAuditCheck" class="watched-select" data-ui-change="audioAuditFiltersChanged">
+                            <option value="">All files</option>
+                            <option value="genuine">Genuine lossless</option>
+                            <option value="probably_genuine">Probably lossless</option>
+                            <option value="suspicious">Suspicious</option>
+                            <option value="transcode">Probable lossy transcode</option>
+                            <option value="padded">Padded hi-res</option>
+                            <option value="unreadable">Could not check</option>
+                            <option value="unchecked">FLACs not checked yet</option>
                         </select>
                     </label>
                 </div>
             </div>
             <div id="audioAuditList" class="results peon-hide"></div>
             <div id="audioAuditPager" class="upgrades-pager peon-hide" style="display: none;">
-                <button class="btn btn-ghost" id="audioAuditPrevBtn" onclick="changeAudioAuditPage(-1)">&#8592; Prev</button>
+                <button class="btn btn-ghost" id="audioAuditPrevBtn" data-ui-click="changeAudioAuditPagePrevious">&#8592; Prev</button>
                 <span id="audioAuditPageInfo" class="upgrades-page-info"></span>
-                <button class="btn btn-ghost" id="audioAuditNextBtn" onclick="changeAudioAuditPage(1)">Next &#8594;</button>
+                <button class="btn btn-ghost" id="audioAuditNextBtn" data-ui-click="changeAudioAuditPageNext">Next &#8594;</button>
             </div>
             </div>
 
-            <!-- M3U Files: the playlist files on disk, and the editor for them -->
-            <div id="m3uFilesPanel" class="watched-mode-panel watched-mode-hidden" data-mode="m3u">
-                <div class="watched-add-panel">
-                    <p class="watched-panel-text">
-                        The playlist files sitting in your Playlists folder (or the top of Singles, if you have no Playlists folder). Reorder them, prune the dead entries, or add tracks you already own. Files a watched playlist writes are rebuilt on every refresh, so those open read-only; Save as copy gives you one of your own to fiddle with.
-                    </p>
-                    <div class="input-action">
-                        <input type="text" id="m3uNewNameInput" class="panel-text-input" placeholder="New playlist name" autocomplete="off">
-                        <button class="btn btn-primary input-action-btn panel-action-btn" id="m3uCreateBtn" onclick="createM3uFile()">New Playlist</button>
-                    </div>
-                    <p id="m3uFolderInfo" class="watched-schedule-info"></p>
-                </div>
-                <div id="m3uFilesList" class="results"></div>
-            </div>
         </div>
 
         <div id="queueTabContainer" class="tab-panel">
             <div class="queue-header">
-                <h2 class="queue-section-heading">Download Queue / <a href="#downloadableSection" title="Jump to Downloadable to Device">Downloadable to Device &#8595;</a></h2>
-                <div class="queue-header-actions">
+                <div class="pill-group" id="queueModePills">
+                    <button type="button" class="pill active" data-value="queue">Download Queue</button>
+                    <button type="button" class="pill peon-hide" data-value="library">Library</button>
+                    <button type="button" class="pill peon-hide" data-value="m3u">Playlists</button>
+                    <button type="button" class="pill peon-hide" data-value="retag">Retag</button>
+                    <button type="button" class="pill" data-value="downloadable">Save to Device</button>
+                    <button type="button" class="pill" data-value="trash">Bin</button>
+                    <span class="pill-indicator"></span>
+                </div>
+                <div class="queue-header-actions mode-actions" data-mode="queue">
                     <div class="queue-search" role="search">
                         <i class="fa-solid fa-magnifying-glass queue-search-icon" aria-hidden="true"></i>
                         <input
@@ -816,58 +919,201 @@
                     </label>
                     <button class="btn btn-danger peon-hide" id="clearQueueBtn">Clear Queue</button>
                 </div>
-            </div>
-            <div id="queueLiveSummary" class="queue-live-summary" style="display:none;" role="status" aria-live="polite" aria-atomic="false"></div>
-            <div id="queueSearchStatus" class="queue-search-status" style="display:none;" role="status" aria-live="polite"></div>
-            <div id="queueTab" class="results"></div>
-            <div id="queuePager" style="display:none;" class="downloadable-pager">
-                <button class="btn btn-ghost" id="queuePrevBtn" onclick="changeQueuePage(-1)" disabled>&#8592; Prev</button>
-                <span id="queuePagerInfo" class="pager-info"></span>
-                <button class="btn btn-ghost" id="queueNextBtn" onclick="changeQueuePage(1)">Next &#8594;</button>
+                <div class="mode-actions mode-hidden" data-mode="m3u">
+                    <button class="btn accent-btn" id="m3uRefreshBtn" data-ui-click="loadM3uFiles">Refresh</button>
+                </div>
+                <div class="mode-actions mode-hidden" data-mode="trash">
+                    <button class="btn btn-danger" id="emptyTrashBtn">Empty Bin</button>
+                </div>
             </div>
 
-            <div id="downloadableSection" class="section-with-top-margin">
-                <div class="queue-header">
-                    <h2 class="queue-section-heading">Downloadable to Device</h2>
+            <div class="mode-panel" data-mode="queue">
+                <div id="queueLiveSummary" class="queue-live-summary" style="display:none;" role="status" aria-live="polite" aria-atomic="false"></div>
+                <div id="queueSearchStatus" class="queue-search-status" style="display:none;" role="status" aria-live="polite"></div>
+                <div id="queueAlbumFetches" class="results queue-album-fetches" style="display:none;" role="status" aria-live="polite"></div>
+                <div id="queueTab" class="results"></div>
+                <div id="queuePager" style="display:none;" class="downloadable-pager">
+                    <button class="btn btn-ghost" id="queuePrevBtn" data-ui-click="changeQueuePagePrevious" disabled>&#8592; Prev</button>
+                    <span id="queuePagerInfo" class="pager-info"></span>
+                    <button class="btn btn-ghost" id="queueNextBtn" data-ui-click="changeQueuePageNext">Next &#8594;</button>
                 </div>
+            </div>
+
+            <!-- Library: browse by artist and album, listen, and move tracks or one album to the bin (GitLab #122) -->
+            <div id="libraryManagePanel" class="mode-panel mode-hidden peon-hide" data-mode="library">
+                <div class="pill-group library-view-pills" id="libraryViewPills">
+                    <button type="button" class="pill active" data-value="artists">By artist</button>
+                    <button type="button" class="pill" data-value="incomplete">Incomplete albums</button>
+                    <span class="pill-indicator"></span>
+                </div>
+                <div class="watched-add-panel" data-library-view="incomplete" hidden>
+                    <p class="watched-panel-text">
+                        Albums you have at least half of, with tracks missing. Check compares each one with its MusicBrainz tracklist, about one a second, and remembers the answer. Nothing downloads until you press Fill, which puts the missing tracks in the album's own folder.
+                    </p>
+                </div>
+                <div id="albumGapsList" class="results library-manage-list" data-library-view="incomplete" hidden></div>
+                <div class="watched-add-panel" data-library-view="artists">
+                    <p class="watched-panel-text">
+                        Everything in your library, by artist. Open one to listen, then move tracks, or a whole album, to the bin. Nothing is deleted: the bin keeps it until you empty it, and Restore puts it back where it was. One album at a time, on purpose.
+                    </p>
+                    <input type="search" id="libraryManageSearch" class="panel-text-input" placeholder="Find an artist or a song" aria-label="Find an artist or a song in your library" autocomplete="off" spellcheck="false">
+                </div>
+                <div id="libraryManageList" class="results library-manage-list" data-library-view="artists"></div>
+            </div>
+
+            <!-- Playlists (M3U files): the playlist files on disk, and the editor for them -->
+            <div id="m3uFilesPanel" class="mode-panel mode-hidden" data-mode="m3u">
+                <div class="watched-add-panel">
+                    <p class="watched-panel-text">
+                        The playlist files sitting in your Playlists folder (or the top of Singles, if you have no Playlists folder). Reorder them, prune the dead entries, or add tracks you already own. Files a watched playlist writes are rebuilt on every refresh, so those open read-only; Save as copy gives you one of your own to fiddle with.
+                    </p>
+                    <div class="input-action">
+                        <input type="text" id="m3uNewNameInput" class="panel-text-input" placeholder="New playlist name" autocomplete="off">
+                        <button class="btn btn-primary input-action-btn panel-action-btn" id="m3uCreateBtn" data-ui-click="createM3uFile">New Playlist</button>
+                    </div>
+                    <p id="m3uFolderInfo" class="watched-schedule-info"></p>
+                </div>
+                <div id="m3uFilesList" class="results"></div>
+            </div>
+
+            <!-- Retag: apply a MusicBrainz release to an album folder, or one file of it, already in the library (GitLab #114) -->
+            <div id="retagPanel" class="mode-panel mode-hidden peon-hide" data-mode="retag">
+                <div class="watched-add-panel">
+                    <p class="watched-panel-text">
+                        Tag an album you already have from a MusicBrainz release: pick the folder (something like Albums/Artist/Album), pick the exact pressing, check what would change, then apply. A single can be done on its own, from the album it came from, or tick a few from one album and do them together. The cover can come along too. MusicBrainz IDs a file already carries are kept unless you say otherwise, because Navidrome files play counts and stars under them. Filenames are left alone.
+                    </p>
+                    <div class="input-action">
+                        <input type="text" id="retagFolderInput" class="panel-text-input" placeholder="Album folder" autocomplete="off" data-ui-keydown="retagFolderKeydown">
+                        <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="loadRetagFolder">Open Folder</button>
+                    </div>
+                    <div class="retag-row">
+                        <button class="btn btn-ghost" data-ui-click="pickRetagFolder">Find it in your library</button>
+                    </div>
+                    <p id="retagFolderInfo" class="watched-schedule-info"></p>
+                    <details id="retagFilesBox" class="album-search-note" hidden>
+                        <summary id="retagFilesSummary">Or retag one file at a time</summary>
+                        <div class="retag-files-bar">
+                            <label class="retag-tick">
+                                <input type="checkbox" id="retagSelectAll" data-ui-change="toggleRetagAll">
+                                <span>Select all</span>
+                            </label>
+                            <button type="button" class="btn btn-ghost" id="retagSelectedBtn" data-ui-click="retagSelectedFiles" disabled>Retag selected</button>
+                        </div>
+                        <div id="retagFiles" class="retag-list"></div>
+                    </details>
+                </div>
+                <div id="retagReleaseStep" class="watched-add-panel" hidden>
+                    <p id="retagTargetInfo" class="watched-schedule-info"></p>
+                    <div id="retagWholeFolder" hidden>
+                        <div class="retag-row">
+                            <button class="btn btn-ghost" data-ui-click="backToRetagFolder">Back to the whole folder</button>
+                        </div>
+                    </div>
+                    <p class="watched-panel-text">Which release is it? Search for the album, or paste a MusicBrainz release, release-group, or recording link.</p>
+                    <div class="input-action">
+                        <input type="text" id="retagReleaseInput" class="panel-text-input" placeholder="Album or link" autocomplete="off" data-ui-keydown="retagReleaseKeydown">
+                        <button class="btn btn-primary input-action-btn panel-action-btn" data-ui-click="searchRetagRelease">Find</button>
+                    </div>
+                    <div id="retagGroups" class="retag-list"></div>
+                    <div id="retagPressings" class="retag-list"></div>
+                </div>
+                <div id="retagPreviewStep" class="watched-add-panel" hidden>
+                    <p id="retagReleaseInfo" class="watched-panel-text"></p>
+                    <details class="album-search-note retag-policy-note">
+                        <summary>Which fields change, and how</summary>
+                        <p>Keep leaves a value the file already has and only fills blanks. Overwrite replaces it with the release's. Clear removes it. Album artist and Artist start on Keep, so the names you already have stay put. The IDs that name the release follow the one you pick.</p>
+                        <label class="retag-policy-field retag-names-choice">
+                            <span>Artist names</span>
+                            <select id="retagNamesChoice" class="watched-select" data-ui-change="setRetagNames">
+                                <option value="credited" selected>As the release credits them</option>
+                                <option value="musicbrainz">The artist's MusicBrainz name</option>
+                                <option value="alias">Their English or Latin-script name</option>
+                            </select>
+                        </label>
+                        <div id="retagPolicy" class="retag-policy"></div>
+                        <div class="retag-row">
+                            <button type="button" class="btn btn-ghost" id="retagSaveDefaultsBtn" data-ui-click="saveRetagDefaults">Save as default</button>
+                            <button type="button" class="btn btn-ghost" id="retagResetDefaultsBtn" data-ui-click="resetRetagDefaults">Reset to default</button>
+                        </div>
+                        <p id="retagDefaultsNote" class="watched-schedule-info">Save as default keeps these fields, the artist names, and the cover choice for every retag after this one.</p>
+                    </details>
+                    <label class="retag-policy-field retag-cover-choice">
+                        <span>Cover art</span>
+                        <select id="retagCoverChoice" class="watched-select" data-ui-change="setRetagCover">
+                            <option value="keep" selected>Keep</option>
+                            <option value="replace">Replace with the release's cover</option>
+                            <option value="remove">Remove</option>
+                        </select>
+                    </label>
+                    <div id="retagCoverCompare" class="retag-cover-compare" hidden></div>
+                    <div id="retagWarnings" class="retag-warnings"></div>
+                    <div id="retagPreview" class="retag-preview"></div>
+                    <div class="retag-row">
+                        <button class="btn accent-btn" id="retagApplyBtn" data-ui-click="applyRetag" disabled>Apply</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="downloadableSection" class="mode-panel mode-hidden" data-mode="downloadable">
                 <p class="downloadable-intro-text">All completed downloads available to save locally, newest first.</p>
                 <div id="downloadableList" class="results"></div>
                 <div id="downloadablePager" style="display:none;" class="downloadable-pager">
-                    <button class="btn btn-ghost" id="downloadablePrevBtn" onclick="loadDownloadable(-1)" disabled>&#8592; Prev</button>
+                    <button class="btn btn-ghost" id="downloadablePrevBtn" data-ui-click="loadDownloadablePrevious" disabled>&#8592; Prev</button>
                     <span id="downloadablePagerInfo" class="pager-info"></span>
-                    <button class="btn btn-ghost" id="downloadableNextBtn" onclick="loadDownloadable(1)">Next &#8594;</button>
+                    <button class="btn btn-ghost" id="downloadableNextBtn" data-ui-click="loadDownloadableNext">Next &#8594;</button>
                 </div>
             </div>
 
-            <div id="trashSection" class="section-with-top-margin" style="display:none;">
-                <div class="queue-header">
-                    <h2 class="queue-section-heading"><i class="fa-solid fa-trash-can"></i> Trash Bin</h2>
-                    <button class="btn btn-danger" id="emptyTrashBtn">Empty Trash</button>
-                </div>
-                <p class="downloadable-intro-text">Deleted files waiting in the bin. Restore them to skip re-downloading, or empty the bin to reclaim space.</p>
+            <div id="trashSection" class="mode-panel mode-hidden" data-mode="trash">
+                <p class="downloadable-intro-text">Deleted files wait here rather than vanishing. Restore one to put it back where it was, or empty the bin to reclaim the space for good.</p>
                 <div id="trashList" class="results"></div>
             </div>
         </div>
 
         <div id="statsTabContainer" class="tab-panel">
             <div class="queue-header">
-                <h2 class="queue-section-heading">Statistics</h2>
-                <button class="btn warning-btn admin-only" id="resetStatsBtn">Reset Stats</button>
-            </div>
-            <div id="statsContent" class="results"></div>
-            <div id="mismatchSection" style="display:none;">
-                <div class="queue-header" style="margin-top:20px;">
-                    <h2 class="queue-section-heading">Watch Mismatches</h2>
+                <div class="pill-group" id="statsModePills">
+                    <button type="button" class="pill active" data-value="stats">Statistics</button>
+                    <button type="button" class="pill admin-only" data-value="mismatches">Watch Mismatches<span id="mismatchCount" class="pill-count"></span></button>
+                    <span class="pill-indicator"></span>
+                </div>
+                <div class="mode-actions" data-mode="stats">
+                    <button class="btn warning-btn admin-only" id="resetStatsBtn">Reset Stats</button>
+                </div>
+                <div class="mode-actions mode-hidden" data-mode="mismatches">
                     <button class="btn btn-danger" id="clearMismatchesBtn">Clear Log</button>
                 </div>
-                <p class="mismatch-intro">Tracks that downloaded successfully but didn't match what the watched playlist expected. Useful for spotting normalisation gaps.</p>
+            </div>
+            <div id="statsContent" class="results mode-panel" data-mode="stats"></div>
+            <div id="mismatchSection" class="mode-panel mode-hidden" data-mode="mismatches">
+                <p class="mismatch-intro">Tracks that downloaded but didn't match what the watched playlist asked for, so they were held back. Have a listen: <strong>Restore</strong> keeps that copy, <strong>Retry</strong> goes and finds another.</p>
                 <div id="mismatchContent"></div>
             </div>
         </div>
 
         <div id="settingsTabContainer" class="tab-panel">
+            <div class="queue-header">
+                <div class="pill-group" id="settingsModePills">
+                    <button type="button" class="pill active" data-value="downloads">Downloads</button>
+                    <button type="button" class="pill" data-value="library">Library</button>
+                    <button type="button" class="pill" data-value="connections">Connections</button>
+                    <button type="button" class="pill" data-value="notifications">Notifications</button>
+                    <button type="button" class="pill" data-value="system">System</button>
+                    <span class="pill-indicator"></span>
+                </div>
+            </div>
+            <div class="settings-scope" id="settingsScope" hidden>
+                <div class="pill-group" id="settingsScopePills">
+                    <button type="button" class="pill active" data-value="mine">My settings</button>
+                    <button type="button" class="pill" data-value="shared">Shared defaults</button>
+                    <span class="pill-indicator"></span>
+                </div>
+                <span class="settings-hint" id="settingsScopeHint">Your own values. An empty field uses the shared default.</span>
+            </div>
+
+            <div class="mode-panel" data-mode="downloads">
             <div class="settings-section">
-                <h3 class="settings-section-title">General</h3>
+                <h3 class="settings-section-title">Search</h3>
                 <div class="settings-grid">
                     <label class="settings-label settings-label-wrap">
                         <span>Preview Button on Desktop</span>
@@ -876,83 +1122,6 @@
                             <span class="toggle-slider"></span>
                         </div>
                         <span class="settings-hint settings-hint-full">Puts the Preview button on every search result on desktop, the same one phones and tablets get. Previews then only start when you press it; resting the mouse on a result no longer sets one off. Saved in this browser rather than on the server, so every machine gets to make its own mind up, and it applies the moment you flip it; no Save needed.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Skip duplicates</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingSkipDupes" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When on, tracks already in your library, Navidrome, or Lidarr are skipped. Turn off if you want to re-download something. Duplicate checks still run for M3U path resolution either way.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>MusicBrainz Metadata</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingEnableMusicbrainz" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">Looks up each download on MusicBrainz to correct artist/title tags, add release year, and verify track duration. Occasional false matches are possible for obscure tracks.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Deezer Album Fallback</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingEnableDeezerMetadata" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When MusicBrainz can't pin down an album (common for brand-new releases), asks Deezer instead so the track still gets an album and can be routed out of Singles/. Only fills the album when MusicBrainz left it blank.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Fetch Lyrics (LRClib)</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingEnableLyrics" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">Downloads synced (.lrc) or plain lyrics from LRClib after each track is saved. Displayed by players that support LRC files (e.g. Navidrome, foobar2000).</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Check for Updates</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingUpdateCheckEnabled" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">Asks GitLab, at most twice a day, whether a newer release is out, and shows a notice above the search box when one is. Only the public list of release tags is fetched; nothing about you or your library is sent. Turn off and MusicGrabber never asks.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Reject Live Versions</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingRejectLiveVersions">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When a downloaded track is confidently identified as a live recording (and you did not ask for a live version), bin it and try again. Songs that simply have 'live' in the title, like 'Live and Let Die', are never affected.</span>
-                    </label>
-                    <div class="settings-row admin-only">
-                        <label for="settingRejectVersionKeywords">Reject Other Versions</label>
-                        <input type="text" id="settingRejectVersionKeywords" placeholder="demo, acoustic, radio edit, remix" autocomplete="off">
-                        <span class="settings-hint-sm">Comma-separated. A downloaded track confidently identified as one of these versions gets binned and retried, same as the live check above. Only matched inside a version annotation such as '(Acoustic)', '[Demo]' or '- Radio Edit', so 'Demolition Man' is safe from the word 'demo'. Anything you explicitly asked for by name is never rejected. Leave it blank with Strict Artist Match on and album, bulk and watched downloads use a built-in list (cover, karaoke, tribute, live, acoustic, unplugged, remix, nightcore, slowed, sped up, 8d, instrumental, ai cover, suno).</span>
-                    </div>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Strict Artist Match</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingStrictArtistMatch">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">Album, bulk and watched downloads know who the track is by. With this on, a download is only filed under that artist when the audio fingerprint, the expected duration or the source's own metadata confirms it; the uploader's name and the video title alone are not enough. Anything unconfirmed is moved to Trash and listed under Mismatches, where Force Accept keeps it anyway. A fingerprint that identifies a different artist is always rejected. Tracks you pick by hand from Search are never affected.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Tag Playlist Names in Comment</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingPlaylistCommentTagging">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">Writes the watched-playlist name(s) a track belongs to into its Comment tag, so macOS Music can build smart playlists from them. A track on several playlists gets all their names. Off by default; use the one-shot backfill to tag your existing library.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Re-download Missing Files</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingRedownloadMissingFiles" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When a watched playlist or artist track is marked downloaded but its file can no longer be found, fetch it again. Switch this off if another tool (MusicBee, beets, Lidarr and friends) moves or renames your files afterwards, otherwise every refresh re-downloads them and you end up with duplicates breeding quietly in the dark. With it off, tracks stay downloaded and the per-track Retry button in the Missing panel remains your way to fetch one back on purpose.</span>
                     </label>
                     <label class="settings-label settings-label-top admin-only">
                         <span>Search Sources</span>
@@ -978,13 +1147,6 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
-                            <label class="source-toggle-item" title="Search FreeMp3Cloud for direct MP3 downloads. HQ-tagged results are 320 kbps; the rest are 128 kbps and only surface as a last resort.">
-                                <span class="source-toggle-text">FreeMp3Cloud <i class="fa-solid fa-circle-info source-toggle-help" aria-label="FreeMp3Cloud help"></i></span>
-                                <div class="toggle-switch">
-                                    <input type="checkbox" id="settingSourceFreemp3cloud" checked>
-                                    <span class="toggle-slider"></span>
-                                </div>
-                            </label>
                             <label class="source-toggle-item" title="Search JioSaavn, India's biggest streaming service, for 320 kbps AAC. Superb for Bollywood, Punjabi and other Indian music, with plenty of Western music too.">
                                 <span class="source-toggle-text">JioSaavn <i class="fa-solid fa-circle-info source-toggle-help" aria-label="JioSaavn help"></i></span>
                                 <div class="toggle-switch">
@@ -999,10 +1161,31 @@
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
-                            <label class="source-toggle-item" title="Search Monochrome for lossless FLAC via its tracks API.">
+                            <label class="source-toggle-item" title="Search Monochrome for official FLAC, with Indiachrome MP3 as backup.">
                                 <span class="source-toggle-text">Monochrome <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Monochrome help"></i></span>
                                 <div class="toggle-switch">
                                     <input type="checkbox" id="settingSourceMonochrome">
+                                    <span class="toggle-slider"></span>
+                                </div>
+                            </label>
+                            <label class="source-toggle-item" title="Lossless FLAC through the Zarz gateway, which reaches Tidal and Amazon Music. Search finds both, and a download that fails on one road quietly tries the other. Browser verification runs automatically when needed; sessions are saved and refreshed.">
+                                <span class="source-toggle-text">Zarz <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Zarz help"></i></span>
+                                <div class="toggle-switch">
+                                    <input type="checkbox" id="settingSourceZarz" checked>
+                                    <span class="toggle-slider"></span>
+                                </div>
+                            </label>
+                            <label class="source-toggle-item" title="Whole albums from your Usenet indexers, through Prowlarr and SABnzbd, asked first whenever an album is downloaded. Also the last resort for single tracks in bulk imports, watched playlists and an album's missing tracks: once every other source has failed on a track, a single, EP or CD single of it is fetched from Usenet. Never part of the track search. Needs both set up under Connections.">
+                                <span class="source-toggle-text">Prowlarr (albums, singles last) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Prowlarr help"></i></span>
+                                <div class="toggle-switch">
+                                    <input type="checkbox" id="settingSourceProwlarr">
+                                    <span class="toggle-slider"></span>
+                                </div>
+                            </label>
+                            <label class="source-toggle-item" title="Whole albums from your torrent indexers, through Prowlarr and qBittorrent. Asked after Usenet and Soulseek, because a torrent can take hours; a dead one is given up on within about 20 minutes, a slow one after 3 hours. Tracks are copied out, so everything keeps seeding. Never part of the track search. Needs both set up under Connections.">
+                                <span class="source-toggle-text">Torrents (albums) <i class="fa-solid fa-circle-info source-toggle-help" aria-label="Torrents help"></i></span>
+                                <div class="toggle-switch">
+                                    <input type="checkbox" id="settingSourceTorrents">
                                     <span class="toggle-slider"></span>
                                 </div>
                             </label>
@@ -1045,68 +1228,191 @@
                         </div>
                         <span class="settings-hint settings-hint-full">Each provider gets this many simultaneous searches across interactive and automatic work. Default 1, maximum 5. Download concurrency remains an internal conservative limit.</span>
                     </label>
+                </div>
+            </div>
+
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Matching and Metadata</h3>
+                <div class="settings-grid">
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Skip duplicates</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingSkipDupes" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When on, tracks already in your library, Navidrome, or Lidarr are skipped. Turn off if you want to re-download something. Duplicate checks still run for M3U path resolution either way.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Re-download Missing Files</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingRedownloadMissingFiles" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When a watched playlist or artist track is marked downloaded but its file can no longer be found, fetch it again. Switch this off if another tool (MusicBee, beets, Lidarr and friends) moves or renames your files afterwards, otherwise every refresh re-downloads them and you end up with duplicates breeding quietly in the dark. With it off, tracks stay downloaded and the per-track Retry button in the Missing panel remains your way to fetch one back on purpose.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>MusicBrainz Metadata</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingEnableMusicbrainz" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Looks up each download on MusicBrainz to correct artist/title tags, add release year, and verify track duration. Occasional false matches are possible for obscure tracks. Matched tracks also get their MusicBrainz IDs, so Navidrome, Jellyfin, and Plex group albums by identity rather than by spelling.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Full MusicBrainz Tags</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingMusicbrainzFullTags">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Adds the release's details to each download alongside its IDs: label, catalogue number, barcode, country, release type and status, media, original release date, and artist sort names. The year tag stays a plain year either way.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Write Genre Tag</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingWriteGenreTag" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Tags each download with a genre when the MusicBrainz or Apple Music lookup already found one. Only fills a blank: a genre the file arrived with is never replaced. "Songs like this one" uses genre to find music that sounds alike.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Apple Music Album Fallback</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingEnableDeezerMetadata" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When MusicBrainz can't pin down an album (common for brand-new releases), asks Apple Music instead so the track still gets an album and can be routed out of Singles/. Only fills the album when MusicBrainz left it blank.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Fetch Lyrics (LRClib)</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingEnableLyrics" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Downloads synced (.lrc) or plain lyrics from LRClib after each track is saved. Displayed by players that support LRC files (e.g. Navidrome, foobar2000).</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Tag Playlist Names in Comment</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingPlaylistCommentTagging">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Writes the watched-playlist name(s) a track belongs to into its Comment tag, so macOS Music can build smart playlists from them. A track on several playlists gets all their names. Off by default; use the one-shot backfill to tag your existing library.</span>
+                    </label>
+                    <div class="settings-row admin-only">
+                        <label for="settingLyricsPreference">Lyrics preference (Best effort)</label>
+                        <select id="settingLyricsPreference" class="settings-input-path" aria-describedby="lyricsPreferenceHint">
+                            <option value="none">No preference</option>
+                            <option value="explicit">Prefer explicit</option>
+                            <option value="clean">Prefer clean</option>
+                        </select>
+                        <span class="settings-hint-sm" id="lyricsPreferenceHint">Uses source ratings and clear title labels when available. Other versions may still be downloaded if the preferred one cannot be found.</span>
+                    </div>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Reject Live Versions</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingRejectLiveVersions">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When a downloaded track is confidently identified as a live recording (and you did not ask for a live version), bin it and try again. Songs that simply have 'live' in the title, like 'Live and Let Die', are never affected.</span>
+                    </label>
+                    <div class="settings-row admin-only">
+                        <label for="settingRejectVersionKeywords">Reject Other Versions</label>
+                        <input type="text" id="settingRejectVersionKeywords" placeholder="demo, acoustic, radio edit, remix" autocomplete="off">
+                        <span class="settings-hint-sm">Comma-separated. A downloaded track confidently identified as one of these versions gets binned and retried, same as the live check above. Only matched inside a version annotation such as '(Acoustic)', '[Demo]' or '- Radio Edit', so 'Demolition Man' is safe from the word 'demo'. Anything you explicitly asked for by name is never rejected. Leave it blank with Strict Artist Match on and album, bulk and watched downloads use a built-in list (cover, karaoke, tribute, live, acoustic, unplugged, remix, nightcore, slowed, sped up, 8d, instrumental, ai cover, suno).</span>
+                    </div>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Strict Artist Match</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingStrictArtistMatch">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Album, bulk and watched downloads know who the track is by. With this on, a download is only filed under that artist when the audio fingerprint, the expected length or the source's own metadata confirms it; the uploader's name and the video title alone are not enough. Anything unconfirmed goes to the Bin, where you can restore it, and the next result is tried. A fingerprint that names a different artist is always rejected. Tracks you pick by hand are never affected.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Reject Wrong Songs</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingRejectWrongSongs">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When AcoustID's fingerprint is sure a download is a different song altogether, a different artist and a different title, bin it and try again. Strict on purpose: a rare track whose fingerprint someone filed under the wrong name gets binned too, though the Bin can give it back. Tracks you picked by hand from search are never rejected. Needs MusicBrainz lookups on.</span>
+                    </label>
+                </div>
+                <div class="settings-form settings-form-top">
+                    <div class="settings-row admin-only">
+                        <label for="settingAcoustidKey">AcoustID API Key</label>
+                        <input type="text" id="settingAcoustidKey" placeholder="Your AcoustID API key" class="settings-input-acoustid" autocomplete="off">
+                        <span class="settings-hint-sm">Used for audio fingerprinting to improve metadata accuracy. A shared fallback key is built in but <strong>may hit rate limits</strong> if many people are using it. Register your own free key at <a href="https://acoustid.org/login" target="_blank" rel="noopener">acoustid.org</a> to avoid this.</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h3 class="settings-section-title">Audio</h3>
+                <div class="settings-grid">
                     <label class="settings-label format-selector-wrap">
                         <span>Audio Format</span>
                         <div class="format-btn-group">
-                            <button type="button" id="conversionModeKeep" class="format-option active" onclick="setDefaultConversionMode(false); saveSettings();">Keep source</button>
-                            <button type="button" id="conversionModeConvert" class="format-option" onclick="setDefaultConversionMode(true); saveSettings();">Convert to</button>
+                            <button type="button" id="conversionModeKeep" class="format-option active" data-ui-click="setDefaultConversionModeOff">Keep source</button>
+                            <button type="button" id="conversionModeConvert" class="format-option" data-ui-click="setDefaultConversionModeOn">Convert to</button>
                         </div>
                         <div id="conversionTargetOptions" class="conversion-target-options" style="display:none;">
                             <span class="settings-label-sub">Convert to</span>
                             <div class="format-btn-group">
-                                <button type="button" id="formatBtnFlac" class="format-option" onclick="setAudioFormat('flac'); saveSettings();">FLAC</button>
-                                <button type="button" id="formatBtnAlac" class="format-option" onclick="setAudioFormat('alac'); saveSettings();">ALAC</button>
-                                <button type="button" id="formatBtnOpus" class="format-option active" onclick="setAudioFormat('opus'); saveSettings();">Opus</button>
-                                <button type="button" id="formatBtnMp3"  class="format-option" onclick="setAudioFormat('mp3');  saveSettings();">MP3</button>
+                                <button type="button" id="formatBtnFlac" class="format-option" data-ui-click="setAudioFormatFlac">FLAC</button>
+                                <button type="button" id="formatBtnAiff" class="format-option" data-ui-click="setAudioFormatAiff">AIFF</button>
+                                <button type="button" id="formatBtnAlac" class="format-option" data-ui-click="setAudioFormatAlac">ALAC</button>
+                                <button type="button" id="formatBtnOpus" class="format-option active" data-ui-click="setAudioFormatOpus">Opus</button>
+                                <button type="button" id="formatBtnMp3"  class="format-option" data-ui-click="setAudioFormatMp3">MP3</button>
                             </div>
+                            <span id="aiffFormatNote" style="display:none;" class="mp3-format-note">AIFF (.aiff) stores uncompressed PCM audio. It preserves the source sample rate and known bit depth, but takes more space than FLAC. Converting a lossy source cannot restore lost quality.</span>
                             <span id="alacFormatNote" style="display:none;" class="mp3-format-note">ALAC (.m4a) is lossless. Lower bitrates here actually fall back to AAC inside the same .m4a container, so anything below "Lossless" is lossy.</span>
                             <span id="mp3FormatNote" style="display:none;" class="mp3-format-note">MP3 may cause quality loss if the source is already lossy (e.g. from YouTube).</span>
                             <span id="lossyConversionWarning" style="display:none;" class="lossy-conversion-warning"></span>
-                            <div id="mp3QualityRow" style="display:none;margin-top:6px;">
+                            <div id="mp3QualityRow" class="quality-row" style="display:none;">
                                 <span class="settings-label-sub">MP3 Quality</span>
                                 <div class="format-btn-group">
-                                    <button type="button" id="mp3QualityBtnV2"  class="format-option active" onclick="setMp3Bitrate('v2');  saveSettings();">V2 ~192k</button>
-                                    <button type="button" id="mp3QualityBtnV0"  class="format-option"        onclick="setMp3Bitrate('v0');  saveSettings();">V0 ~245k</button>
-                                    <button type="button" id="mp3QualityBtn320" class="format-option"        onclick="setMp3Bitrate('320k'); saveSettings();">320k</button>
-                                    <button type="button" id="mp3QualityBtn256" class="format-option"        onclick="setMp3Bitrate('256k'); saveSettings();">256k</button>
-                                    <button type="button" id="mp3QualityBtn192" class="format-option"        onclick="setMp3Bitrate('192k'); saveSettings();">192k</button>
-                                    <button type="button" id="mp3QualityBtn128" class="format-option"        onclick="setMp3Bitrate('128k'); saveSettings();">128k</button>
+                                    <button type="button" id="mp3QualityBtnV2"  class="format-option active" data-ui-click="setMp3BitrateV2">V2 ~192k</button>
+                                    <button type="button" id="mp3QualityBtnV0"  class="format-option"        data-ui-click="setMp3BitrateV0">V0 ~245k</button>
+                                    <button type="button" id="mp3QualityBtn320" class="format-option"        data-ui-click="setMp3Bitrate320k">320k</button>
+                                    <button type="button" id="mp3QualityBtn256" class="format-option"        data-ui-click="setMp3Bitrate256k">256k</button>
+                                    <button type="button" id="mp3QualityBtn192" class="format-option"        data-ui-click="setMp3Bitrate192k">192k</button>
+                                    <button type="button" id="mp3QualityBtn128" class="format-option"        data-ui-click="setMp3Bitrate128k">128k</button>
                                 </div>
                                 <span class="settings-hint settings-hint-full">V0 and V2 are variable bitrate (VBR); the rest are constant bitrate (CBR). VBR is generally better quality per byte.</span>
                             </div>
-                            <div id="opusQualityRow" style="display:none;margin-top:6px;">
+                            <div id="opusQualityRow" class="quality-row" style="display:none;">
                                 <span class="settings-label-sub">Opus Bitrate</span>
                                 <div class="format-btn-group">
-                                    <button type="button" id="opusQualityBtn256" class="format-option active" onclick="setOpusBitrate('256k'); saveSettings();">256k</button>
-                                    <button type="button" id="opusQualityBtn192" class="format-option"        onclick="setOpusBitrate('192k'); saveSettings();">192k</button>
-                                    <button type="button" id="opusQualityBtn128" class="format-option"        onclick="setOpusBitrate('128k'); saveSettings();">128k</button>
-                                    <button type="button" id="opusQualityBtn96"  class="format-option"        onclick="setOpusBitrate('96k');  saveSettings();">96k</button>
+                                    <button type="button" id="opusQualityBtn256" class="format-option active" data-ui-click="setOpusBitrate256k">256k</button>
+                                    <button type="button" id="opusQualityBtn192" class="format-option"        data-ui-click="setOpusBitrate192k">192k</button>
+                                    <button type="button" id="opusQualityBtn128" class="format-option"        data-ui-click="setOpusBitrate128k">128k</button>
+                                    <button type="button" id="opusQualityBtn96"  class="format-option"        data-ui-click="setOpusBitrate96k">96k</button>
                                 </div>
                             </div>
-                            <div id="alacQualityRow" style="display:none;margin-top:6px;">
+                            <div id="alacQualityRow" class="quality-row" style="display:none;">
                                 <span class="settings-label-sub">ALAC Quality</span>
                                 <div class="format-btn-group">
-                                    <button type="button" id="alacQualityBtnLossless" class="format-option active" onclick="setAlacBitrate('lossless'); saveSettings();">Lossless</button>
-                                    <button type="button" id="alacQualityBtn320"      class="format-option"        onclick="setAlacBitrate('320k');     saveSettings();">320k</button>
-                                    <button type="button" id="alacQualityBtn256"      class="format-option"        onclick="setAlacBitrate('256k');     saveSettings();">256k</button>
-                                    <button type="button" id="alacQualityBtn192"      class="format-option"        onclick="setAlacBitrate('192k');     saveSettings();">192k</button>
-                                    <button type="button" id="alacQualityBtn128"      class="format-option"        onclick="setAlacBitrate('128k');     saveSettings();">128k</button>
+                                    <button type="button" id="alacQualityBtnLossless" class="format-option active" data-ui-click="setAlacBitrateLossless">Lossless</button>
+                                    <button type="button" id="alacQualityBtn320"      class="format-option"        data-ui-click="setAlacBitrate320k">320k</button>
+                                    <button type="button" id="alacQualityBtn256"      class="format-option"        data-ui-click="setAlacBitrate256k">256k</button>
+                                    <button type="button" id="alacQualityBtn192"      class="format-option"        data-ui-click="setAlacBitrate192k">192k</button>
+                                    <button type="button" id="alacQualityBtn128"      class="format-option"        data-ui-click="setAlacBitrate128k">128k</button>
                                 </div>
                                 <span class="settings-hint settings-hint-full">Lossless gives you proper Apple Lossless. The kbps options switch the encoder to AAC inside the same .m4a wrapper, so they are lossy but iPod-friendly.</span>
                             </div>
-                            <div id="convertLosslessOnlyRow" style="display:none;margin-top:6px;">
-                                <label class="settings-label settings-label-wrap" style="margin:0;">
+                            <div id="convertLosslessOnlyRow" class="quality-row" style="display:none;">
+                                <label class="settings-label settings-label-wrap">
                                     <span>Convert lossless sources only</span>
                                     <div class="toggle-switch">
-                                        <input type="checkbox" id="settingConvertLosslessOnly" onchange="saveSettings();">
+                                        <input type="checkbox" id="settingConvertLosslessOnly" data-ui-change="saveSettings">
                                         <span class="toggle-slider"></span>
                                     </div>
-                                    <span class="settings-hint settings-hint-full">Only re-encodes FLAC, ALAC and WAV sources. A source that's already lossy (MP3, AAC, an existing Opus...) is kept exactly as delivered instead of being hopped into another lossy format for no quality gain.</span>
+                                    <span class="settings-hint settings-hint-full">Only re-encodes lossless sources such as FLAC, AIFF, ALAC, and WAV. A source that's already lossy (MP3, AAC, an existing Opus...) is kept exactly as delivered instead of being hopped into another lossy format for no quality gain.</span>
                                 </label>
                             </div>
                         </div>
                         <span class="settings-hint settings-hint-full"><strong>Keep source</strong> stores the audio in the format supplied by the provider and avoids an unnecessary re-encode. <strong>Convert to</strong> re-encodes each download to your selected format.</span>
-                        <span class="settings-hint settings-hint-full"><strong>Quality note:</strong> FLAC and ALAC can preserve a lossless source, but converting lossy MP3, AAC, Opus, YouTube, or SoundCloud audio to them cannot restore lost quality.</span>
+                        <span class="settings-hint settings-hint-full"><strong>Quality note:</strong> FLAC, AIFF, and ALAC can preserve a lossless source, but converting lossy MP3, AAC, Opus, YouTube, or SoundCloud audio to them cannot restore lost quality.</span>
                         <input type="checkbox" id="settingDefaultConvertAudio" style="display:none;">
                         <input type="text" id="settingAudioFormat" value="opus" style="display:none;">
                         <input type="hidden" id="settingMp3Bitrate" value="v2">
@@ -1119,7 +1425,7 @@
                             <input type="checkbox" id="settingNormaliseLossyAudio">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">Evens out the wild volume differences between YouTube (and other lossy web source) downloads by normalising them to a streaming-standard -14 LUFS as they arrive. Pure gain adjustment, no compression or pumping. Lossless sources (Monochrome, Soulseek) are never touched.</span>
+                        <span class="settings-hint settings-hint-full">Evens out the wild volume differences between YouTube (and other lossy web source) downloads by normalising them to a streaming-standard -14 LUFS as they arrive. Pure gain adjustment, no compression or pumping. Lossless sources, including Soulseek FLAC, are never touched.</span>
                     </label>
                     <label class="settings-label settings-label-wrap">
                         <span>Write ReplayGain Tags</span>
@@ -1137,61 +1443,8 @@
                         </div>
                         <span class="settings-hint settings-hint-full">Off (recommended): files that already carry ReplayGain tags are left exactly as they are, on the assumption whoever wrote them meant it. On: MusicGrabber's own measurement wins every time.</span>
                     </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Organise by Artist</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingOrganiseByArtist" checked>
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">On: <code>Singles/Artist Name/Track.ext</code><br>Off: <code>Singles/Artist Name - Track.ext</code> (flat, all in one folder)</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Include Track Number in Filename</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingIncludeTrackNumberInFilename">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When metadata has a track number, saved files use <code>1 - Track.ext</code>. Flat layouts keep the artist prefix: <code>Artist Name - 1 - Track.ext</code>.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Auto-album routing</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingAutoAlbumSingles">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When on, singles and playlist tracks with a MusicBrainz album match are filed in <code>Albums/Artist/Album/Track.ext</code> with track number tags, the same place a full album download goes. Playlists keep track of theirs through the M3U. A watched playlist with Create M3U off keeps its tracks in its own folder instead, since without an M3U that folder is the playlist, and compilation playlists (below) always stay together. Unrecognised tracks stay where they landed.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Year on album folders</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingAlbumFolderYear">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When on, new album folders get the release year, <code>Albums/Artist/Album (2004)/</code>, the way Lidarr lays them out. An album that already has a folder keeps using it, year or no year, so switching this never splits a record in two. Tags are not affected.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap">
-                        <span>Group playlists as one compilation</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingPlaylistAlbumAsName">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">When on, tracks downloaded into a playlist folder are tagged with the playlist name as the album, album artist <code>Various Artists</code>, and the compilation flag. Stops Plex/Navidrome creating a separate one-track album per song. Handy for Shazam-style mixed playlists.</span>
-                    </label>
-                    <label class="settings-label settings-label-wrap admin-only">
-                        <span>Singles-only mode</span>
-                        <div class="toggle-switch">
-                            <input type="checkbox" id="settingSinglesOnlyMode">
-                            <span class="toggle-slider"></span>
-                        </div>
-                        <span class="settings-hint settings-hint-full">Hides album browsing for everyone (the Artists tab still follows artists and grabs singles). Handy when you're feeding Navidrome with singles only and don't want family members poking at the album browser. Reload required.</span>
-                    </label>
                 </div>
                 <div class="settings-form settings-form-top">
-                    <div class="settings-row admin-only">
-                        <label for="settingAcoustidKey">AcoustID API Key</label>
-                        <input type="text" id="settingAcoustidKey" placeholder="Your AcoustID API key" class="settings-input-acoustid" autocomplete="off">
-                        <span class="settings-hint-sm">Used for audio fingerprinting to improve metadata accuracy. A shared fallback key is built in but <strong>may hit rate limits</strong> if many people are using it. Register your own free key at <a href="https://acoustid.org/login" target="_blank" rel="noopener">acoustid.org</a> to avoid this.</span>
-                    </div>
                     <div class="settings-row admin-only">
                         <label for="settingMinBitrate">Minimum Audio Bitrate (kbps)</label>
                         <input type="number" id="settingMinBitrate" placeholder="0 (disabled)" value="0" min="0" max="320" class="settings-input-sm">
@@ -1203,13 +1456,107 @@
                             <input type="checkbox" id="settingEnableTrackUpgrades">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">When on, MusicGrabber periodically scans library files it downloaded (Singles and playlist tracks, never Albums) and flags any sitting below the quality you already download at, so you can hold out for a lossless or higher-bitrate copy. The scan only looks; it never searches, downloads, or touches a file on its own. Turning this off also stops an active upgrade scan shortly. Duplicate detection has its own background tag index, which never holds up a download. Off by default.</span>
+                        <span class="settings-hint settings-hint-full">Flags Singles and playlist tracks below your target quality. With Lossless Check on, it also flags probable lossy transcodes in Albums and Artists. Review candidates in Watched, Upgrades. Off by default.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Lossless Check (is that FLAC really lossless?)</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingLosslessCheck">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Reads each lossless download and the FLACs in your library for signs of lossy encoding, using the <a href="https://github.com/FraysKosher/flac-verifier" target="_blank" rel="noopener">FLAC Verifier</a> by FraysKosher. Watched, Audit shows the verdicts, and Track Upgrades can use them to suggest replacements. The check runs in the background. Off by default.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Upgrade flagged album tracks automatically</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingAutoUpgradeAlbumTracks">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Requires Track Upgrades and Lossless Check. When a probable lossy album track has a verified lossless replacement, swap it in and keep the original in quarantine. Off by default.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Sound Analysis (learn what the library sounds like)</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingSoundAnalysis" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Listens to your library in the background, at the lowest CPU and disk priority, so that Songs like this one can pick music that actually sounds alike rather than just sharing a genre tag. It works through the tracks you play most first, waits while downloads, a Bulk Import, or a lossless check are running, and carries on by itself afterwards. Nothing is ever written to your files; what it learns lives in MusicGrabber's own index. Turning this off stops it within one track. On by default.</span>
+                        <span class="settings-hint settings-hint-full" id="soundAnalysisStatus">Checking progress...</span>
+                        <span class="settings-hint settings-hint-full">Sound models: Essentia, by the <a href="https://www.upf.edu/web/mtg" target="_blank" rel="noopener">Music Technology Group</a>, Universitat Pompeu Fabra, licensed <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Sound Analysis: whole library</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingSoundAnalysisWholeLibrary">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Off, it listens only to your 400 most-played tracks (then the newest), which is plenty to try Songs like this one on. On, it works through everything; on a big library and a small computer that can take days, gently. Off by default while the feature is being tuned.</span>
                     </label>
                     <div class="settings-row admin-only">
-                        <label for="settingUpgradeScanInterval">Upgrade Scan Interval (hours)</label>
+                        <label for="settingUpgradeScanInterval">Library Scan Interval (hours)</label>
                         <input type="number" id="settingUpgradeScanInterval" placeholder="24" value="24" min="1" max="720" class="settings-input-sm">
-                        <span class="settings-hint-sm">How often the library scan runs. Cheap and network-free, so daily (24) is plenty.</span>
+                        <span class="settings-hint-sm">How often the library scan runs: upgrade candidates, the Audit report, and empty files. Cheap and network-free, so daily (24) is plenty.</span>
                     </div>
+                </div>
+            </div>
+
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Blacklist</h3>
+                <p class="blacklist-intro">Reported tracks and blocked uploaders. Blacklisted videos are hidden from search results; blocked uploaders are penalised in ranking.</p>
+                <div id="blacklistContent" class="blacklist-content">Loading...</div>
+            </div>
+            </div>
+
+            <div class="mode-panel mode-hidden" data-mode="library">
+            <div class="settings-section">
+                <h3 class="settings-section-title">Layout</h3>
+                <div class="settings-grid">
+                    <label class="settings-label settings-label-wrap">
+                        <span>Auto-album routing</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingAutoAlbumSingles">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When on, singles and playlist tracks with a MusicBrainz album match are filed in <code>Albums/Artist/Album/Track.ext</code> with track number tags, the same place a full album download goes. Playlists keep track of theirs through the M3U. A watched playlist with Create M3U off keeps its tracks in its own folder instead, since without an M3U that folder is the playlist, and compilation playlists (below) always stay together. Unrecognised tracks stay where they landed.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap">
+                        <span>Group playlists as one compilation</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingPlaylistAlbumAsName">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">When on, tracks downloaded into a playlist folder are tagged with the playlist name as the album, album artist <code>Various Artists</code>, and the compilation flag. Stops Plex/Navidrome creating a separate one-track album per song. Handy for Shazam-style mixed playlists.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap">
+                        <span>Edit playlists anywhere in the library</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingEditAnyPlaylist">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Playlists filed outside your playlist folder (an album's own M3U, one another program made) are listed and played either way. When on, you can also edit, add to, and bin them like your own. When off, they are read-only and Save as Copy makes one you can change.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Singles-only mode</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingSinglesOnlyMode">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Hides album browsing for everyone (the Artists tab still follows artists and grabs singles). Handy when you're feeding Navidrome with singles only and don't want family members poking at the album browser. Reload required.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Albums as individual tracks</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingAlbumTracksFromLibrary">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">For everyone. An album download skips any song already anywhere in your library, the same check a single gets, instead of only looking in the album's own folder. For libraries where beets or another organiser moves tracks after download. New tracks still get the album's tags and track numbers. One copy per song: a track you have from a compilation counts, and an album listing the same title twice gets it once. Dolby Atmos albums are never affected.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h3 class="settings-section-title">Folders</h3>
+                <div class="settings-form">
                     <div class="settings-row">
                         <label for="settingSinglesSubdir">Singles Subfolder</label>
                         <div class="settings-subdir-flex">
@@ -1221,7 +1568,15 @@
                             <input type="text" id="customSubdirInput" placeholder="Subfolder name (e.g. Singles/Rock)" class="settings-input-path-text">
                         </div>
                         <span class="settings-hint-sm">Choose an existing folder, use the music root, or pick <code>Custom path…</code>.</span>
+                    </div>
+                    <div class="settings-row naming-row">
+                        <label for="settingSinglesTemplate">Singles Naming</label>
+                        <select id="singlesTemplatePreset" class="settings-input-path naming-preset" data-target="settingSinglesTemplate" aria-label="Singles naming preset"></select>
+                        <input type="text" id="settingSinglesTemplate" class="settings-input-path-text naming-template" spellcheck="false" autocomplete="off" autocapitalize="off">
+                        <div class="suggestion-chips naming-tokens" data-target="settingSinglesTemplate" data-kind="singles"></div>
+                        <span class="settings-hint-sm">Pick a layout or build your own: click a token to add it, and type anything you like around it. Up to two folders deep, separated by <code>/</code>. A token with nothing to say (no track number, say) takes its brackets and dashes with it. Changes apply to new downloads; nothing already saved is moved.</span>
                         <span id="singlesPathPreview" class="settings-path-preview"></span>
+                        <span id="singlesTemplateError" class="settings-path-preview naming-error" hidden></span>
                     </div>
                     <div class="settings-row">
                         <label for="settingPlaylistsSubdir">Playlists Subfolder</label>
@@ -1246,10 +1601,18 @@
                         <div id="customAlbumsSubdirRow" style="display:none;" class="custom-subdir-row">
                             <input type="text" id="customAlbumsSubdirInput" placeholder="Subfolder name (e.g. Albums)" class="settings-input-path-text">
                         </div>
-                        <span class="settings-hint-sm">Folder for album downloads from the album browser (Artists tab). Files are organised as <code>Albums/Artist/Album/Track.flac</code>.</span>
-                        <span id="albumsPathPreview" class="settings-path-preview"></span>
+                        <span class="settings-hint-sm">Folder for album downloads from the album browser (Artists tab), and for singles routed to their album.</span>
                     </div>
-                    <div class="settings-row">
+                    <div class="settings-row naming-row">
+                        <label for="settingAlbumsTemplate">Albums Naming</label>
+                        <select id="albumsTemplatePreset" class="settings-input-path naming-preset" data-target="settingAlbumsTemplate" aria-label="Albums naming preset"></select>
+                        <input type="text" id="settingAlbumsTemplate" class="settings-input-path-text naming-template" spellcheck="false" autocomplete="off" autocapitalize="off">
+                        <div class="suggestion-chips naming-tokens" data-target="settingAlbumsTemplate" data-kind="albums"></div>
+                        <span class="settings-hint-sm">Names the album folder and the track inside it; each album artist keeps a folder of their own above that. <code>{disc}</code> is blank on a one-disc album. A track sharing its name with another on the album, or on a second disc, gets its number regardless. Changes apply to new downloads, and an album that already has a folder keeps using it.</span>
+                        <span id="albumsPathPreview" class="settings-path-preview"></span>
+                        <span id="albumsTemplateError" class="settings-path-preview naming-error" hidden></span>
+                    </div>
+                    <div class="settings-row admin-only">
                         <label for="settingAutoImportDir">Auto-Import Copy Folder</label>
                         <input type="text" id="settingAutoImportDir" placeholder="(disabled)" class="settings-input-path-text">
                         <span class="settings-hint-sm">Copies every finished download into this folder, as seen from inside the container. Mount your macOS Music <code>Automatically Add to Music.localized</code> folder here and new tracks import themselves. The library copy stays put; leave empty to disable.</span>
@@ -1257,7 +1620,7 @@
                     <div class="settings-row admin-only">
                         <label for="settingFilePermissions">Downloaded File Permissions</label>
                         <div class="settings-subdir-flex">
-                            <select id="settingFilePermissions" class="settings-input-path" onchange="saveSettings()">
+                            <select id="settingFilePermissions" class="settings-input-path" data-ui-change="saveSettings">
                                 <option value="666">666 (rw-rw-rw-), default</option>
                                 <option value="777">777 (rwxrwxrwx), NAS/share write access</option>
                             </select>
@@ -1266,7 +1629,9 @@
                     </div>
                 </div>
             </div>
+            </div>
 
+            <div class="mode-panel mode-hidden" data-mode="connections">
             <div class="settings-section">
                 <h3 class="settings-section-title">Navidrome</h3>
                 <div class="settings-form">
@@ -1352,6 +1717,62 @@
                 </div>
             </div>
 
+            <div class="settings-section" id="listenbrainzSettings">
+                <h3 class="settings-section-title">ListenBrainz</h3>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingListenbrainzToken">User Token</label>
+                        <div class="password-field">
+                            <input type="password" id="settingListenbrainzToken" placeholder="token" autocomplete="off">
+                            <button type="button" class="password-toggle" data-target="settingListenbrainzToken">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingListenbrainzUrl">Server</label>
+                        <input type="text" id="settingListenbrainzUrl" placeholder="https://api.listenbrainz.org">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingListenbrainzUser">Username</label>
+                        <input type="text" id="settingListenbrainzUser" placeholder="Filled in by Test Connection" readonly>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testListenbrainzBtn">Test Connection</button>
+                    <div id="listenbrainzTestResult" class="test-result"></div>
+                    <div id="listenbrainzScrobbleStatus" class="test-result"></div>
+                    <span class="settings-hint">Sends what you play in the Native player to ListenBrainz, once a track counts as played (half of it, or four minutes). Your token is on listenbrainz.org under Settings, User token; paste it, press Save Settings, then Test Connection. Only plays from then on are sent, never your history. Leave Server empty for listenbrainz.org, or give the ListenBrainz API address of a compatible server (Maloja, Koito, your own ListenBrainz). Clear the token to stop.</span>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h3 class="settings-section-title">Last.fm</h3>
+                <div class="settings-form">
+                    <div class="settings-row admin-only">
+                        <label for="settingLastfmApiKey">API Key</label>
+                        <div class="password-field">
+                            <input type="password" id="settingLastfmApiKey" placeholder="api-key" autocomplete="off">
+                            <button type="button" class="password-toggle" data-target="settingLastfmApiKey">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row admin-only">
+                        <label for="settingLastfmApiSecret">Shared Secret</label>
+                        <div class="password-field">
+                            <input type="password" id="settingLastfmApiSecret" placeholder="shared secret" autocomplete="off">
+                            <button type="button" class="password-toggle" data-target="settingLastfmApiSecret">Show</button>
+                        </div>
+                    </div>
+                    <span class="settings-hint-sm admin-only">Create an API account at last.fm/api, paste its key and shared secret here, and press Save Settings. From 1 December 2026, the key owner needs Last.fm Pro. Listeners connect their own accounts below.</span>
+                    <div id="lastfmAccountSettings" class="settings-form">
+                        <div id="lastfmStatus" class="test-result"></div>
+                        <button type="button" class="btn test-btn" id="lastfmConnectBtn" disabled>Connect Last.fm</button>
+                        <div id="lastfmFinish" class="settings-row" hidden>
+                            <span class="settings-hint">Approve MusicGrabber on Last.fm, then come back and press the button. The approval page is <a id="lastfmAuthLink" href="#" target="_blank" rel="noopener noreferrer">here</a> if the tab did not open.</span>
+                            <button type="button" class="btn test-btn" id="lastfmFinishBtn">I've Approved It</button>
+                        </div>
+                        <button type="button" class="btn test-btn" id="lastfmDisconnectBtn" hidden>Disconnect Last.fm</button>
+                        <span class="settings-hint">Sends what you play in the Native player to Last.fm, once a track counts as played. Approve the connection on Last.fm. Only plays from then on are sent.</span>
+                    </div>
+                </div>
+            </div>
+
             <div class="settings-section admin-only">
                 <h3 class="settings-section-title">YouTube</h3>
                 <div class="settings-form">
@@ -1389,6 +1810,22 @@
                 </div>
             </div>
 
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Spotify (Advanced)</h3>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingSpotifyBrowserTimeout">Browser Timeout (seconds)</label>
+                        <input type="number" id="settingSpotifyBrowserTimeout" placeholder="180" value="180" min="60" max="1800" class="settings-input-sm">
+                        <span class="settings-hint">Base timeout for large Spotify playlist extraction. Can also be set via <code>SPOTIFY_BROWSER_TIMEOUT_SECONDS</code>.</span>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSpotifyBrowserStall">No-progress Stall Window (seconds)</label>
+                        <input type="number" id="settingSpotifyBrowserStall" placeholder="30" value="30" min="5" max="300" class="settings-input-sm">
+                        <span class="settings-hint">Stop scrolling when no new rows appear for this long. Can also be set via <code>SPOTIFY_BROWSER_STALL_SECONDS</code>.</span>
+                    </div>
+                </div>
+            </div>
+
             <div class="settings-section">
                 <h3 class="settings-section-title">Apple Music</h3>
                 <div class="settings-form">
@@ -1400,6 +1837,236 @@
                 </div>
             </div>
 
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Soulseek (slskd)</h3>
+                <div class="settings-warning">
+                    <strong>Downloads require a shared completed-downloads folder.</strong>
+                    Turn on Soulseek under Downloads, Search Sources, then add slskd credentials here. MusicGrabber can only import Soulseek downloads if slskd's completed downloads directory is mounted into this container and entered below. Use the path as MusicGrabber sees it, for example <code>/downloads</code>.
+                </div>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingSlskdUrl">URL</label>
+                        <input type="text" id="settingSlskdUrl" placeholder="http://192.168.1.100:5030">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSlskdUser">Username</label>
+                        <input type="text" id="settingSlskdUser" placeholder="username">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSlskdPass">Password</label>
+                        <div class="password-field">
+                            <input type="password" id="settingSlskdPass" placeholder="password">
+                            <button type="button" class="password-toggle" data-target="settingSlskdPass">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSlskdDownloads">Downloads Path</label>
+                        <input type="text" id="settingSlskdDownloads" placeholder="/downloads">
+                        <span class="settings-hint-sm">The path slskd writes completed downloads to, as seen from MusicGrabber's container. This is usually a Docker volume mount, not the host path and not necessarily slskd's <code>/downloads</code> path.</span>
+                    </div>
+                    <label class="settings-label settings-label-wrap">
+                        <span>Move completed downloads</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingSlskdMoveCompleted">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Off by default: MusicGrabber copies the finished file and leaves slskd's own copy alone. Turn this on to move it instead, which saves keeping two copies but also stops you sharing that file back to Soulseek. Same filesystem is an instant rename; across filesystems the copy is checked by size and SHA-256 before the original is deleted, and if the check fails the original stays put.</span>
+                    </label>
+                    <button type="button" class="btn test-btn" id="testSlskdBtn">Test Connection</button>
+                    <div id="slskdTestResult" class="test-result"></div>
+                </div>
+            </div>
+
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">Prowlarr, SABnzbd and qBittorrent</h3>
+                <div class="settings-warning">
+                    <strong>Albums, single tracks only as a last resort, and the download client's folder must be mounted here.</strong>
+                    Turn on Prowlarr (Usenet) and Torrents under Downloads, Search Sources. When an album is downloaded, Prowlarr searches your Usenet indexers first and sends the best release to SABnzbd; once SABnzbd has finished, each track is moved out of its folder and filed like any other download. Torrents come after Soulseek, go to qBittorrent, and are copied out rather than moved, so they keep seeding. MusicGrabber never deletes anything from either client, so the nfo, the artwork and any track the album did not need stay where they are for you to tidy.
+                    <br><br>
+                    <strong>Single tracks, as a last resort:</strong> in bulk imports, watched playlists and an album's missing tracks, once every other source has failed on a track, MusicGrabber looks on Usenet for a single, EP or CD single of it, and takes that track from it, by its title, so you get the radio edit you asked for rather than the extended mix beside it. Never an album for one track, never torrents, and never the Tracks search, which stays quick. It is most use for old CD singles and dance remixes that streaming services never carried. Every one is a grab: fine on an unlimited indexer, worth knowing on one with a daily limit.
+                </div>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingProwlarrUrl">Prowlarr URL</label>
+                        <input type="text" id="settingProwlarrUrl" placeholder="http://192.168.1.100:9696">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingProwlarrApiKey">Prowlarr API Key</label>
+                        <div class="password-field">
+                            <input type="password" id="settingProwlarrApiKey" placeholder="Settings, General, Security in Prowlarr">
+                            <button type="button" class="password-toggle" data-target="settingProwlarrApiKey">Show</button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testProwlarrBtn">Test Prowlarr</button>
+                    <div id="prowlarrTestResult" class="test-result"></div>
+                    <div class="settings-row">
+                        <label for="settingSabnzbdUrl">SABnzbd URL</label>
+                        <input type="text" id="settingSabnzbdUrl" placeholder="http://192.168.1.100:8080">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSabnzbdApiKey">SABnzbd API Key</label>
+                        <div class="password-field">
+                            <input type="password" id="settingSabnzbdApiKey" placeholder="Config, General, Security in SABnzbd">
+                            <button type="button" class="password-toggle" data-target="settingSabnzbdApiKey">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingSabnzbdDownloads">Completed Folder</label>
+                        <input type="text" id="settingSabnzbdDownloads" placeholder="/mnt/downloads/complete">
+                        <span class="settings-hint-sm">SABnzbd's completed downloads folder, as MusicGrabber's container sees it. Easiest is to mount it at the same path SABnzbd uses, so its paths need no translating.</span>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testSabnzbdBtn">Test SABnzbd</button>
+                    <div id="sabnzbdTestResult" class="test-result"></div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentUrl">qBittorrent URL</label>
+                        <input type="text" id="settingQbittorrentUrl" placeholder="http://192.168.1.100:8080">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentUser">qBittorrent Username</label>
+                        <input type="text" id="settingQbittorrentUser" placeholder="Leave empty if qBittorrent lets your network in without one">
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentPass">qBittorrent Password</label>
+                        <div class="password-field">
+                            <input type="password" id="settingQbittorrentPass" placeholder="Tools, Options, Web UI in qBittorrent">
+                            <button type="button" class="password-toggle" data-target="settingQbittorrentPass">Show</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <label for="settingQbittorrentDownloads">Download Folder</label>
+                        <input type="text" id="settingQbittorrentDownloads" placeholder="/mnt/torrents">
+                        <span class="settings-hint-sm">qBittorrent's download folder, as MusicGrabber's container sees it. Mount it read-only: tracks are only ever copied out, so the torrents keep seeding.</span>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testQbittorrentBtn">Test qBittorrent</button>
+                    <div id="qbittorrentTestResult" class="test-result"></div>
+                </div>
+            </div>
+
+            <!-- SoundCloud device configuration is private to the installation admin. -->
+            <div class="settings-section admin-only">
+                <h3 class="settings-section-title">SoundCloud</h3>
+                <div class="settings-form">
+                    <div class="settings-row">
+                        <label for="settingSoundcloudDeviceFile">Device File</label>
+                        <input type="text" id="settingSoundcloudDeviceFile" placeholder="/data/soundcloud/device.wvd">
+                        <span class="settings-hint">Drop your own <code>device.wvd</code> into a <code>soundcloud</code> folder in your existing data mount. Supported protected tracks become available automatically. For another location, enter its path inside the container. Clear the path to disable protected downloads.</span>
+                        <span class="settings-hint">The file stays on your server, outside the image. Save a changed path before testing. Protected tracks can be downloaded; browser previews remain unavailable for them.</span>
+                    </div>
+                    <button type="button" class="btn test-btn" id="testSoundcloudBtn">Test Downloads</button>
+                    <span class="settings-hint-sm">Checks the device, downloads and verifies a protected track, then deletes the temporary audio.</span>
+                    <div id="soundcloudTestResult" class="test-result"></div>
+                    <div id="soundcloudTestSteps" class="diag-steps" hidden></div>
+                </div>
+            </div>
+
+            <!-- Monochrome: its playback check, passed by MusicGrabber's own browser,
+                 or by hand when Cloudflare will not wave the server through. -->
+            <div id="monochromeVerifySection" class="settings-section admin-only">
+                <h3 class="settings-section-title">Monochrome</h3>
+                <div class="settings-warning">
+                    Enable Monochrome under Downloads, Search Sources, for official CD-quality FLAC, with Indiachrome MP3 as backup. No account is needed, but Monochrome now runs a "Verify you are human" check before it plays anything. Each route uses its own protocol, the saved file keeps its actual quality, and this test reports both instances.
+                </div>
+                <div class="settings-form">
+                    <button type="button" class="btn test-btn" id="testMonochromeBtn">Test Downloads</button>
+                    <span class="settings-hint-sm">Downloads a real track end to end, checks the audio, then deletes it. Allow a minute for the download, and longer the first time, while MusicGrabber passes the playback check.</span>
+                    <div id="monochromeTestResult" class="test-result"></div>
+                    <div id="monochromeTestSteps" class="diag-steps" hidden></div>
+
+                    <h4 class="settings-subheading">Playback check</h4>
+                    <div id="monochromeVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="monochromeVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">MusicGrabber normally passes Monochrome's check itself, and the pass lasts twelve hours. If that keeps failing on your server, lend it the pass your own browser gets instead: it works from any network.</span>
+                    <div id="monochromeVerifyPaste" class="settings-row" hidden>
+                        <span class="settings-hint">1. Drag <a id="monochromeVerifyBookmark" href="#">Send to MusicGrabber</a> to your bookmarks bar. Replace any older copy.</span>
+                        <span class="settings-hint">2. In the Monochrome tab, press Play and complete any human check. <a id="monochromeVerifyLink" href="#" target="_blank" rel="noopener">Open Monochrome</a></span>
+                        <span class="settings-hint">3. Choose the bookmark on Monochrome. It waits up to two minutes for a pass. Check the result here.</span>
+                        <details>
+                            <summary>Paste a copied pass</summary>
+                            <label for="monochromeVerifyGrant">Playback pass</label>
+                            <div class="setting-input-group">
+                                <input type="password" id="monochromeVerifyGrant" autocomplete="off" spellcheck="false">
+                                <button type="button" class="btn test-btn" id="monochromeVerifyFinishBtn">Use It</button>
+                            </div>
+                        </details>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-section admin-only" id="telegramConnection">
+                <h3 class="settings-section-title">Telegram</h3>
+                <p class="settings-hint">Connect a Telegram account to watch the channels it can read. Create an API ID and hash at <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>.</p>
+                <div class="settings-form">
+                <div id="telegramStatus" role="status" class="test-result"></div>
+                <div id="telegramStart" class="settings-row" hidden>
+                    <label for="telegramApiId">API ID</label>
+                    <input type="number" id="telegramApiId" min="1">
+                    <label for="telegramApiHash">API hash</label>
+                    <input type="password" id="telegramApiHash" autocomplete="off">
+                    <button type="button" id="telegramStartQr" class="btn test-btn">Show sign-in QR code</button>
+                    <details>
+                    <summary>Sign in with a code instead</summary>
+                    <div class="settings-row">
+                    <label for="telegramPhone">Phone number with country code</label>
+                    <input type="tel" id="telegramPhone" autocomplete="off">
+                    <button type="button" id="telegramSendCode" class="btn test-btn">Send sign-in code</button>
+                    </div>
+                    </details>
+                </div>
+                <div id="telegramQr" class="settings-row" hidden>
+                    <p class="settings-hint">In Telegram on your phone, open Settings, Devices, then Link Desktop Device and scan this code.</p>
+                    <img id="telegramQrImage" alt="Telegram sign-in QR code" width="220" height="220" hidden>
+                    <button type="button" id="telegramCancelQr" class="btn test-btn">Cancel QR sign-in</button>
+                </div>
+                <div id="telegramFinish" class="settings-row" hidden>
+                    <label for="telegramSecret" id="telegramSecretLabel">Sign-in code</label>
+                    <input type="password" id="telegramSecret" autocomplete="off">
+                    <button type="button" id="telegramVerify" class="btn test-btn">Continue</button>
+                </div>
+                <div id="telegramConnected" class="settings-row" hidden>
+                    <p class="settings-hint">Add channels in Watched, Playlists, with the <strong>Telegram channel</strong> button.</p>
+                    <button type="button" id="telegramGoToWatched" class="btn test-btn">Add a channel</button>
+                </div>
+                <div id="telegramDisconnectRow" class="settings-row" hidden>
+                    <button type="button" id="telegramDisconnect" class="btn test-btn">Disconnect</button>
+                </div>
+                </div>
+            </div>
+
+            <!-- Zarz: verification by hand, for a server Cloudflare will not wave through.
+                 One gateway, two roads (Tidal and Amazon Music), each with its own session. -->
+            <div id="zarzVerifySection" class="settings-section admin-only">
+                <h3 class="settings-section-title">Zarz</h3>
+                <div class="settings-form">
+                    <h4 class="settings-subheading">Tidal route</h4>
+                    <div id="zarzVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="zarzVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">Zarz asks for Cloudflare's "Verify you are human" now and then, and MusicGrabber normally ticks it itself. If that keeps failing on your server, tick it yourself: the verification page opens in a new tab, and closes itself once done. Opened on another device instead? Paste what its <strong>Copy link</strong> button gives you below. A verified session is refreshed in the background, so this is rarely needed twice.</span>
+                    <div id="zarzVerifyPaste" class="settings-row" hidden>
+                        <label for="zarzVerifyGrant">From the verification page</label>
+                        <div class="setting-input-group">
+                            <input type="text" id="zarzVerifyGrant" placeholder="grant=..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn test-btn" id="zarzVerifyFinishBtn">Use It</button>
+                        </div>
+                        <span class="settings-hint">The link is <a id="zarzVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
+                    </div>
+
+                    <h4 class="settings-subheading">Amazon Music route</h4>
+                    <div id="amazonVerifyStatus" class="test-result"></div>
+                    <button type="button" class="btn test-btn" id="amazonVerifyBtn">Verify in Your Browser</button>
+                    <span class="settings-hint-sm">The gateway keeps a separate session for its Amazon road, so it verifies separately, in exactly the same way.</span>
+                    <div id="amazonVerifyPaste" class="settings-row" hidden>
+                        <label for="amazonVerifyGrant">From the verification page</label>
+                        <div class="setting-input-group">
+                            <input type="text" id="amazonVerifyGrant" placeholder="grant=..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn test-btn" id="amazonVerifyFinishBtn">Use It</button>
+                        </div>
+                        <span class="settings-hint">The link is <a id="amazonVerifyLink" href="#" target="_blank" rel="noopener">here</a> if you want it on another device. It works for five minutes.</span>
+                    </div>
+                </div>
+            </div>
+            </div>
+
+            <div class="mode-panel mode-hidden" data-mode="notifications">
             <div class="settings-section">
                 <h3 class="settings-section-title">Notifications</h3>
                 <div class="settings-form">
@@ -1490,64 +2157,67 @@
                     </div>
                 </details>
             </div>
-
-            <div class="settings-section admin-only">
-                <h3 class="settings-section-title">Blacklist</h3>
-                <p class="blacklist-intro">Reported tracks and blocked uploaders. Blacklisted videos are hidden from search results; blocked uploaders are penalised in ranking.</p>
-                <div id="blacklistContent" class="blacklist-content">Loading...</div>
             </div>
 
-            <div class="settings-section admin-only">
-                <h3 class="settings-section-title">Soulseek (slskd)</h3>
-                <div class="settings-warning">
-                    <strong>Downloads require a shared completed-downloads folder.</strong>
-                    Turn on Soulseek in Search Sources above, then add slskd credentials here. MusicGrabber can only import Soulseek downloads if slskd's completed downloads directory is mounted into this container and entered below. Use the path as MusicGrabber sees it, for example <code>/downloads</code>.
-                </div>
+            <div class="mode-panel mode-hidden" data-mode="system">
+            <div class="settings-section">
+                <h3 class="settings-section-title">Appearance</h3>
                 <div class="settings-form">
+                    <!-- Kept in this browser, not saved with the rest: core.js applies it on change. -->
                     <div class="settings-row">
-                        <label for="settingSlskdUrl">URL</label>
-                        <input type="text" id="settingSlskdUrl" placeholder="http://192.168.1.100:5030">
+                        <label for="settingFont">Font</label>
+                        <select id="settingFont" class="settings-input-path" aria-describedby="settingFontHint">
+                            <option value="elms">Elms Sans (default)</option>
+                            <option value="system">System font</option>
+                            <option value="atkinson">Atkinson Hyperlegible</option>
+                            <option value="dyslexic">OpenDyslexic</option>
+                        </select>
+                        <span class="settings-hint-sm" id="settingFontHint">Applies straight away and is kept in this browser. Both players use it when they open.</span>
                     </div>
-                    <div class="settings-row">
-                        <label for="settingSlskdUser">Username</label>
-                        <input type="text" id="settingSlskdUser" placeholder="username">
-                    </div>
-                    <div class="settings-row">
-                        <label for="settingSlskdPass">Password</label>
-                        <div class="password-field">
-                            <input type="password" id="settingSlskdPass" placeholder="password">
-                            <button type="button" class="password-toggle" data-target="settingSlskdPass">Show</button>
-                        </div>
-                    </div>
-                    <div class="settings-row">
-                        <label for="settingSlskdDownloads">Downloads Path</label>
-                        <input type="text" id="settingSlskdDownloads" placeholder="/downloads">
-                        <span class="settings-hint-sm">The path slskd writes completed downloads to, as seen from MusicGrabber's container. This is usually a Docker volume mount, not the host path and not necessarily slskd's <code>/downloads</code> path.</span>
-                    </div>
+                </div>
+            </div>
+            <div class="settings-section">
+                <h3 class="settings-section-title">Player</h3>
+                <div class="settings-grid">
                     <label class="settings-label settings-label-wrap">
-                        <span>Move completed downloads</span>
+                        <span>Show the player</span>
                         <div class="toggle-switch">
-                            <input type="checkbox" id="settingSlskdMoveCompleted">
+                            <input type="checkbox" id="settingPlayerEnabled">
                             <span class="toggle-slider"></span>
                         </div>
-                        <span class="settings-hint settings-hint-full">Off by default: MusicGrabber copies the finished file and leaves slskd's own copy alone. Turn this on to move it instead, which saves keeping two copies but also stops you sharing that file back to Soulseek. Same filesystem is an instant rename; across filesystems the copy is checked by size and SHA-256 before the original is deleted, and if the check fails the original stays put.</span>
+                        <span class="settings-hint settings-hint-full">Off hides the headphones button for you only. Nothing else changes: other accounts keep theirs, and the player pages still work if you visit them.</span>
                     </label>
-                    <button type="button" class="btn test-btn" id="testSlskdBtn">Test Connection</button>
-                    <div id="slskdTestResult" class="test-result"></div>
+                    <label class="settings-label settings-label-wrap">
+                        <span>Find new music for Songs like this</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingMixFindNewMusic">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">On, a mix also downloads up to eight songs you do not have yet and adds them as they arrive. Off, it plays only music already in your library, and starts straight away with nothing new downloaded.</span>
+                    </label>
+                    <label class="settings-label settings-label-wrap">
+                        <span>Classic Winamp Player</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingPlayerWinamp">
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <!-- The stored value; the toggle above is its face. -->
+                        <input type="hidden" id="settingPlayerType">
+                        <span class="settings-hint settings-hint-full">Off: the headphones button opens the native MusicGrabber player, with a ten-band equaliser, gapless playback, and Milkdrop. On: Winamp 2, rebuilt for the browser, for anyone who misses skins. Save, then press the headphones button to switch; switching stops the old player.</span>
+                    </label>
                 </div>
             </div>
-
-            <!-- Monochrome -->
             <div class="settings-section admin-only">
-                <h3 class="settings-section-title">Monochrome</h3>
-                <div class="settings-warning">
-                    Enable Monochrome in Search Sources above to get lossless audio. No account or API key is required: MusicGrabber downloads through Monochrome's own tracks API, as 16-bit FLAC.
-                </div>
-                <div class="settings-form">
-                    <button type="button" class="btn test-btn" id="testMonochromeBtn">Test Downloads</button>
-                    <span class="settings-hint-sm">Downloads a real track end to end, checks the audio, then deletes it. Allow a minute for the download.</span>
-                    <div id="monochromeTestResult" class="test-result"></div>
-                    <div id="monochromeTestSteps" class="diag-steps" hidden></div>
+                <h3 class="settings-section-title">Updates</h3>
+                <div class="settings-grid">
+                    <label class="settings-label settings-label-wrap admin-only">
+                        <span>Check for Updates</span>
+                        <div class="toggle-switch">
+                            <input type="checkbox" id="settingUpdateCheckEnabled" checked>
+                            <span class="toggle-slider"></span>
+                        </div>
+                        <span class="settings-hint settings-hint-full">Asks GitLab, at most twice a day, whether a newer release is out, and shows a notice above the search box when one is. Only the public list of release tags is fetched; nothing about you or your library is sent. Turn off and MusicGrabber never asks.</span>
+                    </label>
                 </div>
             </div>
 
@@ -1558,9 +2228,9 @@
                 </button>
                 <h3 class="settings-section-title">User Management</h3>
                 <div id="userInfoPanel" class="user-info-panel" hidden>
-                    <p><strong>Admin</strong> &mdash; full run of the place. Can change every setting, manage users, and see Stats.</p>
-                    <p><strong>User</strong> &mdash; their own per-user settings (audio format, Navidrome / Jellyfin / Lidarr creds, Spotify cookies, notifications, subfolders, change password). System-level settings stay admin-only. Stats tab visible.</p>
-                    <p><strong>Peon</strong> &mdash; locked-down request-only account. Search, Bulk Import, Queue and Watched, that is the lot. No Settings, no Stats, no Albums, and the Convert toggle is hidden too: they always download in whatever format the admin has chosen globally. Ideal for the family member who keeps changing the audio format to MP3.</p>
+                    <p><strong>Admin</strong>: full run of the place. Can change every setting, manage users, and see Stats.</p>
+                    <p><strong>User</strong>: their own per-user settings (audio format, Navidrome / Jellyfin / Lidarr creds, Spotify cookies, notifications, subfolders, change password). System-level settings stay admin-only. Stats tab visible.</p>
+                    <p><strong>Peon</strong>: locked-down request-only account. Search, Bulk Import, Queue and Watched, that is the lot. No Settings, no Stats, no Albums, and the Convert toggle is hidden too: they always download in whatever format the admin has chosen globally. Ideal for the family member who keeps changing the audio format to MP3.</p>
                 </div>
                 <div id="userList" class="user-list-wrap"></div>
                 <div id="firstUserWarning" style="display:none;" class="first-user-warning">
@@ -1577,25 +2247,9 @@
                         </select>
                     </div>
                     <div id="createUserError" style="display:none;" class="user-create-error"></div>
-                    <button onclick="createUser()" class="btn btn-primary user-add-btn">
+                    <button data-ui-click="createUser" class="btn btn-primary user-add-btn">
                         Add User
                     </button>
-                </div>
-            </div>
-
-            <div class="settings-section admin-only">
-                <h3 class="settings-section-title">Spotify (Advanced)</h3>
-                <div class="settings-form">
-                    <div class="settings-row">
-                        <label for="settingSpotifyBrowserTimeout">Browser Timeout (seconds)</label>
-                        <input type="number" id="settingSpotifyBrowserTimeout" placeholder="180" value="180" min="60" max="1800" class="settings-input-sm">
-                        <span class="settings-hint">Base timeout for large Spotify playlist extraction. Can also be set via <code>SPOTIFY_BROWSER_TIMEOUT_SECONDS</code>.</span>
-                    </div>
-                    <div class="settings-row">
-                        <label for="settingSpotifyBrowserStall">No-progress Stall Window (seconds)</label>
-                        <input type="number" id="settingSpotifyBrowserStall" placeholder="30" value="30" min="5" max="300" class="settings-input-sm">
-                        <span class="settings-hint">Stop scrolling when no new rows appear for this long. Can also be set via <code>SPOTIFY_BROWSER_STALL_SECONDS</code>.</span>
-                    </div>
                 </div>
             </div>
 
@@ -1621,9 +2275,22 @@
                     <!-- Change My Password (shown in session mode only) -->
                     <div id="changePasswordSection" style="display:none;">
                         <h4 class="change-password-heading">Change My Password</h4>
-                        <button onclick="showChangePasswordScreen(false)" class="btn btn-ghost change-password-btn">
+                        <button data-ui-click="showChangePasswordScreenOff" class="btn btn-ghost change-password-btn">
                             Change Password
                         </button>
+                    </div>
+                    <!-- Single sign-on link (shown in session mode with OIDC on) -->
+                    <div id="ssoLinkSection" hidden>
+                        <h4 class="change-password-heading">Single Sign-On</h4>
+                        <span id="ssoLinkStatus" class="settings-hint-sm"></span>
+                        <div class="sso-link-actions">
+                            <button id="ssoLinkBtn" data-ui-click="linkSso" class="btn btn-ghost change-password-btn" hidden>
+                                Link Single Sign-On
+                            </button>
+                            <button id="ssoUnlinkBtn" data-ui-click="unlinkSso" class="btn btn-ghost change-password-btn" hidden>
+                                Unlink
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1633,9 +2300,9 @@
                 <p class="settings-hint settings-hint-full">Database housekeeping only. These tools never delete or move library audio. Preview the counts, then choose exactly what to clean.</p>
                 <div id="maintenancePreview" class="maintenance-preview">Load Settings to preview maintenance.</div>
                 <div class="maintenance-actions">
-                    <button type="button" class="btn btn-ghost" onclick="runMaintenanceAction('purge_orphans')">Remove orphan imports</button>
-                    <button type="button" class="btn btn-ghost" onclick="runMaintenanceAction('reconcile')">Reconcile missing files</button>
-                    <button type="button" class="btn btn-ghost" onclick="runMaintenanceAction('clean_rebuild')">Clean and rebuild index</button>
+                    <button type="button" class="btn btn-ghost" data-ui-click="purgeOrphanedRows">Remove orphan imports</button>
+                    <button type="button" class="btn btn-ghost" data-ui-click="runMaintenanceActionReconcile">Reconcile missing files</button>
+                    <button type="button" class="btn btn-ghost" data-ui-click="cleanRebuildLibrary">Clean and rebuild index</button>
                 </div>
                 <div class="maintenance-history">
                     <span>Queue history to remove:</span>
@@ -1643,7 +2310,7 @@
                     <label><input type="checkbox" value="completed_with_errors"> Completed with issues</label>
                     <label><input type="checkbox" value="failed"> Failed</label>
                     <label><input type="checkbox" value="cancelled"> Cancelled</label>
-                    <button type="button" class="btn btn-danger" onclick="clearSelectedQueueHistory()">Remove selected history</button>
+                    <button type="button" class="btn btn-danger" data-ui-click="clearSelectedQueueHistory">Remove selected history</button>
                 </div>
                 <div id="maintenanceResult" class="save-result"></div>
             </div>
@@ -1652,7 +2319,11 @@
                 <h3 class="settings-section-title">Server networking</h3>
                 <p class="settings-hint settings-hint-full">Configured bind: <code id="serverBindAddress">Unavailable</code> (inside the container). Your browser's host port may differ.</p>
                 <p class="settings-hint settings-hint-full">To change it, set <code>LISTEN_PORT</code> (1 to 65535; default 8080) and optionally <code>LISTEN_ADDR</code> (default 0.0.0.0) in the container environment, then recreate the container. Saving Settings cannot change the running server's port.</p>
-                <p class="settings-hint settings-hint-full">Sharing a VPN container's network? Publish the chosen internal port on the VPN container and allow it through that container's firewall. Remove MusicGrabber's own port mappings and use a port that no other service in that shared network is listening on. See the README's VPN-container networking instructions for Compose and Unraid examples.</p>
+                <p class="settings-hint settings-hint-full">Sharing a VPN container's network? Publish the chosen internal port on the VPN container and allow it through that container's firewall. Remove MusicGrabber's own port mappings and use a port that no other service in that shared network is listening on. See <a href="https://gitlab.com/g33kphr33k/musicgrabber/-/blob/main/guide/networking.md#vpn-container-networking" target="_blank" rel="noopener">VPN-container networking</a> in the guide for Compose and Unraid examples.</p>
+            </div>
+
+            <!-- Nothing to see here. Certainly nothing that happens after five clicks. -->
+            <p class="settings-footer" data-ui-click="yearReviewFooterTap">MusicGrabber: lovingly assembled from spare parts, stubbornness, and other people's metadata.</p>
             </div>
 
             <div class="settings-actions-spacer"></div>
@@ -1663,7 +2334,16 @@
     <!-- Floating settings save bar - visible only when settings tab is active -->
     <div id="settingsFloatingBar" class="settings-floating-bar" style="display:none;">
         <div class="settings-floating-bar-inner">
-            <button type="button" class="btn btn-primary save-btn" id="saveSettingsBtn">Save Settings</button>
+            <div id="configCheckPanel" class="config-check-panel" hidden>
+                <div class="config-check-header">
+                    <span class="config-check-title">Check my config</span>
+                    <span id="configCheckSummary" class="config-check-summary"></span>
+                    <button type="button" id="configCheckClose" class="modal-close-btn" title="Close">&#x2715;</button>
+                </div>
+                <div id="configCheckList" class="config-check-list"></div>
+            </div>
+            <button type="button" class="btn btn-primary save-btn" id="saveSettingsBtn" disabled>Save Settings</button>
+            <button type="button" class="btn btn-ghost check-config-btn" id="checkConfigBtn" title="Check that every saved setting actually works"><i class="fa-solid fa-stethoscope floating-bar-icon"></i><span class="floating-bar-label">Check my config</span></button>
             <a
                 class="donation-link"
                 href="https://ko-fi.com/geekphreek"
@@ -1671,24 +2351,40 @@
                 rel="noopener noreferrer"
                 title="Support Music Grabber on Ko-fi"
             >
-                <i class="fa-solid fa-mug-hot"></i> Buy me a coffee
+                <i class="fa-solid fa-mug-hot"></i> <span class="floating-bar-label">Buy me a coffee</span>
             </a>
-            <button type="button" class="btn btn-ghost release-notes-btn" onclick="showReleaseNotes(serverConfig.version)" title="View release notes and what's new">Release Notes</button>
+            <button type="button" class="btn btn-ghost release-notes-btn" data-ui-click="showReleaseNotes" title="View release notes and what's new"><i class="fa-solid fa-newspaper floating-bar-icon"></i><span class="floating-bar-label">Release Notes</span></button>
+            <button type="button" class="btn btn-ghost settings-back-to-top" id="settingsBackToTop" aria-label="Back to top" title="Back to top" hidden><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
         </div>
     </div>
 
     <!-- Release Notes modal -->
+    <div id="yearReviewOverlay" class="modal-overlay">
+        <div class="modal-card year-review-card" role="dialog" aria-modal="true" aria-labelledby="yearReviewTitle">
+            <div class="modal-header">
+                <h3 id="yearReviewTitle" class="modal-title"></h3>
+                <button data-ui-click="closeYearInReview" class="modal-close-btn" title="Close">&#x2715;</button>
+            </div>
+            <div id="yearReviewBody" class="modal-body year-review-body" aria-live="polite"></div>
+            <div class="modal-footer">
+                <button type="button" id="yearReviewBackBtn" class="btn btn-ghost" data-ui-click="yearReviewBack">Back</button>
+                <div id="yearReviewDots" class="year-review-dots" aria-hidden="true"></div>
+                <button type="button" id="yearReviewNextBtn" class="btn btn-primary" data-ui-click="yearReviewNext">Next</button>
+            </div>
+        </div>
+    </div>
+
     <div id="releaseNotesOverlay" style="display:none;" class="modal-overlay">
         <div class="modal-card">
             <div class="modal-header">
                 <h3 id="releaseNotesTitle" class="modal-title"></h3>
-                <button onclick="closeReleaseNotes()" class="modal-close-btn" title="Close">&#x2715;</button>
+                <button data-ui-click="closeReleaseNotes" class="modal-close-btn" title="Close">&#x2715;</button>
             </div>
             <div id="releaseNotesBody" class="modal-body"></div>
             <div class="modal-footer release-notes-footer">
                 <div class="release-notes-nav">
-                    <button type="button" id="releaseNotesOlderBtn" class="release-notes-nav-btn" onclick="showOlderReleaseNotes()" title="Older release notes" aria-label="Older release notes">&#x2039;</button>
-                    <button type="button" id="releaseNotesNewerBtn" class="release-notes-nav-btn" onclick="showNewerReleaseNotes()" title="Newer release notes" aria-label="Newer release notes">&#x203A;</button>
+                    <button type="button" id="releaseNotesOlderBtn" class="release-notes-nav-btn" data-ui-click="showOlderReleaseNotes" title="Older release notes" aria-label="Older release notes">&#x2039;</button>
+                    <button type="button" id="releaseNotesNewerBtn" class="release-notes-nav-btn" data-ui-click="showNewerReleaseNotes" title="Newer release notes" aria-label="Newer release notes">&#x203A;</button>
                 </div>
                 <a
                     class="btn btn-primary release-notes-donate-btn"
@@ -1699,24 +2395,32 @@
                 >
                     <i class="fa-solid fa-mug-hot"></i> Donate a coffee
                 </a>
-                <button onclick="closeReleaseNotes()" class="btn btn-primary modal-confirm-btn">Got it</button>
+                <button data-ui-click="closeReleaseNotes" class="btn btn-primary modal-confirm-btn">Got it</button>
             </div>
         </div>
     </div>
 
     <!-- Report / Blacklist modal -->
     <div id="tagEditorOverlay" style="display:none;" class="modal-overlay">
-        <div class="tag-editor-card" onclick="event.stopPropagation()">
+        <div class="tag-editor-card" data-ui-click="stopPropagation">
             <div class="modal-header">
                 <div>
                     <h3 class="modal-title">Edit Track Tags</h3>
                     <div id="tagEditorMeta" class="tag-editor-meta"></div>
                 </div>
-                <button onclick="closeTagEditor()" class="modal-close-btn" title="Close">&#x2715;</button>
+                <button data-ui-click="closeTagEditor" class="modal-close-btn" title="Close">&#x2715;</button>
             </div>
 
             <div class="tag-editor-body">
-                <div class="tag-editor-grid">
+                <div class="pill-group tag-editor-mode" id="tagEditorModePills" role="group" aria-label="Tag editor view">
+                    <button type="button" class="pill active" data-value="simple">Simple</button>
+                    <button type="button" class="pill" data-value="full">Full</button>
+                    <span class="pill-indicator"></span>
+                </div>
+
+                <div id="tagEditorFull" class="tag-editor-full" hidden></div>
+
+                <div id="tagEditorCompact" class="tag-editor-grid">
                     <label class="tag-editor-label">
                         <span>Artist</span>
                         <input type="text" id="tagEditorArtist" class="tag-editor-input" autocomplete="off">
@@ -1757,7 +2461,7 @@
                     <button type="button" id="tagEditorResetBtn" class="btn btn-ghost tag-editor-secondary-btn">Reset</button>
                 </div>
                 <div class="tag-editor-actions-right">
-                    <button type="button" onclick="closeTagEditor()" class="btn btn-ghost tag-editor-secondary-btn">Cancel</button>
+                    <button type="button" data-ui-click="closeTagEditor" class="btn btn-ghost tag-editor-secondary-btn">Cancel</button>
                     <button type="button" id="tagEditorSaveBtn" class="btn btn-primary tag-editor-primary-btn">Save Tags</button>
                 </div>
             </div>
@@ -1796,20 +2500,20 @@
             </div>
 
             <div class="report-actions">
-                <button onclick="closeReportDialog()" class="btn btn-ghost report-btn report-cancel-btn">Cancel</button>
-                <button onclick="submitReport()" id="reportSubmitBtn" class="btn warning-btn report-btn report-submit-btn">Report</button>
+                <button data-ui-click="closeReportDialog" class="btn btn-ghost report-btn report-cancel-btn">Cancel</button>
+                <button data-ui-click="submitReport" id="reportSubmitBtn" class="btn warning-btn report-btn report-submit-btn">Report</button>
             </div>
         </div>
     </div>
 
     <div id="missingTrackVersionsOverlay" style="display:none;" class="modal-overlay">
-        <div class="missing-track-modal-card" onclick="event.stopPropagation()">
+        <div class="missing-track-modal-card" data-ui-click="stopPropagation">
             <div class="modal-header">
                 <div>
                     <h3 class="modal-title">Find Versions</h3>
                     <div id="missingTrackVersionsMeta" class="tag-editor-meta"></div>
                 </div>
-                <button onclick="closeMissingTrackVersionsModal()" class="modal-close-btn" title="Close">&#x2715;</button>
+                <button data-ui-click="closeMissingTrackVersionsModal" class="modal-close-btn" title="Close">&#x2715;</button>
             </div>
 
             <div class="missing-track-modal-toolbar">
@@ -1821,42 +2525,126 @@
     </div>
 
     <!-- M3U editor: one playlist file, reorder / remove / add -->
-    <div id="m3uEditorOverlay" style="display:none;" class="modal-overlay" onclick="closeM3uEditor()">
-        <div class="m3u-editor-card" onclick="event.stopPropagation()">
+    <div id="m3uEditorOverlay" style="display:none;" class="modal-overlay" data-ui-click="closeM3uEditor">
+        <div class="m3u-editor-card" data-ui-click="stopPropagation">
             <div class="modal-header">
                 <div>
                     <h3 id="m3uEditorTitle" class="modal-title">Edit Playlist</h3>
                     <div id="m3uEditorMeta" class="tag-editor-meta"></div>
                 </div>
-                <button onclick="closeM3uEditor()" class="modal-close-btn" title="Close">&#x2715;</button>
+                <button data-ui-click="closeM3uEditor" class="modal-close-btn" title="Close">&#x2715;</button>
             </div>
             <div id="m3uEditorNotice" class="m3u-editor-notice" style="display:none;"></div>
             <div id="m3uEditorList" class="m3u-editor-list"></div>
             <div id="m3uEditorError" class="tag-editor-error" style="display:none;"></div>
             <div class="tag-editor-actions">
                 <div class="tag-editor-actions-left">
-                    <button type="button" id="m3uAddBtn" class="btn btn-ghost tag-editor-secondary-btn" onclick="openLibraryPicker({ onPick: addM3uEntryFromLibrary, keepOpen: true })"><i class="fa-solid fa-plus"></i> Add Tracks</button>
-                    <button type="button" id="m3uPruneBtn" class="btn btn-ghost tag-editor-secondary-btn" onclick="removeMissingM3uEntries()">Remove Missing</button>
-                    <button type="button" id="m3uDeleteBtn" class="btn btn-ghost tag-editor-secondary-btn m3u-delete-btn" onclick="deleteM3uFile()">Delete Playlist</button>
+                    <button type="button" id="m3uAddBtn" class="btn btn-ghost tag-editor-secondary-btn" data-ui-click="openLibraryPickerOn"><i class="fa-solid fa-plus"></i> Add Tracks</button>
+                    <button type="button" id="m3uPruneBtn" class="btn btn-ghost tag-editor-secondary-btn" data-ui-click="removeMissingM3uEntries">Remove Missing</button>
+                    <button type="button" id="m3uDeleteBtn" class="btn btn-ghost tag-editor-secondary-btn m3u-delete-btn" data-ui-click="deleteM3uFile">Delete Playlist</button>
                 </div>
                 <div class="tag-editor-actions-right">
-                    <button type="button" onclick="closeM3uEditor()" class="btn btn-ghost tag-editor-secondary-btn">Cancel</button>
-                    <button type="button" id="m3uCopyBtn" class="btn btn-ghost tag-editor-secondary-btn" onclick="saveM3uAsCopy()">Save as Copy</button>
-                    <button type="button" id="m3uSaveBtn" class="btn btn-primary tag-editor-primary-btn" onclick="saveM3uFile()" disabled>Save</button>
+                    <button type="button" data-ui-click="closeM3uEditor" class="btn btn-ghost tag-editor-secondary-btn">Cancel</button>
+                    <button type="button" id="m3uCopyBtn" class="btn btn-ghost tag-editor-secondary-btn" data-ui-click="saveM3uAsCopy">Save as Copy</button>
+                    <button type="button" id="m3uSaveBtn" class="btn btn-primary tag-editor-primary-btn" data-ui-click="saveM3uFile" disabled>Save</button>
                 </div>
             </div>
         </div>
     </div>
 
+    <dialog id="watchedNameDialog" class="modal-overlay watched-name-dialog" aria-labelledby="watchedNameTitle" aria-describedby="watchedNameHint">
+        <form class="modal-card">
+            <div class="modal-header">
+                <h3 id="watchedNameTitle" class="modal-title"></h3>
+                <button type="button" class="modal-close-btn" data-name-cancel aria-label="Close">&#x2715;</button>
+            </div>
+            <div class="modal-body watched-name-body">
+                <div id="watchedNameHint"></div>
+                <input type="text" id="watchedNameInput" class="form-input" aria-label="Playlist name" autocomplete="off" spellcheck="false" autofocus>
+                <div id="watchedNameError" role="alert" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-name-cancel>Cancel</button>
+                <button type="submit" id="watchedNameSave" class="btn btn-primary">Save</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- The headphones button on Android, once a month: the app, or carry on in the browser -->
+    <dialog id="androidOffer" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="androidOfferTitle" aria-describedby="androidOfferBody">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="androidOfferTitle" class="modal-title">MG Player for Android</h3>
+                <button type="button" class="modal-close-btn" id="androidOfferClose" aria-label="Close">&#x2715;</button>
+            </div>
+            <div class="modal-body" id="androidOfferBody">
+                <p>Play your library with the screen off and save music for offline listening.</p>
+                <p>Download the APK from GitLab and open it to install. You can also keep listening in your browser.</p>
+                <p id="androidOfferNeeds">Needs Android 14 or later.</p>
+            </div>
+            <div class="library-bin-choices">
+                <a class="btn btn-primary" id="androidOfferDownload" target="_blank" rel="noopener noreferrer">Download APK</a>
+                <button type="button" class="btn btn-ghost" id="androidOfferWeb">Open web player</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Binning a track a watched playlist or artist looks after: ask what should happen next (GitLab #122) -->
+    <dialog id="libraryBinDialog" class="modal-overlay watched-name-dialog library-bin-dialog" aria-labelledby="libraryBinTitle" aria-describedby="libraryBinBody">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="libraryBinTitle" class="modal-title">A watched track</h3>
+                <button type="button" class="modal-close-btn" data-bin-choice="" aria-label="Close">&#x2715;</button>
+            </div>
+            <div id="libraryBinBody" class="modal-body"></div>
+            <div class="library-bin-choices">
+                <button type="button" class="btn btn-primary" data-bin-choice="ignore">Bin it, and don't fetch it again</button>
+                <button type="button" class="btn btn-ghost" data-bin-choice="refetch">Bin it, fetch it again next time</button>
+                <button type="button" class="btn btn-ghost" data-bin-choice="repair" id="libraryBinRepair">Wrong version? Find another instead</button>
+                <button type="button" class="btn btn-ghost" data-bin-choice="">Cancel</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Fix this track, shared with Native (static/js/player-repair.js): the same ids, so the same code drives both -->
+    <dialog class="modal-overlay watched-name-dialog np-repair" id="nativeRepair" aria-labelledby="nativeRepairTitle">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeRepairTitle">Wrong version? Find another</h3><span class="tag-editor-meta" id="nativeRepairOriginal"></span></div><button type="button" class="modal-close-btn" id="nativeRepairClose" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-repair-body">
+                <p>Search your sources, listen to a candidate against your copy, and swap it in. The old copy waits in Watched, Upgrades, Quarantine in case you change your mind, and playlists that list it follow the new file.</p>
+                <form class="np-repair-tools" id="nativeRepairSearch">
+                    <input class="form-input" id="nativeRepairQuery" aria-label="Find a replacement" maxlength="250" required>
+                    <button class="btn btn-primary" type="submit">Find copies</button>
+                </form>
+                <label class="np-repair-choice" id="nativeRepairOptions" hidden>Candidate <select id="nativeRepairChoice"></select></label>
+                <button type="button" class="btn" id="nativeRepairPrepare" hidden>Prepare comparison</button>
+                <p role="status" id="nativeRepairStatus"></p>
+                <section class="np-repair-audition" id="nativeRepairCompare" aria-label="Compare copies" hidden>
+                    <label>Start at <input id="nativeRepairAt" class="form-input" type="number" min="0" step="1" value="0"> seconds</label>
+                    <button type="button" class="btn" id="nativeRepairLoad">Load clips</button>
+                    <div class="np-repair-tools">
+                        <button type="button" class="btn" id="nativeRepairA" aria-pressed="true">A · Yours</button>
+                        <button type="button" class="btn" id="nativeRepairB" aria-pressed="false">B · Candidate</button>
+                        <button type="button" class="btn" id="nativeRepairPlay" disabled>Play clips</button>
+                    </div>
+                    <p>Clips play at matched volume from the same time in each copy.</p>
+                    <p id="nativeRepairImpact"></p>
+                    <ul id="nativeRepairPlaylists"></ul>
+                </section>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeRepairCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativeRepairApply" disabled>Replace and keep undo</button></div>
+        </div>
+    </dialog>
+
     <!-- Library picker: find a file you already own. Used by the M3U editor and missing-track matching. -->
-    <div id="libraryPickerOverlay" style="display:none;" class="modal-overlay" onclick="closeLibraryPicker()">
-        <div class="library-picker-card" onclick="event.stopPropagation()">
+    <div id="libraryPickerOverlay" style="display:none;" class="modal-overlay" data-ui-click="closeLibraryPicker">
+        <div class="library-picker-card" data-ui-click="stopPropagation">
             <div class="modal-header">
                 <div>
                     <h3 id="libraryPickerTitle" class="modal-title">Pick from Your Library</h3>
                     <div id="libraryPickerMeta" class="tag-editor-meta"></div>
                 </div>
-                <button onclick="closeLibraryPicker()" class="modal-close-btn" title="Close">&#x2715;</button>
+                <button data-ui-click="closeLibraryPicker" class="modal-close-btn" title="Close">&#x2715;</button>
             </div>
             <input type="search" id="libraryPickerInput" class="tag-editor-input" placeholder="Artist, title, album or folder" autocomplete="off">
             <div id="libraryPickerResults" class="library-picker-results"></div>
@@ -1864,25 +2652,25 @@
     </div>
 
     <!-- Destination picker modal -->
-    <div id="destPickerOverlay" style="display:none;" class="modal-overlay" onclick="closeDestPicker()">
-        <div class="dest-picker-card" onclick="event.stopPropagation()">
+    <div id="destPickerOverlay" style="display:none;" class="modal-overlay" data-ui-click="closeDestPicker">
+        <div class="dest-picker-card" data-ui-click="stopPropagation">
             <div class="modal-header">
                 <div>
                     <h3 class="modal-title">Choose Destination Folder</h3>
                     <div id="destPickerBreadcrumb" class="dest-picker-breadcrumb"></div>
                 </div>
-                <button onclick="closeDestPicker()" class="modal-close-btn" title="Close">&#x2715;</button>
+                <button data-ui-click="closeDestPicker" class="modal-close-btn" title="Close">&#x2715;</button>
             </div>
             <div class="dest-picker-body">
                 <div id="destPickerList" class="dest-picker-list"></div>
             </div>
             <div class="dest-picker-custom-row">
                 <label class="dest-picker-custom-label" for="destPickerCustomInput">Folder path:</label>
-                <input type="text" id="destPickerCustomInput" class="dest-picker-custom-input" placeholder="e.g. Friends or Discovery/Weekly" oninput="destPickerOnCustomInput(this.value)">
+                <input type="text" id="destPickerCustomInput" class="dest-picker-custom-input" placeholder="e.g. Friends or Discovery/Weekly" data-ui-input="destPickerOnCustomInput">
             </div>
             <div class="modal-footer">
-                <button onclick="closeDestPicker()" class="btn btn-ghost tag-editor-secondary-btn">Cancel</button>
-                <button onclick="confirmDestPicker()" class="btn btn-primary modal-confirm-btn" id="destPickerConfirmBtn">Select</button>
+                <button data-ui-click="closeDestPicker" class="btn btn-ghost tag-editor-secondary-btn">Cancel</button>
+                <button data-ui-click="confirmDestPicker" class="btn btn-primary modal-confirm-btn" id="destPickerConfirmBtn">Select</button>
             </div>
         </div>
     </div>
@@ -1890,9 +2678,26 @@
     <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
     <audio id="previewAudio" preload="none"></audio>
 
-    <script>window.__MUSICGRABBER_ROOT_PATH__ = "__ROOT_PATH__";</script>
     <script src="__ROOT_PATH__/static/release-notes.js?v=__CACHE_BUST__"></script>
     <script src="__ROOT_PATH__/static/quips.js?v=__CACHE_BUST__"></script>
-    <script src="__ROOT_PATH__/static/app.js?v=__CACHE_BUST__"></script>
+    <!-- One file per tab, shared foundations first. Order matters: a file may use
+         what an earlier one declares when it loads, and boot.js starts the app. -->
+    <script src="__ROOT_PATH__/static/js/core.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/shared.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/tag-editor-full.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/destinations.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/album-browser.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/search.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/queue.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/library-manager.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/album-gaps.js?v=__CACHE_BUST__"></script>
+    <script type="module" src="__ROOT_PATH__/static/js/library-repair.mjs?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/bulk.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/artists.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/watched.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/stats.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/settings.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/year-review.js?v=__CACHE_BUST__"></script>
+    <script src="__ROOT_PATH__/static/js/boot.js?v=__CACHE_BUST__"></script>
 </body>
 </html>

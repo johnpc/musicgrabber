@@ -3,14 +3,14 @@
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import library_scans
-import utils
+from library import library_scans
+from core import utils
+from app_source import app_js
 
 
 def wait_until(predicate):
@@ -47,7 +47,8 @@ def test_listing_cold_scan_returns_immediately_and_shares_worker():
 
 def test_failed_refresh_preserves_complete_snapshot(monkeypatch):
     cache = library_scans.LibrarySnapshots()
-    cache.entries['library'] = dict(value=['Previous'], finished=1, running=False, error=False)
+    # Long ago, not 1: time.monotonic() is uptime, and a fresh CI runner has less than the TTL.
+    cache.entries['library'] = dict(value=['Previous'], finished=-1e9, running=False, error=False)
 
     def fail():
         raise OSError('NAS unavailable')
@@ -93,83 +94,19 @@ def test_storage_uses_the_walkers_stat_and_never_touches_the_disk(tmp_path, monk
     }
 
 
-@pytest.fixture
-def tag_cache(monkeypatch, tmp_path):
-    monkeypatch.setattr(utils, '_tag_index_cache', {})
-    monkeypatch.setattr(utils, '_tag_index_running', {})
-    monkeypatch.setattr(utils, '_tag_index_errors', {})
-    monkeypatch.setattr(utils, 'get_setting', lambda *a, **kw: str(tmp_path))
-    return tmp_path
-
-
-def test_duplicate_scan_never_blocks_and_worker_is_shared(tag_cache, monkeypatch):
-    release = threading.Event()
-    calls = []
-    song = tag_cache / 'renamed.flac'
-    song.write_bytes(b'123')
-
-    def scan(**kwargs):
-        calls.append(1)
-        assert release.wait(2)
-        return {utils._tag_identity('Blur', 'Song 2'): song}
-
-    monkeypatch.setattr(utils, 'build_library_tag_index', scan)
-    try:
-        started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            futures = [pool.submit(utils._tagged_duplicate, 'Blur', 'Song 2', 'alice') for _ in range(4)]
-            for future in futures:
-                assert future.result(timeout=1) is None
-        assert time.monotonic() - started < .5
-        assert len(calls) == 1
-        finished_after = time.monotonic()
-    finally:
-        release.set()
-    wait_until(lambda: not utils._tag_index_running)
-    snapshot = next(iter(utils._tag_index_cache.values()))
-    assert snapshot[0] >= finished_after
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') == song
-    assert utils._tagged_duplicate('Missing', 'Track', 'alice') is None
-    assert len(calls) == 1
-
-
-def test_declines_fallback_walk_while_reconciliation_owns_the_root(tag_cache, monkeypatch):
-    """The legacy tag crawl must not fight the persistent index's own walk for
-    the same disk, or a big library's first build never finishes (#93)."""
-    import library_index
-
-    calls = []
-
-    def scan(**kwargs):
-        calls.append(1)
-        return {}
-
-    monkeypatch.setattr(utils, 'build_library_tag_index', scan)
-    monkeypatch.setattr(library_index, 'reconcile_in_progress', lambda root: True)
-
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') is None
-    assert not calls
-    assert not utils._tag_index_running
-
-
-def test_failed_tag_scan_does_not_publish_empty_index(tag_cache, monkeypatch):
-    def fail(**kwargs):
-        raise OSError('NAS unavailable')
-    monkeypatch.setattr(utils, 'build_library_tag_index', fail)
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') is None
-    wait_until(lambda: not utils._tag_index_running)
-    assert not utils._tag_index_cache
-    assert utils._tagged_duplicate('Blur', 'Song 2', 'alice') is None
-
-
 def load_route(name, namespace):
     """Exercise the real handler without starting app.py's production schedulers."""
     import ast
-    tree = ast.parse((Path(__file__).resolve().parents[1] / 'app.py').read_text())
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
+    root = Path(__file__).resolve().parents[1]
+    function, filename = next(
+        (node, path.name)
+        for path in sorted((root / 'routes').glob('*.py'))
+        for node in ast.parse(path.read_text()).body
+        if isinstance(node, ast.FunctionDef) and node.name == name
+    )
     function.decorator_list = []
     namespace['Request'] = object
-    exec(compile(ast.Module(body=[function], type_ignores=[]), 'app.py', 'exec'), namespace)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), filename, 'exec'), namespace)
     return namespace[name]
 
 
@@ -206,7 +143,7 @@ def test_stats_releases_database_and_returns_while_storage_is_blocked(tmp_path):
     route = load_route('get_stats', {
         'db_conn': connection, 'sqlite3': sqlite3, 'snapshots': cache,
         'get_singles_dir': lambda: tmp_path, 'get_playlists_dir': lambda: None,
-        'scan_storage': storage, '_is_peon': lambda request: False,
+        'scan_storage': storage, '_forbid_peons': lambda request, detail=None: None,
     })
     request = SimpleNamespace(state=SimpleNamespace(is_admin=True))
     try:
@@ -258,11 +195,15 @@ def test_stats_shows_users_their_own_and_admins_everything():
         scans.append(directories)
         return {'storage_bytes': 0, 'file_count': 0}
 
+    def forbid_peons(request, detail=None):
+        if request.state.role == 'peon':
+            raise Refused(403)
+
     route = load_route('get_stats', {
         'db_conn': connection, 'sqlite3': sqlite3, 'snapshots': library_scans.LibrarySnapshots(),
         'get_singles_dir': lambda: None, 'get_playlists_dir': lambda: None,
         'scan_storage': scan, 'HTTPException': lambda status_code, detail: Refused(status_code),
-        '_is_peon': lambda request: request.state.role == 'peon',
+        '_forbid_peons': forbid_peons,
     })
 
     def stats(user_id, is_admin=False, role='user'):
@@ -296,9 +237,9 @@ def test_playlists_returns_scoped_watches_before_disk_scan(tmp_path):
 
     conn = sqlite3.connect(':memory:')
     conn.executescript('''
-        CREATE TABLE watched_playlists (id TEXT, name TEXT, platform TEXT, sync_mode TEXT, user_id TEXT);
-        INSERT INTO watched_playlists VALUES ('a', 'Alice list', 'spotify', 'append', 'alice');
-        INSERT INTO watched_playlists VALUES ('b', 'Bob list', 'spotify', 'append', 'bob');
+        CREATE TABLE watched_playlists (id TEXT, name TEXT, custom_name TEXT, platform TEXT, sync_mode TEXT, user_id TEXT);
+        INSERT INTO watched_playlists (id, name, platform, sync_mode, user_id) VALUES ('a', 'Alice list', 'spotify', 'append', 'alice');
+        INSERT INTO watched_playlists (id, name, platform, sync_mode, user_id) VALUES ('b', 'Bob list', 'spotify', 'append', 'bob');
     ''')
     release = threading.Event()
     cache = library_scans.LibrarySnapshots()
@@ -329,10 +270,40 @@ def test_playlists_returns_scoped_watches_before_disk_scan(tmp_path):
     conn.close()
 
 
-def test_strict_tag_scan_rejects_unavailable_root(tag_cache):
-    tag_cache.rmdir()
-    with pytest.raises(FileNotFoundError):
-        utils.build_library_tag_index(user_id='alice')
+def test_a_renamed_watch_is_listed_once_by_its_new_name(tmp_path):
+    """Its M3U carries the new name, so the disk scan finds it as a file too."""
+    import sqlite3
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    conn = sqlite3.connect(':memory:')
+    conn.executescript('''
+        CREATE TABLE watched_playlists (id TEXT, name TEXT, custom_name TEXT, platform TEXT, sync_mode TEXT, user_id TEXT);
+        INSERT INTO watched_playlists (id, name, custom_name, platform, sync_mode, user_id)
+        VALUES ('a', 'Weekly Mix', 'DJ Shadow picks', 'spotify', 'append', 'alice');
+    ''')
+
+    @contextmanager
+    def connection():
+        yield conn
+
+    cache = library_scans.LibrarySnapshots()
+    route = load_route('list_playlists', {
+        'db_conn': connection, 'sqlite3': sqlite3, 'snapshots': cache,
+        'get_playlists_dir': lambda **kw: tmp_path,
+        'scan_playlists': lambda directory: ['DJ Shadow picks', 'Road Trip'],
+        '_user_scope': lambda user, admin: ('user_id = ?', [user]),
+    })
+    request = SimpleNamespace(state=SimpleNamespace(user_id='alice', is_admin=False))
+    route(request)
+    wait_until(lambda: all(not entry['running'] for entry in cache.entries.values()))
+    rows = route(request)['playlists']
+    conn.close()
+
+    assert [(row['name'], row.get('label'), row['is_watched']) for row in rows] == [
+        ('Weekly Mix', 'DJ Shadow picks', True),   # routed by the name its folder has
+        ('Road Trip', None, False),
+    ]
 
 
 def test_new_library_without_optional_folders_has_zero_storage(tmp_path):
@@ -341,13 +312,14 @@ def test_new_library_without_optional_folders_has_zero_storage(tmp_path):
     }
 
 
+@pytest.mark.ui
 def test_playlist_refresh_preserves_new_playlist_choice():
     import shutil
     import subprocess
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is needed to execute the browser function')
-    source = (Path(__file__).resolve().parents[1] / 'static/app.js').read_text()
+    source = app_js()
     function = source[source.index('        function _populatePlaylistSelector()'):source.index('        function getSelectedPlaylist()')]
     script = '''
         const assert = require('node:assert/strict');
@@ -369,13 +341,14 @@ def test_playlist_refresh_preserves_new_playlist_choice():
     subprocess.run([node, '-e', script], check=True, capture_output=True, text=True)
 
 
+@pytest.mark.ui
 def test_late_unauthorised_response_preserves_new_session():
     import shutil
     import subprocess
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is needed to execute the browser function')
-    source = (Path(__file__).resolve().parents[1] / 'static/app.js').read_text()
+    source = app_js()
     start = source.index('        async function apiFetch(')
     function = source[start:source.index('        // =============================================================================', start)]
     script = '''
@@ -406,5 +379,3 @@ def test_late_unauthorised_response_preserves_new_session():
         })().catch(error => { console.error(error); process.exitCode = 1; });
     '''
     subprocess.run([node, '-e', script], check=True, capture_output=True, text=True)
-
-# lightening-scan-69

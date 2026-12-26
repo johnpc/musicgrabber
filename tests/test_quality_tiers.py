@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from constants import (
+from core.constants import (
     TIER_UNKNOWN, TIER_LOSSY_128, TIER_LOSSY_192, TIER_LOSSY_256,
     TIER_LOSSY_320, TIER_LOSSLESS, kbps_to_tier,
 )
@@ -19,7 +19,7 @@ from constants import (
 
 def _import_search_or_skip():
     try:
-        import search
+        from search import engine as search
     except ModuleNotFoundError as exc:
         pytest.skip(f"search module dependencies unavailable: {exc.name}")
     return search
@@ -32,6 +32,9 @@ def _import_search_or_skip():
     ("FLAC", TIER_LOSSLESS),
     ("FLAC 24bit/96kHz", TIER_LOSSLESS),
     ("WAV", TIER_LOSSLESS),
+    ("AIFF", TIER_LOSSLESS),
+    ("APE", TIER_LOSSLESS),
+    ("WavPack", TIER_LOSSLESS),
     ("MP3 320", TIER_LOSSY_320),
     ("MP3 256", TIER_LOSSY_256),
     ("MP3 192", TIER_LOSSY_192),
@@ -40,13 +43,16 @@ def _import_search_or_skip():
     ("AAC 128", TIER_LOSSY_128),
     ("OGG/Opus", TIER_UNKNOWN),   # No bitrate given, so we do not invent one
     ("Unknown", TIER_UNKNOWN),
-    # FreeMp3Cloud
+    # A bare bitrate, no codec named
     ("320kbps", TIER_LOSSY_320),
     ("128kbps", TIER_LOSSY_128),
     # Monochrome / Tidal tiers
     ("HI_RES_LOSSLESS", TIER_LOSSLESS),
     ("LOSSLESS", TIER_LOSSLESS),
     ("HIGH", TIER_LOSSY_320),
+    # A lossless container that says what grade of audio it usually holds
+    ("FLAC, 320kbps grade", TIER_LOSSY_320),
+    ("AAC 320kbps", TIER_LOSSY_320),
     # zvu4no states a format and nothing else
     ("MP3", TIER_UNKNOWN),
 ])
@@ -109,11 +115,31 @@ def test_kbps_to_tier_boundaries():
 def test_upgrades_still_uses_the_shared_tier_scale():
     """The scale moved to constants.py; upgrades must not have its own copy."""
     try:
-        import upgrades
+        from library import upgrades
     except ModuleNotFoundError as exc:
         pytest.skip(f"upgrades dependencies unavailable: {exc.name}")
     assert upgrades.TIER_LOSSLESS == TIER_LOSSLESS
     assert upgrades.TIER_LOSSY_320 == TIER_LOSSY_320
     assert upgrades._kbps_to_tier is kbps_to_tier
 
-# lightening-scan-96
+
+@pytest.mark.parametrize("label,expected", [
+    ("320kbps", 320), ("AAC 160kbps", 160), ("MP3 320kbps", 320), ("MP3 128 kbps", 128), ("OPUS 96k", 96),
+    ("192", 192), (" 256 ", 256),
+    # The digits in a format's name are not a bitrate: these were read as 3, 4, and 4 kbps.
+    ("MP3", None), ("M4A", None), ("MP4", None), ("", None), (None, None), ("HQ", None),
+])
+def test_a_bitrate_is_what_the_label_states_not_whatever_digits_it_holds(label, expected):
+    from sources.base import declared_kbps
+
+    assert declared_kbps(label) == expected
+
+
+def test_a_lossy_file_with_no_readable_bitrate_is_not_believed_to_be_128():
+    """Usenet and torrents label such a file just 'MP3'; it used to be filed as a verified 128."""
+    from sources import prowlarr, torrents
+    from sources import soulseek
+
+    for source in (prowlarr, torrents):
+        assert source._estimate_tier({"quality": "MP3"}) == (TIER_LOSSY_320, False)
+    assert soulseek._estimate_tier({"quality": "MP3"}) == (TIER_LOSSY_320, False)

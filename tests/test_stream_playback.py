@@ -2,7 +2,7 @@
 
 An <audio> element cannot send an Authorization header, so every play button in
 the UI was quietly getting a 401 and reporting "Could not play file". The fix is
-a reusable, user-bound token in the URL. These tests keep it honest: it must work
+a short-lived, user-bound HttpOnly cookie. These tests keep it honest: it must work
 for playback, survive the range requests a seeking player makes, and stay firmly
 away from every other endpoint.
 """
@@ -10,7 +10,8 @@ away from every other endpoint.
 import pytest
 import requests
 
-import middleware
+from core import middleware
+from core.constants import STREAM_COOKIE_NAME
 
 
 # ---------------------------------------------------------------------------
@@ -20,6 +21,9 @@ import middleware
 @pytest.mark.parametrize("path", [
     "/api/jobs/abc12345/stream",
     "/api/trash/stream",
+    "/api/mismatches/17/stream",
+    "/api/preview/abc123/stream",    # an HLS preview, remuxed
+    "/api/player/skin",              # a Winamp skin, fetched by Webamp itself
 ])
 def test_playback_paths_are_recognised(path):
     assert middleware._is_audio_stream_path(path) is True
@@ -32,6 +36,11 @@ def test_playback_paths_are_recognised(path):
     "/api/jobs/abc12345/stream/nope",
     "/api/trash",
     "/api/trash/stream/extra",
+    "/api/mismatches/17/restore",    # a playback token is not a licence to act
+    "/api/mismatches/stream",
+    "/api/preview/abc123",           # resolving a preview is an ordinary API call
+    "/api/player/skins",             # listing, adding, and deleting skins are ordinary API calls
+    "/api/player/skins/default",
     "/api/settings",
     "/",
 ])
@@ -61,16 +70,19 @@ def session_auth(is_single_user):
     return not is_single_user
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def stream_token(api, base_url, session_auth):
     if not session_auth:
         pytest.skip("single-user mode - playback needs no token")
     r = api.post(f"{base_url}/api/auth/stream-token", timeout=10)
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d.get("token"), "no token issued"
-    assert d.get("expires_in", 0) > 0
-    return d["token"]
+    assert "token" not in d, "playback credentials must not be exposed to JavaScript"
+    assert 0 < d.get("expires_in", 0) <= 300
+    assert "httponly" in r.headers["set-cookie"].lower()
+    assert "samesite=strict" in r.headers["set-cookie"].lower()
+    assert r.headers["Cache-Control"] == "no-store"
+    return r.cookies[STREAM_COOKIE_NAME]
 
 
 @pytest.fixture(scope="module")
@@ -107,7 +119,7 @@ def test_bare_audio_request_without_a_token_is_refused(base_url, playable_job, s
 def test_token_lets_a_headerless_player_through(base_url, playable_job, stream_token):
     r = requests.get(
         f"{base_url}/api/jobs/{playable_job}/stream",
-        params={"stream_token": stream_token},
+        cookies={STREAM_COOKIE_NAME: stream_token},
         timeout=30,
     )
     assert r.status_code == 200, r.text[:200]
@@ -119,7 +131,7 @@ def test_the_token_is_reusable(base_url, playable_job, stream_token):
     for _ in range(3):
         r = requests.get(
             f"{base_url}/api/jobs/{playable_job}/stream",
-            params={"stream_token": stream_token},
+            cookies={STREAM_COOKIE_NAME: stream_token},
             timeout=30,
         )
         assert r.status_code == 200
@@ -128,7 +140,7 @@ def test_the_token_is_reusable(base_url, playable_job, stream_token):
 def test_range_requests_work_so_seeking_does_too(base_url, playable_job, stream_token):
     r = requests.get(
         f"{base_url}/api/jobs/{playable_job}/stream",
-        params={"stream_token": stream_token},
+        cookies={STREAM_COOKIE_NAME: stream_token},
         headers={"Range": "bytes=100-999"},
         timeout=30,
     )
@@ -141,7 +153,7 @@ def test_a_made_up_token_gets_nowhere(base_url, playable_job, session_auth):
         pytest.skip("single-user mode - no auth to refuse with")
     r = requests.get(
         f"{base_url}/api/jobs/{playable_job}/stream",
-        params={"stream_token": "definitely-not-a-real-token"},
+        cookies={STREAM_COOKIE_NAME: "definitely-not-a-real-token"},
         timeout=15,
     )
     assert r.status_code == 401
@@ -153,7 +165,7 @@ def test_the_token_does_not_open_the_download_endpoint(base_url, playable_job, s
         pytest.skip("single-user mode - no auth to refuse with")
     r = requests.get(
         f"{base_url}/api/jobs/{playable_job}/download",
-        params={"stream_token": stream_token},
+        cookies={STREAM_COOKIE_NAME: stream_token},
         timeout=15,
     )
     assert r.status_code == 401
@@ -164,7 +176,7 @@ def test_the_token_does_not_open_the_search_stream(base_url, stream_token, sessi
         pytest.skip("single-user mode - no auth to refuse with")
     r = requests.post(
         f"{base_url}/api/search/stream",
-        params={"stream_token": stream_token},
+        cookies={STREAM_COOKIE_NAME: stream_token},
         json={"query": "nothing in particular"},
         timeout=15,
     )
@@ -175,7 +187,7 @@ def test_the_token_does_not_open_the_rest_of_the_api(base_url, stream_token, ses
     if not session_auth:
         pytest.skip("single-user mode - no auth to refuse with")
     for path in ("/api/settings", "/api/jobs", "/api/trash"):
-        r = requests.get(f"{base_url}{path}", params={"stream_token": stream_token}, timeout=15)
+        r = requests.get(f"{base_url}{path}", cookies={STREAM_COOKIE_NAME: stream_token}, timeout=15)
         assert r.status_code == 401, f"{path} accepted a playback token"
 
 
@@ -193,10 +205,17 @@ def test_trash_playback_accepts_the_token(api, base_url, stream_token):
 
     ok = requests.get(
         f"{base_url}/api/trash/stream",
-        params={"path": path, "stream_token": stream_token},
+        params={"path": path},
+        cookies={STREAM_COOKIE_NAME: stream_token},
         timeout=30,
     )
     assert ok.status_code == 200
     assert ok.headers.get("content-type", "").startswith("audio/")
 
-# lightening-scan-87
+
+def test_even_a_real_token_in_the_query_string_is_refused(base_url, playable_job, stream_token):
+    r = requests.get(
+        f"{base_url}/api/jobs/{playable_job}/stream",
+        params={"stream_token": stream_token}, timeout=15,
+    )
+    assert r.status_code == 401

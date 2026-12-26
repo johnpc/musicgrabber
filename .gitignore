@@ -1,6 +1,11 @@
 # GitLab token - DO NOT COMMIT
 .gitlab-token
 
+# Local environment and per-machine compose overrides; both like to collect secrets
+.env
+.env.*
+docker-compose.override.yml
+
 # Python
 __pycache__/
 *.py[cod]
@@ -11,6 +16,7 @@ env/
 venv/
 ENV/
 .venv
+.pytest_cache/
 
 # Scripts dir
 scripts/
@@ -19,6 +25,9 @@ scripts/
 *.db
 *.sqlite
 *.sqlite3
+
+# Logs
+*.log
 
 # IDE
 .vscode/
@@ -31,20 +40,15 @@ scripts/
 .DS_Store
 Thumbs.db
 
-# Logs
-*.log
-
 # Application data
 /data/
 
-# Docker
-.dockerignore
-
-# Claude AI code reviews
+# Claude AI code reviews, settings, and local permissions
 .claude/
 
 # Codex code reviews
 .codex
+.agents/
 AGENTS.md
 
 # Working docs (project notes, plans, code reviews)
@@ -58,6 +62,16 @@ tests/.test-credentials
 # regenerable with tests/tools/refresh_mb_corpus.py. The small committed fixture
 # in tests/fixtures/mb_lookup_fixture.json is what the test suite actually reads.
 tests/fixtures/mb_corpus_cache.json
-.env
-data/
-.venv-bot/
+
+# Widevine device credentials stay outside Git and Docker images
+CDMs/
+*.wvd
+
+# AgentsRoom and Kangentic runtime plumbing: sessions, logs, memory mirror,
+# board config, and the MCP config they write
+.mcp.json
+.agentsroom/
+.kangentic/
+kangentic.json
+kangentic.local.json
+.claude/settings.local.json

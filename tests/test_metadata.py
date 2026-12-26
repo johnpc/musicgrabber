@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_metadata_or_skip():
     try:
-        import metadata
+        from package_view import metadata
     except ModuleNotFoundError as exc:
         pytest.skip(f"metadata module dependencies unavailable: {exc.name}")
     return metadata
@@ -22,6 +22,7 @@ def _import_metadata_or_skip():
 class _FakeResp:
     def __init__(self, status_code, json_body=None):
         self.status_code = status_code
+        self.headers = {}
         self._json = json_body or {}
 
     def json(self):
@@ -57,12 +58,10 @@ def _patch_httpx(monkeypatch, metadata, responses, sleep_calls=None):
     a fresh Client per attempt, so all instances must share one response queue
     or each retry would see the same first response.
 
-    Optionally capture sleep calls so we can assert backoff was applied without
-    actually waiting."""
+    Sleep calls are captured too: pacing belongs to the MusicBrainz queue, so
+    the retry helper itself should never be caught napping."""
     shared = list(responses)
     monkeypatch.setattr(metadata.httpx, "Client", lambda *a, **kw: _FakeClient(shared))
-    # The retry helper does a local `import time as _time`; stub its sleep so
-    # tests do not actually wait 1+3 seconds.
     import time
     if sleep_calls is None:
         sleep_calls = []
@@ -81,8 +80,17 @@ def test_retry_helper_returns_first_success(monkeypatch):
     assert sleeps == []  # No retries needed, no backoff
 
 
+def _count_slow_downs(monkeypatch):
+    from metadata import mbclient
+    slowed = []
+    real = mbclient._queue.slow_down
+    monkeypatch.setattr(mbclient._queue, "slow_down", lambda: slowed.append(1) or real())
+    return slowed
+
+
 def test_retry_helper_retries_on_503_then_succeeds(monkeypatch):
     metadata = _import_metadata_or_skip()
+    slowed = _count_slow_downs(monkeypatch)
     sleeps = _patch_httpx(monkeypatch, metadata, [
         _FakeResp(503), _FakeResp(200, {"ok": True}),
     ])
@@ -91,7 +99,8 @@ def test_retry_helper_retries_on_503_then_succeeds(monkeypatch):
         "https://example/", params={}, headers={}, timeout=1,
     )
     assert resp.status_code == 200
-    assert sleeps == [1]  # One backoff between two attempts
+    assert sleeps == []  # The queue paces the retry, not the helper
+    assert slowed == [1]  # ...and the 503 slowed the whole queue down
 
 
 def test_retry_helper_retries_on_timeout_then_succeeds(monkeypatch):
@@ -106,11 +115,12 @@ def test_retry_helper_retries_on_timeout_then_succeeds(monkeypatch):
         "https://example/", params={}, headers={}, timeout=1,
     )
     assert resp.status_code == 200
-    assert sleeps == [1]
+    assert sleeps == []
 
 
 def test_retry_helper_raises_unavailable_after_persistent_failures(monkeypatch):
     metadata = _import_metadata_or_skip()
+    slowed = _count_slow_downs(monkeypatch)
     sleeps = _patch_httpx(monkeypatch, metadata, [
         _FakeResp(503), _FakeResp(502), _FakeResp(504),
     ])
@@ -119,8 +129,9 @@ def test_retry_helper_raises_unavailable_after_persistent_failures(monkeypatch):
         metadata._mb_get_with_retry(
             "https://example/", params={}, headers={}, timeout=1,
         )
-    # Two backoffs (after attempts 1 and 2)
-    assert sleeps == [1, 3]
+    # Three attempts, all queued; only the 503 tells everyone to slow down
+    assert sleeps == []
+    assert slowed == [1]
 
 
 def test_retry_helper_does_not_swallow_unexpected_exceptions(monkeypatch):
@@ -231,6 +242,14 @@ def test_fetch_album_release_takes_the_year_off_any_date_shape(monkeypatch, mb_d
     assert [t["title"] for t in release["tracks"]] == ["Speak to Me", "Breathe"]
 
 
+def test_fetch_album_release_says_what_this_pressing_is_called(monkeypatch):
+    """Not always the album's name: MusicBrainz files Computer World as Computerwelt."""
+    metadata = _import_metadata_or_skip()
+    _patch_httpx(monkeypatch, metadata, [_FakeResp(200, {**_release_body("1981"), "title": "Computer World"})])
+
+    assert metadata.fetch_album_release("rel-mbid")["title"] == "Computer World"
+
+
 @pytest.mark.parametrize("mb_date", [None, "", "unknown"])
 def test_fetch_album_release_year_is_empty_when_there_is_no_usable_date(monkeypatch, mb_date):
     metadata = _import_metadata_or_skip()
@@ -239,11 +258,40 @@ def test_fetch_album_release_year_is_empty_when_there_is_no_usable_date(monkeypa
     assert metadata.fetch_album_release("rel-mbid")["year"] == ""
 
 
+def test_fetch_album_release_keeps_each_tracks_length(monkeypatch):
+    """This pressing's length first, the recording's when the track has none,
+    None when MusicBrainz knows neither."""
+    metadata = _import_metadata_or_skip()
+    body = _release_body("1973")
+    body["media"][0]["tracks"][0]["length"] = 67_800
+    body["media"][0]["tracks"][1]["recording"]["length"] = 163_400
+    body["media"][0]["tracks"].append({"position": 3, "title": "On the Run", "recording": {"id": "rec-3"}})
+    _patch_httpx(monkeypatch, metadata, [_FakeResp(200, body)])
+
+    assert [t["seconds"] for t in metadata.fetch_album_release("rel-mbid")["tracks"]] == [68, 163, None]
+
+
 def test_fetch_album_release_survives_a_4xx_without_pretending_it_worked(monkeypatch):
     metadata = _import_metadata_or_skip()
     _patch_httpx(monkeypatch, metadata, [_FakeResp(404, {})])
 
-    assert metadata.fetch_album_release("rel-mbid") == {"year": "", "tracks": []}
+    release = metadata.fetch_album_release("rel-mbid")
+    assert (release["year"], release["tracks"], release["release_group_mbid"]) == ("", [], None)
+
+
+def test_fetch_album_release_names_the_album_behind_the_pressing(monkeypatch):
+    """The release group is the album, every pressing included: a 2016 vinyl
+    reissue of The Dark Side of the Moon still belongs to 1973's group."""
+    metadata = _import_metadata_or_skip()
+    body = _release_body("2016-06-03")
+    body["release-group"] = {"id": "rg-dsotm", "first-release-date": "1973-03-01"}
+    _patch_httpx(monkeypatch, metadata, [_FakeResp(200, body)])
+
+    release = metadata.fetch_album_release("rel-mbid")
+
+    assert release["year"] == "2016"
+    assert release["release_group_mbid"] == "rg-dsotm"
+    assert release["first_release_year"] == "1973"
 
 
 def test_fetch_album_tracks_still_hands_back_a_plain_list(monkeypatch):
@@ -460,6 +508,40 @@ def test_pick_release_from_group_prefers_complete_multi_disc_official_release():
         },
     ])
     assert chosen["id"] == "complete"
+
+
+def test_pick_release_from_group_passes_over_video_and_surround_pressings():
+    """Grace's group, cut down: the Atmos Blu-ray is the album three times over,
+    the Legacy Edition's DVD is videos, and the SACD lists both its layers."""
+    metadata = _import_metadata_or_skip()
+    grace = [
+        {"id": "atmos", "status": "Official", "date": "2026-04-24",
+         "media": [{"format": "Blu-ray", "track-count": 33}]},
+        {"id": "legacy-dvd", "status": "Official", "date": "2004-08-23",
+         "media": [{"format": "CD", "track-count": 10}, {"format": "CD", "track-count": 13},
+                   {"format": "DVD-Video", "track-count": 7}]},
+        {"id": "sacd", "status": "Official", "date": "2014",
+         "media": [{"format": "Hybrid SACD (CD layer)", "track-count": 10},
+                   {"format": "Hybrid SACD (SACD layer, 2 channels)", "track-count": 10}]},
+        {"id": "legacy", "status": "Official", "date": "2004-08-23",
+         "media": [{"format": "CD", "track-count": 10}, {"format": "CD", "track-count": 13}]},
+        {"id": "cd", "status": "Official", "date": "1994-08-15",
+         "media": [{"format": "CD", "track-count": 10}]},
+    ]
+    assert metadata._pick_release_from_group(grace)["id"] == "legacy"
+    assert metadata._pick_release_from_group(grace[:3] + grace[4:])["id"] == "cd"
+
+
+def test_pick_release_from_group_takes_video_when_there_is_nothing_else():
+    """A concert film's group may hold only Blu-rays and DVDs; one still gets picked."""
+    metadata = _import_metadata_or_skip()
+    chosen = metadata._pick_release_from_group([
+        {"id": "dvd", "status": "Official", "date": "2005-01-01",
+         "media": [{"format": "DVD-Video", "track-count": 18}]},
+        {"id": "bluray", "status": "Official", "date": "2010-01-01",
+         "media": [{"format": "Blu-ray", "track-count": 20}]},
+    ])
+    assert chosen["id"] == "bluray"
 
 
 def test_pick_release_from_group_does_not_let_vague_dates_win():
@@ -875,6 +957,33 @@ def test_acoustid_recording_album_skips_compilation_release_groups():
     assert metadata._extract_recording_metadata(recording, "Paramore")["album"] == "brand new eyes"
 
 
+def test_acoustid_keeps_the_lead_artist_beside_the_whole_credit():
+    metadata = _import_metadata_or_skip()
+    recording = {"id": "rec-1", "title": "tv off",
+                 "artists": [{"name": "Kendrick Lamar"}, {"name": "Lefty GunPlay"}]}
+
+    result = metadata._extract_recording_metadata(recording, "Kendrick Lamar")
+
+    assert result["artist"] == "Kendrick Lamar & Lefty GunPlay"
+    assert result["lead_artist"] == "Kendrick Lamar"
+
+
+def test_isrc_lookup_keeps_the_lead_artist_beside_the_whole_credit(monkeypatch):
+    metadata = _import_metadata_or_skip()
+    recording = {"id": "rec-tv-off", "title": "tv off", "artist-credit": [
+        {"name": "Kendrick Lamar", "joinphrase": " & "}, {"name": "Lefty GunPlay"}]}
+    _patch_httpx(monkeypatch, metadata, [
+        _FakeResp(200, {"recordings": [recording]}),
+        _FakeResp(200, {"releases": []}),
+    ])
+
+    result = metadata.lookup_musicbrainz_by_isrc("USUM72400001", expected_artist="Kendrick Lamar",
+                                                 expected_title="tv off")
+
+    assert result["artist"] == "Kendrick Lamar & Lefty GunPlay"
+    assert result["lead_artist"] == "Kendrick Lamar"
+
+
 def test_acoustid_recording_album_is_blank_when_every_option_is_a_compilation():
     metadata = _import_metadata_or_skip()
     recording = {
@@ -956,4 +1065,153 @@ def test_split_track_field_handles_the_shapes_that_turn_up():
     assert metadata._split_track_field(None) == (None, None)
     assert metadata._split_track_field("") == (None, None)
 
-# lightening-scan-114
+
+# ---------------------------------------------------------------------------
+# The tag editor opens with what the file carries. It used to open with album
+# artist, year and track numbers blank, and a blank is saved as "leave it", so
+# correcting the artist left the old album artist behind (Reddit, 2026-10-26).
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("suffix", [".flac", ".mp3", ".m4a", ".opus"])
+def test_the_tag_editor_reads_back_what_the_writer_wrote(tmp_path, suffix):
+    import subprocess
+    metadata = _import_metadata_or_skip()
+    path = tmp_path / f"t{suffix}"
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=0.1", str(path)],
+        check=True,
+    )
+    metadata.apply_metadata_to_file(
+        path, artist="Arijit Singh", title="Tum Hi Ho", album="Aashiqui 2",
+        album_artist="Mithoon", year="2013", track_number=3, track_total=11,
+    )
+    assert metadata.read_editable_tags(path) == {
+        "album": "Aashiqui 2", "album_artist": "Mithoon", "year": "2013",
+        "track_number": 3, "track_total": 11,
+    }
+
+
+def test_the_tag_editor_reads_an_untagged_file_as_blank(tmp_path):
+    metadata = _import_metadata_or_skip()
+    assert metadata.read_editable_tags(_flac_with(tmp_path)) == {
+        "album": "", "album_artist": "", "year": "", "track_number": None, "track_total": None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# The album artist is the album's, not the track's (GitLab #132)
+# ---------------------------------------------------------------------------
+# "tv off" is Kendrick Lamar & Lefty GunPlay on Kendrick Lamar's GNX. Tagged
+# with its own credit as album artist, Navidrome showed GNX as two albums.
+
+@pytest.mark.parametrize("credit", ["Kendrick Lamar", ""])
+def test_apple_uses_the_albums_own_artist_and_year(monkeypatch, credit):
+    from metadata import lookup
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
+    song = {"title": "tv off", "artist": "Kendrick Lamar", "album_id": "9", "album": "GNX",
+            "track_number": 7, "release_date": "2023-01-01"}
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [song])
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: {
+        "title": "GNX", "release_date": "2024-11-22", "artist": credit, "track_count": 12} if key == "9" else None)
+    meta = lookup.lookup_apple_album("Kendrick Lamar & Lefty GunPlay", "tv off")
+    assert meta["album"] == "GNX" and meta["year"] == "2024"
+    assert meta.get("album_artist") == (credit or None)
+    assert (meta["track_number"], meta["track_total"]) == (7, 12)
+    assert "duration" not in meta
+
+
+@pytest.mark.parametrize("album", [None, {"title": "Greatest Hits"}, {"title": "Song - Single"},
+                                   {"title": "Song", "is_single": True}, {"title": "Mix", "is_compilation": True}])
+def test_apple_declines_non_studio_releases(monkeypatch, album):
+    from metadata import lookup
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a: True)
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [
+        {"title": "Song", "artist": "Band", "album_id": "9"}])
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: album)
+    assert lookup.lookup_apple_album("Band", "Song") is None
+
+
+
+def test_a_song_on_disc_two_is_numbered_by_the_running_order(monkeypatch):
+    from metadata import lookup
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a: True)
+    song = {"id": "s4", "title": "Helter Skelter", "artist": "The Beatles", "album_id": "9",
+            "album": "The Beatles", "track_number": 2, "disc_number": 2}
+    monkeypatch.setattr(lookup.apple_catalogue, "search_songs", lambda *a: [song])
+    monkeypatch.setattr(lookup.apple_catalogue, "album_by_id", lambda key: {"title": "The Beatles", "track_count": 5})
+    monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", lambda key: [{"id": f"s{n}"} for n in range(1, 6)])
+    meta = lookup.lookup_apple_album("The Beatles", "Helter Skelter")
+    assert (meta["track_number"], meta["track_total"]) == (4, 5)
+    monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", lambda key: [])
+    assert "track_number" not in lookup.lookup_apple_album("The Beatles", "Helter Skelter")
+
+    def refuse(key):
+        raise RuntimeError("Apple is having a moment")
+
+    monkeypatch.setattr(lookup.apple_catalogue, "album_tracks", refuse)
+    meta = lookup.lookup_apple_album("The Beatles", "Helter Skelter")
+    assert meta["album"] == "The Beatles" and "track_number" not in meta
+
+
+@pytest.mark.parametrize("name, concert", [
+    ("Live Through This", False), ("Long Live", False), ("Live and Let Die", False), ("Alive", False),
+    ("Live", True), ("Live at Leeds", True), ("Alive 2007 (Live)", True), ("Live 1975-85", True),
+    ("Nirvana - Live!", True), ("Live in Tokyo", True), ("MTV Unplugged in New York", True),
+])
+def test_only_a_concert_counts_as_a_live_album(name, concert):
+    from metadata import lookup
+    assert bool(lookup._NONCANONICAL_ALBUM_RE.search(name)) is concert
+
+
+def _gnx_recording():
+    return {"releases": [{
+        "id": "rel-gnx", "title": "GNX", "date": "2024-11-22",
+        "artist-credit": [{"name": "Kendrick Lamar"}],
+        "release-group": {"id": "rg-gnx", "primary-type": "Album", "secondary-types": []},
+    }]}
+
+
+def test_musicbrainz_by_id_names_the_releases_artist_as_album_artist(monkeypatch):
+    from metadata import musicbrainz
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases", lambda rid, headers: _gnx_recording())
+
+    result = musicbrainz._lookup_musicbrainz_by_id("rec-tv-off", expected_artist="Kendrick Lamar & Lefty GunPlay")
+
+    assert result["album"] == "GNX"
+    assert result["album_artist"] == "Kendrick Lamar"
+
+
+def test_a_compilation_gives_no_album_artist_with_no_album(monkeypatch):
+    from metadata import musicbrainz
+    recording = _gnx_recording()
+    recording["releases"][0]["release-group"]["secondary-types"] = ["Compilation"]
+    recording["releases"][0]["artist-credit"] = [{"name": "Various Artists"}]
+    monkeypatch.setattr(musicbrainz, "_mb_fetch_recording_with_releases", lambda rid, headers: recording)
+
+    result = musicbrainz._lookup_musicbrainz_by_id("rec-tv-off", expected_artist="Kendrick Lamar") or {}
+
+    assert "album" not in result and "album_artist" not in result
+
+
+@pytest.mark.parametrize("acoustid_album, expected", [
+    (None, "Kendrick Lamar"),   # the album came from MusicBrainz, so its artist does too
+    ("GNX", "Kendrick Lamar"),
+    ("Some Other Album", None),  # GNX's artist is not this album's
+])
+def test_a_fingerprinted_track_takes_the_album_artist_only_beside_its_album(
+        monkeypatch, tmp_path, acoustid_album, expected):
+    from metadata import lookup
+    audio = tmp_path / "tv off.flac"
+    audio.write_bytes(b"audio")
+    monkeypatch.setattr(lookup, "get_setting_bool", lambda *a, **k: True)
+    monkeypatch.setattr(lookup, "_run_fpcalc", lambda path: (220, "fingerprint"))
+    monkeypatch.setattr(lookup, "_lookup_acoustid", lambda *a, **k: {
+        "title": "tv off", "artist": "Kendrick Lamar & Lefty GunPlay", "lead_artist": "Kendrick Lamar",
+        "album": acoustid_album, "recording_id": "rec-tv-off"})
+    monkeypatch.setattr(lookup, "_lookup_musicbrainz_by_id", lambda rid, expected_artist="": {
+        "album": "GNX", "album_artist": "Kendrick Lamar", "release_mbid": "rel-gnx"})
+
+    meta = lookup._lookup_metadata_musicbrainz("Kendrick Lamar & Lefty GunPlay", "tv off", audio)
+
+    assert meta.get("album_artist") == expected

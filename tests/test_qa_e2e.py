@@ -137,16 +137,20 @@ def _watched_tracks(api, base_url, playlist_id):
 def _lookup_release_mbid(artist, album):
     """Find a release MBID via the public MusicBrainz API. Returns (mbid, track_count) or None."""
     try:
-        resp = requests.get(
-            "https://musicbrainz.org/ws/2/release/",
-            params={
-                "query": f'release:"{album}" AND artist:"{artist}"',
-                "fmt": "json",
-                "limit": 5,
-            },
-            headers={"User-Agent": "MusicGrabber-QA-Tests/1.0 (https://github.com/g33kphr33k/MusicGrabber)"},
-            timeout=20,
-        )
+        for _ in range(6):  # A full MusicBrainz refuses at random: ask again shortly
+            resp = requests.get(
+                "https://musicbrainz.org/ws/2/release/",
+                params={
+                    "query": f'release:"{album}" AND artist:"{artist}"',
+                    "fmt": "json",
+                    "limit": 5,
+                },
+                headers={"User-Agent": "MusicGrabber-QA-Tests/1.0 (https://github.com/g33kphr33k/MusicGrabber)"},
+                timeout=20,
+            )
+            if resp.status_code != 503:
+                break
+            time.sleep(2)
         if resp.status_code != 200:
             return None
         releases = resp.json().get("releases", []) or []
@@ -305,8 +309,10 @@ def test_qa_full_acquisition_flow(api, base_url):
 
         bulk_status = _wait_for_bulk(api, base_url, bulk_import_id, _BULK_TIMEOUT)
         failed = bulk_status.get("failed", 0) or 0
-        completed = bulk_status.get("completed", 0) or 0
-        assert completed >= 1, f"Phase A bulk import landed zero tracks: {bulk_status}"
+        # A track the local library already has is skipped before any search
+        # (GitLab #109); only Navidrome and Lidarr are off in this phase.
+        landed = (bulk_status.get("completed", 0) or 0) + (bulk_status.get("skipped", 0) or 0)
+        assert landed >= 1, f"Phase A bulk import landed zero tracks: {bulk_status}"
         assert failed < len(playlist_tracks), (
             f"Phase A bulk import: every track failed: {bulk_status}"
         )
@@ -417,9 +423,9 @@ def test_qa_full_acquisition_flow(api, base_url):
         )
 
         # 7. Re-import the playlist. With Navidrome dupe checks back on, the
-        #    download worker should short-circuit each track via the "Already
-        #    exists" code path. The bulk-import status endpoint exposes that as
-        #    `dupe_skipped`, so we can finally make a strong assertion: every
+        #    import should catch each track before searching for it (`skipped`
+        #    in the bulk-import status), or failing that the download worker via
+        #    its "Already exists" path (`dupe_skipped`). Between them we can make a strong assertion: every
         #    track Phase A successfully landed must come back as a dupe-skip,
         #    minus some slack for the long tail of Spotify name normalisation
         #    drift between fetches.
@@ -440,7 +446,9 @@ def test_qa_full_acquisition_flow(api, base_url):
                 bulk_b_id = r.json().get("import_id")
                 bulk_b = _wait_for_bulk(api, base_url, bulk_b_id, _BULK_TIMEOUT)
                 failed_b = bulk_b.get("failed", 0) or 0
-                dupe_skipped_b = bulk_b.get("dupe_skipped", 0) or 0
+                # Caught before searching shows as `skipped` (GitLab #109); a
+                # copy only the download job noticed still shows as `dupe_skipped`.
+                dupe_skipped_b = (bulk_b.get("dupe_skipped", 0) or 0) + (bulk_b.get("skipped", 0) or 0)
                 assert failed_b < len(playlist_tracks_b), (
                     f"Phase B bulk import: every track failed even with dupe checks on: {bulk_b}"
                 )
@@ -496,5 +504,3 @@ def test_qa_full_acquisition_flow(api, base_url):
     # Queue rows are deliberately retained as test history. Never use the
     # whole-queue cleanup endpoint from a suite aimed at a persistent instance.
 
-
-# lightening-scan-134

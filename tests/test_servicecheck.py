@@ -7,7 +7,7 @@ import threading
 import time as real_time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import servicecheck
+from search import servicecheck
 
 
 def setup_function():
@@ -200,5 +200,3 @@ def test_builtin_health_check_is_persisted(monkeypatch):
 
     assert written[0][0] == "youtube"
     assert written[0][1]["healthy"] is False
-
-# lightening-scan-132

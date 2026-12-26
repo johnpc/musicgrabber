@@ -11,6 +11,8 @@ MG_ALLOW_HISTORY_DELETION=1 only when the target is a disposable test instance.
 """
 
 import os
+import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -23,6 +25,75 @@ BASE_URL = os.environ.get("MG_BASE_URL", "http://localhost:38274").rstrip("/")
 MG_USERNAME = os.environ.get("MG_USERNAME", "")
 MG_PASSWORD = os.environ.get("MG_PASSWORD", "")
 ALLOW_HISTORY_DELETION = os.environ.get("MG_ALLOW_HISTORY_DELETION") == "1"
+
+
+# run_tests.sh --app: the packages a download runs through. A test importing one
+# of them tests download code, which an --app change did not touch.
+_DOWNLOAD_PACKAGES = re.compile(
+    r"^\s*(?:from|import)\s+(?:sources|downloads|metadata|search|ingest|toolkit|platforms|library)\b", re.M)
+
+
+def _changed_module_patterns(changed: list[str]) -> list[re.Pattern]:
+    """An import of each changed module, as `from routes.retag import`,
+    `import routes.retag`, or `from routes import retag`."""
+    patterns = []
+    for name in changed:
+        if not name.endswith(".py") or "/" not in name or name.startswith("tests/"):
+            continue
+        package, _, module = name[:-3].rpartition("/")
+        dotted = f"{package.replace('/', '.')}.{module}"
+        patterns.append(re.compile(
+            rf"^\s*(?:from|import)\s+{re.escape(dotted)}\b"
+            rf"|^\s*from\s+{re.escape(package.replace('/', '.'))}\s+import\s+[^\n]*\b{re.escape(module)}\b", re.M))
+    return patterns
+
+
+def _deselect_unreachable_download_tests(config, items):
+    """Drop the tests of download code that imports none of the changed modules.
+
+    The change touched only routes/, tests/ and the web UI (run_tests.sh has
+    already checked), so download code is as it was. A test of it still runs if
+    it imports a changed module, or is itself one of the changed files.
+    """
+    changed = [line.strip() for line in os.environ.get("MG_CHANGED_FILES", "").splitlines() if line.strip()]
+    changed_tests = {name for name in changed if name.startswith("tests/")}
+    patterns = _changed_module_patterns(changed)
+    verdicts: dict[Path, bool] = {}
+
+    def unreachable(path: Path) -> bool:
+        if path not in verdicts:
+            source = path.read_text(encoding="utf-8")
+            verdicts[path] = (
+                f"tests/{path.name}" not in changed_tests
+                and bool(_DOWNLOAD_PACKAGES.search(source))
+                and not any(p.search(source) for p in patterns)
+            )
+        return verdicts[path]
+
+    keep, drop = [], []
+    for item in items:
+        (drop if unreachable(Path(item.path)) else keep).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
+def pytest_collection_modifyitems(config, items):
+    """Give the live Monochrome checks as much time apart as the suite allows."""
+    if os.environ.get("MG_SCOPE_APP") == "1":
+        _deselect_unreachable_download_tests(config, items)
+
+    def live_check_order(item):
+        if (
+            item.path.name == "test_monochrome_tracks.py"
+            and item.name == "test_monochrome_downloads_a_complete_real_flac"
+        ):
+            return 0
+        if item.path.name == "test_source_canary.py":
+            return 2
+        return 1
+
+    items.sort(key=live_check_order)
 
 
 class QueueHistorySafeSession(requests.Session):
@@ -81,6 +152,33 @@ class QueueHistorySafeSession(requests.Session):
         return super().request(method, url, *args, **kwargs)
 
 
+@pytest.fixture(autouse=True)
+def _instant_musicbrainz_queue(monkeypatch):
+    """Unit tests fake MusicBrainz, so the real one's manners only slow them down.
+
+    Each test gets a fresh queue with no gap, no backoff, and no kept answers,
+    so a 503 one test fakes cannot make the next wait, nor its fake answer turn
+    up in the next. The queue's own tests set their own.
+    Only applies once something has imported the module; API tests never do.
+    """
+    import sys
+    mbclient = sys.modules.get("metadata.mbclient")
+    if mbclient is None:
+        repo = str(Path(__file__).resolve().parent.parent)
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        try:
+            import metadata.mbclient as mbclient
+        except ImportError:
+            return
+    monkeypatch.setattr(mbclient, "MB_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_START", 0)
+    monkeypatch.setattr(mbclient, "MB_BACKOFF_MAX", 0)
+    monkeypatch.setattr(mbclient, "_queue", mbclient._Queue())
+    monkeypatch.setattr(mbclient, "MB_CACHE_SECS", 0)
+    monkeypatch.setattr(mbclient, "MB_PERSON_MAX_WAIT", 5.0)
+
+
 @pytest.fixture(scope="session")
 def base_url():
     return BASE_URL
@@ -88,7 +186,13 @@ def base_url():
 
 @pytest.fixture(scope="session")
 def api(base_url):
-    """Requests session. Logs in if multi-user mode requires it."""
+    """Requests session. Logs in if multi-user mode requires it.
+
+    MG_OFFLINE=1 (for a run with no container to talk to; GitLab CI set it, once)
+    skips every test that needs one, rather than erroring on a refused connection.
+    """
+    if os.environ.get("MG_OFFLINE") == "1":
+        pytest.skip("MG_OFFLINE=1: no running instance to test against")
     s = QueueHistorySafeSession(
         allow_history_deletion=ALLOW_HISTORY_DELETION,
     )
@@ -124,5 +228,3 @@ def is_single_user(config):
     disagreed and every multi-user path quietly skipped itself.
     """
     return not config.get("users_exist", False)
-
-# lightening-scan-110

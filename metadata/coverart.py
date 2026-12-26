@@ -1,0 +1,406 @@
+"""
+MusicGrabber - Cover Art Sourcing
+
+Tries really hard to find proper album artwork for every downloaded track.
+Fallback chain: Cover Art Archive, iTunes, Apple Music.
+If all three strike out, the yt-dlp video thumbnail is preserved as a
+silent last resort (apply_metadata_to_file leaves existing pictures
+alone when album_art_bytes is None).
+"""
+
+import threading
+from pathlib import Path
+
+import httpx
+
+from toolkit import apple_catalogue
+from toolkit.matching import compute_match_confidence
+from core.constants import (
+    COVER_ART_TIMEOUT, FALLBACK_MATCH_CONFIDENCE_FLOOR,
+    ITUNES_SEARCH_URL,
+    TIMEOUT_HTTP_REQUEST,
+)
+from core.utils import set_file_permissions
+
+
+# ── Thread-safe caches ──────────────────────────────────────────────────
+# MBID cache: keyed by MusicBrainz release MBID (exact, authoritative)
+_MBID_CACHE: dict[str, tuple[bytes, str] | None] = {}
+_MBID_CACHE_LOCK = threading.Lock()
+
+# Search cache: keyed by (artist_lower, title_lower) for iTunes/Apple Music
+_SEARCH_CACHE: dict[tuple[str, str], tuple[bytes, str] | None] = {}
+_SEARCH_CACHE_LOCK = threading.Lock()
+
+# URL-only cache for search result thumbnails (just the remote URL, no download).
+# The lookup kind is part of the key: an album and a song can quite reasonably
+# share a title while needing different Apple Music endpoints and different artwork.
+_URL_CACHE: dict[tuple[str, str, str], str | None] = {}
+_URL_CACHE_LOCK = threading.Lock()
+
+
+# ── Helpers ─────────────────────────────────────────────────────────────
+
+def _guess_cover_mime(data: bytes, content_type: str | None = None) -> str:
+    """Best-effort cover MIME detection for tag embedding."""
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct in ("image/jpeg", "image/jpg", "image/png"):
+        return "image/jpeg" if ct == "image/jpg" else ct
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    return "image/jpeg"
+
+
+# ── Individual sources ──────────────────────────────────────────────────
+
+def _fetch_caa_cover(release_mbid: str) -> tuple[bytes, str] | None:
+    """Fetch album front art from Cover Art Archive for a MusicBrainz release.
+
+    The gold standard: authoritative, high-quality, keyed by exact MBID.
+    Tries the 500px version first, falls back to full-size.
+    """
+    mbid = (release_mbid or "").strip()
+    if not mbid:
+        return None
+    urls = (
+        f"https://coverartarchive.org/release/{mbid}/front-500",
+        f"https://coverartarchive.org/release/{mbid}/front",
+    )
+    for url in urls:
+        try:
+            resp = httpx.get(url, timeout=TIMEOUT_HTTP_REQUEST, follow_redirects=True)
+            if resp.status_code == 200 and resp.content:
+                mime = _guess_cover_mime(resp.content, resp.headers.get("content-type"))
+                return resp.content, mime
+        except Exception:
+            continue
+    return None
+
+
+def _fetch_itunes_cover(artist: str, title: str) -> tuple[bytes, str] | None:
+    """Try the iTunes Search API for cover art. Free, no auth required.
+
+    Apple's catalogue is enormous and the artwork is consistently good quality.
+    We scale the default 100x100 thumbnail up to 600x600.
+    """
+    try:
+        resp = httpx.get(
+            ITUNES_SEARCH_URL,
+            params={"term": f"{artist} {title}", "media": "music", "limit": 5},
+            timeout=COVER_ART_TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return None
+        results = resp.json().get("results", [])
+        if not results:
+            return None
+        # First result is usually bang on for exact artist+title queries
+        artwork_url = results[0].get("artworkUrl100", "")
+        if not artwork_url:
+            return None
+        # Scale from the thumbnail to something worth embedding
+        artwork_url = artwork_url.replace("100x100", "600x600")
+        img_resp = httpx.get(artwork_url, timeout=COVER_ART_TIMEOUT, follow_redirects=True)
+        if img_resp.status_code == 200 and img_resp.content:
+            mime = _guess_cover_mime(img_resp.content, img_resp.headers.get("content-type"))
+            return img_resp.content, mime
+    except Exception:
+        pass
+    return None
+
+
+def _fetch_apple_cover(artist: str, title: str, *, album: bool = False) -> tuple[bytes, str] | None:
+    """Fetch the same artwork offered on the matching track or album card."""
+    try:
+        cover_url = _apple_artwork_url(artist, title, album=album)
+        if not cover_url:
+            return None
+        img_resp = httpx.get(cover_url, timeout=COVER_ART_TIMEOUT, follow_redirects=True)
+        if img_resp.status_code == 200 and img_resp.content:
+            mime = _guess_cover_mime(img_resp.content, img_resp.headers.get("content-type"))
+            return img_resp.content, mime
+    except Exception:
+        pass
+    return None
+
+
+# ── Public API ──────────────────────────────────────────────────────────
+
+def fetch_cover_art(
+    artist: str,
+    title: str,
+    release_mbid: str | None = None,
+) -> tuple[bytes, str] | None:
+    """Try really hard to find cover art for a track.
+
+    Fallback chain: Cover Art Archive, iTunes, Apple Music.
+    Returns (image_bytes, mime_type) or None if everything strikes out.
+    Results are cached so repeated calls for the same track are cheap.
+    """
+    # ── 1. Cover Art Archive (authoritative, keyed by release MBID) ──
+    mbid = (release_mbid or "").strip()
+    if mbid:
+        with _MBID_CACHE_LOCK:
+            if mbid in _MBID_CACHE:
+                cached = _MBID_CACHE[mbid]
+                if cached:
+                    return cached
+                # None = already tried and failed; fall through to other sources
+
+        if mbid not in _MBID_CACHE:
+            result = _fetch_caa_cover(mbid)
+            with _MBID_CACHE_LOCK:
+                _MBID_CACHE[mbid] = result
+            if result:
+                print(f"Cover art: found via Cover Art Archive for release {mbid}")
+                return result
+
+    # ── 2 & 3. Search-based fallback (iTunes, then Apple Music) ──
+    cache_key = (artist.lower().strip(), title.lower().strip())
+    with _SEARCH_CACHE_LOCK:
+        if cache_key in _SEARCH_CACHE:
+            return _SEARCH_CACHE[cache_key]
+
+    for label, fetcher in (("iTunes", _fetch_itunes_cover), ("Apple Music", _fetch_apple_cover)):
+        result = fetcher(artist, title)
+        if result:
+            print(f"Cover art: found via {label} for {artist} - {title}")
+            with _SEARCH_CACHE_LOCK:
+                _SEARCH_CACHE[cache_key] = result
+            return result
+
+    # Cache the miss so we don't pester iTunes and Apple Music again for this track
+    print(f"Cover art: no art found for {artist} - {title} (all sources exhausted)")
+    with _SEARCH_CACHE_LOCK:
+        _SEARCH_CACHE[cache_key] = None
+    return None
+
+
+def get_album_art_context(job_id: str) -> tuple[bytes | None, str | None]:
+    """Return cached (cover_bytes, mime) for album-mode jobs.
+
+    Looks up the release MBID from the job's album context (bulk_imports table
+    or job row), then fetches from Cover Art Archive with caching.
+    """
+    release_mbid = _get_album_release_mbid(job_id)
+    if not release_mbid:
+        return None, None
+
+    with _MBID_CACHE_LOCK:
+        if release_mbid in _MBID_CACHE:
+            cached = _MBID_CACHE[release_mbid]
+            return cached if cached else (None, None)
+
+    fetched = _fetch_caa_cover(release_mbid)
+    with _MBID_CACHE_LOCK:
+        _MBID_CACHE[release_mbid] = fetched
+
+    return fetched if fetched else (None, None)
+
+
+def ensure_album_cover_files(
+    override_dir: str | None,
+    album_art_bytes: bytes | None,
+    album_art_mime: str | None,
+) -> None:
+    """Write cover files for album-mode folders so library scanners can pick artwork."""
+    if not override_dir or not album_art_bytes:
+        return
+    try:
+        album_dir = Path(override_dir)
+        album_dir.mkdir(parents=True, exist_ok=True)
+        ext = ".png" if (album_art_mime or "").lower() == "image/png" else ".jpg"
+        for stem in ("cover", "folder"):
+            p = album_dir / f"{stem}{ext}"
+            if p.exists() and p.stat().st_size > 0:
+                continue
+            p.write_bytes(album_art_bytes)
+            set_file_permissions(p)
+    except Exception:
+        # Non-fatal; embedded artwork tags are still applied when possible.
+        pass
+
+
+# Retag's release covers, keyed by (release MBID, artist, album), misses included,
+# so the picture a preview showed is the one the apply embeds.
+_RELEASE_COVER_CACHE: dict[tuple[str, str, str], tuple[bytes, str, str] | None] = {}
+_RELEASE_COVER_LOCK = threading.Lock()
+
+_FOLDER_COVER_STEMS = ("cover", "folder")
+_FOLDER_COVER_EXTS = (".jpg", ".jpeg", ".png")
+
+
+def fetch_release_cover(release_mbid: str, artist: str, album: str) -> tuple[bytes, str, str] | None:
+    """(image bytes, mime, where it came from) for a release's front cover, or None.
+
+    Cover Art Archive by the release MBID first; failing that iTunes, then
+    Apple Music, searched by album artist and album title rather than a track's,
+    since the album is what is being asked for.
+    """
+    mbid = (release_mbid or "").strip()
+    key = (mbid, (artist or "").strip().lower(), (album or "").strip().lower())
+    with _RELEASE_COVER_LOCK:
+        if key in _RELEASE_COVER_CACHE:
+            return _RELEASE_COVER_CACHE[key]
+    found = None
+    if mbid:
+        with _MBID_CACHE_LOCK:
+            known, art = mbid in _MBID_CACHE, _MBID_CACHE.get(mbid)
+        if not known:
+            art = _fetch_caa_cover(mbid)
+            with _MBID_CACHE_LOCK:
+                _MBID_CACHE[mbid] = art
+        if art:
+            found = (*art, "Cover Art Archive")
+    if not found and key[1] and key[2]:
+        art = _fetch_itunes_cover(artist, album)
+        if art:
+            found = (*art, "iTunes")
+        elif art := _fetch_apple_cover(artist, album, album=True):
+            found = (*art, "Apple Music")
+    with _RELEASE_COVER_LOCK:
+        _RELEASE_COVER_CACHE[key] = found
+    return found
+
+
+def folder_cover_files(folder: Path) -> list[Path]:
+    """The cover.* and folder.* images in an album folder, as the downloads name them."""
+    found = []
+    for stem in _FOLDER_COVER_STEMS:
+        for ext in _FOLDER_COVER_EXTS:
+            path = folder / f"{stem}{ext}"
+            if path.is_file() and not path.is_symlink():
+                found.append(path)
+    return found
+
+
+def replace_folder_cover(folder: Path, data: bytes, mime: str | None) -> bool:
+    """Swap an album folder's cover.* and folder.* images for *data*.
+
+    Music servers that prefer a folder image over the embedded one (Navidrome
+    does, out of the box) would otherwise go on showing the old picture. A
+    cover.png left beside a new cover.jpg would win half the time, so the old
+    ones go first. Symlinks are left alone. True when both were written.
+    """
+    ext = ".png" if (mime or "").lower() == "image/png" else ".jpg"
+    try:
+        for old in folder_cover_files(folder):
+            old.unlink()
+        for stem in _FOLDER_COVER_STEMS:
+            path = folder / f"{stem}{ext}"
+            if path.is_symlink():
+                continue
+            path.write_bytes(data)
+            set_file_permissions(path)
+        return True
+    except OSError as e:
+        print(f"Cover files in {folder} not replaced: {e}")
+        return False
+
+
+def cache_cover_art(release_mbid: str, art: tuple[bytes, str] | None) -> None:
+    """Manually cache a cover art result (used by sidecar fallback in downloads)."""
+    with _MBID_CACHE_LOCK:
+        _MBID_CACHE[release_mbid] = art
+
+
+def fetch_cover_art_url(artist: str, title: str, *, album: bool = False) -> str | None:
+    """Return a cover art image URL for display in search results.
+
+    Unlike fetch_cover_art(), this returns just a remote URL without downloading
+    the image bytes; the browser loads it directly. Tries iTunes then Apple Music.
+    Album cards use Apple Music's album search rather than pretending the album name
+    is a track title.
+    Results are cached so repeated calls for the same track are free.
+    """
+    cache_key = ("album" if album else "track", artist.lower().strip(), title.lower().strip())
+    with _URL_CACHE_LOCK:
+        if cache_key in _URL_CACHE:
+            return _URL_CACHE[cache_key]
+
+    url = _itunes_artwork_url(artist, title) or _apple_artwork_url(artist, title, album=album)
+
+    with _URL_CACHE_LOCK:
+        _URL_CACHE[cache_key] = url
+    return url
+
+
+def _itunes_artwork_url(artist: str, title: str) -> str | None:
+    try:
+        resp = httpx.get(
+            ITUNES_SEARCH_URL,
+            params={"term": f"{artist} {title}", "media": "music", "limit": 5},
+            timeout=COVER_ART_TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return None
+        results = resp.json().get("results", [])
+        if not results:
+            return None
+        url = results[0].get("artworkUrl100", "")
+        return url.replace("100x100", "600x600") if url else None
+    except Exception:
+        return None
+
+
+def _apple_artwork_url(artist: str, title: str, *, album: bool = False) -> str | None:
+    """Match the requested kind of artwork before trusting a free-text result."""
+    search = apple_catalogue.search_albums if album else apple_catalogue.search_songs
+    try:
+        for item in search(f"{artist} {title}", limit=5):
+            url = item.get("cover") or ""
+            if not url.startswith("https://") or not item.get("title") or not item.get("artist"):
+                continue
+            confidence, _ = compute_match_confidence(artist, title, item["title"], item["artist"], catalogue=True)
+            if confidence >= FALLBACK_MATCH_CONFIDENCE_FLOOR:
+                return url
+    except Exception:
+        return None
+    return None
+
+
+# ── Internal helpers ────────────────────────────────────────────────────
+
+def _get_album_release_mbid(job_id: str) -> str | None:
+    """Return MusicBrainz release MBID for album-mode jobs, if available."""
+    if not job_id:
+        return None
+
+    # Import here to avoid circular dependency
+    from core.db import db_conn
+
+    # Check job-level album context first
+    try:
+        with db_conn() as conn:
+            row = conn.execute(
+                "SELECT album_release_mbid FROM jobs WHERE id = ? AND album_release_mbid IS NOT NULL",
+                (job_id,),
+            ).fetchone()
+        if row and (row[0] or "").strip():
+            return row[0].strip()
+    except Exception:
+        pass
+
+    # Fall back to bulk_imports table for tracks queued via album download
+    try:
+        with db_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT bi.album_release_mbid
+                FROM bulk_import_tracks bit
+                JOIN bulk_imports bi ON bi.id = bit.import_id
+                WHERE bit.job_id = ?
+                  AND bi.override_dir IS NOT NULL
+                  AND bi.override_dir != ''
+                LIMIT 1
+                """,
+                (job_id,),
+            ).fetchone()
+        if not row:
+            return None
+        mbid = (row[0] or "").strip()
+        return mbid or None
+    except Exception:
+        return None

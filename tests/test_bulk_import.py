@@ -25,14 +25,14 @@ _TEST_TRACKS = "\n".join([
 
 def test_single_import_download_capacity_is_two():
     """One playlist run may keep two download workers occupied."""
-    import bulk_import
+    from ingest import bulk_import
 
     assert bulk_import.TRACKS_PER_IMPORT == 2
 
 
 def test_album_strict_match_reads_soulseek_artist_not_username():
     """Album mode rejected every Soulseek result, because the 'channel' is the peer."""
-    from bulk_import import _candidate_channel_matches_expected_artist as matches
+    from ingest.bulk_import import _candidate_channel_matches_expected_artist as matches
 
     sharer = {"source": "soulseek", "channel": "flacgoblin", "artist": "Radiohead"}
     namesake = {"source": "soulseek", "channel": "Radiohead", "artist": "Radiohead Tribute Band"}
@@ -41,6 +41,40 @@ def test_album_strict_match_reads_soulseek_artist_not_username():
     # YouTube still goes by the channel, Topic suffix and all.
     assert matches({"source": "youtube", "channel": "Radiohead - Topic"}, "Radiohead")
     assert not matches({"source": "youtube", "channel": "flacgoblin", "artist": "Radiohead"}, "Radiohead")
+
+
+def test_album_strict_match_reads_a_cyrillic_credit_as_the_romanised_name():
+    """MusicBrainz credits Molchat Doma's Этажи to "Молчат Дома" while the
+    YouTube channel is "Molchat Doma - Topic". The strict gate compared bare
+    strings, so it threw away every candidate for the album it had just
+    matched, one track at a time."""
+    from ingest.bulk_import import _candidate_channel_matches_expected_artist as matches
+    from ingest.bulk_import import _candidate_mentions_expected_artist as mentions
+
+    assert matches({"source": "youtube", "channel": "Molchat Doma - Topic"}, "Молчат Дома")
+    assert matches({"source": "youtube", "channel": "Молчат Дома - Topic"}, "Molchat Doma")
+    assert not matches({"source": "youtube", "channel": "Molchat Doma Tribute"}, "Молчат Дома")
+
+    assert mentions({"title": "Molchat Doma - Фильмы", "channel": "Molchat Doma"}, "Молчат Дома")
+    assert mentions({"title": "Молчат Дома - Фильмы", "channel": ""}, "Molchat Doma")
+
+
+def test_watched_gate_reads_soulseek_artist_not_username():
+    """Watched imports took YouTube Opus over three Soulseek FLACs, because the
+    gate only read the title and the 'channel', and a Soulseek channel is the
+    peer sharing the file (GitLab #116)."""
+    from ingest.bulk_import import _candidate_mentions_expected_artist as mentions
+
+    flac = {"source": "soulseek", "title": "Boom Boom", "artist": "John Lee Hooker",
+            "channel": "flacgoblin"}
+    assert mentions(flac, "John Lee Hooker")
+    # A peer naming themselves after the act is still not the act.
+    impostor = {"source": "soulseek", "title": "Boom Boom", "artist": "Unknown",
+                "channel": "John Lee Hooker"}
+    assert not mentions(impostor, "John Lee Hooker")
+    # Elsewhere the channel still counts, Topic suffix and all.
+    assert mentions({"source": "youtube", "title": "Boom Boom",
+                     "channel": "John Lee Hooker - Topic"}, "John Lee Hooker")
 
 
 def test_bulk_imports_list(api, base_url):
@@ -202,14 +236,15 @@ def test_bulk_import_tracks_get_searched(api, base_url):
     assert status.get("failed", 0) < 3, (
         f"all 3 tracks failed to search - something is wrong: {status}"
     )
-    # Some tracks should have been queued for download
+    # Some tracks should have been queued for download, or found in the library:
+    # since GitLab #109 a track the library has is `skipped` before it is ever
+    # searched, rather than a job completing as a dupe.
     useful_outcome = (
         (status.get("queued", 0) or 0)
         + (status.get("completed", 0) or 0)
         + dupe_skipped
+        + (status.get("skipped", 0) or 0)
     )
     assert useful_outcome >= 1, (
         f"no tracks were queued, completed, or already present: {status}"
     )
-
-# lightening-scan-55

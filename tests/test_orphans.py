@@ -1,7 +1,8 @@
 """Unit tests for orphaned playlist file detection and rehoming.
 
 Pure filesystem + a throwaway SQLite db; no server, no network, fast.
-Covers watched_playlists.find_orphaned_playlist_files / move_orphans_to_singles
+Covers watched_playlists.find_orphaned_playlist_files / move_orphans_to_singles,
+the auto-move that runs after a mirror refresh (GitLab #131),
 and the _locate_local_track_file helper that feeds the COMMENT-tagging fix.
 """
 import os
@@ -14,7 +15,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import watched_playlists as wp
+from ingest import watched_playlists as wp
 
 
 def _fake_db(tmp_path: Path):
@@ -27,6 +28,12 @@ def _fake_db(tmp_path: Path):
                resolved_path TEXT, removed_at TEXT, job_id TEXT)"""
     )
     conn.execute("CREATE TABLE jobs (id TEXT, artist TEXT, title TEXT)")
+    conn.execute(
+        """CREATE TABLE watched_playlists (
+               id TEXT, name TEXT, user_id TEXT, use_playlists_dir INTEGER,
+               custom_subdir TEXT, sync_mode TEXT)"""
+    )
+    conn.execute("CREATE TABLE watched_artist_tracks (resolved_path TEXT)")
     conn.commit()
     conn.close()
 
@@ -289,4 +296,95 @@ def test_reconcile_append_history_heals_only_inactive_historical_rows(monkeypatc
     assert sorted(resolved) == ["departed-history", "historical-missing"]
     assert sorted(params[1] for _, params in conn.calls) == ["departed-history", "historical-missing"]
 
-# lightening-scan-88
+
+def _auto_setup(tmp_path, monkeypatch, m3u_refs=None):
+    """_setup plus the playlist row, a Singles folder, and a stubbed M3U scan."""
+    playlists_dir, folder, claimed, orphan, playlist = _setup(tmp_path, monkeypatch)
+    with wp.db_conn() as c:
+        c.execute("INSERT INTO watched_playlists VALUES ('pl1', 'Chill', NULL, 1, '', 'mirror')")
+    singles = tmp_path / "Singles"
+    monkeypatch.setattr(wp, "get_download_dir", lambda artist, user_id=None: singles / artist)
+    import library.upgrades as upgrades
+    monkeypatch.setattr(upgrades, "playlists_referencing_track",
+                        lambda user_id, track: (m3u_refs or {}).get(str(track), []))
+    return folder, claimed, orphan, playlist, singles
+
+
+def test_auto_move_takes_only_departed_tracks(tmp_path, monkeypatch):
+    """The rickroll left upstream and goes; a file dropped in by hand stays."""
+    folder, claimed, orphan, playlist, singles = _auto_setup(tmp_path, monkeypatch)
+    stray = folder / "Hand Placed - Keep Me.flac"
+    stray.write_bytes(b"mine, thanks")
+
+    result = wp.auto_move_departed_orphans(playlist)
+
+    assert [m["file"] for m in result["moved"]] == [str(orphan)]
+    assert (singles / "Rick Astley" / orphan.name).exists()
+    assert stray.exists() and claimed.exists()
+
+
+def test_auto_move_spares_a_file_another_watched_playlist_uses(tmp_path, monkeypatch):
+    folder, _, orphan, playlist, _ = _auto_setup(tmp_path, monkeypatch)
+    with wp.db_conn() as c:
+        c.execute("INSERT INTO watched_playlists VALUES ('pl2', 'Keepers', NULL, 0, '', 'append')")
+        # Departed from pl2 too, but append keeps its history, so it still counts
+        c.execute(
+            "INSERT INTO watched_playlist_tracks VALUES ('pl2', 'Rick Astley', 'Never', ?, datetime('now'), NULL)",
+            (str(orphan),),
+        )
+
+    result = wp.auto_move_departed_orphans(playlist)
+
+    assert result["moved"] == []
+    assert "Keepers" in result["skipped"][0]["reason"]
+    assert orphan.exists()
+
+
+def test_auto_move_ignores_a_mirror_playlist_that_also_dropped_it(tmp_path, monkeypatch):
+    _, _, orphan, playlist, _ = _auto_setup(tmp_path, monkeypatch)
+    with wp.db_conn() as c:
+        c.execute("INSERT INTO watched_playlists VALUES ('pl2', 'Also gone', NULL, 0, '', 'mirror')")
+        c.execute(
+            "INSERT INTO watched_playlist_tracks VALUES ('pl2', 'Rick Astley', 'Never', ?, datetime('now'), NULL)",
+            (str(orphan),),
+        )
+
+    assert len(wp.auto_move_departed_orphans(playlist)["moved"]) == 1
+
+
+def test_auto_move_spares_a_file_a_watched_artist_uses(tmp_path, monkeypatch):
+    _, _, orphan, playlist, _ = _auto_setup(tmp_path, monkeypatch)
+    with wp.db_conn() as c:
+        c.execute("INSERT INTO watched_artist_tracks VALUES (?)", (str(orphan),))
+
+    result = wp.auto_move_departed_orphans(playlist)
+
+    assert result["moved"] == []
+    assert orphan.exists()
+
+
+def test_auto_move_spares_a_file_any_m3u_lists(tmp_path, monkeypatch):
+    folder = tmp_path / "Playlists" / "Chill"
+    orphan = folder / "Rick Astley - Never Gonna Give You Up.flac"
+    _, _, _, playlist, _ = _auto_setup(
+        tmp_path, monkeypatch,
+        m3u_refs={str(orphan): [{"path": "Playlists/Road Trip.m3u", "name": "Road Trip", "entries": 1}]},
+    )
+
+    result = wp.auto_move_departed_orphans(playlist)
+
+    assert result["moved"] == []
+    assert "Road Trip" in result["skipped"][0]["reason"]
+    assert orphan.exists()
+
+
+def test_auto_move_never_overwrites_singles(tmp_path, monkeypatch):
+    _, _, orphan, playlist, singles = _auto_setup(tmp_path, monkeypatch)
+    (singles / "Rick Astley").mkdir(parents=True)
+    (singles / "Rick Astley" / orphan.name).write_bytes(b"the incumbent")
+
+    result = wp.auto_move_departed_orphans(playlist)
+
+    assert result["moved"] == []
+    assert result["skipped"][0]["reason"] == "already exists in Singles"
+    assert orphan.exists()

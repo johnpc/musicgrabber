@@ -32,7 +32,7 @@ def test_sources_shape(api, base_url):
 def test_expected_sources_present(api, base_url):
     sources = api.get(f"{base_url}/api/sources", timeout=10).json()["sources"]
     ids = {s["id"] for s in sources}
-    for expected in ("youtube", "soundcloud", "zvu4no", "freemp3cloud", "jiosaavn"):
+    for expected in ("youtube", "soundcloud", "zvu4no", "jiosaavn"):
         assert expected in ids, f"source '{expected}' is missing"
 
 
@@ -40,5 +40,3 @@ def test_ui_reachable(api, base_url):
     r = api.get(f"{base_url}/", timeout=10)
     assert r.status_code == 200
     assert "text/html" in r.headers.get("Content-Type", "")
-
-# lightening-scan-120

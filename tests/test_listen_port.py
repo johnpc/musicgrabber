@@ -13,10 +13,10 @@ ENTRYPOINT = Path(__file__).resolve().parents[1] / "entrypoint.sh"
 @pytest.fixture
 def run_entrypoint(tmp_path):
     uvicorn = tmp_path / "uvicorn"
-    uvicorn.write_text('#!/bin/bash\nprintf "argument:%s\\n" "$@"\n')
+    uvicorn.write_text('#!/bin/bash\nprintf "cwd:%s\\n" "$PWD"\nprintf "argument:%s\\n" "$@"\n')
     uvicorn.chmod(0o755)
 
-    def run(port=None, address=None):
+    def run(port=None, address=None, cwd=None):
         env = {
             key: value for key, value in os.environ.items()
             if key not in {"LISTEN_PORT", "LISTEN_ADDR"}
@@ -31,7 +31,7 @@ def run_entrypoint(tmp_path):
             env["LISTEN_ADDR"] = address
         return subprocess.run(
             ["bash", str(ENTRYPOINT)], env=env, capture_output=True,
-            text=True, timeout=5,
+            text=True, timeout=5, cwd=cwd,
         )
 
     return run
@@ -50,6 +50,16 @@ def test_port_reaches_uvicorn_and_mapping_diagnostics(run_entrypoint, port):
     assert "recreate the container" in result.stdout
 
 
+def test_the_server_starts_beside_the_code_whatever_the_working_directory(run_entrypoint, tmp_path):
+    """GitLab #102: a container carried over from v4.3.1 still had /app as its
+    working directory, where there has been no app.py since v4.4.0."""
+    elsewhere = tmp_path / "app"
+    elsewhere.mkdir()
+    result = run_entrypoint("38276", cwd=elsewhere)
+    assert result.returncode == 0, result.stderr
+    assert f"cwd:{ENTRYPOINT.parent}" in result.stdout
+
+
 def test_custom_address_reaches_uvicorn(run_entrypoint):
     result = run_entrypoint("18080", "::")
     assert result.returncode == 0, result.stderr
@@ -62,5 +72,3 @@ def test_invalid_port_fails_before_boot_work(run_entrypoint, port):
     assert result.returncode == 1
     assert "LISTEN_PORT must be a whole number from 1 to 65535" in result.stderr
     assert result.stdout == ""
-
-# lightening-scan-71

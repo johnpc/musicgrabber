@@ -34,8 +34,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import library_index
-import upgrades
+from library import library_index
+from library import upgrades
 
 
 # ---------------------------------------------------------------------------
@@ -92,10 +92,12 @@ CREATE TABLE upgrade_candidates (
     upgrade_state TEXT DEFAULT 'none',
     last_scanned TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     file_id TEXT, content_sha256 TEXT, source_quality TEXT, source_codec TEXT,
+    album_candidate INTEGER NOT NULL DEFAULT 0, album_verified INTEGER NOT NULL DEFAULT 0,
     source_bitrate_kbps INTEGER, found_at TIMESTAMP, found_searched INTEGER DEFAULT 0,
     found_source TEXT, found_quality TEXT, found_tier INTEGER, found_confidence REAL,
     found_verified INTEGER DEFAULT 0, found_video_id TEXT, found_source_url TEXT,
-    found_slskd_username TEXT, found_slskd_filename TEXT, found_slskd_size INTEGER
+    found_slskd_username TEXT, found_slskd_filename TEXT, found_slskd_size INTEGER,
+    upgrade_reason TEXT
 );
 CREATE TABLE upgrade_quarantine (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -235,7 +237,7 @@ def upgrade(monkeypatch, tmp_path):
                         lambda user_id=None: harness.scans.append(user_id))
     monkeypatch.setattr(upgrades, "_fix_m3u_references",
                         lambda uid, old, new: harness.m3u_fixes.append((old.name, new.name)))
-    import downloads
+    from package_view import downloads
     for name in ("trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan"):
         monkeypatch.setattr(downloads, name, lambda user_id=None: None)
 
@@ -565,5 +567,3 @@ def test_a_candidate_with_nothing_found_is_not_a_swap(upgrade):
 
 def test_an_unknown_candidate_is_an_error(upgrade):
     assert upgrades.perform_upgrade(None, 9999)["status"] == "error"
-
-# lightening-scan-60

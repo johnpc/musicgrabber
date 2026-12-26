@@ -6,10 +6,15 @@ from disappearing; computed behaviour is also exercised in the container's
 installed Chromium during review.
 """
 
-from pathlib import Path
+import pytest
+
+from app_source import app_js
+
+# Web UI checks: tests/run_tests.sh --ui runs only these.
+pytestmark = pytest.mark.ui
 
 
-APP_JS = (Path(__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+APP_JS = app_js()
 
 
 def test_preview_requests_are_abortable_and_stale_completions_are_guarded():
@@ -28,5 +33,3 @@ def test_preview_identity_includes_source_and_source_url():
 def test_duplicate_in_flight_preview_is_not_started_again():
     assert "if (previewRequestKey === cacheKey) return;" in APP_JS
     assert APP_JS.count("previewIsActiveOrLoading(videoId, result)") >= 3
-
-# lightening-scan-131

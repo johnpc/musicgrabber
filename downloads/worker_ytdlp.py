@@ -1,0 +1,402 @@
+"""
+MusicGrabber - yt-dlp worker
+
+process_download is where every non-Soulseek job starts. A direct source's URL
+goes to the direct worker; everything else (YouTube, SoundCloud) is fetched with
+yt-dlp here and handed to the shared finish.
+"""
+
+import json
+import sqlite3
+from dataclasses import replace
+from datetime import datetime, timezone
+from functools import partial
+
+from core.constants import TIMEOUT_YTDLP_INFO, TIMEOUT_YTDLP_DOWNLOAD
+from core.auth import account_is_admin
+from core.db import db_conn
+from core.notifications import send_notification
+from core.settings import get_setting_bool
+from core.utils import extract_artist_title, is_valid_youtube_id
+from downloads.artist_gate import SourceClaim
+from downloads.checks import (
+    _AUDIO_RECHECK_MAX_ATTEMPTS, _find_downloaded_audio_or_raise, _note_blacklist_entry,
+    _picked_by_hand, _validate_audio_integrity,
+)
+from downloads.fallback import FallbackPolicy, _try_alternate_candidate
+from downloads.finish import (
+    UnwantedVersion, WrongRecording, _complete_if_already_have,
+    _complete_if_existing_album_track, _complete_single_job, _destination, _fail_job,
+    _finish_track, _load_track_job,
+)
+from downloads.jobs import _job_was_cancelled, _update_job, _wait_for_library
+from downloads.staging import _cleanup_temp_files, _clear_staging_dir, _make_staging_dir
+from downloads.worker_direct import _process_direct_mp3_download
+from downloads.ytdlp_command import (
+    _build_ytdlp_download_cmd, _extract_source_format_from_info, _format_info_lookup_error,
+    _is_permission_error, _recover_from_ytdlp_postprocess_failure,
+    _remux_album_webm_for_tagging, _retry_ytdlp_without_thumbnail, _run_ytdlp_with_retries,
+    youtube_cookies_apply,
+)
+import sources
+from toolkit.ytdlp import (
+    _ytdlp_base_args, _is_ytdlp_403, _note_cookie_failure, run_ytdlp_with_retries,
+)
+
+
+def process_download(job_id: str, video_id: str, convert_audio: bool = True, source_url: str = None,
+                     playlist_name: str = None, use_playlists_dir: bool = False,
+                     attempted_ids: set[str] | None = None, integrity_attempt: int = 1,
+                     user_id: str | None = None, override_dir: str | None = None,
+                     skip_dupe_check: bool = False, custom_subdir: str | None = None,
+                     fallback_exclude_sources: set[str] | None = None,
+                     fallback_allowed_sources: set[str] | None = None,
+                     allow_cross_source_fallback: bool = False):
+    """Process a download job.
+
+    source_url overrides the default YouTube URL construction. Whichever source
+    owns the URL decides the pipeline: direct sources (zvu4no,
+    JioSaavn, Monochrome) bypass yt-dlp entirely; the rest go through it.
+    playlist_name + use_playlists_dir route bulk import tracks into the Playlists folder.
+    override_dir, when set, is an absolute path string used as the download directory
+    instead of the normal Singles/Artist layout  -  used by album downloads.
+    """
+    if not _wait_for_library(job_id) or _job_was_cancelled(job_id):
+        return
+    is_url_source  = bool(source_url)
+    # Belt and braces behind the API's own check. If a source_url arrived that
+    # belongs to none of the providers we deal with, the old code shrugged and
+    # handed it to yt-dlp anyway, which would happily fetch a router admin page
+    # from inside the container. Nothing legitimate lands here, so refuse. Each
+    # source decides what it owns; a source that is gone owns nothing.
+    #
+    # YouTube results carry a webpage_url too, so ordinary YouTube jobs arrive
+    # here with one set and are owned like any other; refusing those would be an
+    # exciting way to break every download in the application.
+    owner = sources.owner_of(source_url)
+    use_youtube_cookies = youtube_cookies_apply(source_url)
+    # A slskd handle has its own worker (process_slskd_download) and is never
+    # something to hand to yt-dlp.
+    if is_url_source and (owner is None or owner.pipeline == "slskd"):
+        _update_job(
+            job_id,
+            status="failed",
+            error="Refused: source_url does not belong to any known source",
+            progress_stage=None,
+            completed_at=datetime.now(timezone.utc).isoformat(),
+        )
+        print(f"[download] Refused unrecognised source_url for job {job_id}")
+        return
+    # A pinned file is fetched through the administrator's own account, whoever
+    # got hold of its address and whichever route they queued it by.
+    if owner is not None and owner.pinned_only:
+        with db_conn() as conn:
+            row = conn.execute("SELECT user_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row or not account_is_admin(row[0]):
+            _update_job(
+                job_id, status="failed", error=f"Only an administrator can download from {owner.label}",
+                progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat(),
+            )
+            return
+
+    policy = FallbackPolicy(
+        attempted_ids=attempted_ids, exclude_sources=fallback_exclude_sources,
+        allowed_sources=fallback_allowed_sources, allow_cross_source=allow_cross_source_fallback,
+        integrity_attempt=integrity_attempt,
+    )
+    policy.attempted_ids.add(video_id)
+    job = _load_track_job(
+        job_id, user_id=user_id, convert_audio=convert_audio,
+        playlist_name=playlist_name, use_playlists_dir=use_playlists_dir,
+        custom_subdir=custom_subdir, override_dir=override_dir,
+        skip_dupe_check=skip_dupe_check,
+    )
+    override_dir = job.override_dir
+
+    if not skip_dupe_check and _complete_if_existing_album_track(
+        job_id, job.album, user_id=user_id
+    ):
+        return
+
+    # Direct stream sources: bypass yt-dlp entirely.
+    # artist/title come from the job row (set at queue time from search results).
+    if owner is not None and owner.pipeline == "direct":
+        with db_conn() as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT title, artist FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+        artist_hint = (row["artist"] or "") if row else ""
+        title_hint  = (row["title"]  or "") if row else ""
+        # The hints are what some sources resolve by (Monochrome's catalogue is
+        # searched by name, and a junk ISRC gets rescued by artist and title).
+        direct_label = owner.id
+        direct_fn = partial(owner.download, artist=artist_hint, title=title_hint)
+        _process_direct_mp3_download(
+            job_id, source_url, artist_hint, title_hint,
+            convert_audio, playlist_name, use_playlists_dir,
+            video_id=video_id, attempted_ids=policy.attempted_ids, user_id=user_id,
+            override_dir=override_dir, skip_dupe_check=skip_dupe_check,
+            custom_subdir=custom_subdir,
+            source_label=direct_label,
+            download_fn=direct_fn,
+            fallback_exclude_sources=policy.exclude_sources,
+            fallback_allowed_sources=policy.allowed_sources,
+            allow_cross_source_fallback=policy.allow_cross_source,
+            job=job,
+        )
+        return
+
+    # No URL means a YouTube video ID, the one source identified by ID alone.
+    source_label = owner.id if owner is not None else "youtube"
+    target_url = source_url or f"https://www.youtube.com/watch?v={video_id}"
+    staging = None  # set once we get as far as downloading; cleared in the finally
+
+    def _try_alternate(reason: str, exclude_source: str | None = None) -> bool:
+        return _try_alternate_candidate(
+            job, policy, artist=artist, title=title, source_label=source_label,
+            reason=reason, exclude_source=exclude_source,
+        )
+
+    # Defaults in case extraction fails before artist/title are assigned. Set
+    # before the try, so the failure handler can read them even when the very
+    # first check raises; otherwise it fell over itself and the job sat in the
+    # Queue for ever, failed in every sense but the one recorded.
+    artist = None
+    title = video_id
+    has_cookies = False
+
+    try:
+        if not is_url_source and not is_valid_youtube_id(video_id):
+            raise Exception("Invalid YouTube video ID")
+
+        # Update status to downloading
+        _update_job(job_id, status="downloading", progress_stage="Fetching info")
+
+        # First, get video info for proper metadata
+        base_args = _ytdlp_base_args(user_id) if use_youtube_cookies else []
+        info_cmd = [
+            "yt-dlp",
+            *base_args,
+            "--dump-json",
+            "--no-warnings",
+            "--", target_url,
+        ]
+        if owner is not None and owner.ytdlp_command is not None:
+            info_cmd = owner.ytdlp_command(info_cmd, user_id=user_id)
+        has_cookies = "--cookies" in info_cmd
+
+        info_result, info_timed_out = run_ytdlp_with_retries(
+            info_cmd,
+            TIMEOUT_YTDLP_INFO,
+            allow_cookie_fallback=has_cookies,
+            operation=f"{source_label.title()} track info lookup for {video_id}",
+        )
+        if info_timed_out or info_result is None or info_result.returncode != 0:
+            info_stderr = info_result.stderr if info_result is not None else ""
+            if use_youtube_cookies and _is_ytdlp_403(info_stderr) and has_cookies:
+                _note_cookie_failure()
+            reason_msg = _format_info_lookup_error(source_label, info_stderr, has_cookies)
+            # Always log the raw stderr so we can diagnose vague "provider
+            # rejected the request" messages without asking the user to repro.
+            raw_stderr = info_stderr.strip()
+            if raw_stderr:
+                print(f"Job {job_id} info lookup failed ({source_label}:{video_id}): {reason_msg}\n  raw stderr: {raw_stderr[:800]}")
+            else:
+                print(f"Job {job_id} info lookup failed ({source_label}:{video_id}): {reason_msg} (no stderr)")
+            raise Exception(reason_msg)
+
+        info = json.loads(info_result.stdout)
+        if (info.get("album") and not job.override_dir
+                and not job.album.get("selected_album") and _picked_by_hand(job_id)):
+            job.album["selected_album"] = info["album"]
+
+        # Capture source audio format before yt-dlp converts it
+        source_format_info = _extract_source_format_from_info(info) if convert_audio else None
+
+        # Extract artist and title  -  SoundCloud uses 'uploader' for artist
+        full_title = info.get("title", "Unknown")
+        channel = info.get("uploader", info.get("channel", "Unknown")) if is_url_source else info.get("channel", info.get("uploader", "Unknown"))
+        artist, title = extract_artist_title(full_title, channel)
+        artist, title = job.names(artist, title)
+
+        # Update job with extracted info (store raw uploader for blacklist reporting)
+        _update_job(job_id, title=title, artist=artist, uploader=channel)
+
+        # Local filesystem first, then Navidrome, then Lidarr.
+        _update_job(job_id, progress_stage="Checking for duplicates")
+        if _complete_if_already_have(job, artist, title):
+            return
+
+        _folder, safe_title = _destination(job, artist, title, stem_fallback=video_id)
+
+        # Download with best audio quality, into this job's own staging directory
+        # so a concurrent download of the same track cannot trample our temp files.
+        # The file stays in there for everything, and only _finish_track's last
+        # step puts it in the library.
+        _update_job(job_id, progress_stage="Downloading audio")
+        staging = _make_staging_dir(job_id, user_id=user_id)
+        output_template = str(staging / f"{safe_title}.%(ext)s")
+        download_cmd = _build_ytdlp_download_cmd(
+            video_id, output_template, convert_audio,
+            source_url=source_url,
+            use_cookies=use_youtube_cookies,
+            user_id=user_id,
+            source_codec=source_format_info[0] if source_format_info else None,
+        )
+        has_cookies = "--cookies" in download_cmd
+
+        # Retry strategy: back off on suspected bot blocks; if cookies seem to cause 403s,
+        # try again without cookies once to distinguish auth problems from general rate limits.
+        download_result, download_timed_out = _run_ytdlp_with_retries(
+            download_cmd,
+            TIMEOUT_YTDLP_DOWNLOAD,
+            has_cookies
+        )
+
+        audio_file = None
+        if download_timed_out:
+            raise Exception("Download timed out (no progress)")
+
+        if not download_result or download_result.returncode != 0:
+            stderr = download_result.stderr if download_result else ""
+
+            # Permission denied on temp file rename  -  clean up and retry once
+            if download_result and _is_permission_error(stderr):
+                cleaned = _cleanup_temp_files(staging, safe_title)
+                if cleaned:
+                    print(f"Retrying download after cleaning {cleaned} temp file(s)")
+                    download_result, download_timed_out = _run_ytdlp_with_retries(
+                        download_cmd, TIMEOUT_YTDLP_DOWNLOAD, has_cookies
+                    )
+                    if not download_timed_out and download_result and download_result.returncode == 0:
+                        stderr = None  # Clear error  -  retry succeeded
+
+            if stderr:
+                audio_file = _recover_from_ytdlp_postprocess_failure(
+                    staging, safe_title, stderr, mb_title=job.mb_title,
+                )
+
+            # Nothing to salvage. If cover art was the culprit, the audio never
+            # downloaded at all, so ask again without it.
+            if stderr and not audio_file:
+                retry_result, retry_timed_out = _retry_ytdlp_without_thumbnail(
+                    download_cmd, TIMEOUT_YTDLP_DOWNLOAD, has_cookies, stderr
+                )
+                if retry_result and not retry_timed_out and retry_result.returncode == 0:
+                    download_result = retry_result
+                    stderr = None
+
+            if stderr and not audio_file:
+                error_msg = f"Download failed: {stderr}"
+                if use_youtube_cookies and download_result and _is_ytdlp_403(stderr):
+                    if has_cookies:
+                        error_msg = "YouTube blocked this download (403). Your cookies may have expired  -  try re-exporting them in Settings."
+                    else:
+                        error_msg = "YouTube blocked this download (403). Add browser cookies in Settings to authenticate."
+                raise Exception(error_msg)
+
+        if not audio_file:
+            audio_file = _find_downloaded_audio_or_raise(staging, safe_title)
+
+        # Integrity gate: if the file is corrupted/truncated, retry once then pivot.
+        _update_job(job_id, progress_stage="Checking integrity")
+        valid_audio, integrity_reason, actual_duration_secs = _validate_audio_integrity(
+            audio_file, mb_title=job.mb_title,
+        )
+        if not valid_audio:
+            audio_file.unlink(missing_ok=True)
+            print(
+                f"Audio integrity check failed for {video_id} "
+                f"(attempt {integrity_attempt}/{_AUDIO_RECHECK_MAX_ATTEMPTS}): {integrity_reason}"
+            )
+            if integrity_attempt < _AUDIO_RECHECK_MAX_ATTEMPTS:
+                return process_download(
+                    job_id,
+                    video_id,
+                    convert_audio,
+                    source_url=source_url,
+                    playlist_name=playlist_name,
+                    use_playlists_dir=use_playlists_dir,
+                    user_id=user_id,
+                    override_dir=override_dir,
+                    skip_dupe_check=skip_dupe_check,
+                    custom_subdir=custom_subdir,
+                    **replace(policy, integrity_attempt=integrity_attempt + 1).worker_kwargs(),
+                )
+
+            _note_blacklist_entry(
+                source=source_label,
+                reason="corrupt_audio",
+                note=f"File failed integrity check after retry: {integrity_reason}",
+                job_id=job_id,
+                video_id=video_id,
+                uploader=channel,
+            )
+
+            if _try_alternate(f"{source_label} integrity failure: {integrity_reason}"):
+                return
+
+            raise Exception(
+                f"Downloaded audio failed integrity checks and no alternate candidate succeeded: {integrity_reason}"
+            )
+
+        # In album mode with conversion off, yt-dlp often leaves .webm files, which
+        # are awkward to tag. Remux to .opus/.ogg (stream copy) so tags/art can land.
+        audio_file = _remux_album_webm_for_tagging(audio_file, override_dir)
+
+        try:
+            done = _finish_track(
+                job, audio_file,
+                artist=artist, title=title, source=source_label,
+                result_id=video_id, uploader=channel,
+                duration_secs=actual_duration_secs,
+                source_format_info=source_format_info,
+                # yt-dlp did the encode itself when conversion is on.
+                encoded_upstream=True,
+                stem_fallback=video_id,
+                claim=SourceClaim(
+                    uploader=channel, title=full_title,
+                    provider_artist=info.get("artist") or ", ".join(info.get("artists") or []) or None,
+                ),
+            )
+        except WrongRecording as wrong:
+            if _try_alternate(str(wrong)):
+                return
+            raise Exception(str(wrong))
+        except UnwantedVersion as unwanted:
+            _fail_job(job_id, str(unwanted), final_path=unwanted.path)
+            return
+
+        _complete_single_job(job, done, source_label)
+
+    except Exception as e:
+        print(f"Download job failed ({job_id}, source={source_label}, id={video_id}): {e}")
+
+        # Cross-source fallback: if YouTube/SoundCloud face-planted and we have a
+        # usable artist/title, hand off to another enabled source rather than failing
+        # outright. Same gate and exclusion logic as the direct-source path; only fires
+        # when the user has the setting on and we genuinely know what we were after.
+        usable_query = bool(artist) and bool(title) and title != video_id
+        if (usable_query
+                and get_setting_bool("source_offline_fallback", True, user_id=user_id)
+                and _try_alternate(f"{source_label} failed.", exclude_source=source_label)):
+            return
+
+        _update_job(job_id, status="failed", error=str(e), progress_stage=None, completed_at=datetime.now(timezone.utc).isoformat())
+
+        # Send notification for failure
+        send_notification(
+            notification_type="error",
+            title=title,
+            artist=artist,
+            source=source_label,
+            status="failed",
+            error=str(e),
+            user_id=user_id,
+        )
+
+    finally:
+        # Whatever happened, this job's sandbox goes. A half-downloaded track
+        # helps nobody, and leaving it would defeat the point of the isolation.
+        _clear_staging_dir(staging)

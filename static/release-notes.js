@@ -7,6 +7,748 @@
 // changelog dump.
 
 const RELEASE_NOTES = {
+    "4.8.0": {
+        title: "What's New in v4.8.0: Christmas #1",
+        sections: [{
+            heading: "A security fix, so do update",
+            items: ["YouTube playlist links are now checked properly. Before this, someone could sneak instructions to your server disguised as a playlist link: anyone with an account, or anyone who can reach it if you have no sign-in. If that could be more than just you, this is the update to take. A big thank you to the user who spotted it and told us privately."]
+        }, {
+            heading: "Mind the gaps",
+            items: ["Got eleven of an album's twelve songs? Manage, Library, Incomplete albums finds the ones with holes in and gives each a Fill button. If you already have a complete smaller edition, bonus tracks get their own Fill extras button.",
+                "Retag now keeps an album's many, many pressings in a dropdown, with the ones that match your track count at the top. Your scrolling thumb can stand down.",
+                "Pick a different release in Retag and the album really does move to it. Navidrome may leave play counts and stars behind when that happens, so Retag still asks first."]
+        }, {
+            heading: "MG Player for Android",
+            items: ["MG Player has arrived: your library in a proper Android app. On Android 14 or later, the Player button offers you the download. Prefer the browser? Choose Open web player and we’ll leave you in peace for 30 days."]
+        }, {
+            heading: "Tune in to Telegram",
+            items: ["Follow a Telegram channel that posts music, and its songs turn up in your library by themselves. An administrator connects the account in Settings, then picks a channel in Watched and says how many songs to start with."]
+        }, {
+            heading: "The song you actually asked for",
+            items: ["Ask for one song and you no longer get another that happens to have its name in the title. Playlist folders are wiser too: the live version doesn't count as having the song.",
+                "Filling in a special edition no longer brings home the ordinary song with \"acoustic session\" written on the label.",
+                "Search results hold still while you point at one or play a preview. Late arrivals wait behind a button, so the song you tap is the song you get.",
+                "Type \"everlong acoustic\" or \"beyonce halo\" however it comes out. The acoustic one comes first, and nobody makes you find the é key.",
+                "No more second copies because of a missing accent, a guest's name, or the words \"2004 Remaster\". If you own it, MusicGrabber knows.",
+                "Skipping ahead at a lower streaming quality carries on from there, instead of fetching the whole song again.",
+                "When MusicBrainz is having a busy day, opening an album now politely asks again instead of giving up on you."]
+        }, {
+            heading: "A new home for previews",
+            items: ["Apple Music now supplies Amazon and Monochrome previews, helps Monochrome find the right song and album, fills gaps in new album details, and lends a hand with missing covers. No Apple account needed."]
+        }, {
+            heading: "Mixes with a new record shop",
+            items: ["Songs like this one now finds its new music through Apple Music's catalogue, because Deezer is shutting its doors to us in January. No account needed and nothing to set up. A few artists who used to come back empty-handed, Green Day and Eminem among them, now get new songs too.",
+                "Made for you, Find New Artists, and Similar shop there as well now. If you already own nearly everyone like your favourite band, they look one step further out for somebody new. The previews are longer too: up to a minute and a half."]
+        }, {
+            heading: "Another copy, same song",
+            items: ["If a Tidal or Amazon release disappears, Zarz looks for the same recording under another listing. Albums from Tidal are now filed under the album's own artist, not everyone who popped in to sing on one track. Switching between Tidal and Amazon also checks track lengths and takes your clean or explicit preference along."]
+        }, {
+            heading: "Settings, safe and sound",
+            items: ["If your settings fail to load, Save now switches itself off until they do. It used to be possible to save a blank page over the lot."]
+        }, {
+            heading: "Room for your thumbs",
+            items: ["Tabs and small buttons are bigger on phones and tablets. Turn your phone sideways and you can see the page again, and iPads finally use the whole screen."]
+        }, {
+            heading: "Less bookmark juggling",
+            items: ["Replace your Send to MusicGrabber bookmark in Settings. It now waits for Monochrome to issue a pass and checks that MusicGrabber received it."]
+        }, {
+            heading: "Pick up where you left off",
+            items: ["Paused on your phone? Open the Native player and it offers to carry on from the same spot, queue and all. It asks first, so nothing suddenly blares out of the laptop."]
+        }, {
+            heading: "Oops-proof playlists",
+            items: ["Cut a song from a playlist by mistake, or shuffled it into chaos? The version before your edit is kept: open the playlist's earlier versions in the Native player and copy it back. Handy too when the phone app and the web both change the same playlist; nobody's edit gets lost."]
+        }, {
+            heading: "Mixes from what you have",
+            items: ["Songs like this one usually goes shopping for a few new songs too. Rather it didn't? Switch off Find new music for Songs like this in Settings, Player, and mixes stick to your own library and start straight away."]
+        }, {
+            heading: "Mirror playlists that clean up",
+            items: ["A song dropped off a Mirror playlist used to leave its file sitting in the playlist folder like a guest who missed the hint. Switch on Move departed to Singles on the playlist's card and it gets shown to Singles after each refresh. Anything another playlist still uses stays exactly where it is."]
+        }, {
+            heading: "One folder per artist, guests and all",
+            items: ["Kendrick Lamar & Lefty GunPlay used to get a Singles folder all of their own, away from the rest of Kendrick. Pick {Lead Artist}/{Title} for Singles Naming in Settings, Library, Folders and a song with a guest goes in its lead artist's folder. Simon & Garfunkel stay together, as nature intended. Nothing you already have moves.", "A song with a guest also stopped splitting its album in two in Navidrome: its album artist is now the album's own, so GNX is one album by Kendrick Lamar, not one each for every friend he brought along. Songs you already have keep their tags; the tag editor fixes one."]
+        }, {
+            heading: "Polite to MusicBrainz",
+            items: ["MusicBrainz, where MusicGrabber gets album names, years, and track numbers, asks every app to send it one question a second. MusicGrabber now queues them properly instead of shouting over itself, asks a question once instead of three times, and backs off when MusicBrainz says it is busy. You should see fewer lookups fail; a search you are waiting on still goes first."]
+        }, {
+            heading: "Top 100s, sharpish",
+            items: ["A Spotify playlist of exactly 100 songs used to make MusicGrabber scroll through it in a hidden browser for a minute and a half, just to check there wasn't a 101st. It now asks Spotify how long the playlist is first, so a Top 100 imports in seconds.", "Told an import that the song you already have is the same one? It now goes into the import's playlist too, instead of quietly being left out.", "The track list under Import Progress has a bit of breathing room between songs, and the search and buttons under each tab's pills no longer squash up against them."]
+        }, {
+            heading: "A good tidy",
+            items: ["We went through every page on a desktop and a phone with a ruler. Show and Clear in Settings are now little icons inside the box instead of great big bars under it, the Stats chart dates no longer pile on top of each other on a phone, and a few things that were simply broken to look at (an unreadable dropdown, a squashed label, a name cut short) aren't any more."]
+        }, {
+            heading: "Every playlist, wherever it hides",
+            items: ["Playlists filed anywhere in your music folder now show up in Playlists and the players, not just the ones in your playlist folder. You can edit those too, or switch that off in Settings if you'd rather MusicGrabber kept its hands off other people's playlists."]
+        }, {
+            heading: "A kinder lossless check",
+            items: ["The lossless check has the latest FLAC Verifier by FraysKosher (thank you again!), which its author has made more careful with hi-res files. If you have it switched on, anything it had doubts about gets a second hearing in the background."]
+        }]
+    },
+    "4.7.3": {
+        title: "What's New in v4.7.3",
+        sections: [{
+            heading: "A song a day, the proper copy",
+            items: ["Paste a radio station's song-of-the-day RSS feed into Watched and MusicGrabber fetches each new song in full quality, instead of the station's 128k recording with the DJ's name on it. It needs the feed's own address, not the web page, and each post's title has to name one song, like \"Artist - Title\". EPs, whole shows, and anything it can't read are skipped and counted, not guessed at. Feeds always add and never remove, so last week's songs stay put even after the station forgets them."]
+        }, {
+            heading: "Monochrome downloads",
+            items: ["Monochrome's FLACs are the real thing again, so they now rank alongside other lossless sources instead of behind 320 kbps ones.", "Slow downloads can reconnect and carry on where they left off. When Monochrome sends AAC, MusicGrabber now saves it as M4A instead of wondering where the FLAC went."]
+        }, {
+            heading: "Less silence on hover",
+            items: ["Monochrome now plays a 30-second clip when Deezer has the same recording. Downloads still fetch the whole song."]
+        }, {
+            heading: "The right volume",
+            items: ["SoundCloud playlists that put the song name before the artist, like Two Friends' Big Bootie Mixes, now import properly. Before, MusicGrabber got muddled, fetched one or two, and claimed you already had the rest.", "Ask SoundCloud for Volume 4 and it now leaves Volume 14 on the shelf. Automatic downloads check the volume too, even when trying another source."]
+        }, {
+            heading: "Your keys stay where you put them",
+            items: ["On shared installs, a media server connection pointed somewhere new now only uses the key you give it, never the one your admin set up for the shared server."]
+        }, {
+            heading: "Tabs that stay put",
+            items: ["The tabs now sit above the Tracks search box, so they no longer jump up and down the page as you switch between Tracks and everything else."]
+        }, {
+            heading: "Keep the lyrics in sight",
+            items: ["Tap the padlock in Native to choose Lock for listening in your pocket, Unlock for gapless playback, or Always On to keep the lyrics lit while you sing. On supported phones, the screen can doze off again when you pause.", "Lock now plays each song through the same Android player so your car can follow the track changes. There may be a small gap between songs."]
+        }]
+    },
+    "4.7.2": {
+        title: "What's New in v4.7.2",
+        sections: [{
+            heading: "Back to top in Settings",
+            items: ["On desktop, use the up arrow in the save bar to jump back to the top of Settings after scrolling down."]
+        }, {
+            heading: "Tidy playlists without leaving Native",
+            items: ["Use the bin button beside a playlist to move it to Manage, Bin. Its songs stay in your library.", "Choose Add to playlist from a track's three-dot menu to add it to a playlist you already have."]
+        }, {
+            heading: "Sing along in the Native Player",
+            items: ["Open Lyrics beside Visuals to read the current song's words. Timed lyrics follow the music, and you can tap a line to jump to it. Scroll ahead if you like, then tap Follow playback to catch up. Plain lyrics are there to read at your own pace. Songs with no lyrics yet get them fetched and kept, if lyrics are switched on."]
+        }, {
+            heading: "Fresh parts all round",
+            items: ["Everything MusicGrabber is built on has been brought up to date. The Lossless Check can now read some FLACs it used to give up on, so if you have it on, the ones marked Could not check get another go in the background."]
+        }, {
+            heading: "Monochrome: opt-in, and back in business",
+            items: ["New deployments start with Monochrome off because downloads have been unreliable. If you're upgrading, your current setting stays as it was. You can change it under Settings, Downloads, Search Sources.", "A Monochrome download that stalls can now retry sooner, and resumes from the bytes it already has when the server confirms the file is the same.", "Monochrome now asks \"are you human?\" before it plays anything. MusicGrabber answers for you. If it ever can't, choose Verify in Your Browser under Settings, Connections, Monochrome. Play the track and use the Send to MusicGrabber bookmark to pass the check back."]
+        }, {
+            heading: "Spotify artist discographies",
+            items: ["Paste an artist's Discography → All link into Bulk Import to download the tracks, or into Watched to pick up new releases automatically."]
+        }, {
+            heading: "Deezer playlists",
+            items: ["Paste a public Deezer playlist into Bulk Import and every track comes in, in order, however long it is. Your usual sources find the audio. Watching Deezer playlists isn't supported yet."]
+        }, {
+            heading: "Prefer explicit or clean lyrics",
+            items: ["Under Settings, Matching and Metadata, Lyrics preference gives your chosen edition a better chance when the source labels it. It's best effort, so another edition can still be downloaded."]
+        }, {
+            heading: "Choose version, and it sticks",
+            items: ["When you pick a version for a failed watched track, MusicGrabber now keeps it, even if its credits are spelled differently from the playlist's. No more being argued with by your own download queue."]
+        }, {
+            heading: "Android lock screen, tidied",
+            items: ["Swiping away the Native Player's notification on Android now stops the music properly, instead of leaving it playing until your phone silently gave up on it. Press play to carry on."]
+        }, {
+            heading: "SoundCloud sets, explained",
+            items: ["If SoundCloud refuses to talk to your server, which it does to some VPNs and hosting providers, a set now tells you so instead of just failing. And protected tracks no longer go missing from a set; your other sources go and find them."]
+        }, {
+            heading: "Clearer Zarz download errors",
+            items: ["The Download Queue shows where a Zarz Tidal or Amazon download failed, from verification to audio checks, with the HTTP status or a recognised gateway code when available."]
+        }, {
+            heading: "Live and studio can share a library",
+            items: ["Pick a track from a different album and MusicGrabber checks that album before calling it a duplicate. Both copies keep their place when the filenames would collide."]
+        }, {
+            heading: "Your YouTube Music library in Bulk Import",
+            items: ["With your YouTube cookies in Settings, browse your saved playlists, Liked Music, songs, and albums in Bulk Import. Pick what you want without hunting down each link."]
+        }, {
+            heading: "Hide the headphones",
+            items: ["Not a player person? Turn off Show the player in Settings, System, Player and the headphones button and the playlist Play buttons go away, just for you. Turn it back on whenever you fancy some music."]
+        }, {
+            heading: "Paste a YouTube link",
+            items: ["Found it on YouTube? Paste the link into the search box. You get that exact video at the top, and underneath it MusicGrabber looks everywhere else for the same song, often in much better quality."]
+        }, {
+            heading: "Queue is now Manage",
+            items: ["The Queue tab is called Manage, and it now holds your playlist files and Retag as well as the download queue. They used to hide under Watched. The Trash is called the Bin, because that's what it is."]
+        }, {
+            heading: "Mix series, sorted",
+            items: ["Grabbing a numbered series, like Vol. 1 to Vol. 10 of a DJ's mixes? MusicGrabber used to think that once you had one volume you had them all. Now each volume is its own thing, and searches pick the volume you asked for."]
+        }, {
+            heading: "Tidy up your library",
+            items: ["Manage has a new Library page. Find an artist, open them, and play or bin songs one at a time, a few at a time, or an album at a time. Binned songs go to the Bin, never further, and Restore all puts a whole album back. Grabbed a live version by mistake? Wrong version? finds a better copy and swaps it in, playlists and all, with undo."]
+        }, {
+            heading: "No more mystery songs",
+            items: ["Turn on Reject Wrong Songs in Settings and MusicGrabber listens to each download's fingerprint. If it is sure you got a completely different song, it bins it and tries again. Off unless you want it, because a rare track can occasionally be mistaken for something else."]
+        }, {
+            heading: "A new look",
+            items: ["MusicGrabber has a new icon: a butterfly net catching music as it flies past, which is more or less what it does all day. If you added Native to your home screen, the new icon turns up once your phone notices."]
+        }]
+    },
+    "4.7.1": {
+        title: "What's New in v4.7.1",
+        sections: [{
+            heading: "Watched refreshes wait their turn",
+            items: ["If a playlist or artist is already refreshing, MusicGrabber waits for that refresh instead of trying it again every second."]
+        }, {
+            heading: "Press play, hear music",
+            items: ["Native no longer makes you wait for a whole song to download before it starts. It begins playing straight away, and albums still flow from one track to the next without a gap."]
+        }, {
+            heading: "See more of what's up next",
+            items: ["The Up next queue is taller on phones, so more of your playlist is visible before you need to scroll."]
+        }, {
+            heading: "Quiet songs aren't fakes",
+            items: ["Lossless Check now judges album tracks alongside the rest of their album, so a soft ballad on a genuine album is no longer flagged just for being quiet. Your albums get checked once more in the background to make it so."]
+        }, {
+            heading: "One dodgy track needn't spoil the album",
+            items: ["If Lossless Check finds a probable lossy track in an album, Watched, Upgrades can look for a better copy and verify it first. You can opt into automatic swaps, and the original stays in quarantine in case you want it back."]
+        }, {
+            heading: "Android knows what is playing",
+            items: ["Leave Lock screen on in Native to see the track and control playback from your Android lock screen or compatible Bluetooth device. Your gapless joins and equaliser still work as before."]
+        }, {
+            heading: "Lyrics hiding inside your music",
+            items: ["Lyric search now finds words stored inside your music files as well as lyrics saved beside them. Your existing songs are picked up on the next library scan."]
+        }, {
+            heading: "Yesterday's playlist, still here",
+            items: ["Watched playlists that change, like Daily Jams, now keep their earlier versions. In Native, open Playlists and tap the clock beside one to play an older version again, or save a copy that stays put."]
+        }, {
+            heading: "Turn a night into a playlist",
+            items: ["Had a good evening of music and want it again? In Native, open Played and press By time, pick when it started and finished, and there it is, in the order you heard it. Play it all again, or save it as a playlist named after the day."]
+        }, {
+            heading: "Titles that do not fit",
+            items: ["Playing something with a title longer than the display? Native now shows all of it: the title waits a few seconds, glides along to the last word, and pops back to the start. If your device is set to reduce motion, it stays put."]
+        }, {
+            heading: "Fix this track",
+            items: ["The playing track's menu can find a replacement, let you hear it at the same volume, and show the playlists that use the original. The original stays in quarantine when you apply the replacement, ready to restore."]
+        }, {
+            heading: "The real song, top of the list",
+            items: ["Searching for something like Radiohead Weird Fishes no longer buries Radiohead under a pile of other people's covers. And when the same song turns up in lossless and in AAC, the lossless one now comes first.",
+                    "Zarz can now fetch music from Amazon Music as well as Tidal, all under the one Zarz switch. When both have a song, you get one card instead of two lookalikes: click it as usual, or press + Amazon or + Tidal to fetch it the other way. Hovering one plays a preview too.",
+                    "And if one of them is having a bad day, your download quietly tries the other instead of giving up."]
+        }, {
+            heading: "Zarz, a little more talkative",
+            items: ["If Zarz needs you to tick its \"I'm human\" box, a banner now says so, and one click takes you straight to the right spot in Settings. When Zarz itself is having a bad day, downloads say so plainly instead of a mysterious error, and get one more try before giving up."]
+        }, {
+            heading: "A sharper lossless check",
+            items: ["The Lossless Check has moved to the new version of FraysKosher's FLAC Verifier (thank you again!). It is better at telling real lossless from fakes and raises fewer false alarms on quiet tracks. If you have the check on, it reads your FLACs once more in the background after this update, so give it an evening; until a file's turn comes, you see its old verdict."]
+        }, {
+            heading: "Zarz learns Amazon Music",
+            items: ["Zarz now fetches lossless FLAC from Amazon Music as well as Tidal, no extra account and no extra switch: it is all Zarz. Type an artist and song title or paste an Amazon Music track link in Tracks. Albums, watched playlists, and bulk imports can also use it to find exact recordings. If Amazon needs verifying, it is in Settings, Connections, Zarz."]
+        }, {
+            heading: "Winamp joins in",
+            items: ["Songs you play in Winamp now count, just like in Native: they show up under Played, help pick your Made for you list, and go to ListenBrainz or Last.fm if you have connected them.",
+                    "Winamp's Save list button finally does something: give the playlist a name and it is saved with your other playlists."]
+        }, {
+            heading: "Busy, not broken",
+            items: ["When Zarz asks MusicGrabber to slow down, its dot under the search bar turns amber and tells you how long to wait. Songs that hit the limit say so in plain English, too."]
+        }, {
+            heading: "Winamp, dressed your way",
+            items: ["Add your own Winamp skins with the palette button at the top of Winamp, and pick the one it opens with. Your skins are yours: nobody else sees them, and everyone picks their own.", "Milkdrop now plays a hand-picked set of its best visuals, rather than everything including the duds."]
+        }, {
+            heading: "Click the logo to start again",
+            items: ["Clicking the MusicGrabber logo or name at the top now takes you back to an empty Tracks page, ready for a fresh search."]
+        }, {
+            heading: "Suggestions from everything you play",
+            items: ["Connected ListenBrainz? Find New Artists and Made for you can now use what you have been listening to this week on any app that scrobbles there, not just in MusicGrabber."]
+        }]
+    },
+    "4.7.0": {
+        title: "What's New in v4.7.0: Give and Take",
+        sections: [{
+            heading: "Name that tune",
+            items: ["Got a line stuck in your head but no idea what the song is? Tap the little music note in the search box, type what you remember, and MusicGrabber looks through the lyrics of the songs you own and suggests a few songs it might be from. Tap Search for this on the right one and the usual search takes over. Found it in your own music? Press Play and the player starts it. The player's search knows lyrics too: type a few words of a line and the song turns up."]
+        }, {
+            heading: "Give the queue some room",
+            items: ["Drag the divider between Native's player and queue on desktop. Each queued song has one menu for its actions, so hovering leaves the title right where you can click it. Mix names and reasons wrap, and Play/Pause stays centred."]
+        }, {
+            heading: "Your music, no signal required",
+            items: ["The native player now installs like an app: press Install in its header, or on an iPad or iPhone tap Share, then Add to Home Screen. Tap the new download button on any track, album, folder, or playlist to keep it on your phone, and it plays on a train, a plane, or anywhere the Wi-Fi fears to tread. The new Saved tab offers to update copies whose files changed and remove copies whose files left the library. To take the whole queue with you, press Save to device at the top of Up next, and the player will tell you first if it will not all fit. Songs you hear offline still count, and reach your history once you are back in range. It needs MusicGrabber on an HTTPS address."],
+        }, {
+            heading: "Songs like this one",
+            items: ["Pick Songs like this one from a track’s menu in Native to queue up to 19 matches. It starts with music you already own, saves a playlist, and adds any new finds as the downloads finish."]
+        }, {
+            heading: "SoundCloud Likes",
+            items: ["Paste your public profile’s Likes URL into Bulk Import or Watched Playlists. A partial refresh warns you and keeps the tracks MusicGrabber already knew about."]
+        }, {
+            heading: "Search sources",
+            items: ["FreeMp3Cloud has retired its music search, so MusicGrabber has dropped it from search and Settings. Anything you already downloaded from it stays exactly where it is.", "Soulseek lossless copies were being turned down for track upgrades and watched playlists because MusicGrabber mistook the person sharing the file for the band. It now reads the artist properly, so the FLAC wins when it is there."]
+        }, {
+            heading: "Upgrade All, now with commentary",
+            items: ["Press Upgrade All and it tells you what it is up to: which track it is fetching and from where, how far through it is, and how each one went. Downloads that get turned down (the wrong length, a different recording) say why on their row and are not tried again until a different copy turns up. It also tells you up front how many tracks it is about to do, and a pile of songs that were already good enough have left the list."]
+        }, {
+            heading: "Albums that stay in one piece",
+            items: ["Ever seen Navidrome show the same album twice because one track's name was a hair different? Downloads now carry their MusicBrainz IDs, the same ones Picard writes, so your music server knows which album a track belongs to rather than guessing from the spelling. New tracks always follow the album already in the folder, so nothing gets split along the way.", "Want the full works: label, catalogue number, barcode, original release date? Switch on Full MusicBrainz Tags in Settings.", "Albums you already had can join in too. Watched, Retag lets you pick an album folder and the exact MusicBrainz release it is, shows you every tag before and after, and only then writes them. MusicBrainz IDs your files already have are kept unless you say otherwise, because changing them can make Navidrome forget play counts.", "Singles too: open a Singles folder, pick one song, and Retag shows you which albums it is on so you can tag it from the right one. The other songs in that folder are left alone, so your Sade singles do not all wake up on the same album. Got three singles from one album? Tick them and pick the album once. And if the album has the song twice, an original and a remix say, Retag asks which one yours is instead of giving up.", "Retag can bring the cover along too: pick Replace and it shows the album's cover beside the one you have, so you can say no to a wrong one before anything changes.", "Retag now finds songs whose album lists them under another name, like a Japanese release that prints Plastic Love, and when it cannot tell, it lets you pick the track from the album yourself. It also leaves your artist names alone unless you ask, so Mariya Takeuchi stays Mariya Takeuchi. If you prefer, it can use the English name MusicBrainz has for an artist. Happy with your choices? Press Save as default and every retag after that starts from them.", "Edit Tags in the Queue now has a Full view: every tag in the file, including the ones MusicGrabber adds behind your back, and you can fix any of them."]
+        }, {
+            heading: "One sign-in to rule them all",
+            items: ["Run Pocket ID, Authentik, Keycloak or similar? MusicGrabber can now sign you in through it. Once whoever runs your server has switched it on, sign in with your password one last time and press Link Single Sign-On in Settings, System. After that the SSO button on the login screen is all you need. Your password still works too, for the day your identity provider takes a nap."]
+        }, {
+            heading: "Tell ListenBrainz and Last.fm what you play",
+            items: ["The native player can now scrobble. Paste your ListenBrainz token in Settings, Connections, or press Connect Last.fm and approve it on Last.fm, and every song you play for long enough goes to your profile. Running Maloja or Koito? Point ListenBrainz at that instead.", "Each person connects their own, so your guilty pleasures stay on your profile. Only what you play from then on is sent, and if the service is having a lie-down, your listens wait and go later.", "Last.fm needs an API key the first time. Whoever runs your server adds it once, and everyone else just presses Connect."]
+        }, {
+            heading: "Name your files your way",
+            items: ["Settings, Library, Folders now has naming templates for singles and albums. Pick a ready-made layout, or build your own by clicking tokens like Artist, Album, Year and track number and typing whatever you like around them. A live preview shows exactly where a track will land. Coming from Lidarr? Paste your format straight in. Only new downloads use it, so nothing you already have moves."]
+        }, {
+            heading: "Stop means stop",
+            items: ["Got a watched track that fails, gets fetched again, fails again, and will not take the hint? Downloads in the Queue now have a Cancel button, which stops even a crawling Soulseek download on the spot, and a failed one from a watched playlist or artist can Ignore its track, so refreshes leave it alone until you Unignore it. Refreshes also give up by themselves after five failed tries, and Retry still has another go whenever you fancy.", "Tracks by artists with dotted initials, Fontaines D.C. or R.E.M. say, are no longer thrown out for being spelt DC or REM somewhere else."]
+        }, {
+            heading: "Find an artist without the scrolling",
+            items: ["The Artists list in the player now has a filter box: type a few letters of a name and everyone else steps aside. There is also a Hide one-track artists button, for when you would rather not wade through every act a playlist ever dragged in. The player remembers that one for next time."]
+        }, {
+            heading: "No more \"give it a minute\"",
+            items: ["The player tells you whether the library index is being built, waiting to start, has failed, or could not be read. It checks again by itself, so your music can turn up without a reload. The Install button now appears in secure browser tabs and shows the steps for your browser."]
+        }, {
+            heading: "A playlist made for you, every week",
+            items: ["Find New Artists now opens with Made for you, with up to 25 tracks you have not got, built the first time you look each week and kept until the next one, so it stops reshuffling while you are trying to choose. Most are from artists like the ones you play; some are the songs you are missing by artists you already love. If you have any studio version of a song, an edit or a remaster, say, it counts as yours, so it will not be offered twice. Preview any of them, Grab it, or hit the cross on anything that is not for you and it will not be back. Grab the lot makes a playlist of the week, and nothing downloads until you click.", "What you play in the native player now counts too. Once the last 30 days hold at least 20 plays, those plays decide whose lookalikes you see."]
+        }, {
+            heading: "The version you saved",
+            items: ["When a playlist supplies track lengths, Bulk Import and Watched Playlists now use them to help pick the right version and check the downloaded file. The live encore can wait its turn. You can still choose a specific recording yourself."]
+        }, {
+            heading: "A lossless check with its glasses cleaned",
+            items: ["The lossless check is now kinder to dark, dynamic analogue recordings, and better at catching low-bitrate MP3s dressed up as FLAC. If you have it switched on, it quietly checks your FLACs once more in the background after this update, which takes a few hours on a big library. Your existing results stay put until each file's turn comes, so nothing goes blank whilst it works.", "When a probable transcode leaves enough clues, the Audit can now put a name like MP3 or Opus to more of the FLACs it catches."]
+        }, {
+            heading: "Easier on the eyes",
+            items: ["Does the font give you a headache? Settings, System, Appearance now offers four: Elms Sans as before, your device's own font, Atkinson Hyperlegible (built so I, l, and 1 stop impersonating each other), and OpenDyslexic. Your choice applies straight away and is remembered per browser, including when you next open a player."]
+        }, {
+            heading: "Player buttons you can actually hit",
+            items: ["On a phone, the native player's buttons were packed in like commuters at rush hour, and the volume slider had fallen off the edge of the screen. Previous, play, and next now get a row of their own with bigger buttons, and the rest sit underneath with room to spare. Tap the speaker for volume: drag up for louder, down for quieter, and tap the little speaker under the slider to mute."],
+        }, {
+            heading: "Winamp makes room for your music",
+            items: ["On a phone, Winamp fits a compact playlist above the library. Swipe below Browse, Search, and Playlists to scroll through your music."],
+        }, {
+            heading: "Settings that fit your phone",
+            items: ["The Settings tabs now sit in two tidy rows instead of a ragged heap, toggles keep their shape beside long labels, and the boxes in Watched, Bulk Import, and Artists show their hints in full instead of stopping mid-wo."]
+        }, {
+            heading: "A phone that hiccups",
+            items: ["Does the player cut out every few seconds on your phone? Tap the padlock (Lock screen) at the top to turn it off. The hiccups should stop, though the music may then pause when your screen locks. Your phone remembers the choice."]
+        }, {
+            heading: "Keep the song you just fell for",
+            items: ["The native player has a new button beside Shuffle and Repeat. Tap it, pick one of your playlists, press OK, and the song that is playing goes on the end. If it is already in there, it stays put rather than turning up twice."]
+        }, {
+            heading: "Give the queue a name",
+            items: ["Save in the native player's queue now shows how many tracks will go into your new playlist. If the name is already taken, you can edit it and try again without starting from scratch.", "Watched playlist renames and M3U copies now have their own naming dialog too. Clear the name when renaming to bring back the original."]
+        }, {
+            heading: "A queue with limits",
+            items: ["The native player's queue now holds up to 500 tracks, which spares your browser from drawing an entire library. Play starts where you picked, and Add fills the space left. Both players report when folder and artist selections hit the 500-track limit. If a saved queue needs trimming, the player keeps your place."]
+        }, {
+            heading: "Playlists for everyone",
+            items: ["Peon accounts can now see your playlists in the player and press play on them, watched playlists included. They still cannot save new ones or add songs to yours, so the Friday mix stays exactly as you left it."]
+        }, {
+            heading: "No more queueing behind a big playlist",
+            items: ["Checking a long watched playlist against your library could leave everything else waiting its turn, logging in included. It now does its looking first and its saving afterwards, so the rest of MusicGrabber carries on while it rummages."]
+        }, {
+            heading: "Beatport charts are back",
+            items: ["Beatport started asking visitors to prove they are a browser, and turned MusicGrabber away with an \"HTTP 403\" on every chart. MusicGrabber now opens the page in a browser when that happens, so the Top 100, genre charts, and watched Beatport playlists work again."]
+        }, {
+            heading: "Monochrome, honestly labelled",
+            items: ["We ran our lossless check over Monochrome's FLACs, and most turned out to be MP3s in a nice frock. They now show as \"FLAC, 320kbps grade\" and rank alongside other 320 kbps sources, so a genuinely lossless copy wins. When Monochrome's main route is down, its backup now grabs the same 320 kbps AAC that Indiachrome plays in your browser."]
+        }, {
+            heading: "WAVs get a closer look",
+            items: ["Switch on Lossless Check in Settings and new WAV, AIFF, APE, WavPack, and Apple Lossless downloads can get the same check as FLACs. The check looks for signs the audio used to be lossy and saves the verdict in the track's tags, even if you convert it to Opus."]
+        }, {
+            heading: "Zarz search is back",
+            items: ["Zarz can search Tidal directly when you configure a Tidal developer app. Otherwise it opens Tidal's public web player, which may add a few seconds. You can still paste a Tidal track link straight into Tracks."]
+        }, {
+            heading: "Faster replies for search integrations",
+            items: ["When a Jellyfin plugin like Plunderfin asks for a quick search, MusicGrabber can send the results even if Navidrome or Lidarr is still checking whether you already own the song."]
+        }, {
+            heading: "Quicker to say you haven't got it",
+            items: ["Before every download, MusicGrabber checks whether the track is already in your library. With plenty of playlists, that check used to read each folder sixteen times over. Now it reads each one once, so tracks you don't have yet get going sooner. A folder or a broken shortcut that happens to share a track's name no longer counts as having it, either."]
+        }, {
+            heading: "Loudness keeps its sample rate",
+            items: ["ReplayGain tags could make loudness normalisation accidentally upsample a download. It now keeps the original sample rate, and skips normalisation if that rate cannot be read."]
+        }, {
+            heading: "One less reason for a download not to start",
+            items: ["Every download in the Queue gets a short ID, and with enough of them two could end up with the same one, so the second simply never started. New downloads get IDs twice as long, which makes that about as likely as a playlist with no filler. The ones already in your Queue keep theirs."]
+        }, {
+            heading: "Winamp and Native on iPhone",
+            items: ["Tested in Safari on an iPhone. Drag the playlist by its title bar, carry on listening while you switch apps or lock the screen, and pause or resume from the lock screen.", "The native player keeps playing behind a locked iPhone too."]
+        }, {
+            heading: "A little more room in Winamp",
+            items: ["The Winamp desktop now starts right under the top bar, so your player windows get 24 more pixels to roam about in. Treat them gently."]
+        }, {
+            heading: "New engine, same car",
+            items: ["Everything under the bonnet is up to date: the newest Python, fresh libraries, and a newer browser for the sites that insist on one. You should notice nothing at all. One small thing: a notification URL that was never valid is now turned down when you add it, rather than quietly failing later."]
+        }]
+    },
+    "4.6.1": {
+        title: "What's New in v4.6.1",
+        sections: [{
+            heading: "Is that FLAC really lossless?",
+            items: ["A FLAC can be an MP3 in a nice coat: convert an MP3 to FLAC and it looks lossless to everything but your ears. The new Lossless Check, in Settings under Track Upgrades, reads the audio itself for the marks a lossy encoder leaves behind, using FraysKosher's FLAC Verifier (thank you!). It works through your library in the background, and Watched, Audit then shows which FLACs are the real thing and which are not. With Track Upgrades on, the fakes in Singles and your playlists are offered an upgrade, and new FLAC downloads are checked as they arrive. It's off to start with, because it takes a few seconds per file and a big library takes an evening the first time."]
+        }, {
+            heading: "Zarz digs deeper, and takes Tidal links",
+            items: ["Zarz search stopped finding anything on 18 November, because Tidal quietly closed its search to the key we were using. It now keeps a few spares and switches to one that still works on its own, so searches are back.", "Searching Zarz for a song now looks through the artist's albums as well, so the version on the original album turns up even when Tidal's own search forgets it exists. Got a Tidal track link? Paste it into the Tracks search and you get exactly that track, ready to download.", "Running MusicGrabber as a user of your own choosing, rootless Podman included? Zarz downloads used to fail with a timeout there, because the browser that passes Cloudflare's check couldn't start. Now it can, and if the check ever does fail, the log says why.", "If Cloudflare still won't let MusicGrabber through on your server, tick the box yourself: Settings, Connections, Zarz, Verify in Your Browser. One tick, and it keeps the session fresh from then on."]
+        }, {
+            heading: "Listening away from home",
+            items: ["Streaming lossless over a slow connection used to mean stutters. The player now has a signal menu at the top: leave it on Original at home, or pick High, Medium or Low on your phone and MusicGrabber sends a much smaller copy, about a tenth of the size at Medium, while your files stay exactly as they are. Each device remembers its own choice."]
+        }, {
+            heading: "A short list keeps its long memory",
+            items: ["If Tidal cannot send its full playlist, the backup only shows the first 50 tracks. A watched playlist now keeps the rest in your M3U and waits for a complete check before deciding anything has left. Spotify, Apple Music, and Qobuz get the same protection when their tracklists come back incomplete."]
+        }, {
+            heading: "Quieter pauses on an iPad",
+            items: ["Pausing the player on an iPad made a noise like a pneumatic drill until you pressed play again. It now pauses like a gentleman: silently.", "Held your iPad sideways and found the status text crowding the album name? It has been given some personal space."]
+        }, {
+            heading: "Little things, put right",
+            items: ["Several accounts on one MusicGrabber? Admins now get My settings and Shared defaults at the top of Settings, so a shared Lidarr address or Albums folder can finally be changed for everyone.", "The API docs at /docs open straight from your browser now, using the login you already have.", "Songs with a number up front, like 7 Years or 99 Problems, keep it when they come from Soulseek, and an album track whose name drops its bracketed subtitle is still recognised as that track."]
+        }]
+    },
+    "4.6.0": {
+        title: "What's New in v4.6.0",
+        sections: [{
+            heading: "A little space for your music",
+            items: ["MusicGrabber can now play what it grabbed. Press the new headphones button at the top and the MusicGrabber player opens in a window of its own. It has the app's colours, a roomy display, a proper queue, a ten-band equaliser, and audio-driven spectrum, oscilloscope, or Milkdrop visuals. It also prepares the next track for gapless playback, so a live album keeps its train of thought. Large recordings still stream to keep browser memory sensible, and the display says when a gapless join is unavailable. On a big screen the queue gets a tall column of its own beside the player, so you can see what's coming without scrolling a letterbox; the little button at its top puts it underneath if you'd rather. Hide the panes you do not need and let the music breathe."]
+        }, {
+            heading: "Play buttons, and a player with a memory",
+            items: ["Your watched playlists and the files under Watched, M3U Files now have a Play button: press it and the player starts on that playlist. The player remembers its queue and where you were, so a refresh (or a phone tidying the tab away) picks up where it left off. Save on the queue keeps it as a playlist. Albums now play in album order even when the filenames aren't numbered, and music in formats your browser can't play, like Apple Lossless outside Safari, is converted on the fly without touching your files. You can browse by artist as well as by folder, and if a search comes up empty, the last row sends it to MusicGrabber's own search so you can go and get it; whatever you download from there joins the player's queue when it arrives. The player also keeps a diary: the new Played view in its library panel shows what you've listened to lately and what you play most. It stays on your server and goes nowhere else."]
+        }, {
+            heading: "Press play, Winamp style",
+            items: ["Rather have the llama? Turn on Classic Winamp Player in Settings, System, Player, save, and the headphones button opens Webamp instead: Winamp 2, rebuilt for the browser, with the equaliser, the playlist window, and the Milkdrop visualiser swirling away beside it. Right-click Milkdrop and pick Desktop Mode to have it swirl behind the whole player instead. Browse your folders, search, or pick one of your playlists, and tap to play. On a phone it opens full screen with your library underneath. It comes dressed in a MusicGrabber skin, green on black, and the classic Winamp look is a right-click away under Skins. It's an early version, so there's a short gap between tracks."]
+        }, {
+            heading: "Tidier on your phone",
+            items: ["On a phone, the tabs now sit in a bar along the bottom of the screen, right under your thumb. Stats, Settings, the player, the theme, and Sign out are in the menu at the top right. The list of sources folds into one line you can tap to open, and the search box finally has room to finish its sentence."]
+        }, {
+            heading: "One button to check the whole library",
+            items: ["Watched, Upgrades and Watched, Audit now share one Scan Library button, and the scan behind it runs by itself every day as well. It reads what MusicGrabber already knows about your files instead of opening every one of them again, so the Audit report that used to take the best part of half an hour on a big library is done in seconds. While it's there it bins empty (0 byte) files, the ghosts of downloads that never arrived, into Trash where you can restore them. It only ever moves a handful at once, and leaves anything newer than a day alone in case it's still on its way."]
+        }, {
+            heading: "Small fixes",
+            items: [
+                "Check my config now spots a folder left behind by an older install that stopped every download with \"Permission denied\", and tells you how to clear it.",
+                "Retrying a failed album track keeps its title, disc, and year, so it lands named and tagged like the rest of the album.",
+                "Your Apprise and webhook URLs now stay hidden in Settings once saved, like the other passwords and tokens. Type a new one to replace it.",
+                "The Auto-Import Copy Folder is now set by an admin, so it has gone from everyone else's Settings.",
+                "Amazon Music playlists import reliably again. Amazon has been quietly trying out a new website on some visits, and the importer could only read the old one, so every so often a playlist came back empty.",
+                "Music you filed by hand as WAV, WMA, APE, WavPack, or AAC now shows up in the Audit report and the player, and counts when MusicGrabber checks whether you already have a track.",
+                "zvu4no finds things again. The site moved its download links somewhere new without telling anyone, so every search had been coming back empty."
+            ]
+        }]
+    },
+    "4.5.4": {
+        title: "What's New in v4.5.4",
+        sections: [{
+            heading: "Coming soon: Plunderfin, for Jellyfin",
+            items: ["Plunderfin is a Jellyfin plugin in the works. Search in Jellyfin, or in Finamp or any other Jellyfin app, and when your library comes up empty, MusicGrabber's best matches appear among the results as songs you can play. Press play and MusicGrabber fetches the track, tags it, and files it into your library. It's pre-alpha, so there's nothing to install just yet (the ship has a name and a hull; the sails are still in the post), but MusicGrabber has already learned to answer quickly enough for searching as you type. Follow along at gitlab.com/g33kphr33k/plunderfin."]
+        }, {
+            heading: "Monochrome is back at its old address",
+            items: ["Monochrome prefers the official FLAC service again and keeps Indiachrome's MP3 route as backup. It switches automatically when a route fails and keeps the saved format and quality honest. Interrupted transfers can resume safely, and Test Downloads reports both instances. Indiachrome currently demands sign-in, so it will remain an unavailable standby until guest access returns."]
+        }, {
+            heading: "No more songs vanishing under a late NAS",
+            items: ["If your music lives on a NAS share that mounts a few seconds after MusicGrabber starts, MusicGrabber used to see the empty folder underneath and happily download into it, where nothing else could find the songs. It now remembers where your library really lives. If it ever finds something else there, downloads and watched playlists pause, a red banner explains, and a container restart once the share is up sets everything going again. Moved your library on purpose? Press \"It moved on purpose\" and carry on. A plain folder on the same disk never trips it."]
+        }, {
+            heading: "Watched playlists stop arguing with themselves",
+            items: ["When a watched playlist says some downloaded tracks can no longer be found on disk, its Missing list now actually shows them, marked \"not on disk\", instead of cheerfully claiming nothing is missing. If another app has moved them, From Library points the playlist at their new home; the match happens the moment you click, and the warning goes away once the last one is sorted. Playlists with a few lost tracks also update their M3U noticeably faster after each download."]
+        }, {
+            heading: "Small fixes",
+            items: ["The Select buttons under Find Artist on the Artists tab were white writing on a pale grey button in the dark theme. They can be read again."]
+        }]
+    },
+    "4.5.3": {
+        title: "What's New in v4.5.3",
+        sections: [{
+            heading: "Another way to FLAC",
+            items: ["Zarz joins Search Sources, bringing Tidal's catalogue and CD-quality FLAC. Verification happens automatically in the background, with no account or API key to enter. Hover over a result for a 30-second taster before you commit. The first download can take a little longer; saved sessions keep the next ones moving."]
+        }, {
+            heading: "Every download gets a proper listen",
+            items: ["MusicGrabber now plays each download through to the end before filing it, rather than trusting the label on the tin. A preview clip pretending to be the whole song, a file cut off halfway, or one with no sound in it at all gets turned away and another copy fetched. (Nine Inch Nails fans: Broken's 91 seconds of silence are still allowed, and MusicGrabber now makes them itself, perfectly, rather than searching the internet for nothing.) A good file with a muddled length now keeps its place and shows the right length in your player."]
+        }, {
+            heading: "Watched playlists, renamed",
+            items: ["Press Rename on a watched playlist to give it a name of your own, so three DJs' \"Summer Mix\" playlists stop looking identical. If it makes an M3U, that takes the new name too, so your music player shows it as well. Nothing you've already downloaded moves."]
+        }, {
+            heading: "Small fixes",
+            items: ["The three number boxes under Settings, Downloads, Search Sources (check interval, cooldown, and searches per source) were plain white boxes on a dark page. They now match the rest of Settings.",
+                "The album browser no longer suggests Lidarr for a proper album. Albums have come down whole from Usenet, Soulseek, or torrents for a while now, and the note finally says so.",
+                "The guide has fresh screenshots, and its directions to each setting now match the Settings tabs as they are today."]
+        }]
+    },
+    "4.5.2": {
+        title: "What's New in v4.5.2",
+        sections: [
+            {
+                heading: "AIFF, if you like your audio uncompressed",
+                items: [
+                    "AIFF is now under Settings, Audio, Convert to. It keeps the source sample rate and known bit depth, with tags and artwork included. Files are larger than FLAC; turning an MP3 into AIFF still cannot put the missing quality back.",
+                ]
+            },
+            {
+                heading: "Playlists skip what you already have, straight away",
+                items: [
+                    "Importing or watching a playlist now checks your library for every track before it searches for any. Songs you already have are ticked off at once, instead of each waiting its turn in the Queue only to be told it was already there.",
+                    "When your library has something close but not quite (\"Song (Live)\" for \"Song\", say), the track waits in the Queue as Unsure. Play your copy, then choose Same, keep mine or Different, download it. \"Sort them out\" at the top of the Queue shows them all, with buttons to answer the lot at once.",
+                ]
+            },
+            {
+                heading: "Small fixes",
+                items: [
+                    "Monochrome works again using Indiachrome's free 320 kbps MP3 streams. Results show their real quality, JioSaavn takes priority for equivalent matches, and short previews are still refused.",
+                    "The Queue no longer says \"All caught up\" while a whole album is downloading through Usenet or a torrent. It says \"1 album arriving whole\" instead, which is more honest.",
+                    "Soulseek keeps working after slskd restarts. Before, searches quietly found nothing until an old login ran out, which could take a week.",
+                    "Soulseek files with square brackets in the name, like \"(12) [Artist] Title.flac\", now arrive in your library. Before, they downloaded fine and then MusicGrabber said it couldn't find them.",
+                    "Album tracks with a deliberate stretch of silence before a hidden track (MusicBrainz writes it as \"[silence]\" in the title) now download. Before, every copy was turned away as a fake.",
+                    "Soulseek results lose the vinyl side and disc numbers at the front of their names, so \"A4. Otherside\" is just \"Otherside\". As a bonus, a whole album shared as a vinyl rip can now be picked for an album download, on equal terms with everything else.",
+                ]
+            }
+        ]
+    },
+    "4.5.1": {
+        title: "What's New in v4.5.1",
+        sections: [
+            {
+                heading: "Monochrome has moved house again",
+                items: [
+                    "Monochrome downloads now use Indiachrome's working audio service. Only FLAC is accepted, with checks for the recording's length and any ISRC carried in the file.",
+                    "Test Downloads under Settings, Connections, Monochrome checks a complete track. The old URL overrides have retired: different sites need different playback methods, so a new address alone will not mend one.",
+                ]
+            },
+            {
+                heading: "qBittorrent 5.3 lets us in again",
+                items: [
+                    "Updated qBittorrent and been told your password was wrong? It wasn't. qBittorrent 5.3 changed how it says yes, and MusicGrabber now understands both ways.",
+                ]
+            },
+            {
+                heading: "SoundCloud, with an optional spare key",
+                items: [
+                    "SoundCloud search hides protected tracks by default and leaves out short subscription previews. Ordinary uploads work as before.",
+                    "Have your own provisioned .wvd device file? Drop it into data/soundcloud/device.wvd, then open Settings, Connections, SoundCloud and press Test Downloads. Supported protected tracks can then be downloaded; their browser previews are unavailable. No device file is included with MusicGrabber.",
+                    "SoundCloud results now arrive faster, and with cover art.",
+                    "SoundCloud previews play in Firefox again. They had been going quietly silent there.",
+                ]
+            },
+            {
+                heading: "The UK charts, one tap away",
+                items: [
+                    "New to MusicGrabber and not sure where to start? In Watched, open \"+ UK Official Charts\" and tap the UK Top 40, the Top 100, the End of Year chart, or a Dance, Rock & Metal, or Hip Hop & R&B chart. It keeps the playlist in step with the chart every week.",
+                    "Songs that drop out of the chart stay in your library. Any other Official Charts song chart works too: paste its link like any playlist.",
+                ]
+            },
+            {
+                heading: "Pick the tracks you want",
+                items: [
+                    "Album tracklists now have a tick box beside each missing song. Untick the ones you don't want and Download takes only the rest. Two songs off a 20-track deluxe edition, without the other eighteen.",
+                ]
+            },
+            {
+                heading: "Qobuz links work now",
+                items: [
+                    "Paste a Qobuz playlist into Bulk Import or Watched, or a Qobuz album into Bulk Import. Store links and open.qobuz.com share links both work, and you don't need a Qobuz account.",
+                    "Your own public playlists work as well as Qobuz's featured ones. Reading the name of one of yours takes a few seconds longer, because Qobuz only shows it in a browser.",
+                ]
+            },
+            {
+                heading: "Recommendations from your Plex plays",
+                items: [
+                    "Connected Plex for library scans? Find New Artists on the Artists tab now goes by what you actually play in Plex, the way it already did for Navidrome.",
+                ]
+            },
+            {
+                heading: "Albums as individual tracks",
+                items: [
+                    "Use beets or another tool to file your music after it downloads? An admin can now switch on \"Albums as individual tracks\" under Settings, Library. Album downloads then skip any song you already have anywhere in your library, instead of only checking the album's own folder.",
+                    "Each song is checked again just before it's fetched, so nothing comes down twice while a big album is on its way. It's off unless you switch it on.",
+                ]
+            },
+            {
+                heading: "Music in every alphabet",
+                items: [
+                    "Albums and songs with titles in Cyrillic (and other non-Latin scripts) now match and download properly. Before, MusicGrabber quietly read \"Фильмы\" as a blank, which is no way to treat a song.",
+                    "Russian and Ukrainian artist names now match their romanised spelling, so \"Молчат Дома\" and \"Molchat Doma\" are recognised as the same band.",
+                    "Two different songs with non-Latin titles in the same folder are no longer mistaken for duplicates of each other.",
+                ]
+            },
+            {
+                heading: "Better at spotting the right album",
+                items: [
+                    "Uploads named like \"Artist featuring Guest - Song\" are recognised as that song, instead of being turned away for having too many names in them.",
+                    "Soulseek files named \"Artist - Song\" are no longer turned away as poor matches. The shorter the song's name, the more often it happened.",
+                    "Albums called \"?\" or \"÷\" can be found and downloaded. Yes, those are real albums.",
+                    "If MusicBrainz's best match is the right title by a different artist, you're now asked to pick instead of getting the wrong album.",
+                ]
+            },
+        ]
+    },
+    "4.5.0": {
+        title: "What's New in v4.5.0",
+        sections: [
+            {
+                heading: "Soundtracks MusicBrainz has never heard of",
+                items: [
+                    "Search JioSaavn, click the album name under a result, and you get JioSaavn's own tracklist for it, not MusicBrainz's. That matters for film soundtracks, which MusicBrainz often has under nobody at all (Aashiqui 2 is one).",
+                    "Download Album then takes every track off that very album, tagged with its name, year and composers, instead of searching for each song and hoping.",
+                ]
+            },
+            {
+                heading: "Dolby Atmos, if you can find it",
+                items: [
+                    "Got Prowlarr with Usenet or torrents? The album page now offers the Dolby Atmos version too, if there is one. It lands in its own folder beside the stereo album, untouched, so your music app doesn't list every song twice.",
+                    "Fair warning: Atmos releases are rare, and most are \"Atmos for Headphones\" versions, which sound great on headphones and play on anything.",
+                ]
+            },
+            {
+                heading: "Your database, backed up for you",
+                items: [
+                    "This release changes the database, so before it does, MusicGrabber now copies yours aside in your data folder, named for the version you were running, like music_grabber-v4.4.3.db. If you ever need to go back, it's waiting there. A backup of your own is still a good idea for a big upgrade like this one; that copy lives on the same disk.",
+                ]
+            },
+            {
+                heading: "Albums from your Usenet indexers",
+                items: [
+                    "Got Prowlarr and SABnzbd? Switch Prowlarr on under Search Sources, fill both in under Connections, and album downloads ask your Usenet indexers first. Each release is labelled CD, WEB or Vinyl, and CD-quality FLAC gets first go.",
+                    "MusicGrabber moves the tracks it needs out of SABnzbd's folder and never deletes anything in there. The artwork, the nfo and the bonus disc nobody ordered stay put for you.",
+                    "Old posts often get taken down. When one does, the next release is tried, and after three your other sources take over. A post that has already failed is never grabbed again, so trying an album twice doesn't burn your indexer's daily grabs.",
+                    "Every release is checked before anything is taken: is it really the album you asked for? Fakes, one-file vinyl rips and formats MusicGrabber can't use are passed over, and the Queue tells you what the last one turned out to be.",
+                    "Compilations and DJ mixes are found too, on Usenet, torrents and Soulseek, posted as \"VA\" or under the series name, and a mix by a different DJ with the same title is left alone.",
+                ]
+            },
+            {
+                heading: "Usenet for the songs nobody else has",
+                items: [
+                    "When every other source has failed on a song in a bulk import, a watched playlist or an album, MusicGrabber now looks on Usenet for a single, EP or CD single of it, as a last resort. Great for old CD singles and radio edits that streaming services never carried.",
+                    "It takes the version you asked for off the single, so a radio edit stays a radio edit. It never slows down the search on the Tracks tab.",
+                ]
+            },
+            {
+                heading: "Albums from torrents too",
+                items: [
+                    "Prowlarr can now send albums to qBittorrent as well. Switch Torrents on under Search Sources and fill qBittorrent in under Connections. Torrents are tried after Usenet and Soulseek, because a torrent can take a while.",
+                    "Tracks are copied out, never moved, so everything keeps seeding. MusicGrabber never removes a torrent, not even one it gave up on.",
+                    "No waiting a week: a torrent nobody is sharing is dropped within about 20 minutes, a slow one after 3 hours, and the Queue shows the speed, the seeds and the time left while it works.",
+                ]
+            },
+            {
+                heading: "Studio tracks are studio tracks",
+                items: [
+                    "With live versions switched off, some studio tracks were being thrown away as live recordings, because their fingerprint also matched a bootleg someone had uploaded. MusicGrabber now picks the studio recording when the two look equally likely.",
+                ]
+            },
+            {
+                heading: "Each song once, in stereo",
+                items: [
+                    "Some albums have a Blu-ray edition with Dolby Atmos, 5.1 and stereo mixes of every song, and MusicGrabber liked it best because it had the most tracks. Album downloads now skip Blu-ray, DVD and surround editions, so you get each song once.",
+                ]
+            },
+            {
+                heading: "No more staring at an empty Queue",
+                items: [
+                    "While a whole album is still downloading, the Queue says so at the top, percentage and all, so you can tell it's working rather than sulking.",
+                ]
+            },
+            {
+                heading: "Check my config",
+                items: [
+                    "There's a new button beside Save Settings. Press it and MusicGrabber checks every connection you've set up, your music folder and your notifications, all at once, and lists anything wrong at the top with a Go button that takes you to it.",
+                    "It also spots settings that don't work together, like Prowlarr switched on with SABnzbd not set up, or qBittorrent set up while Torrents is switched off.",
+                    "It never sends a test notification; the Test buttons beside each channel still do that. Saving settings now checks whatever you just changed, too.",
+                    "With more than one account, clearing a shared connection such as Lidarr in your own settings now goes back to the shared one, rather than quietly switching it off just for you.",
+                ]
+            },
+            {
+                heading: "Small fixes",
+                items: [
+                    "Downloading a YouTube playlist with the same name as one you already have now adds to it, instead of replacing it with just the new songs.",
+                    "The Stats tab's Sources bar now counts albums from Usenet and torrents too.",
+                    "Test SABnzbd warns you if SABnzbd is set not to unpack what Prowlarr sends it, before your first album rather than after.",
+                    "Albums MusicBrainz knows by a foreign title, like Kraftwerk's Computerwelt, are searched for by their English name too.",
+                    "Soulseek album folders split into Disc 1 and Disc 2 now count as one album, and a folder missing one track is taken, with the missing one found elsewhere.",
+                    "WavPack, APE, WAV and AIFF files are welcome now, from Soulseek, Usenet and torrents. They end up in the format you convert to, or as FLAC if you keep the original format.",
+                    "Albums that come as one big file with a cue sheet are cut into their tracks now, instead of being passed over.",
+                    "The theme button now has a third setting, System, which goes light or dark when your computer or phone does. If you were on dark, one click gets you there.",
+                    "The instructions have moved out of one enormous README into a proper guide on GitLab, a page per topic, from installing to troubleshooting. The README is now short enough to read before the kettle boils.",
+                    "Songs from JioSaavn keep their album: results show which album and year each song is from, and the download is tagged with them, with the album's own artists so a film soundtrack stays one album in Plex.",
+                    "Edit Tags in the Queue now opens with the track's album artist, year and track numbers already filled in, instead of blank boxes. Change the artist and you can see, and fix, the album artist Plexamp files it under.",
+                    "\"Not this one\" in Bulk Import, and the Spotify cookies warning, can be read in dark mode again.",
+                    "Soulseek searches for rarer songs now come back with what they found, and sooner. They used to be thrown away if the last answers were still trickling in.",
+                    "Test Prowlarr now tells you if Prowlarr is set to send downloads to a client MusicGrabber can't follow, like NZBGet or Transmission. Only SABnzbd and qBittorrent work.",
+                ]
+            },
+        ]
+    },
+    "4.4.3": {
+        title: "What's New in v4.4.3",
+        sections: [
+            {
+                heading: "One quick fix",
+                items: [
+                    "Upgraded from v4.3 and MusicGrabber wouldn't start, complaining it couldn't load \"app\"? Your container was still pointing at the folder MusicGrabber used to live in. It now finds its own way home, whatever the container says.",
+                ]
+            },
+        ]
+    },
+    "4.4.2": {
+        title: "What's New in v4.4.2",
+        sections: [
+            {
+                heading: "One quick fix",
+                items: [
+                    "Album folders named with the year? Monochrome recognises whole albums again, instead of hunting for every track separately and occasionally bringing back the wrong one.",
+                ]
+            },
+        ]
+    },
+    "4.4.1": {
+        title: "What's New in v4.4.1",
+        sections: [
+            {
+                heading: "The whole Queue, not just the top of it",
+                items: [
+                    "The Queue now pages through your entire history, not just the newest 250 jobs. Next keeps going until you run out of jobs, and the sort covers all of them.",
+                    "A computer shows 25 jobs a page, now that the cards fit on one line. Phones keep 10.",
+                ]
+            },
+            {
+                heading: "Bulk Import knows your playlists",
+                items: [
+                    "Ticking Create M3U playlist now suggests the playlists you already have. Pick one to add the import to it, or type a new name, and a line underneath says which you're about to get.",
+                    "Adding to an existing playlist really adds now. It used to replace it with just the new tracks, which was not the plan.",
+                ]
+            },
+            {
+                heading: "A few locks fitted",
+                items: [
+                    "The app now runs as user 1000 by default. If your NAS uses another account, set PUID and PGID to match; the README covers existing mounts and upgrades.",
+                    "Playback credentials stay out of URLs and expire after five minutes, with automatic renewal while you listen. The browser also blocks inline scripts, and the playlist editor refuses symlinked folders.",
+                ]
+            },
+            {
+                heading: "Small fixes",
+                items: [
+                    "Re-downloading a track no longer leaves the old one's lyrics behind to caption the wrong recording.",
+                    "Playlists saved in a custom folder now follow a track when it's upgraded to a better copy.",
+                    "Adding to an older playlist file with accented names in it works again, instead of failing with a warning.",
+                    "Hit the limit changing your password? It now says so, rather than implying you've forgotten how typing works.",
+                ]
+            },
+        ]
+    },
+    "4.4.0": {
+        title: "What's New in v4.4.0",
+        sections: [
+            {
+                heading: "One source down, the rest carry on",
+                items: [
+                    "Free music sources come and go (Monochrome has moved house three times this year). Each one now keeps to itself, so when one breaks, or vanishes entirely, it simply drops out of the Sources strip and everything else keeps searching and downloading.",
+                    "One stubborn track no longer gets a whole source benched for everyone. A failed download checks whether its source is really down before parking it, for every source rather than just Monochrome.",
+                ]
+            },
+            {
+                heading: "Tidier tabs",
+                items: [
+                    "Settings had got long enough to need a packed lunch. It's now split into Downloads, Library, Connections, Notifications and System, and remembers which one you were in. The pills stay at the top as you scroll, so hopping from the bottom of Downloads to Connections no longer needs a run-up. Save still saves everything, and on phones its bar slims down to one row to make room.",
+                    "Queue has pills along the top too: Download Queue, Save to Device and Trash. No more scrolling to the bottom to find the bin.",
+                    "On a computer, each download in the Queue now fits on one line, so a whole page of them fits on screen. Less scrolling, same news.",
+                    "Stats splits into Statistics and Watch Mismatches, and the Mismatches pill shows a count when there's something worth a look.",
+                    "Watch Mismatches lets you listen to the copy that came down, then Restore it if it's right or Retry for another if it isn't. That replaces Force Download, which had been answering every press with an error since April. Sorry about that one.",
+                ]
+            },
+            {
+                heading: "Kinder to your files",
+                items: [
+                    "Downloads now do all their converting, checking and tagging out of sight, and only land in your library once they've passed everything. A download that fails or gets rejected leaves nothing behind: no half-finished file, no empty folder.",
+                    "Retrying an album track, or adding one to an album you already have, puts the old copy in the Trash instead of quietly overwriting it. The Trash itself never overwrites either, and Restore won't replace a file that's back where it used to be.",
+                    "Your reject keywords and Reject Live Versions now actually work on single tracks and playlists. They'd been checking the song against itself. It agreed.",
+                    "Upgrading a track no longer scrambles other playlists that happen to have a song with the same filename.",
+                    "Delete and Edit Tags only ever touch the file MusicGrabber downloaded. If it's moved, they say so rather than going looking for something with the same name.",
+                ]
+            },
+            {
+                heading: "Less fidgeting",
+                items: [
+                    "Watched playlist and artist panels stay open while things refresh, instead of slamming shut every two seconds.",
+                    "The Queue only redraws the cards that changed, so you can copy an error message off a failed download without it vanishing under your cursor. It's lighter on your NAS while it's at it.",
+                    "ZZ Top's Recycler shows up in your library again. It had been mistaken for a recycle bin.",
+                    "On phones, the little source badge on Queue cards no longer sits on top of the end of the status line.",
+                ]
+            },
+        ]
+    },
     "4.3.1": {
         title: "What's New in v4.3.1",
         sections: [

@@ -1,0 +1,271 @@
+"""Monochrome audio through Indiachrome's fixed relay protocol.
+
+Apple's catalogue identifies the requested ISRC. The relay matches its title, artist,
+album, duration, and explicit flag, then issues a temporary stream URL. Unlike
+the retired tracks API, it does not expose the matched recording's ISRC, so
+we also check the real audio header, bitrate, and duration before offering the
+result. Anonymous playback prefers the 320 kbps AAC its own player streams
+(`/catalog-resolve`, an MP4 with its index up front) and falls back to the
+320 kbps MP3 rendition (`/match` then `/resolve`).
+"""
+
+from io import BytesIO
+from pathlib import Path
+import re
+import time
+from urllib.parse import urljoin, urlsplit
+
+import httpx
+from mutagen.mp3 import MP3, BitrateMode
+from mutagen.mp4 import MP4
+
+from core.constants import (
+    MONOCHROME_RELAY_API_URL,
+    MONOCHROME_STREAM_PROBE_BYTES,
+    TIMEOUT_MONOCHROME_SEARCH,
+    TIMEOUT_MONOCHROME_STREAM_PROBE,
+)
+from toolkit import apple_catalogue
+from toolkit.monochrome_streams import RecordingMismatch, StreamCache, check_aac, check_duration as _check_duration
+
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
+    "Accept": "application/json",
+    "X-Relay-Client": "relay/2",
+}
+_ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}\d{7}\Z")
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,4096}\Z")
+_RETRY_STATUSES = {429, 502, 503, 504}
+_AAC_PROBE_BYTES = 524288
+_streams = StreamCache()
+
+
+def api_base() -> str:
+    return MONOCHROME_RELAY_API_URL
+
+
+def _request(method: str, path: str, **kwargs) -> dict:
+    for attempt in range(3):
+        response = httpx.request(
+            method, f"{api_base()}{path}", headers=_HEADERS,
+            timeout=TIMEOUT_MONOCHROME_SEARCH, **kwargs,
+        )
+        if response.status_code not in _RETRY_STATUSES or attempt == 2:
+            break
+        time.sleep(0.2 * (attempt + 1))
+    response.raise_for_status()
+    body = response.json()
+    if not isinstance(body, dict) or body.get("error"):
+        raise RuntimeError("Indiachrome relay returned an invalid response")
+    return body
+
+
+def _stream_url(value) -> str:
+    """Only the relay's opaque stream handles are part of this protocol."""
+    if not isinstance(value, str):
+        return ""
+    url = urljoin(f"{api_base()}/", value)
+    parsed, base = urlsplit(url), urlsplit(api_base())
+    if ((parsed.scheme, parsed.netloc) != (base.scheme, base.netloc)
+            or parsed.query or parsed.fragment
+            or not re.fullmatch(r"/s/[A-Za-z0-9_-]{1,4096}", parsed.path)):
+        return ""
+    return url
+
+
+def _check_mp3(audio: MP3, size: int, duration: float) -> None:
+    """Check the actual encoding and size, including misleading full-length headers."""
+    info = audio.info
+    if (info.sketchy or info.layer != 3 or info.bitrate < 300000
+            or info.bitrate_mode not in (BitrateMode.CBR, BitrateMode.UNKNOWN)):
+        raise RecordingMismatch("Relay stream is not a constant-bitrate 320 kbps MP3")
+    # A stale Xing/Info header can still claim the original duration after a
+    # server has shortened the body to a preview. Check the bytes as well.
+    _check_duration((size - info.frame_offset) * 8 / info.bitrate, duration)
+
+
+def _probe(url: str, duration: float, required: int = 65536, fmt: str = "mp3") -> tuple[int, float]:
+    """Read bounded audio and check its encoding and complete stream size."""
+    # An MP4's index grows with the track (about 45 KB for four minutes), so the
+    # AAC probe reads enough to hold it whole for anything under three-quarters
+    # of an hour.
+    keep = _AAC_PROBE_BYTES if fmt == "aac" else 65536
+    required = max(required, keep)
+    started = time.monotonic()
+    received = 0
+    prefix = b""
+    with httpx.stream(
+        "GET", url, headers={**_HEADERS, "Accept": "*/*", "Range": f"bytes=0-{required - 1}"},
+        timeout=TIMEOUT_MONOCHROME_STREAM_PROBE, follow_redirects=True,
+    ) as response:
+        response.raise_for_status()
+        content_range = re.fullmatch(r"bytes 0-\d+/(\d+)", response.headers.get("content-range", ""))
+        size = (int(content_range[1]) if content_range else
+                int(response.headers.get("content-length", "0")) if response.status_code == 200 else 0)
+        for chunk in response.iter_bytes(chunk_size=65536):
+            received += len(chunk)
+            if len(prefix) < keep:
+                prefix = (prefix + chunk)[:keep]
+            if time.monotonic() - started > TIMEOUT_MONOCHROME_STREAM_PROBE:
+                raise TimeoutError(f"Monochrome audio too slow: {received // 1024} KB received")
+            if received >= required:
+                break
+    if received < required:
+        raise RecordingMismatch(f"Monochrome audio broke off after {received // 1024} KB")
+    try:
+        if fmt == "aac":
+            check_aac(MP4(BytesIO(prefix)), size, duration)
+        else:
+            _check_mp3(MP3(BytesIO(prefix)), size, duration)
+    except RecordingMismatch:
+        raise
+    except Exception as exc:
+        raise RecordingMismatch(f"Relay stream is not a usable {fmt.upper()}") from exc
+    return received, time.monotonic() - started
+
+
+def _normalise(song: dict, url: str, fmt: str = "mp3") -> dict:
+    return {
+        "id": song["id"], "isrc": song["isrc"].strip().upper(),
+        "title": song["title"], "artistNames": [song["artist"]],
+        "explicit": song["explicit"], "artwork": song["cover"] or "",
+        "duration": song["duration"] * 1000, "playable": True, "_stream_url": url, "_quality": f"{fmt.upper()} 320kbps", "_provider": "indiachrome", "_format": fmt,
+    }
+
+
+def _resolve_aac(track: dict, payload: dict) -> dict | None:
+    """Ask for the 320 kbps AAC the relay's own player streams; None if it has none."""
+    resolved = _request("POST", "/catalog-resolve", json={**payload, "isrc": track["isrc"].strip().upper()})
+    url = _stream_url(resolved.get("url"))
+    if (str(resolved.get("format") or "").lower() != "aac"
+            or str(resolved.get("bitrate")) != "320000" or not url):
+        return None
+    _probe(url, payload["duration"], fmt="aac")
+    return _normalise(track, url, "aac")
+
+
+def _resolve_track(track: dict) -> dict | None:
+    """Request anonymous 320 kbps AAC, then MP3, trying the secondary match when necessary."""
+    if not (track["title"] and track["artist"] and track["duration"]):
+        return None
+    duration = track["duration"]
+    payload = {"title": track["title"], "artist": track["artist"], "album": track["album"], "duration": duration}
+    if track["explicit"] is not None:
+        payload["explicit"] = track["explicit"]
+    failure = None
+    try:
+        aac = _resolve_aac(track, payload)
+        if aac:
+            return aac
+    except (RecordingMismatch, RuntimeError):
+        pass  # no usable AAC, or an error body saying so; the MP3 may still be there
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (403, 404, 410, 422):
+            failure = exc
+    except (httpx.TransportError, TimeoutError) as exc:
+        failure = exc
+    match = _request("POST", "/match", json=payload)
+    tokens = [value for value in (match.get("id"), match.get("fallbackId")) if isinstance(value, str)]
+    for token in dict.fromkeys(tokens):
+        if not _TOKEN_RE.fullmatch(token):
+            continue
+        try:
+            resolved = _request("GET", "/resolve", params={"id": token, "q": "320"})
+            if str(resolved.get("format") or "").lower() != "mp3":
+                continue
+            url = _stream_url(resolved.get("url"))
+            if not url:
+                continue
+            _probe(url, duration)
+            return _normalise(track, url)
+        except RecordingMismatch:
+            continue
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (403, 404, 410, 422):
+                continue
+            failure = exc
+        except (httpx.TransportError, TimeoutError) as exc:
+            failure = exc
+    if failure:
+        raise failure
+    return None
+
+
+def find_track(isrc: str, artist: str, title: str) -> dict | None:
+    """Identify an ISRC, then prove that the relay serves a matching 320 kbps AAC or MP3."""
+    isrc = (isrc or "").strip().upper()
+    if not (_ISRC_RE.fullmatch(isrc) and title):
+        return None
+    if cached := _streams.get(isrc):
+        return cached
+    # An outage raises, and must: it is not the same as Apple never having heard of it.
+    song = next((s for s in apple_catalogue.songs_by_isrc(isrc) if (s["isrc"] or "").strip().upper() == isrc), None)
+    result = _resolve_track(song) if song else None
+    if result:
+        _streams.put(isrc, result)
+    return dict(result) if result else None
+
+
+def track_id(track: dict) -> str:
+    value = str(track.get("trackId") or track.get("id") or "").strip()
+    return value if value.isdigit() else ""
+
+
+def search_tracks(query: str, limit: int = 25) -> list[dict]:
+    """A plain Apple search, with the relay checking each recording's audio."""
+    found = (find_track(song["isrc"], song["artist"], song["title"])
+             for song in apple_catalogue.search_songs(query, max(1, min(limit, 50))))
+    return [track for track in found if track]
+
+
+def resolve_stream_url(isrc: str, artist: str, title: str) -> str | None:
+    track = find_track(isrc, artist, title)
+    return track["_stream_url"] if track else None
+
+
+def stream_recording(stream_url: str) -> dict:
+    """Snapshot identity before downloading; other searches may evict the cache."""
+    expected = _streams.recording(stream_url)
+    return {"isrc": expected["isrc"], "duration": expected["duration"],
+            "format": expected.get("_format", "mp3")}
+
+
+def validate_download(path: Path, expected: dict) -> None:
+    """Recheck the complete file before the pipeline can retag it as requested."""
+    if path.suffix == ".m4a":
+        check_aac(MP4(path), path.stat().st_size, expected["duration"] / 1000)
+        return
+    audio = MP3(path)
+    _check_mp3(audio, path.stat().st_size, expected["duration"] / 1000)
+    _check_duration(audio.info.length, expected["duration"] / 1000)
+    embedded = (audio.tags or {}).get("TSRC") or []
+    if embedded and expected["isrc"] not in [value.strip().upper() for value in embedded]:
+        raise RecordingMismatch("Downloaded MP3 carries a different ISRC")
+
+
+def fetch_release_info(release_id: str) -> dict:
+    """Legacy monochrome.st release links still belong to its retired catalogue."""
+    response = httpx.get(
+        f"https://tracks.monochrome.st/releases/{release_id}", headers=_HEADERS,
+        timeout=TIMEOUT_MONOCHROME_SEARCH, follow_redirects=True,
+    )
+    response.raise_for_status()
+    body = response.json()
+    artists = body.get("artists") or []
+    artist = (artists[0].get("name") or artists[0].get("displayName")) if artists else None
+    return {"artist": artist or None, "album": body.get("title") or None}
+
+
+def health() -> tuple[bool, str]:
+    """Prove the current resolver and the first megabyte of actual AAC or MP3 audio."""
+    try:
+        # Creep has no AAC on the relay, and its MP3 wants a sign-in these days.
+        track = find_track("USGF19942505", "Nirvana", "Lithium")
+        if not track:
+            return False, "Indiachrome relay has no matching 320 kbps AAC or MP3 for the probe track"
+        received, elapsed = _probe(track["_stream_url"], track["duration"] / 1000,
+                                   MONOCHROME_STREAM_PROBE_BYTES, track.get("_format", "mp3"))
+    except Exception as exc:
+        # Never include a temporary stream token in logs or the source-health API.
+        return False, f"Indiachrome relay audio failed: {type(exc).__name__}"
+    return True, f"Indiachrome relay answering, first {received // 1024} KB of {track['_quality']} in {elapsed:.1f}s"

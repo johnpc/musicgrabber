@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import constants
-import db
-import library_index
+from core import constants
+from core import db
+from library import library_index
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def fresh_db(monkeypatch, tmp_path):
 @pytest.fixture
 def library(monkeypatch, tmp_path):
     """A music root with a singles folder, an albums folder, and no playlists."""
-    import app
+    from package_view import app
 
     root = tmp_path / "music"
     singles = root / "Singles" / "Fatboy Slim"
@@ -61,7 +61,7 @@ def library(monkeypatch, tmp_path):
 
 def _count_walks(monkeypatch):
     """Wrap the shared walker so a test can prove it was, or was not, used."""
-    import app
+    from package_view import app
 
     real = app.iter_library_audio_files
     walked = []
@@ -93,7 +93,7 @@ def _final_paths(database):
 
 
 def test_rebuild_reads_the_index_and_never_touches_the_disk(fresh_db, library):
-    import app
+    from package_view import app
 
     _index_everything(library)
     with pytest.MonkeyPatch.context() as patch:
@@ -108,7 +108,7 @@ def test_rebuild_reads_the_index_and_never_touches_the_disk(fresh_db, library):
 
 
 def test_rebuild_falls_back_to_the_walk_without_an_index(fresh_db, library):
-    import app
+    from package_view import app
 
     with pytest.MonkeyPatch.context() as patch:
         walked = _count_walks(patch)
@@ -119,7 +119,7 @@ def test_rebuild_falls_back_to_the_walk_without_an_index(fresh_db, library):
 
 
 def test_rebuild_skips_audio_the_queue_already_knows_about(fresh_db, library):
-    import app
+    from package_view import app
 
     already = str(library / "Singles" / "Fatboy Slim" / "Praise You.flac")
     with fresh_db.db_conn() as conn:
@@ -138,7 +138,7 @@ def test_rebuild_skips_audio_the_queue_already_knows_about(fresh_db, library):
 def test_rebuild_agrees_with_itself_whichever_route_it_took(fresh_db, library):
     """Index and walk must mint the same paths, or the same library gives two
     different histories depending on whether a reconciliation has run yet."""
-    import app
+    from package_view import app
 
     assert app._rebuild_library_index() == 2
     from_walk = _final_paths(fresh_db)
@@ -154,7 +154,7 @@ def test_rebuild_agrees_with_itself_whichever_route_it_took(fresh_db, library):
 
 
 def test_rebuild_is_idempotent(fresh_db, library):
-    import app
+    from package_view import app
 
     _index_everything(library)
     assert app._rebuild_library_index() == 2
@@ -170,7 +170,7 @@ def test_a_symlinked_library_does_not_get_a_second_history_row(fresh_db, monkeyp
     root is resolved once instead: no scan descends a symlinked directory, so
     nothing beneath it can resolve anywhere else.
     """
-    import app
+    from package_view import app
 
     real = tmp_path / "nas" / "music"
     singles = real / "Singles" / "Orbital"
@@ -198,5 +198,3 @@ def test_a_symlinked_library_does_not_get_a_second_history_row(fresh_db, monkeyp
     _index_everything(link / "Singles")
     assert app._rebuild_library_index() == 0
     library_index.reset_for_tests()
-
-# lightening-scan-137

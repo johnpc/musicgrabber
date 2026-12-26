@@ -32,6 +32,11 @@ def test_music_dirs(api, base_url):
     assert r.status_code == 200
 
 
+def test_music_dirs_rejects_a_nul_in_the_path(api, base_url):
+    r = api.get(f"{base_url}/api/music-dirs", params={"path": "bad\x00name"}, timeout=10)
+    assert r.status_code == 400
+
+
 def test_playlists_list(api, base_url):
     """M3U playlists available for routing selector."""
     r = api.get(f"{base_url}/api/playlists", timeout=10)
@@ -88,5 +93,3 @@ def test_audio_audit_dry_run_json_export(api, base_url):
     assert "metadata" in report
     assert "files" in report
     assert "no audio files were renamed" in report["metadata"]["read_only_notice"].lower()
-
-# lightening-scan-74

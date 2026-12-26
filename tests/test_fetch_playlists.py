@@ -9,6 +9,7 @@ Current state (2026-09-22):
   - Apple Music: working
   - YouTube: working (see test_playlists.py)
   - ListenBrainz: working
+  - Beatport: working (behind Cloudflare since 2026-11, so a browser loads it)
 """
 
 import pytest
@@ -159,16 +160,17 @@ def test_fetch_amazon_playlist_over_one_hundred_tracks(api, base_url):
     assert len(d.get("tracks", [])) > 100
 
 
-# Album pages are named by amazonalbum.py driving Playwright via browserless
-# CDP (BROWSER_ENDPOINT). This is the test that notices when one of them, or
-# Amazon, moves the goalposts, rather than the next person to paste an album link.
+# Album pages are named by amazonalbum.py driving SeleniumBase's undetected
+# mode, and SeleniumBase floats within 4.x while Chrome is whatever is current
+# at build time. This is the test that notices when one of them, or Amazon,
+# moves the goalposts, rather than the next person to paste an album link.
 _AMAZON_ALBUM_URL = "https://music.amazon.co.uk/albums/B0FBGRYDM9"  # Olivia Dean, The Art of Loving
 
 
 @pytest.mark.slow
 def test_amazon_album_names_itself(api, base_url):
     r = api.post(
-        f"{base_url}/api/albums/resolve-album-url",
+        f"{base_url}/api/albums/resolve",
         json={"url": _AMAZON_ALBUM_URL},
         timeout=150,
     )
@@ -178,7 +180,7 @@ def test_amazon_album_names_itself(api, base_url):
     d = r.json()
     assert d.get("service") == "amazon"
     assert (d.get("artist"), d.get("album")) == ("Olivia Dean", "The Art of Loving"), (
-        "Amazon did not name the album; check browserless, Playwright and "
+        "Amazon did not name the album; check SeleniumBase, Chrome and "
         f"amazonalbum.py against the container logs. Got: {d}"
     )
 
@@ -213,6 +215,24 @@ def test_fetch_listenbrainz_playlist(api, base_url):
 
 
 # ---------------------------------------------------------------------------
+# Beatport
+# ---------------------------------------------------------------------------
+
+@pytest.mark.slow
+def test_fetch_beatport_top_100_past_cloudflare(api, base_url):
+    """GitLab #115: Cloudflare 403s a plain request, so this goes through the browser."""
+    r = api.post(
+        f"{base_url}/api/fetch-playlist",
+        json={"url": "https://www.beatport.com/top-100"},
+        timeout=120,
+    )
+    assert r.status_code == 200, f"fetch failed: {r.text}"
+    d = r.json()
+    assert d.get("platform") == "beatport"
+    assert len(d.get("tracks", [])) >= 50, f"only {len(d.get('tracks', []))} tracks"
+
+
+# ---------------------------------------------------------------------------
 # Bad URL validation
 # ---------------------------------------------------------------------------
 
@@ -230,5 +250,3 @@ def test_fetch_playlist_unsupported_url(api, base_url):
     assert r.status_code in (400, 422), (
         f"unsupported URL should be rejected, got {r.status_code}"
     )
-
-# lightening-scan-141

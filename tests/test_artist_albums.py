@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
+from core import db
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def _album_rows(db_conn, artist_id="a1"):
 
 def test_enabling_toggle_seeds_without_queueing(fresh_db, monkeypatch):
     """seed_artist_albums must record every current album as 'seen' and queue nothing."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1")
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -80,7 +80,7 @@ def test_enabling_toggle_seeds_without_queueing(fresh_db, monkeypatch):
 
 def test_new_release_group_gets_queued_on_refresh(fresh_db, monkeypatch):
     """An album MusicBrainz didn't have at seed time is genuinely new and gets queued."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     with fresh_db() as conn:
@@ -104,8 +104,7 @@ def test_new_release_group_gets_queued_on_refresh(fresh_db, monkeypatch):
     monkeypatch.setattr(wa.albums, "queue_album_download", fake_queue)
 
     artist = {"mbid": "mbid-1", "name": "Radiohead", "convert_audio": 1}
-    with fresh_db() as conn:
-        result = wa._refresh_artist_albums(conn, artist, "a1", None)
+    result = wa._refresh_artist_albums(artist, "a1", None)
 
     assert result == {"new_albums": 1, "queued": 1, "failed": 0}
     assert queue_calls == ["rel-2"]  # only the new one, the seen one is left alone
@@ -118,7 +117,7 @@ def test_new_release_group_gets_queued_on_refresh(fresh_db, monkeypatch):
 
 def test_previously_queued_release_group_not_queued_twice(fresh_db, monkeypatch):
     """Once an album reaches the queue, a later refresh leaves it alone."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -133,10 +132,8 @@ def test_previously_queued_release_group_not_queued_twice(fresh_db, monkeypatch)
     monkeypatch.setattr(wa.albums, "queue_album_download", fake_queue)
     artist = {"mbid": "mbid-1", "name": "Radiohead", "convert_audio": 1}
 
-    with fresh_db() as conn:
-        first = wa._refresh_artist_albums(conn, artist, "a1", None)
-    with fresh_db() as conn:
-        second = wa._refresh_artist_albums(conn, artist, "a1", None)
+    first = wa._refresh_artist_albums(artist, "a1", None)
+    second = wa._refresh_artist_albums(artist, "a1", None)
 
     assert first == {"new_albums": 1, "queued": 1, "failed": 0}
     assert second == {"new_albums": 0, "queued": 0, "failed": 0}
@@ -145,7 +142,7 @@ def test_previously_queued_release_group_not_queued_twice(fresh_db, monkeypatch)
 
 def test_failed_album_queue_attempt_retries_on_next_artist_cycle(fresh_db, monkeypatch):
     """A transient queueing failure remains retryable and keeps its attempt history."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -163,10 +160,8 @@ def test_failed_album_queue_attempt_retries_on_next_artist_cycle(fresh_db, monke
     monkeypatch.setattr(wa.albums, "queue_album_download", flaky_queue)
     artist = {"mbid": "mbid-1", "name": "Radiohead", "convert_audio": 1}
 
-    with fresh_db() as conn:
-        first = wa._refresh_artist_albums(conn, artist, "a1", None)
-    with fresh_db() as conn:
-        second = wa._refresh_artist_albums(conn, artist, "a1", None)
+    first = wa._refresh_artist_albums(artist, "a1", None)
+    second = wa._refresh_artist_albums(artist, "a1", None)
 
     assert first == {"new_albums": 1, "queued": 0, "failed": 1}
     assert second == {"new_albums": 0, "queued": 1, "failed": 0}
@@ -190,7 +185,7 @@ def test_a_new_earliest_pressing_does_not_make_a_known_album_look_new(fresh_db, 
     therefore re-queue an entire album on the strength of a MusicBrainz
     housekeeping edit, which is a rotten way to find out your NAS is full.
     """
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     queue_calls = []
@@ -206,16 +201,14 @@ def test_a_new_earliest_pressing_does_not_make_a_known_album_look_new(fresh_db, 
         {"title": "OK Computer", "year": "1997", "release_mbid": "rel-original",
          "release_group_mbid": "rg-okc"},
     ])
-    with fresh_db() as conn:
-        first = wa._refresh_artist_albums(conn, artist, "a1", None)
+    first = wa._refresh_artist_albums(artist, "a1", None)
 
     # Same release-group, different representative release.
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
         {"title": "OK Computer", "year": "1997", "release_mbid": "rel-newly-found-promo",
          "release_group_mbid": "rg-okc"},
     ])
-    with fresh_db() as conn:
-        second = wa._refresh_artist_albums(conn, artist, "a1", None)
+    second = wa._refresh_artist_albums(artist, "a1", None)
 
     assert first == {"new_albums": 1, "queued": 1, "failed": 0}
     assert second == {"new_albums": 0, "queued": 0, "failed": 0}
@@ -224,7 +217,7 @@ def test_a_new_earliest_pressing_does_not_make_a_known_album_look_new(fresh_db, 
 
 def test_one_album_failing_does_not_abort_the_rest(fresh_db, monkeypatch):
     """A blown-up queue attempt for one album must not stop the others, or the refresh."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -240,8 +233,7 @@ def test_one_album_failing_does_not_abort_the_rest(fresh_db, monkeypatch):
     monkeypatch.setattr(wa.albums, "queue_album_download", fake_queue)
     artist = {"mbid": "mbid-1", "name": "Radiohead", "convert_audio": 1}
 
-    with fresh_db() as conn:
-        result = wa._refresh_artist_albums(conn, artist, "a1", None)
+    result = wa._refresh_artist_albums(artist, "a1", None)
 
     assert result == {"new_albums": 2, "queued": 1, "failed": 1}
     rows = _album_rows(fresh_db)
@@ -254,7 +246,7 @@ def test_one_album_failing_does_not_abort_the_rest(fresh_db, monkeypatch):
 def test_refresh_watched_artist_wires_in_album_refresh(fresh_db, monkeypatch):
     """End-to-end through refresh_watched_artist: auto_add_albums=1 pulls the album
     diff into the normal singles refresh cycle and reports it in the result."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     monkeypatch.setattr(wa, "fetch_artist_singles", lambda mbid: [])
@@ -280,7 +272,7 @@ def test_seeding_tolerates_an_unresolved_release_mbid(fresh_db, monkeypatch):
     (see metadata.fetch_artist_albums); seeding must not silently drop every
     album just because release_mbid came back empty, or the very next refresh
     would see the whole back catalogue as new and try to queue it all."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1")
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -310,7 +302,7 @@ def test_refresh_resolves_an_unresolved_release_mbid_before_queueing(fresh_db, m
     """A genuinely new album with no release_mbid yet must be resolved via
     resolve_album_release before it can be queued -- one MusicBrainz request
     for the one new album, not for the whole discography up front."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -333,8 +325,7 @@ def test_refresh_resolves_an_unresolved_release_mbid_before_queueing(fresh_db, m
     monkeypatch.setattr(wa.albums, "queue_album_download", fake_queue)
     artist = {"mbid": "mbid-1", "name": "Radiohead", "convert_audio": 1}
 
-    with fresh_db() as conn:
-        result = wa._refresh_artist_albums(conn, artist, "a1", None)
+    result = wa._refresh_artist_albums(artist, "a1", None)
 
     assert result == {"new_albums": 1, "queued": 1, "failed": 0}
     assert resolve_calls == ["rg-kida"]
@@ -346,7 +337,7 @@ def test_refresh_resolves_an_unresolved_release_mbid_before_queueing(fresh_db, m
 def test_refresh_skips_an_album_that_cannot_be_resolved(fresh_db, monkeypatch):
     """MusicBrainz sometimes has nothing playable for a release-group. That
     should be a quiet skip, not a crash, and not a queue call with an empty id."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
     monkeypatch.setattr(wa, "fetch_artist_albums", lambda mbid: [
@@ -360,15 +351,14 @@ def test_refresh_skips_an_album_that_cannot_be_resolved(fresh_db, monkeypatch):
     )
     artist = {"mbid": "mbid-1", "name": "Radiohead", "convert_audio": 1}
 
-    with fresh_db() as conn:
-        result = wa._refresh_artist_albums(conn, artist, "a1", None)
+    result = wa._refresh_artist_albums(artist, "a1", None)
 
     assert result == {"new_albums": 0, "queued": 0, "failed": 0}
 
 
 def test_refresh_skips_album_diff_when_toggle_is_off(fresh_db, monkeypatch):
     """Artists without auto_add_albums must never touch the album pipeline."""
-    import watched_artists as wa
+    from ingest import watched_artists as wa
 
     _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=0)
     monkeypatch.setattr(wa, "fetch_artist_singles", lambda mbid: [])
@@ -385,4 +375,32 @@ def test_refresh_skips_album_diff_when_toggle_is_off(fresh_db, monkeypatch):
     assert result["albums_queued"] == 0
     assert _album_rows(fresh_db) == {}
 
-# lightening-scan-77
+
+def _leased():
+    """Connections out of the pool right now."""
+    return db._db_pool_created - db._db_pool.qsize()
+
+
+def test_a_refresh_holds_no_connection_while_it_talks_to_musicbrainz(fresh_db, monkeypatch):
+    """B10: eight slow refreshes holding one connection each took the whole pool."""
+    from ingest import watched_artists as wa
+
+    _seed_artist(fresh_db, "a1", "Radiohead", "mbid-1", auto_add_albums=1)
+    seen = []
+
+    def network(result):
+        def call(*a, **kw):
+            seen.append(_leased())
+            return result
+        return call
+
+    monkeypatch.setattr(wa, "fetch_artist_singles", network([{"artist": "Radiohead", "title": "Creep"}]))
+    monkeypatch.setattr(wa, "fetch_artist_albums", network([{"title": "Kid A", "year": "2000", "release_mbid": "rel-2"}]))
+    monkeypatch.setattr(wa, "check_duplicate", network(None))
+    monkeypatch.setattr(wa, "start_bulk_import_for_tracks", network("import-singles"))
+    monkeypatch.setattr(wa.albums, "queue_album_download", network({"import_id": "imp-99"}))
+
+    result = wa.refresh_watched_artist("a1")
+
+    assert result["queued"] == 1 and result["albums_queued"] == 1
+    assert len(seen) == 5 and seen == [0] * 5, seen

@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 class TestParseCueSheetText:
     def test_plain_mm_ss_lines(self):
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         text = "00:00 Track One\n03:45 Track Two\n07:10 Track Three"
         points = parse_cue_sheet_text(text)
@@ -21,13 +21,13 @@ class TestParseCueSheetText:
         assert [p["title"] for p in points] == ["Track One", "Track Two", "Track Three"]
 
     def test_hh_mm_ss_lines(self):
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         points = parse_cue_sheet_text("1:02:15 Long Mix Continues")
         assert points == [{"start_seconds": 3735.0, "title": "Long Mix Continues"}]
 
     def test_numbered_and_bracketed_lines(self):
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         text = "1. 00:00 Track One\n2) [03:45] Track Two"
         points = parse_cue_sheet_text(text)
@@ -37,7 +37,7 @@ class TestParseCueSheetText:
         # YouTube auto-links a bare "H:MM:SS" in a description regardless of
         # what wraps it, and parentheses are the more common style in the wild
         # (e.g. "(0:00:00) Artist - Title"), not square brackets.
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         text = "(0:00:00) Track One\n(0:07:07) Track Two"
         points = parse_cue_sheet_text(text)
@@ -51,7 +51,7 @@ class TestParseCueSheetText:
         # sent the split panel down the manual-entry path before the
         # description tier was added. Real hand-typed text: inconsistent
         # apostrophes, nested parens in titles, no track after the cue list.
-        from longform_split import parse_cue_sheet_text, _fill_end_times, _split_artist_title
+        from ingest.longform_split import parse_cue_sheet_text, _fill_end_times, _split_artist_title
 
         description = (
             "Label: Telstar TV (2001)\n"
@@ -88,7 +88,7 @@ class TestParseCueSheetText:
         assert title == "Maximum Reflexion (On A Mountain High)"
 
     def test_dash_separator_is_stripped_from_title(self):
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         points = parse_cue_sheet_text("00:00 - Above & Beyond - Sun & Moon")
         assert points[0]["title"] == "Above & Beyond - Sun & Moon"
@@ -96,25 +96,25 @@ class TestParseCueSheetText:
     def test_prose_mentioning_a_timestamp_is_not_a_cue_line(self):
         # Real cue sheet lines start with the timestamp; a comment saying
         # "great fade at 16:55" should never be mistaken for one.
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         assert parse_cue_sheet_text("That slow fade at 16:55 was great") == []
 
     def test_empty_and_blank_input(self):
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         assert parse_cue_sheet_text("") == []
         assert parse_cue_sheet_text("   \n\n  ") == []
 
     def test_line_with_timestamp_but_no_title_is_skipped(self):
-        from longform_split import parse_cue_sheet_text
+        from ingest.longform_split import parse_cue_sheet_text
 
         assert parse_cue_sheet_text("00:00") == []
 
 
 class TestBestCueSheetComment:
     def test_picks_comment_with_most_matches(self):
-        from longform_split import _best_cue_sheet_comment
+        from ingest.longform_split import _best_cue_sheet_comment
 
         comments = [
             {"text": "That slow fade at 16:55 was great"},  # one incidental mention
@@ -126,20 +126,20 @@ class TestBestCueSheetComment:
         assert best[0]["title"] == "Intro"
 
     def test_single_incidental_mention_is_rejected(self):
-        from longform_split import _best_cue_sheet_comment
+        from ingest.longform_split import _best_cue_sheet_comment
 
         comments = [{"text": "check out 2:30, it's great"}]
         assert _best_cue_sheet_comment(comments) == []
 
     def test_no_comments(self):
-        from longform_split import _best_cue_sheet_comment
+        from ingest.longform_split import _best_cue_sheet_comment
 
         assert _best_cue_sheet_comment([]) == []
 
 
 class TestFillEndTimes:
     def test_end_is_next_start_and_last_is_duration(self):
-        from longform_split import _fill_end_times
+        from ingest.longform_split import _fill_end_times
 
         cue_points = [
             {"start_seconds": 0.0, "title": "A"},
@@ -152,47 +152,45 @@ class TestFillEndTimes:
 
 class TestSplitArtistTitle:
     def test_splits_artist_and_title(self):
-        from longform_split import _split_artist_title
+        from ingest.longform_split import _split_artist_title
 
         assert _split_artist_title("Above & Beyond - Sun & Moon") == ("Above & Beyond", "Sun & Moon")
 
     def test_no_separator_leaves_artist_none(self):
-        from longform_split import _split_artist_title
+        from ingest.longform_split import _split_artist_title
 
         assert _split_artist_title("Just A Title") == (None, "Just A Title")
 
 
 class TestValidateSegments:
     def test_empty_list_is_rejected(self):
-        from longform_split import validate_segments
+        from ingest.longform_split import validate_segments
 
         assert validate_segments([]) is not None
 
     def test_blank_title_is_rejected(self):
-        from longform_split import validate_segments
+        from ingest.longform_split import validate_segments
 
         segs = [{"title": "  ", "start_seconds": 0.0, "end_seconds": 10.0}]
         assert validate_segments(segs) is not None
 
     def test_end_before_start_is_rejected(self):
-        from longform_split import validate_segments
+        from ingest.longform_split import validate_segments
 
         segs = [{"title": "Track", "start_seconds": 10.0, "end_seconds": 5.0}]
         assert validate_segments(segs) is not None
 
     def test_segment_past_duration_is_rejected(self):
-        from longform_split import validate_segments
+        from ingest.longform_split import validate_segments
 
         segs = [{"title": "Track", "start_seconds": 0.0, "end_seconds": 500.0}]
         assert validate_segments(segs, duration=400.0) is not None
 
     def test_valid_segments_pass(self):
-        from longform_split import validate_segments
+        from ingest.longform_split import validate_segments
 
         segs = [
             {"title": "Track One", "start_seconds": 0.0, "end_seconds": 100.0},
             {"title": "Track Two", "start_seconds": 100.0, "end_seconds": 200.0},
         ]
         assert validate_segments(segs, duration=200.0) is None
-
-# lightening-scan-142

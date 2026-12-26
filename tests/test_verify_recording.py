@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_metadata_or_skip():
     try:
-        import metadata
+        from package_view import metadata
     except ModuleNotFoundError as exc:  # pragma: no cover - env guard
         pytest.skip(f"metadata module dependencies unavailable: {exc.name}")
     return metadata
@@ -246,4 +246,111 @@ def test_exact_mbid_match_never_inspects_live_annotation(metadata, monkeypatch):
     )
     assert verdict == "ok"
 
-# lightening-scan-124
+
+# ---------------------------------------------------------------------------
+# Which recording a fingerprint is
+#
+# AcoustID ties one fingerprint to several recordings that score alike. These
+# are the real recordings it returned on 2026-10-23 for the studio "So Real"
+# off Jeff Buckley's Grace (a 283-second CD rip), in AcoustID's own order.
+# ---------------------------------------------------------------------------
+
+def _buckley(rec_id, length, *groups):
+    return {
+        "id": rec_id, "title": "So Real", "artists": [{"name": "Jeff Buckley"}],
+        **({"duration": length} if length else {}),
+        "releasegroups": [{"title": title, "type": "Album", "secondarytypes": list(kinds)}
+                          for title, kinds in groups],
+    }
+
+
+SO_REAL = [
+    _buckley("hamburg-1995", None, ("1995-02-22: Black Roses: Club Logo, Hamburg, Germany", ["Live"])),
+    _buckley("grace-studio", 283.306, ("Grace", []), ("Elite Rock Collection", ["Compilation"])),
+    _buckley("berkeley-1995", 278.0, ("1995-05-05: Sproul Plaza, Berkeley, CA, USA", ["Live"])),
+    _buckley("sampler", 280.573, ("21 Sweet 90s Hits!", ["Compilation"])),
+]
+
+
+def _acoustid_answers(monkeypatch, recordings):
+    from metadata import acoustid
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"results": [{"score": 0.99, "recordings": recordings}]}
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, *args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(acoustid.httpx, "Client", Client)
+    return acoustid
+
+
+def test_a_fingerprint_tied_to_a_bootleg_is_the_studio_recording_it_also_matches(monkeypatch):
+    """The first of equals used to win, which made the studio take a 1995 gig
+    in Hamburg, and the file was binned as a live version."""
+    acoustid = _acoustid_answers(monkeypatch, SO_REAL)
+
+    assert acoustid._lookup_acoustid(283, "fp", "Jeff Buckley", "So Real")["recording_id"] == "grace-studio"
+
+
+def test_a_recording_that_does_not_fit_the_files_length_loses_the_tie(monkeypatch):
+    """Lover, You Should've Come Over: the 403-second file, not the 483-second
+    Glastonbury set, whose length then failed the duration check. Even when the
+    set has been put out more widely."""
+    acoustid = _acoustid_answers(monkeypatch, [
+        _buckley("glastonbury", 483.133, ("Festival highlights", []), ("Another one", []), ("And another", [])),
+        _buckley("studio", 403.186, ("So Real: Songs From Jeff Buckley", ["Compilation"])),
+    ])
+
+    assert acoustid._lookup_acoustid(403, "fp", "Jeff Buckley", "So Real")["recording_id"] == "studio"
+
+
+def test_a_tie_goes_to_the_most_widely_released_take_not_the_nearest_length(monkeypatch):
+    """Blitzkrieg Bop off YouTube, 2026-10-23: three takes within a second of
+    each other, and the live one off a Pukkelpop compilation was nearest by a
+    quarter of one. The studio recording is on 95 release groups."""
+    def ramones(rec_id, length, *groups):
+        return {"id": rec_id, "title": "Blitzkrieg Bop", "artists": [{"name": "Ramones"}], "duration": length,
+                "releasegroups": [{"title": t, "type": "Album", "secondarytypes": list(k)} for t, k in groups]}
+    acoustid = _acoustid_answers(monkeypatch, [
+        ramones("pukkelpop", 132.293, ("Pukkelpop: 30 Years", ["Compilation"]),
+                ("You Don't Come Close", ["Live"]), ("Power Rock", ["Compilation"])),
+        ramones("sampler", 132.373, ("NOW That's What I Call an Era", ["Compilation"])),
+        ramones("studio", 133.12, ("Ramones", []), ("Greatest Hits", ["Compilation"]),
+                ("Hey! Ho! Let's Go", ["Compilation"]), ("Loud, Fast Ramones", ["Compilation"])),
+    ])
+
+    assert acoustid._lookup_acoustid(132, "fp", "Ramones", "Blitzkrieg Bop")["recording_id"] == "studio"
+
+
+def test_a_better_artist_and_title_match_still_beats_any_tie_break(monkeypatch):
+    cover = {**_buckley("cover", 283.0, ("Grace", [])), "artists": [{"name": "Someone Else"}]}
+    acoustid = _acoustid_answers(monkeypatch, [cover, SO_REAL[0]])
+
+    assert acoustid._lookup_acoustid(283, "fp", "Jeff Buckley", "So Real")["recording_id"] == "hamburg-1995"
+
+
+def test_a_tie_goes_to_a_studio_recording_before_a_nearer_live_one(monkeypatch):
+    """A bootleg that reused the studio audio can match its length to the
+    second. In a tie, calling it studio keeps the file; calling it live bins a
+    good download, which is the mistake the live check promises never to make.
+    A release only counts towards how widely a take is out if it is not live."""
+    acoustid = _acoustid_answers(monkeypatch, [
+        _buckley("gig", 283.0, ("1995-02-22: Black Roses: Club Logo, Hamburg, Germany", ["Live"])),
+        _buckley("studio", 285.0, ("Grace", [])),
+    ])
+
+    assert acoustid._lookup_acoustid(283, "fp", "Jeff Buckley", "So Real")["recording_id"] == "studio"

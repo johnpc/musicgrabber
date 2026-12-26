@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from downloads import _next_source_history
+from downloads.jobs import _next_source_history
 
 
 def test_source_journey_starts_with_original_and_new_source():
@@ -27,5 +27,3 @@ def test_malformed_source_journey_recovers_cleanly():
     assert _next_source_history("not-json", "youtube", "soundcloud") == [
         "youtube", "soundcloud"
     ]
-
-# lightening-scan-135

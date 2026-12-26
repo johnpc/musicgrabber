@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="musicgrabber-root-path" content="__ROOT_PATH__">
+    <meta name="musicgrabber-build" content="__CACHE_BUST__">
+    <meta name="theme-color" content="#0a0a0b">
+    <title>MusicGrabber Native Player</title>
+    <link rel="icon" type="image/png" href="__ROOT_PATH__/static/favicon.png">
+    <!-- Installable: the manifest for Android and desktop, the Apple tags for an iPad or iPhone home screen. -->
+    <link rel="manifest" href="__ROOT_PATH__/player2.webmanifest">
+    <link rel="apple-touch-icon" href="__ROOT_PATH__/static/icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="MG Player">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <!-- Served locally, not from the CDN, so the installed app has icons with no signal. -->
+    <link rel="stylesheet" href="__ROOT_PATH__/static/vendor/fontawesome/css/all.min.css?v=__CACHE_BUST__">
+    <link rel="stylesheet" href="__ROOT_PATH__/static/style.css?v=__CACHE_BUST__">
+    <link rel="stylesheet" href="__ROOT_PATH__/static/player.css?v=__CACHE_BUST__">
+    <script src="__ROOT_PATH__/static/theme.js?v=__CACHE_BUST__"></script>
+    <link rel="stylesheet" href="__ROOT_PATH__/static/player2.css?v=__CACHE_BUST__">
+</head>
+<body class="player-page native-page">
+    <div id="nativeTrackMenu" class="np-track-menu" popover>
+        <button type="button" class="np-toolbar-btn" id="nativeStartSimilarMix"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Songs like this one</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeFixTrack" hidden><i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Fix this track</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeTrackAddToPlaylist" aria-haspopup="dialog" hidden><i class="fa-solid fa-circle-plus" aria-hidden="true"></i><span>Add to playlist</span></button>
+        <div id="nativeQueueTrackActions" class="np-queue-track-actions" hidden></div>
+    </div>
+    <header class="player-bar">
+        <a class="player-home" href="__ROOT_PATH__/" target="_blank" rel="noopener" title="Open MusicGrabber">
+            <img src="__ROOT_PATH__/static/favicon.png" alt="" width="26" height="26">
+            <span>MusicGrabber</span>
+        </a>
+        <span class="np-edition">NATIVE PLAYER</span>
+        <span class="np-offline" id="nativeOffline" role="status" hidden><i class="fa-solid fa-plane" aria-hidden="true"></i> OFFLINE</span>
+        <span class="player-bar-spacer"></span>
+        <button type="button" class="np-toolbar-btn" id="nativeInstall" hidden aria-label="Install player" title="Install the player or see instructions for this browser"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><span>Install</span></button>
+        <label class="np-quality" title="Streaming quality on this device. Original sends your files as they are; High (256 kbps), Medium (160 kbps) and Low (96 kbps) send a smaller Opus copy, for a slow connection."><i class="fa-solid fa-signal" aria-hidden="true"></i><span class="np-sr-only">Streaming quality</span><select id="playerQuality"><option value="original">Original</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+        <button type="button" class="np-toolbar-btn" id="nativeLockScreen" hidden><i class="fa-solid fa-lock" aria-hidden="true"></i><span>Lock</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeEqToggle" aria-controls="nativeEqualiser" aria-expanded="false" title="Show or hide the equaliser"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Equaliser</span></button>
+        <button type="button" class="np-toolbar-btn" id="playerVisualiserToggle" aria-pressed="true" title="Turn the visualiser on or off"><i class="fa-solid fa-wave-square" aria-hidden="true"></i><span>Visuals</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeLyricsToggle" aria-pressed="false" aria-controls="nativeLyrics" aria-label="Lyrics" title="Lyrics"><i class="fa-solid fa-align-left" aria-hidden="true"></i><span>Lyrics</span></button>
+        <button type="button" class="np-toolbar-btn" id="nativeQueueToggle" aria-controls="nativeQueuePanel" aria-expanded="true" title="Show or hide the queue"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Queue</span></button>
+        <button type="button" class="np-toolbar-btn" id="playerLibraryToggle" aria-controls="playerLibrary" aria-pressed="true" title="Show or hide the library"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>Library</span></button>
+        <button type="button" class="np-icon-btn" id="playerSignOut" hidden title="Sign out on this device" aria-label="Sign out on this device"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i></button>
+    </header>
+    <div class="np-save-progress" id="nativeSaveProgress" role="status" hidden>
+        <span id="nativeSaveProgressText">Saving</span>
+        <span class="np-save-progress-track" aria-hidden="true"><span id="nativeSaveProgressBar"></span></span>
+        <button type="button" class="btn btn-sm btn-ghost" id="nativeSaveCancel">Cancel</button>
+    </div>
+    <div class="player-shell" id="playerShell">
+        <main class="np-main" id="nativeMain" aria-label="Music player">
+            <section class="np-display" id="nativeDisplay" aria-label="Now playing and visualiser">
+                <canvas id="nativeVisualiser" aria-label="Audio visualiser"></canvas>
+                <div class="np-display-top">
+                    <div class="np-signal"><span class="np-live-dot" id="nativeSignalDot" aria-hidden="true"></span><span id="nativeStatus" role="status">READY TO PLAY</span><span class="np-gapless" id="nativeGapless"></span></div>
+                    <div class="np-visual-controls">
+                        <span class="np-fullscreen-transport"><button type="button" class="np-icon-btn" id="nativeDisplayPrevious" title="Previous track" aria-label="Previous track"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeDisplayPlay" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeDisplayNext" title="Next track" aria-label="Next track"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button></span>
+                        <label class="np-sr-only" for="nativeVisualMode">Visualiser style</label>
+                        <select id="nativeVisualMode"><option value="spectrum">Spectrum</option><option value="waveform">Oscilloscope</option><option value="milkdrop">Milkdrop</option></select>
+                        <button type="button" class="np-icon-btn" id="nativePresetNext" title="Next Milkdrop preset" aria-label="Next Milkdrop preset" hidden><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button>
+                        <button type="button" class="np-icon-btn" id="nativeFullscreen" title="Fullscreen visualiser" aria-label="Fullscreen visualiser"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+                <div class="np-idle" id="nativeIdle"><span class="np-eyebrow">A LITTLE SPACE FOR YOUR MUSIC</span><h1>Your library.<br><span>On the air.</span></h1><p>Find something in your collection and press play.</p></div>
+                <div class="np-now" id="nativeNow" hidden>
+                    <div class="np-art" id="nativeArtPlaceholder"><i class="fa-solid fa-record-vinyl" aria-hidden="true"></i><img id="nativeArt" alt="Album cover" hidden></div>
+                    <div class="np-track"><span class="np-eyebrow" id="nativeAlbum">NOW PLAYING</span><h1 id="nativeTitle"><span class="np-title-text">Nothing queued</span></h1><p id="nativeArtist"></p><span class="np-format" id="nativeFormat"></span></div>
+                    <div class="np-clock"><span id="nativeClock">00:00</span><span class="np-eyebrow">ELAPSED</span></div>
+                </div>
+                <section class="np-lyrics" id="nativeLyrics" aria-labelledby="nativeLyricsTitle" hidden>
+                    <div class="np-lyrics-head">
+                        <h2 id="nativeLyricsTitle">Lyrics</h2>
+                        <button type="button" class="np-toolbar-btn" id="nativeLyricsFollow" hidden>Follow playback</button>
+                    </div>
+                    <p class="np-lyrics-status" id="nativeLyricsStatus" role="status"></p>
+                    <div class="np-lyrics-transcript" id="nativeLyricsTranscript" tabindex="0" role="region" aria-label="Lyrics transcript" hidden></div>
+                </section>
+                <div class="np-display-foot"><span id="nativeVisualLabel">SPECTRUM ANALYSER</span><span class="np-stereo">L <span class="np-meter"><span id="nativeMeterL"></span></span> R <span class="np-meter"><span id="nativeMeterR"></span></span></span></div>
+                <div class="np-visual-note" id="nativeVisualNote" role="status" hidden></div>
+            </section>
+            <section class="np-transport" aria-label="Playback controls">
+                <div class="np-seek-row"><span id="nativeElapsed">0:00</span><input type="range" id="nativeSeek" min="0" max="1000" value="0" aria-label="Seek through track" disabled><span id="nativeDuration">0:00</span></div>
+                <div class="np-control-row">
+                    <div class="np-control-group np-primary-controls"><button type="button" class="np-icon-btn" id="nativePrevious" title="Previous track" aria-label="Previous track"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button><button type="button" class="np-play" id="nativePlay" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeNext" title="Next track" aria-label="Next track"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button></div>
+                    <div class="np-control-group np-extra-controls"><button type="button" class="np-icon-btn" id="nativeShuffle" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeRepeat" title="Repeat off" aria-label="Repeat off"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span id="nativeRepeatOne" hidden>1</span></button><button type="button" class="np-icon-btn" id="nativeAddToPlaylist" title="Add this track to a playlist" aria-label="Add this track to a playlist" aria-haspopup="dialog" disabled><i class="fa-solid fa-circle-plus" aria-hidden="true"></i></button><button type="button" class="np-icon-btn np-track-actions" id="nativeTrackActions" aria-label="Track actions" title="Track actions" aria-controls="nativeTrackMenu" aria-expanded="false" hidden><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button><button type="button" class="np-icon-btn" id="nativeSaveTrack" title="Save this track on this device" aria-label="Save this track on this device" hidden disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button></div>
+                    <div class="np-volume"><button type="button" class="np-icon-btn" id="nativeMute" title="Mute" aria-label="Mute"><i class="fa-solid fa-volume-high" aria-hidden="true"></i></button><div class="np-volume-pop" id="nativeVolumePop"><input type="range" id="nativeVolume" min="0" max="100" value="80" aria-label="Volume"><output id="nativeVolumeValue" for="nativeVolume">80</output><button type="button" class="np-icon-btn" id="nativeMutePop" title="Mute" aria-label="Mute"><i class="fa-solid fa-volume-high" aria-hidden="true"></i></button></div></div>
+                </div>
+            </section>
+            <section class="np-equaliser" id="nativeEqualiser" aria-label="Equaliser" hidden>
+                <div class="np-panel-head"><div><span class="np-eyebrow">SHAPE YOUR SOUND</span><h2>Graphic equaliser</h2></div><div class="np-eq-actions"><label class="np-sr-only" for="nativeEqPreset">Equaliser preset</label><select id="nativeEqPreset"><option value="flat">Flat</option><option value="warm">Warm</option><option value="bass">Bass lift</option><option value="vocal">Vocals</option><option value="bright">Bright</option><option value="custom">Custom</option></select><button type="button" class="np-toolbar-btn" id="nativeEqBypass" aria-pressed="true">Bypassed</button></div></div>
+                <div class="np-eq-bands" id="nativeEqBands"></div><p class="np-eq-note" id="nativeEqNote">Flat response. Headroom adjusts automatically when you boost a band.</p>
+            </section>
+            <section class="np-queue" id="nativeQueuePanel" aria-label="Play queue">
+                <div class="np-panel-head"><div class="np-queue-heading"><h2>Up next</h2><span id="nativeQueueCount">0 tracks</span></div><div class="np-queue-actions"><button type="button" class="np-toolbar-btn" id="nativeQueueDevice" title="Save the queue on this device" aria-label="Save the queue on this device" hidden disabled><i class="fa-solid fa-download" aria-hidden="true"></i><span>Save to device</span></button><button type="button" class="np-toolbar-btn" id="nativeQueueSave" title="Save the queue as an M3U playlist" aria-label="Save the queue as a playlist"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Save as playlist</span></button><button type="button" class="np-toolbar-btn" id="nativeQueueClear" title="Empty the queue">Clear</button><button type="button" class="np-icon-btn" id="nativeQueueDock" hidden><i class="fa-solid fa-window-maximize fa-rotate-90" aria-hidden="true"></i></button></div></div>
+                <p id="nativeSimilarMixTitle" class="np-mix-title" hidden></p>
+                <p id="nativeSimilarMixStatus" class="np-mix-status" role="status" hidden></p>
+                <ol class="np-queue-list" id="nativeQueue"><li class="player-empty">An empty queue. A world of questionable musical decisions awaits.</li></ol>
+            </section>
+        </main>
+        <div class="np-queue-divider" id="nativeQueueDivider" role="separator" tabindex="0" aria-label="Resize player and queue" aria-orientation="vertical" aria-controls="nativeMain nativeQueuePanel" hidden></div>
+        <aside class="player-library" id="playerLibrary" aria-label="Library">
+            <div class="player-library-head">
+                <div class="np-library-title"><span class="np-eyebrow">YOUR COLLECTION</span><span class="np-live-dot" aria-hidden="true"></span></div>
+                <div class="pill-group" id="playerModePills">
+                    <button type="button" class="pill active" data-value="browse">Browse</button>
+                    <button type="button" class="pill" data-value="search">Search</button>
+                    <button type="button" class="pill" data-value="playlists" id="playerPlaylistsPill">Playlists</button>
+                    <button type="button" class="pill" data-value="history">Played</button>
+                    <button type="button" class="pill" data-value="saved">Saved</button>
+                    <span class="pill-indicator"></span>
+                </div>
+            </div>
+
+            <div class="player-mode" data-mode="browse">
+                <div class="player-actions player-switch" id="playerBrowseSwitch">
+                    <button type="button" class="btn btn-sm btn-primary" id="playerBrowseFolders" aria-pressed="true">Folders</button>
+                    <button type="button" class="btn btn-sm" id="playerBrowseArtists" aria-pressed="false">Artists</button>
+                </div>
+                <nav class="player-crumbs" id="playerCrumbs" aria-label="Where you are"></nav>
+                <div class="player-artist-filter" id="playerArtistFilter" hidden>
+                    <input type="search" class="player-search" id="playerArtistSearch" placeholder="Filter artists" autocomplete="off" spellcheck="false" aria-label="Filter artists">
+                    <button type="button" class="btn btn-sm" id="playerHideSingles" aria-pressed="false">Hide one-track artists</button>
+                </div>
+                <div class="player-actions" id="playerFolderActions" hidden>
+                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayFolder"><i class="fa-solid fa-play"></i> Play all</button>
+                    <button type="button" class="btn btn-sm" id="playerAddFolder"><i class="fa-solid fa-plus"></i> Add all</button>
+                    <button type="button" class="btn btn-sm np-save-btn" id="playerSaveFolder" hidden title="Save these on this device"><i class="fa-solid fa-download"></i> Save all</button>
+                </div>
+                <ul class="player-list" id="playerBrowseList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="search" hidden>
+                <input type="search" class="player-search" id="playerSearch" placeholder="Artist, title, album, path, or a lyric" autocomplete="off" spellcheck="false">
+                <div class="player-actions" id="playerSearchActions" hidden>
+                    <button type="button" class="btn btn-sm btn-primary" id="playerPlayResults"><i class="fa-solid fa-play"></i> Play all</button>
+                    <button type="button" class="btn btn-sm" id="playerAddResults"><i class="fa-solid fa-plus"></i> Add all</button>
+                    <button type="button" class="btn btn-sm np-save-btn" id="playerSaveResults" hidden title="Save these on this device"><i class="fa-solid fa-download"></i> Save all</button>
+                </div>
+                <ul class="player-list" id="playerSearchList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="playlists" hidden>
+                <ul class="player-list" id="playerPlaylistList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="history" hidden>
+                <div class="player-actions player-switch">
+                    <button type="button" class="btn btn-sm btn-primary" id="playerHistoryRecent" aria-pressed="true">Recent</button>
+                    <button type="button" class="btn btn-sm" id="playerHistoryTop" aria-pressed="false">Most played</button>
+                    <button type="button" class="btn btn-sm" id="playerHistoryNight" aria-pressed="false" title="Pick an evening and turn what you heard into a playlist">By time</button>
+                    <span class="player-bar-spacer"></span>
+                    <button type="button" class="btn btn-sm" id="playerHistoryClear" title="Forget everything this account has played">Clear</button>
+                </div>
+                <div class="player-night" id="playerNight" hidden>
+                    <div class="player-filter-row">
+                        <label class="player-night-field">From <input type="datetime-local" class="player-search" id="playerNightFrom"></label>
+                        <label class="player-night-field">To <input type="datetime-local" class="player-search" id="playerNightTo"></label>
+                    </div>
+                    <p class="np-saved-summary player-night-summary" id="playerNightSummary"></p>
+                    <div class="player-actions" id="playerNightActions" hidden>
+                        <button type="button" class="btn btn-sm btn-primary" id="playerNightPlay"><i class="fa-solid fa-play"></i> Play all</button>
+                        <button type="button" class="btn btn-sm" id="playerNightSave"><i class="fa-solid fa-list"></i> Save as playlist</button>
+                    </div>
+                    <form class="player-filter-row" id="playerNightSaveForm" hidden>
+                        <input type="text" class="player-search" id="playerNightName" maxlength="120" autocomplete="off" aria-label="Playlist name">
+                        <button type="submit" class="btn btn-sm btn-primary" id="playerNightSaveOk">Save</button>
+                        <button type="button" class="btn btn-sm" id="playerNightSaveCancel">Cancel</button>
+                    </form>
+                </div>
+                <ul class="player-list" id="playerHistoryList"></ul>
+            </div>
+
+            <div class="player-mode" data-mode="saved" hidden>
+                <p class="np-saved-summary" id="playerSavedSummary">Nothing saved yet</p>
+                <div id="playerSavedControls">
+                    <div class="player-actions">
+                        <button type="button" class="btn btn-sm btn-primary" id="playerSavedPlay"><i class="fa-solid fa-play"></i> Play all</button>
+                        <button type="button" class="btn btn-sm" id="playerSavedAdd"><i class="fa-solid fa-plus"></i> Add all</button>
+                        <span class="player-bar-spacer"></span>
+                        <button type="button" class="btn btn-sm" id="playerSavedClear" title="Remove every saved track from this device">Remove all</button>
+                    </div>
+                    <div class="np-saved-updates" id="playerSavedUpdates" hidden>
+                        <div class="np-saved-update" id="playerSavedChanged" hidden><span id="playerSavedChangedText"></span><button type="button" class="btn btn-sm btn-primary" id="playerSavedUpdate" title="Save the changed files again, over the old copies"><i class="fa-solid fa-rotate"></i> Update saved copies</button></div>
+                        <div class="np-saved-update" id="playerSavedGone" hidden><span id="playerSavedGoneText"></span><button type="button" class="btn btn-sm" id="playerSavedRemoveGone" title="Remove the saved copies of files that have left the library">Remove those</button></div>
+                    </div>
+                    <div class="np-saved-settings">
+                        <label>Offline quality <select id="playerOfflineQuality" title="How new saves are stored on this device. Already saved tracks stay as they were."><option value="original">Original</option><option value="high">High, 256 kbps</option><option value="medium">Medium, 160 kbps</option><option value="low">Low, 96 kbps</option></select></label>
+                        <label>Room for <select id="playerSavedCap" title="The most saved music this device keeps"><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option></select></label>
+                    </div>
+                </div>
+                <p class="np-saved-note" id="playerSavedNote"></p>
+                <ul class="player-list" id="playerSavedList"></ul>
+            </div>
+        </aside>
+    </div>
+
+    <div class="player-toast" id="playerToast" role="status" aria-live="polite"></div>
+    <div class="np-carry-on" id="nativeCarryOn" role="region" aria-label="Carry on from another player" hidden>
+        <span class="np-carry-on-text" id="nativeCarryOnText"></span>
+        <button type="button" class="btn btn-sm btn-primary" id="nativeCarryOnPlay">Carry on</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="nativeCarryOnDismiss">Not now</button>
+    </div>
+    <div class="modal-overlay np-playlist-picker" id="nativePlaylistPicker" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nativePlaylistPickerTitle">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativePlaylistPickerTitle">Add to playlist</h3><span class="np-picker-track" id="nativePlaylistPickerTrack"></span></div><button type="button" class="modal-close-btn" id="nativePlaylistPickerClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <ul class="player-list modal-body np-picker-list" id="nativePlaylistPickerList"></ul>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativePlaylistPickerCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativePlaylistPickerOk" disabled>OK</button></div>
+        </div>
+    </div>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog np-repair" id="nativeRepair" aria-labelledby="nativeRepairTitle">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeRepairTitle">Fix this track</h3><span class="np-picker-track" id="nativeRepairOriginal"></span></div><button type="button" class="modal-close-btn" id="nativeRepairClose" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-repair-body">
+                <form class="np-repair-tools" id="nativeRepairSearch">
+                    <input class="form-input" id="nativeRepairQuery" aria-label="Find a replacement" maxlength="250" required>
+                    <button class="btn btn-primary" type="submit">Find copies</button>
+                </form>
+                <label class="np-repair-choice" id="nativeRepairOptions" hidden>Candidate <select id="nativeRepairChoice"></select></label>
+                <button type="button" class="btn" id="nativeRepairPrepare" hidden>Prepare comparison</button>
+                <p role="status" id="nativeRepairStatus"></p>
+                <section class="np-repair-audition" id="nativeRepairCompare" aria-label="Compare copies" hidden>
+                    <label>Start at <input id="nativeRepairAt" class="form-input" type="number" min="0" step="1" value="0"> seconds</label>
+                    <button type="button" class="btn" id="nativeRepairLoad">Load clips</button>
+                    <div class="np-repair-tools">
+                        <button type="button" class="btn" id="nativeRepairA" aria-pressed="true">A · Original</button>
+                        <button type="button" class="btn" id="nativeRepairB" aria-pressed="false">B · Candidate</button>
+                        <button type="button" class="btn" id="nativeRepairPlay" disabled>Play clips</button>
+                    </div>
+                    <p>Clips play at matched volume from the same time in each copy.</p>
+                    <p id="nativeRepairImpact"></p>
+                    <ul id="nativeRepairPlaylists"></ul>
+                </section>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeRepairCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativeRepairApply" disabled>Replace and keep undo</button></div>
+        </div>
+    </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeQueueSaveDialog" aria-labelledby="nativeQueueSaveTitle" aria-describedby="nativeQueueSaveCount">
+        <form class="modal-card" id="nativeQueueSaveForm">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeQueueSaveTitle">Save queue as playlist</h3><span class="np-picker-track" id="nativeQueueSaveCount"></span></div><button type="button" class="modal-close-btn" id="nativeQueueSaveClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-queue-save-body">
+                <input type="text" class="form-input" id="nativeQueueSaveName" autocomplete="off" spellcheck="false" placeholder="Playlist name" aria-label="Playlist name" autofocus>
+                <p class="np-queue-save-error" id="nativeQueueSaveError" role="alert" hidden></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeQueueSaveCancel">Cancel</button><button type="submit" class="btn btn-primary" id="nativeQueueSaveOk" disabled>Save</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeQueueRoomDialog" aria-labelledby="nativeQueueRoomTitle" aria-describedby="nativeQueueRoomText">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeQueueRoomTitle">Not enough room for the whole queue</h3></div><button type="button" class="modal-close-btn" id="nativeQueueRoomClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-queue-save-body"><p class="np-queue-room-text" id="nativeQueueRoomText"></p></div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="nativeQueueRoomCancel">Cancel</button><button type="button" class="btn btn-primary" id="nativeQueueRoomOk">Save what fits</button></div>
+        </div>
+    </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog np-signin-dialog" id="playerSignInDialog" aria-labelledby="playerSignInTitle">
+        <form class="modal-card" id="playerSignInForm">
+            <div class="modal-header"><div><h3 class="modal-title" id="playerSignInTitle">Sign in to MusicGrabber</h3><span class="np-picker-track">The player needs your account to reach your library.</span></div><button type="button" class="modal-close-btn" id="playerSignInClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-queue-save-body">
+                <input type="text" class="form-input" id="playerSignInUser" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Username" aria-label="Username">
+                <input type="password" class="form-input" id="playerSignInPassword" autocomplete="current-password" placeholder="Password" aria-label="Password">
+                <p class="np-queue-save-error" id="playerSignInError" role="alert" hidden></p>
+                <button type="button" class="btn" id="playerSignInSso" hidden>Sign in with single sign-on</button>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-ghost" id="playerSignInCancel">Not now</button><button type="submit" class="btn btn-primary" id="playerSignInOk">Sign in</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal-overlay np-playlist-picker np-queue-save-dialog" id="nativeInstallDialog" aria-labelledby="nativeInstallTitle">
+        <div class="modal-card">
+            <div class="modal-header"><div><h3 class="modal-title" id="nativeInstallTitle">Install the player</h3></div><button type="button" class="modal-close-btn" id="nativeInstallClose" title="Close" aria-label="Close">&#x2715;</button></div>
+            <div class="modal-body np-install-body">
+                <!-- Filled in by player-app.js for the browser at hand (see player-install.mjs). -->
+                <ol id="nativeInstallSteps"></ol>
+                <p id="nativeInstallNote"></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-primary" id="nativeInstallOk">Got it</button></div>
+        </div>
+    </dialog>
+    <audio id="nativeAudio" preload="metadata"></audio>
+    <audio id="nativeMediaSessionCompanion" src="__ROOT_PATH__/static/player2-silence.ogg" preload="none" loop hidden></audio>
+    <!-- A module's own imports ('./player-library.js') cannot carry ?v= the way
+         the page's script tags do, so the browser kept last release's copy and
+         the page failed on a missing export. This map gives them this build's
+         address. tests/test_native_player.py checks every import is listed. -->
+    <script type="importmap">
+    {"imports": {
+        "__ROOT_PATH__/static/js/player-library.js": "__ROOT_PATH__/static/js/player-library.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-queue.mjs": "__ROOT_PATH__/static/js/player-queue.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-audio.mjs": "__ROOT_PATH__/static/js/player-audio.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-store.mjs": "__ROOT_PATH__/static/js/player-store.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-saved.mjs": "__ROOT_PATH__/static/js/player-saved.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-lyrics.mjs": "__ROOT_PATH__/static/js/player-lyrics.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-app.js": "__ROOT_PATH__/static/js/player-app.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-install.mjs": "__ROOT_PATH__/static/js/player-install.mjs?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-signin.js": "__ROOT_PATH__/static/js/player-signin.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-saved-view.js": "__ROOT_PATH__/static/js/player-saved-view.js?v=__CACHE_BUST__",
+        "__ROOT_PATH__/static/js/player-repair.js": "__ROOT_PATH__/static/js/player-repair.js?v=__CACHE_BUST__"
+    }}
+    </script>
+    <script type="module" src="__ROOT_PATH__/static/js/player2.js?v=__CACHE_BUST__"></script>
+</body>
+</html>

@@ -24,11 +24,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import constants
-import db
-import library_index
-import settings
-import utils
+from core import constants
+from core import db
+from library import library_index
+from core import settings
+from core import utils
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +233,7 @@ def jobs_db(monkeypatch, tmp_path):
 
 
 def test_a_completed_download_is_indexed_where_it_landed(jobs_db, library):
-    import downloads
+    from package_view import downloads
 
     arrival = library / "Singles" / "Orbital" / "Belfast.flac"
     arrival.write_bytes(b"audio")
@@ -248,7 +248,7 @@ def test_a_completed_download_is_indexed_where_it_landed(jobs_db, library):
 def test_a_failed_download_is_not_indexed(jobs_db, library):
     """final_path on a failure is breadcrumbs, and often points at a file the
     integrity check has already binned."""
-    import downloads
+    from package_view import downloads
 
     wreckage = library / "Singles" / "Orbital" / "Belfast.flac"
     wreckage.write_bytes(b"audio")
@@ -259,7 +259,7 @@ def test_a_failed_download_is_not_indexed(jobs_db, library):
 
 
 def test_a_playlist_job_completing_indexes_nothing(jobs_db, library):
-    import downloads
+    from package_view import downloads
 
     m3u = library / "Singles" / "Sixties Mix.m3u"
     m3u.write_text("#EXTM3U\n")
@@ -270,7 +270,7 @@ def test_a_playlist_job_completing_indexes_nothing(jobs_db, library):
 
 
 def test_a_job_update_that_is_not_a_completion_indexes_nothing(jobs_db, library):
-    import downloads
+    from package_view import downloads
 
     arrival = library / "Singles" / "Orbital" / "Belfast.flac"
     arrival.write_bytes(b"audio")
@@ -278,6 +278,68 @@ def test_a_job_update_that_is_not_a_completion_indexes_nothing(jobs_db, library)
     downloads._update_job("job-0001", progress_stage="Probing quality")
 
     assert _rows(library) == ["Singles/Orbital/Halcyon.flac"]
+
+
+def _album_jobs(jobs_db, album_dir, statuses):
+    with jobs_db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET override_dir = ? WHERE id = 'job-0001'", (str(album_dir),))
+        for n, status in enumerate(statuses, start=2):
+            conn.execute(
+                "INSERT INTO jobs (id, artist, title, status, override_dir) VALUES (?, 'Orbital', ?, ?, ?)",
+                (f"job-000{n}", f"Track {n}", status, str(album_dir)),
+            )
+        conn.commit()
+
+
+@pytest.fixture
+def nudges(monkeypatch):
+    from library import health
+    started = []
+    monkeypatch.setattr(health, "start_lossless_checks", lambda: started.append(True))
+    return started
+
+
+def _land_album_track(library, name="01 Halcyon.flac"):
+    from package_view import downloads
+    album = library / "Albums" / "Orbital" / "Orbital 2"
+    album.mkdir(parents=True, exist_ok=True)
+    (album / name).write_bytes(b"audio")
+    return downloads, album, album / name
+
+
+def test_an_albums_last_track_landing_starts_the_lossless_check(jobs_db, library, nudges):
+    downloads, album, track = _land_album_track(library)
+    _album_jobs(jobs_db, album, ["completed", "failed"])
+
+    downloads._update_job("job-0001", status="completed", final_path=str(track))
+
+    assert nudges == [True]
+
+
+def test_an_album_still_downloading_is_left_until_its_last_track(jobs_db, library, nudges):
+    downloads, album, track = _land_album_track(library)
+    _album_jobs(jobs_db, album, ["completed", "queued"])
+
+    downloads._update_job("job-0001", status="completed", final_path=str(track))
+
+    assert nudges == []
+
+
+def test_a_lossy_or_loose_download_does_not_nudge_the_check(jobs_db, library, nudges):
+    downloads, album, _track = _land_album_track(library)
+    opus = album / "02 Belfast.opus"
+    opus.write_bytes(b"audio")
+    _album_jobs(jobs_db, album, [])
+    downloads._update_job("job-0001", status="completed", final_path=str(opus))
+
+    single = library / "Singles" / "Orbital" / "Belfast.flac"
+    single.write_bytes(b"audio")
+    with jobs_db.db_conn() as conn:
+        conn.execute("UPDATE jobs SET override_dir = NULL, status = 'downloading' WHERE id = 'job-0001'")
+        conn.commit()
+    downloads._update_job("job-0001", status="completed", final_path=str(single))
+
+    assert nudges == []
 
 
 # ---------------------------------------------------------------------------
@@ -294,8 +356,8 @@ class _Request:
 @pytest.fixture
 def retaggable(monkeypatch, jobs_db, library):
     """A completed job whose file is where the queue says it is."""
-    import app
-    from models import PatchTagsRequest
+    from package_view import app
+    from core.models import PatchTagsRequest
 
     track = library / "Singles" / "Orbital" / "Halcyon.flac"
     with jobs_db.db_conn() as conn:
@@ -381,7 +443,7 @@ def test_an_album_only_retag_still_refreshes_the_row(monkeypatch, index, library
 
 def test_restoring_from_quarantine_swaps_both_rows(monkeypatch, jobs_db, index, library):
     """The upgrade's file leaves and the original comes back, in one go."""
-    import upgrades
+    from library import upgrades
 
     quarantine = library.parent / "data" / ".upgrade_quarantine"
     quarantine.mkdir(parents=True)
@@ -418,5 +480,3 @@ def test_restoring_from_quarantine_swaps_both_rows(monkeypatch, jobs_db, index, 
             "SELECT size_bytes FROM library_files WHERE relative_path = ?",
             ("Singles/Orbital/Halcyon.flac",),
         ).fetchone()[0] == original.stat().st_size
-
-# lightening-scan-80

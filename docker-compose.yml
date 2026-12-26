@@ -3,47 +3,47 @@ services:
     build: .
     container_name: music-grabber
     restart: unless-stopped
-    # Браузер теперь внешний (browserless) — shared memory не нужен большим.
-    shm_size: '256mb'
-    # Ресурсные лимиты для тяжёлого контейнера (yt-dlp + ffmpeg + браузерные скрипты)
-    mem_limit: 1500m
-    cpus: '1.0'
+    # Browser fallbacks need shared memory: Spotify playlists and Amazon Music playlists and albums can fail without this.
+    shm_size: '2gb'
     ports:
       - "38274:8080"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     volumes:
       # Mount your music library - adjust path as needed
       - /mnt/music:/music
       # Persist the job database and settings
+      # Optional SoundCloud device: ./data/soundcloud/device.wvd (private, never in the image).
       - ./data:/data
-      # Optional: slskd downloads directory for Soulseek integration
-      - /mnt/music/downloads:/downloads
+      # Optional: slskd's completed-downloads folder, for Soulseek. Keep it OUTSIDE
+      # the music library above: MusicGrabber pulls the file from here, checks and
+      # tags it, and only then files it into the library. Inside the library, your
+      # media server indexes slskd's leftovers and the duplicate check finds them.
+      # Must be the same host folder slskd saves to.
+      - /mnt/goodies/Downloads/slskd:/downloads
+      # Optional: SABnzbd's completed folder for Prowlarr album downloads. Mounted
+      # at the same path SABnzbd reports, so its paths need no translating.
+      - /mnt/goodies/Downloads/complete:/mnt/goodies/Downloads/complete
     environment:
       # Required paths
       - MUSIC_DIR=/music
       - DB_PATH=/data/music_grabber.db
-      # Built-in Obscura headless browser serves CDP on 127.0.0.1:9222
-      # (entrypoint, OBSCURA_SERVE=false to disable). Point at an external
-      # browserless instead if you prefer: http://host.docker.internal:3000
-      - BROWSER_ENDPOINT=http://127.0.0.1:9222
       # Optional: serve behind a reverse-proxy subpath (proxy must strip the prefix)
       # - ROOT_PATH=/musicgrabber
       # Optional: custom bind (defaults to 0.0.0.0:8080 if unset).
       # If LISTEN_PORT changes, update the right side of ports above to match.
       # Shared VPN network: remove this service's ports/networks, publish on
-      # the VPN container instead; see README "VPN-container networking".
+      # the VPN container instead; see guide/networking.md "VPN-container networking".
       # Recreate the container after changing environment variables.
       # IPv6 demo (commented out):
       # - LISTEN_ADDR=::
       # - LISTEN_PORT=8080
-      # Optional: Run as specific user (like *arr stack)
+      # Optional: override the default unprivileged UID/GID 1000:1000 (like *arr stack)
       # - PUID=1000
       # - PGID=1000
       # Optional: slskd downloads path (if using Soulseek)
       - SLSKD_DOWNLOADS_PATH=/downloads
-      # External browserless (CDP) for Spotify/Amazon headless scraping
-      - BROWSER_ENDPOINT=http://host.docker.internal:3000
+      # Optional: registered Tidal app credentials for Zarz catalogue search.
+      - TIDAL_CLIENT_ID=${TIDAL_CLIENT_ID:-}
+      - TIDAL_CLIENT_SECRET=${TIDAL_CLIENT_SECRET:-}
       # Optional: increase timeouts for long tracks (DJ mixes, symphonies) or slow connections
       # - TIMEOUT_YTDLP_DOWNLOAD=300      # yt-dlp download (default 5 min)
       # - TIMEOUT_FFMPEG_CONVERT=120      # ffmpeg format conversion (default 2 min)
@@ -64,8 +64,8 @@ services:
 #   - TELEGRAM_WEBHOOK_URL
 #   - SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_TO, SMTP_TLS
 #   - NOTIFY_ON (singles,playlists,bulk,errors)
-#   - ENABLE_MUSICBRAINZ, ENABLE_LYRICS, DEFAULT_CONVERT_TO_FLAC
+#   - ENABLE_MUSICBRAINZ, ENABLE_LYRICS, DEFAULT_CONVERT_AUDIO
 #   - API_KEY (for authentication)
 #
 # When an env var is set, that setting will be locked in the UI.
-#      - DEFAULT_CONVERT_TO_FLAC=true
+#      - DEFAULT_CONVERT_AUDIO=true

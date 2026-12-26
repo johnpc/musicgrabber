@@ -100,6 +100,43 @@
     unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
 }
 
+/* The optional reading fonts (Settings, System, Appearance). A browser only
+   fetches a face that something on the page uses, so nobody downloads these
+   until they pick one. See static/fonts/README.md for where they came from. */
+@font-face {
+    font-family: 'Atkinson Hyperlegible Next';
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url('fonts/atkinson-hyperlegible-next-wght-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Atkinson Hyperlegible Next';
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url('fonts/atkinson-hyperlegible-next-wght-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* OpenDyslexic has no variable file, so bold gets its own face rather than
+   a smeared fake. The UI's 600 picks the 700 face. Latin only; anything
+   else falls through to the fallbacks in --font-sans. */
+@font-face {
+    font-family: 'OpenDyslexic';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/opendyslexic-400-latin.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'OpenDyslexic';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('fonts/opendyslexic-700-latin.woff2') format('woff2');
+}
+
 :root,
 [data-theme="dark"] {
     /* Typography */
@@ -140,6 +177,20 @@
     --error: #ef4444;
     --warning: #f59e0b;
     --border: #2a2a2d;
+}
+
+/* The reading font, chosen per browser and set on <html> by theme.js before
+   first paint. No attribute means Elms Sans. :root[...] outranks the block
+   above whatever the order. The monospace font stays put on purpose: it is
+   only IDs, paths, and times. */
+:root[data-font="system"] {
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+:root[data-font="atkinson"] {
+    --font-sans: 'Atkinson Hyperlegible Next', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+:root[data-font="dyslexic"] {
+    --font-sans: 'OpenDyslexic', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 [data-theme="light"] {
@@ -240,9 +291,10 @@ a:hover {
     padding-bottom: max(60px, env(safe-area-inset-bottom, 60px));
 }
 
-/* Desktop only: a 600px column on a 1440px monitor was mostly black bars and
-   queue cards that were mostly whitespace. Phones and tablets keep 640. */
-@media (min-width: 1024px) {
+/* A 600px column on a 1440px monitor was mostly black bars and queue cards that
+   were mostly whitespace. Everything above the phone layout gets the room: at
+   640 an iPad in portrait wrapped "Music Grabber" with 110px idle each side. */
+@media (min-width: 769px) {
     .container,
     .settings-floating-bar-inner {
         --container-max: 880px;
@@ -258,10 +310,35 @@ header {
     border-bottom: 1px solid var(--border);
 }
 
+/* The logo and name together: home, and a fresh search. */
+.header-home {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: inherit;
+    text-decoration: none;
+    border-radius: 10px;
+    transition: opacity 0.15s ease;
+}
+
+.header-home:hover {
+    color: inherit;
+    opacity: 0.8;
+}
+
+.header-home:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 .logo {
     width: 40px;
     height: 40px;
     border-radius: 10px;
+}
+
+.header-home h1 {
+    white-space: nowrap;
 }
 
 h1 {
@@ -465,8 +542,8 @@ h1 {
 .search-input {
     width: 100%;
     padding: var(--space-4) var(--space-4-5);
-    /* Keeps typed text from sliding under the clear button and search button. */
-    padding-right: 180px;
+    /* Keeps typed text from sliding under the clear, lyrics, and search buttons. */
+    padding-right: 212px;
     font-size: 16px;
     font-family: inherit;
     background: var(--bg-secondary);
@@ -484,6 +561,72 @@ h1 {
 
 .search-input::placeholder {
     color: var(--text-secondary);
+}
+
+/* Lyric search: the music-note button in the search box, and the two short lists
+   it answers with. The rows are .result-item cards, so they match everything else. */
+.lyric-results {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.lyric-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.lyric-section .related-title {
+    margin-bottom: 0;
+}
+
+/* Not downloadable, so no hover tooltip, lift, or press. */
+.result-item.lyric-result,
+.result-item.lyric-result:hover {
+    cursor: default;
+    background: var(--bg-secondary);
+    border-color: var(--border);
+}
+
+.result-item.lyric-result:active {
+    transform: none;
+}
+
+.result-item.lyric-result::after {
+    display: none;
+}
+
+.lyric-result .btn {
+    flex: none;
+    align-self: center;
+}
+
+.lyric-actions {
+    display: flex;
+    flex: none;
+    gap: var(--space-2);
+    align-self: center;
+}
+
+.lyric-line {
+    font-size: 13px;
+    font-style: italic;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.lyric-empty,
+.lyric-warning {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.lyric-warning {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--warning);
+    border-radius: 8px;
 }
 
 .source-health-strip {
@@ -518,9 +661,53 @@ h1 {
     background: var(--text-secondary);
 }
 
-.source-health-chip.healthy .source-health-dot { background: var(--success, #22c55e); }
-.source-health-chip.checking .source-health-dot { background: var(--warning, #f59e0b); }
-.source-health-chip.unavailable .source-health-dot { background: var(--error, #ef4444); }
+.source-health-chip.healthy .source-health-dot,
+.source-health-summary.healthy .source-health-dot { background: var(--success, #22c55e); }
+.source-health-chip.checking .source-health-dot,
+.source-health-summary.checking .source-health-dot { background: var(--warning, #f59e0b); }
+.source-health-chip.limited .source-health-dot,
+.source-health-summary.limited .source-health-dot { background: var(--warning, #f59e0b); }
+.source-health-chip.unavailable .source-health-dot,
+.source-health-summary.unavailable .source-health-dot { background: var(--error, #ef4444); }
+
+/* A phone gets one line ("Sources ● 10 healthy") in place of three rows of
+   chips, and a tap on it opens them. */
+@media (max-width: 768px) {
+    /* The strip in front, or the desktop rule hiding it, later in the file, wins */
+    .source-health-strip .source-health-summary {
+        display: flex;
+        flex: 0 0 100%;
+        align-items: center;
+        gap: var(--space-1-5);
+        min-height: 32px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--text-secondary);
+        font-size: 12px;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .source-health-summary.unavailable {
+        color: var(--warning);
+    }
+
+    .source-health-caret {
+        font-size: 10px;
+        transition: transform 0.2s;
+    }
+
+    .source-health-open .source-health-caret {
+        transform: rotate(180deg);
+    }
+
+    .source-health-strip > .source-health-label,
+    .source-health-strip:not(.source-health-open) > .source-health-chip,
+    .source-health-strip:not(.source-health-open) > .source-health-recheck {
+        display: none;
+    }
+}
 
 .source-health-recheck,
 .search-source-retry {
@@ -656,8 +843,8 @@ h1 {
 
 .search-clear-btn {
     position: absolute;
-    /* Clears .search-btn's 128px min-width plus its 8px offset, with a gap. */
-    right: 144px;
+    /* Sits left of the lyrics button, which sits left of the search button. */
+    right: 176px;
     top: 50%;
     transform: translateY(-50%);
     width: 28px;
@@ -680,6 +867,39 @@ h1 {
     color: var(--text-primary);
 }
 
+/* Lyrics mode: lit in the accent colour while on, so a song search never turns
+   into a lyric search unnoticed. Clears .search-btn's 128px plus its 8px offset. */
+.search-lyric-btn {
+    position: absolute;
+    right: 144px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.search-lyric-btn:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+.search-lyric-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #000;  /* as .btn-primary, readable on the accent in both themes */
+}
+
 /* .search-btn now only handles positioning + sizing.
    Colour, hover, transition, disabled state come from .btn .btn-primary. */
 .search-btn {
@@ -698,6 +918,45 @@ h1 {
 
 .search-btn:active:not(:disabled) {
     transform: translateY(-50%) scale(0.98);
+}
+
+/* A phone gets the magnifying glass instead of the word, so the box has room
+   to say "Search for a song..." rather than "Search for a sor". The words stay
+   in the button for screen readers; a search in flight spins. */
+@media (max-width: 520px) {
+    /* .search-box in front, or .btn's padding and size, later in the file, win */
+    .search-box .search-btn {
+        min-width: 0;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        font-size: 0;
+    }
+
+    .search-box .search-btn::before {
+        display: inline-block;
+        font: var(--fa-font-solid);
+        font-size: 17px;
+        content: "\f002";
+    }
+
+    .search-box .search-btn:disabled::before {
+        content: "\f110";
+        animation: spin 0.8s linear infinite;
+    }
+
+    /* Clear the 44px button and its 8px offset, with a gap */
+    .search-lyric-btn {
+        right: 60px;
+    }
+
+    .search-clear-btn {
+        right: 92px;
+    }
+
+    .search-input {
+        padding-right: 128px;
+    }
 }
 
 .source-selector {
@@ -810,16 +1069,66 @@ h1 {
     display: none;
 }
 
-/* Seven tabs do not fit across a phone, and a hidden scrollbar meant Stats and
-   Settings sat off the edge with nothing to say they existed. Two rows, every
-   tab one tap away, and the tabs stretch so the rows look intentional. */
+/* Seven tabs do not fit across a phone. A scrolling row hid Stats and Settings
+   off the edge, and two rows of wrapped buttons looked like an accident. So a
+   phone gets a bar along the bottom, where thumbs live, with the five tabs
+   everyone has; Stats and Settings, admin-only anyway, are in the header menu. */
 @media (max-width: 768px) {
+    :root {
+        /* 48px of tab, 4px above and below it, and the 1px top border */
+        --bottom-bar-height: 57px;
+    }
+
     .tabs {
-        flex-wrap: wrap;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 90;
+        gap: 0;
+        margin: 0;
+        padding: var(--space-1) var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+        background: var(--bg-secondary);
+        border-top: 1px solid var(--border);
+        overflow: visible;
     }
 
     .tabs .tab {
-        flex: 1 1 auto;
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-1);
+        height: 48px;
+        padding: var(--space-1) 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: none;
+        font-size: 11px;
+    }
+
+    .tabs .tab.active {
+        background: none;
+        color: var(--accent);
+    }
+
+    .tabs .tab-icon {
+        display: block;
+        font-size: 18px;
+    }
+
+    .tabs .tab-label-extra,
+    .tabs .tab[data-tab="stats"],
+    .tabs .tab[data-tab="settings"] {
+        display: none;
+    }
+
+    /* Room at the end of every page for the bar (on body, which no other phone
+       rule pads; .container's padding is reset under 400px). The Settings save
+       bar is lifted onto it beside its own rules. */
+    body {
+        padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
     }
 }
 
@@ -853,6 +1162,19 @@ h1 {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+}
+
+/* Album imports busy before their tracks have cards, sat above the cards. */
+.queue-album-fetches {
+    margin-bottom: var(--space-3);
+}
+
+/* A sentence with a release name in it, not a one-word status: capitalising
+   every word turns "-k4" into "-K4" and "attempt 1 of 3" into "Attempt 1 Of 3". */
+.album-fetch-notice .job-status-label {
+    text-transform: none;
+    /* Scene release names are one 60-character word, wider than a phone. */
+    overflow-wrap: anywhere;
 }
 
 .search-duplicate-notice {
@@ -903,7 +1225,7 @@ h1 {
 }
 
 /* Custom tooltip for result items */
-.result-item::after {
+.result-item[data-tooltip]::after {
     content: attr(data-tooltip);
     position: absolute;
     bottom: 100%;
@@ -923,7 +1245,7 @@ h1 {
     margin-bottom: var(--space-1);
 }
 
-.result-item:hover::after {
+.result-item[data-tooltip]:hover::after {
     opacity: 1;
     transition-delay: 0.25s;
 }
@@ -1061,7 +1383,7 @@ h1 {
     }
 
     /* Hover tooltip doesn't make sense on touch  -  hide it */
-    .result-item::after {
+    .result-item[data-tooltip]::after {
         display: none;
     }
 }
@@ -1211,51 +1533,26 @@ h1 {
     text-transform: uppercase;
 }
 
-.source-badge.youtube {
-    background: #ff0000;
-    color: white;
-}
+/* Each source's colour is painted from /api/sources (paintSourceBadges in shared.js). */
 
-.source-badge.soundcloud {
-    background: #ff5500;
-    color: white;
+/* The same song by another route (Zarz and Amazon Music): a badge you can press. */
+.source-badge.route-alt {
+    border: none;
+    font-family: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    opacity: 0.75;
+    transition: opacity 0.15s, transform 0.15s;
 }
-
-.source-badge.mp3phoenix {
-    background: #e05c00;
-    color: white;
-}
-
-.source-badge.zvu4no {
-    background: #7a6aee;
-    color: white;
-}
-
-.source-badge.soulseek {
-    background: #4a9eff;
-    color: white;
-}
-
-.source-badge.monochrome {
-    background: #0f766e;
-    color: white;
-}
-
-.source-badge.freemp3cloud {
-    background: #3a2fd6;
-    color: white;
-}
-
-.source-badge.jiosaavn {
-    background: #2bc5b4;
-    color: #000;
-}
+.source-badge.route-alt:hover,
+.source-badge.route-alt:focus-visible { opacity: 1; transform: translateY(-1px); }
 
 /* Watched Upgrades rows */
 .upgrade-row {
     cursor: default;
     align-items: center;
     justify-content: space-between;
+    transition: border-color 0.3s, opacity 0.4s;
 }
 .upgrade-row:hover { border-color: var(--border); background: var(--bg-secondary); }
 .upgrade-current { flex: 1 1 240px; min-width: 0; }
@@ -1292,6 +1589,12 @@ h1 {
     background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border);
 }
 .upgrade-actions { flex: 0 0 auto; display: flex; gap: var(--space-1-5); }
+.upgrade-row.is-upgrading { border-color: var(--accent); }
+.upgrade-row.is-done { opacity: 0.5; }
+.upgrade-last-try { flex-basis: 100%; font-size: 12px; color: var(--text-secondary); }
+.upgrade-all-status { font-size: 13px; }
+.upgrade-all-last { margin-top: var(--space-1); }
+.upgrade-all-results { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .btn-sm { padding: var(--space-1) var(--space-2-5); font-size: 13px; }
 .upgrades-pager {
     display: flex; align-items: center; justify-content: center; gap: var(--space-4);
@@ -1443,7 +1746,8 @@ h1 {
 }
 
 .audit-historical_unknown,
-.audit-unreadable {
+.audit-unreadable,
+.audit-empty {
     border-left-color: #64748b;
 }
 
@@ -1483,6 +1787,17 @@ h1 {
 
 .audio-audit-caveats {
     color: var(--warning);
+}
+
+/* The lossless check's verdict, in the classification badges' colours. */
+.audio-audit-check.check-transcode { color: #ef4444; }
+.audio-audit-check.check-suspicious,
+.audio-audit-check.check-padded { color: #f59e0b; }
+.audio-audit-check.check-genuine,
+.audio-audit-check.check-probably_genuine { color: #14b8a6; }
+
+.audio-audit-check-detail {
+    margin: 0 0 var(--space-1);
 }
 
 @media (max-width: 720px) {
@@ -1656,6 +1971,17 @@ h1 {
 .job-status.completed { background: var(--accent); }
 .job-status.completed_with_errors { background: var(--warning); }
 .job-status.failed { background: var(--error); }
+.job-status.cancelled { background: var(--text-secondary); opacity: 0.5; }
+/* Hollow: not waiting its turn like queued, waiting on you. */
+.job-status.unsure { box-shadow: inset 0 0 0 2px var(--warning); }
+
+/* An Unsure card's answers sit in plain sight, not behind a click to expand. */
+.job-unsure-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
 
 .job-warning-badge {
     font-size: 12px;
@@ -1724,6 +2050,25 @@ h1 {
     color: var(--text-secondary);
 }
 
+.job-cancel-btn {
+    margin-left: var(--space-2);
+    padding: var(--space-0-5) var(--space-2);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.job-cancel-btn:hover {
+    color: var(--error);
+    border-color: var(--error);
+}
+
 .job-elapsed {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
@@ -1772,6 +2117,141 @@ h1 {
     text-decoration: underline;
 }
 
+/* A job card with nothing to expand (Trash rows): no pointer, no hover. */
+.job-item.is-static { cursor: default; }
+
+.job-detail-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    flex-wrap: wrap;
+}
+
+/* The small buttons in a job's details, the Trash list, and Saved downloads.
+   Grey by default; is-accent, is-warning, and is-danger tint the text. */
+.row-action-btn {
+    padding: var(--space-1-5) var(--space-3);
+    font-size: 11px;
+    font-family: inherit;
+    font-weight: 600;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.row-action-btn.is-accent { color: var(--accent); }
+.row-action-btn.is-warning { color: var(--warning); }
+.row-action-btn.is-danger { color: var(--error); }
+
+.row-action-btn:disabled {
+    background: var(--bg-secondary);
+    color: var(--text-muted);
+    cursor: not-allowed;
+    opacity: 0.8;
+}
+
+.row-action-btn.is-compact {
+    padding: var(--space-1) var(--space-2-5);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.trash-summary {
+    margin-bottom: var(--space-2);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.trash-actions {
+    display: flex;
+    gap: var(--space-1-5);
+    align-items: center;
+    flex-shrink: 0;
+}
+
+/* On a phone the bin's buttons go under the name, which needs the width more. */
+@media (max-width: 600px) {
+    #trashList .job-item {
+        flex-wrap: wrap;
+    }
+
+    #trashList .job-item .job-info {
+        flex: 1 1 70%;
+    }
+
+    #trashList .job-item .trash-actions {
+        margin-left: auto;
+    }
+}
+
+/* Manage, Library (GitLab #122): the bin's rows, plus an artist row that is a
+   button, a tick box per track, and an album heading with its two bin buttons. */
+#libraryManageSearch { width: 100%; box-sizing: border-box; }
+#libraryManagePanel [data-library-view][hidden] { display: none; }
+.library-view-pills { margin-bottom: var(--space-3); }
+.album-gaps-status { flex: 1; margin-bottom: 0; }
+.library-manage-track summary { cursor: pointer; }
+.library-manage-list .related-title { margin-top: var(--space-3); }
+.library-manage-row {
+    width: 100%;
+    align-items: center;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.library-manage-row:hover { border-color: var(--accent); }
+.library-manage-chevron { color: var(--text-muted); flex-shrink: 0; }
+.library-manage-track { align-items: center; }
+.library-manage-track .job-info { min-width: 0; flex: 1; }
+.library-manage-tick { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.library-manage-path { color: var(--text-muted); overflow-wrap: anywhere; }
+.library-manage-crumb {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+.library-manage-crumb-name { font-weight: 600; color: var(--text-primary); }
+.library-manage-album {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+}
+.library-manage-album-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+.library-manage-album-head .job-info { flex: 1; min-width: 0; }
+
+.saved-job-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1-5) 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+}
+
+.saved-job-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.saved-job-date {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
 .job-details {
     margin-top: var(--space-2);
     padding-top: var(--space-2);
@@ -1802,6 +2282,91 @@ h1 {
 
 .job-details-url {
     opacity: 0.8;
+}
+
+/* Below desktop width: the source badge sat in the card's bottom corner, on top
+   of whatever happened to be last, which was usually the end of a long "Waiting
+   its turn for 1m 23s · date". It now ends the status line instead, which wraps
+   beside it rather than underneath; the note keeps a line of its own below. */
+@media (max-width: 1023px) {
+    .job-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: var(--space-2);
+    }
+
+    .job-head .job-title {
+        flex: 1 0 100%;
+    }
+
+    .job-head .job-meta {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .job-head .job-source-badge {
+        position: static;
+        flex-shrink: 0;
+        padding: var(--space-1) var(--space-1-5);
+        border-radius: 3px;
+    }
+
+    .job-head .job-note {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+
+/* Desktop: title, note, status, date and source share one line. The column
+   widened in v4.2.3 and the cards simply got wider with it, so the Queue showed
+   no more jobs than before, just longer ones. Real errors keep their own line;
+   they are long, and they are the bit you actually need to read. */
+@media (min-width: 1024px) {
+    .job-item {
+        padding: var(--space-2) var(--space-3);
+    }
+
+    .job-head {
+        display: flex;
+        align-items: center;
+    }
+
+    .job-head .job-title {
+        flex: 1;
+        min-width: 0;
+        margin-right: var(--space-3);
+    }
+
+    .job-head .job-meta {
+        order: 1;
+        flex-shrink: 0;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .job-head .job-note {
+        flex-shrink: 0;
+        margin-top: 0;
+        white-space: nowrap;
+    }
+
+    /* Real spaces, so this dot matches the one inside .job-meta */
+    .job-head .job-note::after {
+        content: "\00a0·\00a0";
+    }
+
+    /* Out of the corner and into the row, at one width so the dates line up */
+    .job-head .job-source-badge {
+        order: 2;
+        position: static;
+        flex-shrink: 0;
+        min-width: 4.5em;
+        margin-left: var(--space-3);
+        padding: var(--space-1) var(--space-1-5);
+        border-radius: 3px;
+        text-align: center;
+    }
 }
 
 .empty-state {
@@ -1850,6 +2415,20 @@ h1 {
     to { transform: rotate(360deg); }
 }
 
+/* Late search results, waiting until nobody is pointing at the list */
+.held-results-btn {
+    position: fixed;
+    bottom: calc(var(--bottom-bar-height, 0px) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 80;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.held-results-btn[hidden] {
+    display: none;
+}
+
 .toast {
     position: fixed;
     bottom: 100px;
@@ -1886,22 +2465,31 @@ h1 {
 .queue-header {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    /* Wrapped, the actions row sits under the pills as far as the pills sit
+       above what follows, rather than huddled up against them. */
+    gap: var(--space-3) var(--space-2);
     justify-content: space-between;
     align-items: center;
     margin-bottom: var(--space-3);
+}
+
+/* My settings / Shared defaults, for an admin on a multi-account install */
+.settings-scope {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-3);
+}
+
+.settings-scope[hidden] {
+    display: none;
 }
 
 .queue-header-actions {
     display: flex;
     align-items: center;
     gap: var(--space-2-5);
-}
-
-/* The Download Queue header carries a search box now, so give the heading its
-   own line before it gets folded into origami. */
-#queueTabContainer > .queue-header .queue-section-heading {
-    flex: 1 1 260px;
 }
 
 /* Queue search: finding one track in a 900-track import without the scroll wheel
@@ -2018,6 +2606,180 @@ h1 {
     transform: translateY(-1px);
 }
 
+/* Stats tab. Used to be one inline style per div; now it is classes, and the
+   only inline styles left are the numbers (bar heights, widths, source colours). */
+.stats-tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.stats-tile,
+.stats-panel {
+    padding: var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.stats-tile { text-align: center; }
+.stats-tile-value { font-size: 22px; font-weight: 600; }
+.stats-tile-value.is-error { color: var(--error); }
+.stats-tile-label { font-size: 11px; color: var(--text-secondary); }
+
+.stats-panel { margin-bottom: var(--space-4); }
+.stats-panel:last-child { margin-bottom: 0; }
+
+.stats-panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: var(--space-3);
+}
+
+.stats-panel-title.is-tight { margin-bottom: var(--space-2); }
+.stats-panel-text { font-size: 13px; color: var(--text-secondary); }
+.stats-panel-strong { color: var(--text-primary); }
+
+.stats-empty {
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+    padding: var(--space-4-5);
+}
+
+.stats-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-1);
+    min-height: 100px;
+}
+
+.stats-bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    flex: 1;
+    min-width: 0;
+}
+
+.stats-bar-count { font-size: 10px; color: var(--text-secondary); }
+.stats-bar-day { font-size: 9px; color: var(--text-secondary); white-space: nowrap; }
+.stats-bar-day-short { display: none; }
+
+/* Fourteen full dates only fit in the full-width desktop column */
+@media (max-width: 1023px) {
+    .stats-bar-day-full { display: none; }
+    .stats-bar-day-short { display: inline; }
+}
+
+.stats-bar {
+    width: 100%;
+    max-width: 24px;
+    background: var(--accent);
+    border-radius: 3px;
+}
+
+.stats-source-strip {
+    display: flex;
+    gap: var(--space-2);
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: var(--space-2);
+}
+
+.stats-source-segment { border-radius: 4px; }
+
+.stats-source-legend {
+    display: flex;
+    gap: var(--space-4);
+    font-size: 12px;
+    flex-wrap: wrap;
+}
+
+.stats-source-item { color: var(--text-secondary); }
+
+.stats-swatch {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: var(--space-1);
+}
+
+/* Top Artists and Most Searched Artists: the same ranked bar, two colours. */
+.stats-rank-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    margin-bottom: var(--space-2);
+}
+
+.stats-rank-index {
+    font-size: 11px;
+    color: var(--text-secondary);
+    width: 16px;
+    text-align: right;
+}
+
+.stats-rank-body { flex: 1; min-width: 0; }
+
+.stats-rank-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.stats-rank-name {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stats-rank-count { font-size: 11px; color: var(--text-secondary); flex-shrink: 0; }
+
+.stats-rank-track {
+    height: 4px;
+    background: var(--bg-tertiary);
+    border-radius: 2px;
+    margin-top: var(--space-1);
+}
+
+.stats-rank-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+}
+
+.stats-rank-fill.is-searched { background: #f59e0b; }
+
+.stats-recent-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-1-5);
+    font-size: 12px;
+}
+
+.stats-recent-row .source-badge { flex-shrink: 0; }
+
+.stats-recent-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stats-recent-date {
+    margin-left: auto;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
 @media (max-width: 768px) {
     .queue-search-input {
         width: 100%;
@@ -2033,6 +2795,11 @@ h1 {
         flex-wrap: wrap;
         justify-content: flex-end;
         gap: var(--space-2);
+        max-width: 100%;
+    }
+
+    .queue-header-actions .watched-control-label {
+        flex-wrap: wrap;
     }
 }
 
@@ -2680,8 +3447,197 @@ h1 {
     color: var(--text-secondary);
 }
 
+/* Colour-only helpers for status icons and labels. */
+.tone-ok { color: var(--success); }
+.tone-warn { color: var(--warning); }
+.tone-bad { color: var(--error); }
+.tone-muted { color: var(--text-secondary); }
+.tone-accent { color: var(--accent); }
+
+/* Small grey status line: "Searching...", "No missing singles.", and so on. */
+.muted-note { font-size: 12px; color: var(--text-secondary); }
+.muted-note.is-error { color: var(--error); }
+.muted-note.is-roomy { padding: var(--space-2) 0; }
+.muted-note.is-snug { padding: var(--space-1) 0; }
+
+.empty-state.is-compact { padding: var(--space-5) 0; }
+
+.empty-state-hint {
+    font-size: 12px;
+    margin-top: var(--space-2);
+    opacity: 0.6;
+}
+
+/* Platform marks on a watched playlist card. */
+.source-logo {
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+}
+
+.source-text-logo { font-size: 0.75em; font-weight: 700; }
+
+/* The small grey buttons on missing and tracked rows. Smaller again than
+   .watched-action-btn, because they sit four to a row beside a track name. */
+.mini-btn {
+    padding: var(--space-1) var(--space-2);
+    font-size: 11px;
+    font-family: inherit;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.mini-btn.is-slim { padding: var(--space-0-5) var(--space-2); }
+
+.mini-btn.is-pager {
+    padding: var(--space-1) var(--space-2-5);
+    color: var(--text-primary);
+}
+
+.mini-btn.is-pager:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.mini-btn-primary {
+    padding: var(--space-1) var(--space-3);
+    font-size: 12px;
+    font-family: inherit;
+    font-weight: 600;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Missing tracks, for watched playlists and (is-small) watched artists. */
+.missing-track-heading {
+    font-weight: 600;
+    margin-bottom: var(--space-1-5);
+}
+
+.missing-track-row {
+    padding: var(--space-1) 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.missing-track-row.is-small { font-size: 12px; }
+.missing-track-row.is-ignored { opacity: 0.6; }
+.missing-track-name { flex: 1; min-width: 0; }
+
+.missing-track-actions {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.missing-track-status {
+    font-size: 10px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.missing-track-row.is-small .missing-track-status { font-size: 11px; }
+.missing-track-removed { color: var(--text-secondary); font-size: 10px; }
+
+/* Orphan finder. */
+.orphans-empty { margin-top: var(--space-2-5); }
+
+.orphans-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: var(--space-2-5) 0 var(--space-1);
+}
+
+.orphan-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-1-5) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.orphan-info { flex: 1; min-width: 0; }
+
+.orphan-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orphan-meta { font-size: 12px; color: var(--text-secondary); }
+
+/* Watched artists: MusicBrainz search results, missing singles, and the
+   tracked-singles and album lists. */
+.artist-candidate {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-1-5) var(--space-2-5);
+    margin-bottom: var(--space-1);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.artist-candidate-body { flex: 1; }
+
+.artist-candidate-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.artist-candidate-note {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-left: var(--space-1-5);
+}
+
+.artist-missing-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-2);
+}
+
+.artist-list-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    font-size: 12px;
+}
+
+.artist-list-title { flex: 1; }
+.artist-list-meta { font-size: 11px; color: var(--text-secondary); }
+
+.artist-track-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.artist-tracks-heading { margin-bottom: var(--space-2); }
+
+/* flex: none, because a long label beside a toggle otherwise squeezes the track
+   to nothing and leaves the knob floating off the end of it. */
 .toggle-switch {
     position: relative;
+    flex: none;
     width: 36px;
     height: 20px;
 }
@@ -2755,6 +3711,8 @@ h1 {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    /* column-gap only: the wrap and top variants set their own row-gap. */
+    column-gap: var(--space-3);
     font-size: 14px;
     color: var(--text-primary);
     cursor: pointer;
@@ -2772,12 +3730,19 @@ h1 {
     gap: var(--space-1);
 }
 
+.settings-form[hidden],
+.settings-row[hidden] { display: none; }
+.watched-card-toggle[hidden] { display: none; }
+
 .settings-row label {
     font-size: 13px;
     color: var(--text-secondary);
 }
 
-.settings-row input {
+/* The health-check numbers sit in a grid rather than a settings row, and went
+   without for a while, as plain white browser boxes on a dark page. */
+.settings-row input,
+.settings-inline-grid input {
     padding: var(--space-2-5) var(--space-3);
     font-size: 14px;
     font-family: inherit;
@@ -2789,7 +3754,8 @@ h1 {
     transition: border-color 0.2s;
 }
 
-.settings-row input:focus {
+.settings-row input:focus,
+.settings-inline-grid input:focus {
     border-color: var(--accent);
 }
 
@@ -2886,8 +3852,72 @@ h1 {
     color: var(--text-primary);
 }
 
-/* .setting-clear-btn now driven by .btn .btn-sm .btn-danger (JS-rendered). */
-.setting-clear-btn { white-space: nowrap; }
+/* Show and Clear sit inside the right-hand end of their field as icons
+   (settings.js inputActionsFor). A fixed-width field keeps its width. */
+.input-with-actions {
+    position: relative;
+    display: flex;
+    gap: 0;
+}
+
+.input-with-actions > input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-right: calc(34px + var(--space-3));
+}
+
+.input-with-actions:has(> .input-actions > :nth-child(2)) > input {
+    padding-right: calc(2 * 34px + var(--space-0-5) + var(--space-3));
+}
+
+.input-with-actions:has(> .settings-input-sm, > .settings-input-acoustid, > .settings-input-path-text) {
+    align-self: flex-start;
+}
+
+.input-with-actions > :is(.settings-input-sm, .settings-input-acoustid, .settings-input-path-text) {
+    flex: none;
+}
+
+/* The browser's number spinner would sit under the cross. */
+.input-with-actions > input[type="number"] { appearance: textfield; }
+.input-with-actions > input[type="number"]::-webkit-inner-spin-button,
+.input-with-actions > input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.input-actions {
+    position: absolute;
+    top: 50%;
+    right: var(--space-1);
+    transform: translateY(-50%);
+    display: flex;
+    gap: var(--space-0-5);
+}
+
+.input-icon-btn {
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 14px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s;
+}
+
+.input-icon-btn:hover,
+.input-icon-btn:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+}
+
+.input-icon-btn.setting-clear-btn:hover,
+.input-icon-btn.setting-clear-btn:focus-visible {
+    color: var(--error);
+}
 
 .setting-input-group {
     display: flex;
@@ -3149,7 +4179,9 @@ h1 {
     .job-status.downloading,
     .queue-live-dot.active,
     .stats-equaliser span,
-    .stats-reveal {
+    .stats-reveal,
+    .config-check-panel,
+    .config-check-flash {
         animation: none !important;
     }
 
@@ -3169,7 +4201,8 @@ h1 {
 .save-btn { flex: 1; padding: var(--space-3) var(--space-5); }
 
 /* .release-notes-btn now driven by .btn .btn-ghost, just kept for layout. */
-.release-notes-btn { flex: 1; padding: var(--space-3) var(--space-5); }
+.release-notes-btn,
+.check-config-btn { flex: 1; padding: var(--space-3) var(--space-5); }
 
 .release-notes-nav {
     display: flex;
@@ -3294,23 +4327,14 @@ h1 {
         font-size: 16px;
     }
 
-    #settingsTabContainer .password-field,
     #settingsTabContainer .setting-input-group {
         flex-direction: column;
         align-items: stretch;
     }
 
-    #settingsTabContainer .password-field input,
-    #settingsTabContainer .setting-input-group input,
-    #settingsTabContainer .setting-input-group .password-field {
+    #settingsTabContainer .setting-input-group input {
         width: 100%;
         min-width: 0;
-    }
-
-    #settingsTabContainer .password-toggle,
-    #settingsTabContainer .setting-clear-btn {
-        width: 100%;
-        text-align: center;
     }
 
     #settingsTabContainer .settings-hint,
@@ -3347,6 +4371,7 @@ h1 {
     }
 
     #settingsFloatingBar .save-btn,
+    #settingsFloatingBar .check-config-btn,
     #settingsFloatingBar .donation-link,
     #settingsFloatingBar .release-notes-btn {
         width: 100%;
@@ -3533,6 +4558,33 @@ h1 {
 
 /* .auth-submit-btn now driven by .btn .btn-primary .btn-block. */
 
+/* The SSO button is a .btn, which sets its own display; let [hidden] win. The
+   phone menu's rows set display: flex, so the player button needs the same. */
+#playerLaunch[hidden],
+#oidcLoginBtn[hidden],
+.sso-link-actions .btn[hidden],
+.auth-divider[hidden] {
+    display: none;
+}
+
+/* Show the player off: every way into the player goes, not just the headphones. */
+body.player-off .watched-action-play,
+body.player-off .m3u-file-play,
+body.player-off .lyric-play,
+body.player-off .lyric-queue {
+    display: none;
+}
+
+/* "or" between the single sign-on button and the local password form */
+.auth-divider {
+    margin: var(--space-4) 0;
+    text-align: center;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+}
+
 .auth-error {
     color: var(--error, #f87171);
     margin-top: var(--space-2-5);
@@ -3548,6 +4600,38 @@ h1 {
     display: flex;
     align-items: center;
     gap: var(--space-3);
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+/* It is a popover so a phone gets a proper menu for free. A popover's own
+   styles float it in the middle of the screen, and on a desktop it is just
+   the rest of the row. */
+.header-actions[popover] {
+    position: static;
+    inset: auto;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    overflow: visible;
+}
+
+/* The phone layout's own pieces (the menu button, the menu's extra rows and
+   labels, the bottom bar's icons, the Sources summary), unseen on a desktop. */
+.header-menu-btn,
+.header-menu-only,
+.header-menu-label,
+.tab-icon,
+.source-health-summary {
+    display: none;
 }
 
 .header-format-label {
@@ -3647,6 +4731,17 @@ h1 {
     font-size: 13px;
 }
 
+/* The music library is not the one it was: the same banner, in red */
+.update-banner[hidden] { display: none; }
+
+.library-banner {
+    border-color: var(--error);
+}
+
+.library-banner .update-banner-icon {
+    color: var(--error);
+}
+
 /* The settings bar's coffee button, shrunk to banner size */
 .donation-link.update-banner-coffee {
     flex: none;
@@ -3702,40 +4797,141 @@ h1 {
     color: var(--text-secondary);
 }
 
-@media (max-width: 560px) {
-    .version-label,
-    .header-user-text {
-        display: none !important;
-    }
-
+/* Phones and small tablets: one row of logo, title, the conversion toggle (it
+   decides what every download becomes, so it stays in sight) and a menu
+   button. The player, theme, version, Sign out, and the Stats and Settings
+   tabs the bottom bar has no room for all live in that menu. Before this the
+   controls took a second row, right-aligned and unable to wrap, and on a phone
+   narrower than they were they ran off the left edge, "Convert" first. */
+@media (max-width: 768px) {
     header {
         gap: var(--space-2);
     }
 
-    .header-controls {
-        gap: var(--space-2);
+    .header-home {
+        flex: 1 1 auto;
         min-width: 0;
-    }
-}
-
-/* 520px rather than the phone-ish 430px: signed in, the controls beside the
-   two-line title clip Sign out off the edge up to 498px, and only have a
-   sensible gutter again from about 515px */
-@media (max-width: 520px) {
-    header {
-        flex-wrap: wrap;
+        gap: var(--space-2);
     }
 
-    /* The header has wrapped, so there is room for the version again, and on a
-       phone that is the only place to find out which one you are running */
-    .version-label {
-        display: inline !important;
-        font-size: 11px;
+    /* The app's own title only: the players load this sheet too, and a bare h1
+       here stretched the Native player's idle heading to fill its whole panel. */
+    .header-home h1 {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .header-controls {
-        flex-basis: 100%;
-        justify-content: flex-end;
+        flex-shrink: 0;
+        gap: var(--space-2);
+    }
+
+    /* "Opus" says it; "Convert to" is what a phone can spare */
+    .header-format-verb {
+        display: none;
+    }
+
+    .header-menu-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        anchor-name: --header-menu;
+    }
+
+    .header-actions:not(:popover-open) {
+        display: none;
+    }
+
+    .header-actions[popover]:popover-open {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-0-5);
+        position: fixed;
+        inset: auto;
+        top: 64px;
+        right: var(--space-4);
+        min-width: 210px;
+        padding: var(--space-1-5);
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        opacity: 1;
+        transform: none;
+        transition: opacity 0.15s, transform 0.15s;
+    }
+
+    @starting-style {
+        .header-actions[popover]:popover-open {
+            opacity: 0;
+            transform: translateY(-4px);
+        }
+    }
+
+    /* Hung off the menu button where the browser can, so it stays put however
+       tall the header turns out; the fixed top above is the fallback. */
+    @supports (anchor-name: --a) {
+        .header-actions[popover]:popover-open {
+            position-anchor: --header-menu;
+            top: anchor(bottom);
+            right: anchor(right);
+            margin-top: var(--space-1-5);
+        }
+    }
+
+    .header-actions:popover-open .theme-toggle-btn,
+    .header-actions:popover-open .logout-btn {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: var(--space-3);
+        width: 100%;
+        min-height: 44px;
+        padding: var(--space-2) var(--space-3);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: none;
+        color: var(--text-primary);
+        font-size: 15px;
+        font-weight: 500;
+        text-align: left;
+    }
+
+    .header-actions:popover-open .theme-toggle-btn:hover,
+    .header-actions:popover-open .logout-btn:hover {
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+    }
+
+    .header-actions:popover-open .theme-toggle-btn i,
+    .header-actions:popover-open .logout-btn i {
+        width: 18px;
+        text-align: center;
+        color: var(--text-secondary);
+    }
+
+    .header-actions:popover-open .header-menu-label {
+        display: inline;
+    }
+
+    .header-actions:popover-open .version-label,
+    .header-actions:popover-open .header-user-text {
+        padding: var(--space-1) var(--space-3);
+        font-size: 12px;
+    }
+
+    .header-actions:popover-open .version-label {
+        margin-top: var(--space-1);
+        padding-top: var(--space-2);
+        border-top: 1px solid var(--border);
+    }
+
+    .header-actions:popover-open .header-user-text::before {
+        content: "Signed in as ";
     }
 }
 
@@ -3792,18 +4988,6 @@ h1 {
     color: var(--error);
 }
 
-.bulk-services-row {
-    margin-top: var(--space-1-5);
-    display: flex;
-    align-items: center;
-    gap: var(--space-1-5);
-}
-
-.bulk-services-hint {
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
 /* Small circular info badge */
 .info-badge {
     width: 16px;
@@ -3823,6 +5007,86 @@ h1 {
     font-size: 12px;
     color: var(--text-secondary);
 }
+
+.bulk-services-note.is-warning {
+    color: var(--warning, #f59e0b);
+}
+
+/* Import progress card, and the long-form split panel that borrows its bits. */
+.bulk-card {
+    padding: var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: var(--space-3);
+}
+
+.bulk-card.is-error {
+    border-color: var(--error);
+    margin-bottom: 0;
+    margin-top: var(--space-3);
+}
+
+.bulk-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-3);
+}
+
+.bulk-card-head.is-snug { margin-bottom: var(--space-2); }
+
+.bulk-card-title { font-size: 14px; font-weight: 600; }
+
+.longform-progress-title { font-weight: 600; }
+
+.bulk-card-status-wrap {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Colour comes from a .tone-* class alongside. */
+.bulk-status { font-size: 12px; }
+
+/* .btn is declared further down, so two classes to outrank its padding. */
+.btn.bulk-cancel-btn {
+    padding: var(--space-1) var(--space-2);
+    font-size: 11px;
+}
+
+.bulk-meter {
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    height: 8px;
+    margin-bottom: var(--space-3);
+    overflow: hidden;
+}
+
+.bulk-meter.is-snug { margin-bottom: var(--space-2-5); }
+
+/* Width stays inline: it is the one thing here worked out at runtime. */
+.bulk-meter-fill {
+    background: var(--accent);
+    height: 100%;
+    transition: width 0.3s ease;
+}
+
+.bulk-meter-fill.is-warn { background: var(--warning); }
+.bulk-meter-fill.is-bad { background: var(--error); }
+
+.bulk-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: var(--space-1-5);
+    text-align: center;
+}
+
+.bulk-stat-num { font-size: 16px; font-weight: 600; }
+
+.bulk-stat-label { font-size: 10px; color: var(--text-secondary); }
+
+.bulk-error-text { font-size: 13px; color: var(--error); }
 
 .bulk-textarea-wrap {
     position: relative;
@@ -3928,6 +5192,15 @@ h1 {
     color: var(--text-secondary);
     font-size: 12px;
     line-height: 1.5;
+}
+
+.album-search-note summary {
+    cursor: pointer;
+    color: var(--text-primary);
+}
+
+.album-search-note p {
+    margin: var(--space-2) 0 0;
 }
 
 .album-artist-btn {
@@ -4069,6 +5342,34 @@ h1 {
 .album-track-missing {
     color: var(--accent);
     font-weight: 600;
+    transition: color 0.15s ease;
+}
+
+/* Missing but unticked: it will not queue, so it stops looking like it will. */
+.album-track-missing:has(.album-track-pick:not(:checked)) {
+    color: var(--text-secondary);
+    font-weight: normal;
+}
+
+.album-track-pick-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+}
+
+.album-track-pick {
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.album-track-pick:disabled,
+.album-track-pick-label:has(.album-track-pick:disabled) {
+    cursor: default;
+}
+
+.album-tick-all-btn {
+    margin-bottom: var(--space-1);
 }
 
 .album-track-legend {
@@ -4092,13 +5393,18 @@ h1 {
     color: var(--text-secondary);
 }
 
+/* "Saving to: ..." and its warning/Atmos companions above an album download. */
+.album-saving-hint { margin: 0 0 var(--space-2); }
+
 .album-existing-warning {
     margin: 0 0 var(--space-2-5);
     padding: var(--space-2) var(--space-2-5);
     border-radius: 8px;
-    border: 1px solid var(--warning-border, #d97706);
-    background: var(--warning-bg, #fef3c7);
-    color: var(--warning-text, #92400e);
+    /* Tinted like the other warnings, not pale yellow: --warning-bg and friends
+       were never defined, so dark mode got white button text on light-mode cream. */
+    border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    color: var(--text-primary);
     font-size: 12px;
 }
 
@@ -4237,13 +5543,6 @@ h1 {
     color: var(--text-secondary);
 }
 
-.queue-section-heading a {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--accent);
-    text-decoration: none;
-}
-
 /* Modifier: keep the .btn shape, just recolour. */
 .btn.accent-btn,
 .accent-btn {
@@ -4284,6 +5583,8 @@ h1 {
     color: var(--text-secondary);
     margin-bottom: var(--space-2);
 }
+
+.watched-panel-text.is-flush { margin: 0; }
 
 .watched-schedule-info {
     font-size: 12px;
@@ -4327,6 +5628,47 @@ h1 {
     gap: var(--space-2);
     margin-bottom: var(--space-2);
     align-items: center;
+}
+
+.charts-row {
+    margin-bottom: var(--space-3);
+}
+
+.charts-row .settings-hint-sm {
+    margin: 0 0 var(--space-2);
+}
+
+/* The easy ways to add a playlist: one line, wrapping when it must. One panel open at a time. */
+.quick-add-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.quick-add-label {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.quick-add-row .btn[aria-expanded="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Their own display rules would otherwise beat the hidden attribute. */
+.lb-row[hidden],
+#telegramRow [hidden] { display: none; }
+
+/* A channel can be called anything, at any length. */
+#telegramPickRow .watched-control-label,
+#telegramChannelPicker { min-width: 0; max-width: 100%; }
+
+.charts-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
 }
 
 
@@ -4601,6 +5943,9 @@ h1 {
     padding-top: var(--space-1);
 }
 
+/* MP3/Opus/ALAC quality and lossless-only rows; JS flips their display. */
+.quality-row { margin-top: var(--space-1-5); }
+
 .conversion-target-options > .settings-label-sub {
     margin-bottom: 0;
 }
@@ -4659,6 +6004,10 @@ h1 {
     font-size: 14px;
 }
 
+#settingFont {
+    max-width: 100%;
+}
+
 .settings-subdir-flex {
     display: flex;
     gap: var(--space-1-5);
@@ -4680,6 +6029,44 @@ h1 {
 .settings-hint-sm {
     font-size: 12px;
     color: var(--text-secondary);
+}
+
+/* Naming templates: preset, the template itself, token chips, live preview */
+.naming-row .naming-template {
+    font-family: var(--font-mono);
+}
+
+.naming-row .naming-template.naming-invalid {
+    border-color: var(--error);
+}
+
+.naming-row .naming-tokens {
+    gap: var(--space-1-5);
+}
+
+.naming-row .naming-token {
+    padding: var(--space-1) var(--space-2);
+    font-size: 12px;
+    font-family: var(--font-mono);
+}
+
+.naming-row .naming-token:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.naming-row .settings-path-preview {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.naming-error {
+    color: var(--error);
+}
+
+.naming-error[hidden],
+.naming-row .settings-path-preview[hidden] {
+    display: none;
 }
 
 /* AcoustID key input */
@@ -4752,9 +6139,9 @@ h1 {
 .mismatch-row {
     background: var(--bg-secondary);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: var(--space-3) var(--space-3);
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
     font-size: 13px;
 }
 
@@ -4793,7 +6180,8 @@ h1 {
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    width: 52px;
+    /* "Expected" in 10px bold capitals is ~56px; at 52 it ran into the track. */
+    width: 64px;
     flex-shrink: 0;
     color: var(--text-secondary);
 }
@@ -4821,8 +6209,22 @@ h1 {
     word-break: break-all;
 }
 
-.mismatch-accept-btn {
+/* Listen, then Restore or Retry. Force Download used to live here, and
+   accepted a copy nobody had heard. */
+.mismatch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
     margin-top: var(--space-2);
+}
+
+.mismatch-gone {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.mismatch-action-btn {
     padding: var(--space-1) var(--space-3);
     font-size: 13px;
     font-family: inherit;
@@ -4834,11 +6236,11 @@ h1 {
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
 }
-.mismatch-accept-btn:hover {
+.mismatch-action-btn:hover:not(:disabled) {
     background: var(--border);
     color: var(--text-primary);
 }
-.mismatch-accept-btn:disabled {
+.mismatch-action-btn:disabled {
     opacity: 0.65;
     cursor: not-allowed;
 }
@@ -4978,12 +6380,80 @@ h1 {
     color: var(--text-primary);
 }
 
+.score-rationale-link { margin-top: var(--space-1); }
+.score-rationale-link .score-rationale-copy { margin-left: var(--space-2); }
+
+/* Scoped under .job-details so it outranks `.job-details a:hover`, which
+   would otherwise underline it; the inline style it replaced always won. */
+.job-details .score-rationale-why,
+.job-details .score-rationale-why:hover {
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.score-rationale-candidate-header .source-badge {
+    font-size: 10px;
+    padding: 1px var(--space-1-5);
+}
+
 /* Six columns do not fit on a phone. Scroll the table, not the whole page. */
 .blacklist-content {
     font-size: 13px;
     color: var(--text-secondary);
     overflow-x: auto;
 }
+
+.blacklist-empty { font-style: italic; }
+.blacklist-error { color: var(--error); }
+
+.blacklist-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+/* Colour comes from .blacklist-content around it. */
+.blacklist-table thead tr { text-align: left; }
+
+.blacklist-table tr { border-bottom: 1px solid var(--border); }
+
+.blacklist-table th,
+.blacklist-table td { padding: var(--space-1-5) var(--space-2); }
+
+.blacklist-table .blacklist-value {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Video is the usual suspect, so red is the default; uploaders get amber. */
+.blacklist-type-badge {
+    display: inline-block;
+    padding: var(--space-0-5) var(--space-1-5);
+    font-size: 10px;
+    font-weight: 600;
+    border-radius: 4px;
+    background: var(--error);
+    color: #000;
+}
+
+.blacklist-type-badge.is-uploader { background: var(--warning); }
+
+.blacklist-remove-btn {
+    padding: var(--space-1) var(--space-2);
+    font-size: 11px;
+    font-family: inherit;
+    font-weight: 600;
+    background: var(--bg-tertiary);
+    color: var(--error);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.blacklist-count { margin-top: var(--space-2); font-size: 11px; }
 
 /* --------------------------------------------------------------------------
    Settings tab - User Management
@@ -4992,6 +6462,20 @@ h1 {
 .user-list-wrap {
     margin-bottom: var(--space-4);
 }
+
+.user-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2-5) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.user-row-name { flex: 1; font-weight: 400; }
+.user-row-name.is-self { font-weight: 600; }
+
+/* Role, "(you)", and "No users yet." */
+.user-row-note { color: var(--text-secondary); font-size: 13px; }
 
 .first-user-warning {
     padding: var(--space-2-5) var(--space-3);
@@ -5006,6 +6490,7 @@ h1 {
 
 .user-create-grid {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
 }
 
@@ -5086,13 +6571,25 @@ h1 {
     font-size: 12px;
 }
 
-.change-password-heading {
+.change-password-heading,
+.settings-subheading {
     margin: var(--space-4) 0 var(--space-2);
     font-size: 14px;
     font-weight: 600;
 }
 
 /* .change-password-btn now driven by .btn .btn-ghost. */
+
+/* Settings > Security: the SSO link state, then its one relevant button */
+.sso-link-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.user-row-sso {
+    color: var(--accent);
+}
 
 /* --------------------------------------------------------------------------
    Settings tab - floating save bar
@@ -5117,7 +6614,15 @@ h1 {
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.3);
 }
 
+/* On a phone the tabs bar owns the bottom edge; Save sits on top of it. */
+@media (max-width: 768px) {
+    .settings-floating-bar {
+        bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    }
+}
+
 .settings-floating-bar-inner {
+    position: relative;
     display: flex;
     align-items: stretch;
     gap: var(--space-4);
@@ -5125,10 +6630,154 @@ h1 {
     max-width: var(--container-max);
 }
 
+.settings-back-to-top[hidden] {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .settings-floating-bar .settings-back-to-top {
+        display: none;
+    }
+}
+
+/* Check my config: rises out of the top of the floating bar, as wide as the
+   buttons beneath it, problems first. */
+.config-check-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + var(--space-3));
+    display: flex;
+    flex-direction: column;
+    max-height: min(60vh, 520px);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+    animation: config-check-rise 0.18s ease-out;
+}
+
+.config-check-panel[hidden] {
+    display: none;
+}
+
+@keyframes config-check-rise {
+    from { opacity: 0; transform: translateY(var(--space-2)); }
+    to { opacity: 1; transform: none; }
+}
+
+.config-check-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border);
+}
+
+.config-check-title {
+    font-weight: 600;
+}
+
+.config-check-summary {
+    flex: 1;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.config-check-summary.ok { color: var(--accent); }
+.config-check-summary.warn { color: var(--warning); }
+.config-check-summary.error { color: var(--error); }
+
+.config-check-list {
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.config-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    font-size: 13px;
+}
+
+.config-check-row + .config-check-row {
+    border-top: 1px solid var(--border);
+}
+
+.config-check-row > i {
+    margin-top: var(--space-0-5);
+}
+
+.config-check-row.ok > i { color: var(--accent); }
+.config-check-row.warn > i { color: var(--warning); }
+.config-check-row.error > i { color: var(--error); }
+
+.config-check-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.config-check-text strong {
+    margin-right: var(--space-2);
+}
+
+.config-check-text span {
+    color: var(--text-secondary);
+}
+
+.config-check-go {
+    flex: 0 0 auto;
+    padding: var(--space-1) var(--space-3);
+    font-size: 12px;
+}
+
+.config-check-note {
+    padding: var(--space-2) 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* Where "Go" lands, so the eye finds it after the scroll. */
+.config-check-flash {
+    animation: config-check-flash 1.6s ease-out;
+}
+
+@keyframes config-check-flash {
+    0%, 30% { box-shadow: 0 0 0 3px var(--accent); }
+    100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+/* Only stands in for its label on phones, below. */
+.floating-bar-icon {
+    display: none;
+}
+
+/* Phones get one row, not three. Stacked, the bar took 150px of a 640px
+   screen, and with the Settings pills pinned to the top as well, the settings
+   themselves were left fighting over the middle. Save keeps its words and the
+   width; the coffee and the release notes keep their tooltips. */
 @media (max-width: 600px) {
     .settings-floating-bar-inner {
-        flex-direction: column;
         gap: var(--space-2);
+    }
+
+    #settingsFloatingBar .check-config-btn,
+    #settingsFloatingBar .donation-link,
+    #settingsFloatingBar .release-notes-btn {
+        flex: 0 0 auto;
+        width: auto;
+        padding: var(--space-3) var(--space-4);
+    }
+
+    #settingsFloatingBar .floating-bar-label {
+        display: none;
+    }
+
+    #settingsFloatingBar .floating-bar-icon {
+        display: inline-block;
     }
 }
 
@@ -5196,6 +6845,43 @@ h1 {
     gap: var(--space-3);
 }
 
+.watched-name-dialog,
+.library-bin-dialog {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    padding: 0;
+}
+
+.watched-name-dialog[open] { display: flex; }
+.watched-name-dialog::backdrop { background: transparent; }
+.library-bin-choices { display: flex; flex-direction: column; gap: var(--space-2); }
+.library-bin-dialog .modal-body p + p { margin-top: var(--space-2); }
+
+/* Fix this track: the same dialog in Native and in Manage, Library. */
+/* Its sections show and hide with [hidden], which a display rule would otherwise beat. */
+.np-repair [hidden] { display: none !important; }
+.np-repair .modal-card { width: min(560px, 100%); }
+.np-repair-body, .np-repair-audition { display: grid; gap: var(--space-2); }
+.np-repair-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.np-repair-tools .form-input { flex: 1 1 220px; width: auto; }
+.np-repair-choice { display: grid; gap: var(--space-1); }
+.np-repair-choice select { width: 100%; }
+.np-repair-audition .form-input { width: 88px; }
+.np-repair-audition p { font-size: 12px; color: var(--text-secondary); }
+#nativeRepairPlaylists { max-height: 100px; overflow: auto; padding-left: var(--space-5); }
+.np-repair-tools [aria-pressed="true"] { border-color: var(--accent); }
+
+.watched-name-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+#watchedNameError { color: var(--error); }
+
 .release-notes-footer {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -5205,6 +6891,126 @@ h1 {
     justify-self: center;
     white-space: nowrap;
 }
+
+/* What's New sections, as core.js renders them into #releaseNotesBody. */
+.release-notes-section { margin-bottom: var(--space-4); }
+
+.release-notes-warning {
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: 6px;
+}
+
+.release-notes-heading {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: var(--space-1-5);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.release-notes-heading.is-warning { font-weight: 700; color: #f59e0b; }
+
+.release-notes-text { margin: 0; color: var(--text-secondary); }
+
+/* Year in review: a card at a time, one big figure, a little commentary.
+   Hidden until year-review.js sets display: flex. */
+#yearReviewOverlay {
+    display: none;
+}
+
+.year-review-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 300px;
+    text-align: center;
+}
+
+.year-review-slide {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    animation: tabFadeUp 0.3s ease;
+}
+
+.year-review-kicker {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.year-review-big {
+    font-size: 2.75rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}
+
+.year-review-line {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-primary);
+}
+
+.year-review-list {
+    margin: 0 auto;
+    padding-left: var(--space-4);
+    text-align: left;
+    color: var(--text-primary);
+}
+
+.year-review-muted {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.year-review-dots {
+    display: flex;
+    gap: var(--space-1);
+}
+
+.year-review-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border);
+    transition: background 0.2s ease;
+}
+
+.year-review-dots span.active {
+    background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .year-review-slide { animation: none; }
+}
+
+/* The innocent little line at the bottom of Settings, System. */
+.settings-footer {
+    margin: var(--space-6) 0 0;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-secondary);
+    opacity: 0.7;
+    user-select: none;
+}
+
+.release-notes-list {
+    margin: 0;
+    padding-left: var(--space-4);
+    color: var(--text-secondary);
+}
+
+.release-notes-list.is-spaced { margin-top: var(--space-2); }
+
+.release-notes-list li { margin-bottom: var(--space-1); }
 
 .modal-confirm-btn {
     justify-self: end;
@@ -5301,6 +7107,81 @@ h1 {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+.tag-editor-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* The Simple / Full switch, and the Full view's grouped fields. */
+.tag-editor-mode {
+    align-self: flex-start;
+}
+
+.tag-editor-grid[hidden],
+.tag-editor-full[hidden] {
+    display: none;
+}
+
+.tag-editor-full {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.tag-editor-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.tag-editor-group-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.tag-editor-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.tag-editor-other {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    font-size: 12px;
+}
+
+.tag-editor-other-row {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-tertiary);
+}
+
+.tag-editor-other-row dt {
+    flex: 0 0 35%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.tag-editor-other-row dd {
+    flex: 1;
+    margin: 0;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
 .tag-editor-preview {
     padding: var(--space-3) var(--space-3);
     border: 1px solid var(--border);
@@ -5352,6 +7233,11 @@ h1 {
 
     .tag-editor-grid {
         grid-template-columns: 1fr;
+    }
+
+    .tag-editor-other-row {
+        flex-direction: column;
+        gap: var(--space-0-5);
     }
 
     .tag-editor-actions {
@@ -5555,13 +7441,13 @@ h1 {
 -------------------------------------------------------------------------- */
 
 .cookies-expired-banner {
-    background: var(--warning-bg, #fef3c7);
-    border: 1px solid var(--warning-border, #d97706);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
     border-radius: 6px;
     padding: var(--space-2-5) var(--space-3);
     margin-bottom: var(--space-3);
     font-size: 13px;
-    color: var(--warning-text, #92400e);
+    color: var(--text-primary);
 }
 
 /* --------------------------------------------------------------------------
@@ -5652,6 +7538,11 @@ h1 {
 .btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+.maintenance-actions .btn,
+.maintenance-history .btn {
+    white-space: normal;
 }
 
 /* Primary action (green, used for the main verb on a screen) */
@@ -5811,6 +7702,29 @@ h1 {
     transform: translateY(-50%) scale(0.98);
 }
 
+/* On a phone the 180px the input reserves for its button is more than half the
+   row, which is how "Playlist URL (Spotify, YouTube..." ended up as "Playlist
+   URL (Spo". The button gets a smaller cap and the input reserves exactly that
+   cap plus the button's 8px offset and a 4px gap. Raise one and the other has
+   to follow, which is why they share a variable. */
+@media (max-width: 480px) {
+    .input-action {
+        --input-action-btn-max: 120px;
+    }
+
+    .input-action > input,
+    .input-action > textarea,
+    .input-action > select {
+        padding-right: calc(var(--input-action-btn-max) + var(--space-3));
+    }
+
+    .input-action > .input-action-btn {
+        padding: var(--space-2-5) var(--space-3);
+        font-size: 14px;
+        max-width: var(--input-action-btn-max);
+    }
+}
+
 /* --- Chips / badges ------------------------------------------------------- */
 
 .chip {
@@ -5892,18 +7806,20 @@ h1 {
 .pill-group {
     position: relative;
     display: inline-flex;
+    flex-wrap: wrap;
     background: var(--bg-tertiary);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     padding: var(--space-1);
     gap: var(--space-0-5);
     max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
 }
 
-.pill-group::-webkit-scrollbar {
-    display: none;
+/* More pills than a phone has room for: they wrap onto a second row rather
+   than leaving the last one scrolled off the edge where nobody finds it, and
+   the bar squares its shoulders to suit. initPillGroup sets the class. */
+.pill-group.pill-group-wrapped {
+    border-radius: var(--radius-lg);
 }
 
 .pill {
@@ -5932,13 +7848,13 @@ h1 {
 
 .pill-indicator {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
+    top: 0;
     left: 0;
     width: 0;
+    height: 0;
     border-radius: var(--radius-pill);
     background: var(--accent);
-    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), width 0.25s cubic-bezier(0.4, 0, 0.2, 1), height 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     z-index: 0;
 }
 
@@ -5949,22 +7865,103 @@ h1 {
     }
 }
 
+/* Share the width of each row between the five Settings pills. Allow for the
+   page's padding and a vertical scrollbar before switching to one row.
+   Keep the spans in step with the pill count. The indicator takes no cell
+   because it is absolutely positioned. */
+@media (max-width: 560px) {
+    #settingsModePills {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        width: 100%;
+    }
+
+    #settingsModePills .pill {
+        padding-left: var(--space-1);
+        padding-right: var(--space-1);
+    }
+
+    #settingsModePills .pill:nth-child(-n+3) {
+        grid-column: span 2;
+    }
+
+    #settingsModePills .pill:nth-child(n+4):nth-child(-n+5) {
+        grid-column: span 3;
+    }
+}
+
+/* Give wider fonts room for the longest Settings labels on small phones. */
+@media (max-width: 340px) {
+    :root[data-font] #settingsModePills {
+        display: flex;
+    }
+
+    :root[data-font] #settingsModePills .pill {
+        flex: 1 0 auto;
+    }
+}
+
+/* A number riding along on a pill's label, e.g. "Watch Mismatches 3". Empty
+   when there is nothing to count, so the pill reads as plain text. */
+.pill-count:not(:empty) {
+    margin-left: var(--space-1-5);
+    padding: 0 var(--space-1-5);
+    font-size: 11px;
+    border-radius: var(--radius-pill);
+    background: var(--border);
+    color: var(--text-primary);
+}
+
+.pill.active .pill-count {
+    background: rgba(0, 0, 0, 0.18);
+    color: #000;
+}
+
 /* --------------------------------------------------------------------------
-   Watched tab pills
-   Panels and their header buttons switch by class, not inline display,
-   because applyUserRoleToUI clears inline display on every .peon-hide and
-   would otherwise reveal whichever panel it pleased.
+   Tab pills: Watched, Queue, Stats and Settings
+   Each panel and header button carries data-mode and is switched by class,
+   not inline display, because applyUserRoleToUI clears inline display on
+   every .peon-hide and .admin-only and would otherwise reveal whichever
+   panel it pleased.
    -------------------------------------------------------------------------- */
 
-.watched-mode-hidden {
+.mode-hidden {
     display: none !important;
 }
 
-.watched-mode-actions {
+.mode-actions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
+}
+
+/* Settings pills stay on screen. Downloads alone runs to several screens, and
+   getting to Connections from the bottom of it meant scrolling all the way
+   back up first. The strip of page background keeps settings from showing
+   through either side of the pills as they pass underneath; the negative
+   margin leaves the pills exactly where they sat before they learnt to stick. */
+#settingsTabContainer > .queue-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin-top: calc(-1 * var(--space-2));
+    padding-top: var(--space-2);
+    background: var(--bg-primary);
+}
+
+/* Fades settings out as they slide under the pills rather than slicing them
+   off. At rest it sits over the header's own bottom margin, which is empty
+   page, so it is invisible until there is something to fade. */
+#settingsTabContainer > .queue-header::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: var(--space-3);
+    background: linear-gradient(var(--bg-primary), transparent);
+    pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -5974,14 +7971,38 @@ h1 {
 #m3uFilesList {
     display: flex;
     flex-direction: column;
+    gap: var(--space-3);
+}
+
+.m3u-file-item {
+    display: flex;
+    align-items: stretch;
     gap: var(--space-2);
+}
+
+.m3u-file-play {
+    flex: none;
+    padding: 0 var(--space-4);
+    font-family: inherit;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--accent);
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s;
+}
+
+.m3u-file-play:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
 }
 
 .m3u-file-row {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     padding: var(--space-3) var(--space-4);
     font-family: inherit;
     text-align: left;
@@ -6278,6 +8299,21 @@ h1 {
     color: var(--accent);
 }
 
+.library-picker-busy {
+    opacity: 0.55;
+    border-color: var(--accent);
+    cursor: progress;
+}
+
+.library-picker-busy::after {
+    content: "one moment\2026";
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-3);
+    font-size: 11px;
+    color: var(--accent);
+}
+
 .library-picker-title {
     font-size: 13px;
     font-weight: 600;
@@ -6527,6 +8563,115 @@ h1 {
     font-size: 12px;
 }
 
+/* Made for you: this week's track list, above the artist rows. It borrows the
+   artist cards' art, name button and play/grab buttons, so the two halves of the
+   page look related rather than introduced. */
+.made-for-you {
+    margin-bottom: var(--space-5);
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.made-for-you-header {
+    flex-wrap: wrap;
+}
+
+.made-for-you-header-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-1-5);
+}
+
+.made-for-you-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.made-for-you-track {
+    display: flex;
+    flex-wrap: wrap;            /* on a phone the buttons drop under the title */
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--border);
+}
+
+.made-for-you-track:first-child {
+    border-top: none;
+}
+
+.made-for-you-track .discover-card-art {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+}
+
+.made-for-you-info {
+    flex: 1 1 140px;
+    min-width: 0;               /* or a long title stretches the row instead of ellipsising */
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-0-5);
+}
+
+.made-for-you-title {
+    max-width: 100%;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.made-for-you-artist {
+    text-align: left;
+}
+
+.made-for-you-reason {
+    max-width: 100%;
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.made-for-you-badge {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent);
+    white-space: nowrap;
+}
+
+.made-for-you-actions {
+    margin-top: 0;
+    margin-left: auto;
+}
+
+/* Already on the shelf: still there to hear, just no longer a suggestion. */
+.made-for-you-owned .made-for-you-info,
+.made-for-you-owned .discover-card-art {
+    opacity: 0.55;
+}
+
+.made-for-you-empty {
+    padding: var(--space-5) var(--space-4-5);
+}
+
+.made-for-you-empty .empty-state-icon {
+    font-size: 32px;
+    margin-bottom: var(--space-2);
+}
+
+.made-for-you-note {
+    margin: 0 0 var(--space-2);
+}
+
 /* Sticky, because new rows land at the bottom and the way out used to be
    3,000px back up the page by the second hop */
 .discover-breadcrumb {
@@ -6584,5 +8729,335 @@ h1 {
     .discover-card-art {
         width: 60px;
         height: 60px;
+    }
+}
+
+/* --- Retag: apply a MusicBrainz release to an album folder ---------------- */
+
+.retag-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.retag-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+    margin-top: var(--space-3);
+}
+
+.retag-list .watched-select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
+.retag-list:empty {
+    display: none;
+}
+
+.retag-files-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+.retag-tick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.retag-pick {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.retag-pick input[type="checkbox"],
+.retag-tick input[type="checkbox"] {
+    flex-shrink: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.retag-pick .library-picker-row {
+    flex: 1;
+    min-width: 0;
+}
+
+.retag-selected {
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.retag-policy {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+}
+
+.retag-policy-title {
+    font-size: 13px;
+    margin-bottom: var(--space-1-5);
+}
+
+.retag-policy-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: 13px;
+    margin-bottom: var(--space-1);
+}
+
+.retag-cover-choice {
+    justify-content: flex-start;
+    margin-top: var(--space-3);
+}
+
+.retag-names-choice {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-bottom: var(--space-3);
+}
+
+.retag-cover-compare {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    margin-top: var(--space-3);
+}
+
+.retag-cover-compare[hidden] {
+    display: none;
+}
+
+.retag-cover {
+    margin: 0;
+    width: 160px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.retag-cover img,
+.retag-cover-none {
+    display: block;
+    width: 160px;
+    height: 160px;
+    margin-bottom: var(--space-1);
+    object-fit: contain;
+    background: var(--bg-tertiary);
+    border-radius: var(--radius-md);
+}
+
+.retag-cover-none {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.retag-warnings:empty {
+    display: none;
+}
+
+.retag-warnings {
+    margin: var(--space-3) 0;
+}
+
+.retag-warning {
+    font-size: 13px;
+    color: var(--warning);
+    margin-bottom: var(--space-1);
+}
+
+.retag-track-choice {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--warning);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+}
+
+.retag-track-choice .retag-policy-field {
+    flex-wrap: wrap;
+    margin-bottom: 0;
+}
+
+.retag-track-choice p {
+    margin: 0;
+}
+
+.retag-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+.retag-file {
+    padding: var(--space-2) var(--space-3);
+    background: var(--bg-tertiary);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+}
+
+.retag-unmatched {
+    border-left: 3px solid var(--warning);
+}
+
+.retag-skipped {
+    opacity: 0.7;
+}
+
+.retag-file-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    margin-bottom: var(--space-1);
+}
+
+.retag-file-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.retag-file-track,
+.retag-nothing,
+.retag-kept {
+    color: var(--text-secondary);
+}
+
+.retag-changes {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
+}
+
+.retag-field {
+    display: inline-block;
+    min-width: 130px;
+    color: var(--text-secondary);
+}
+
+.retag-old {
+    text-decoration: line-through;
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+}
+
+.retag-new {
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   Touch sizes. Last in the file on purpose: these are the same buttons as
+   above, only tall enough for a thumb. A mouse keeps the compact ones.
+-------------------------------------------------------------------------- */
+@media (pointer: coarse) {
+    .tab {
+        min-height: 40px;
+    }
+
+    .btn-sm,
+    .explore-btn,
+    .preview-btn,
+    .row-action-btn,
+    .watched-action-btn,
+    .mismatch-action-btn,
+    .queue-search-status-action,
+    .source-health-recheck,
+    .playlist-selector-toggle,
+    .playlist-selector-select,
+    .watched-card-select,
+    .watched-dest-set-btn,
+    .suggestion-chip {
+        min-width: 36px;
+        min-height: 36px;
+    }
+
+    .source-chip {
+        min-width: 40px;
+        min-height: 32px;
+    }
+}
+
+/* A phone on its side: plenty of width, about 390px of height. The header and
+   tabs shrink and scroll away with the page, the Settings pills stop pinning
+   themselves to the top, and the save bar drops to one slim row. */
+@media (max-height: 500px) and (pointer: coarse) {
+    .container {
+        padding-top: var(--space-2);
+    }
+
+    header {
+        margin-bottom: var(--space-2);
+        padding-bottom: var(--space-2);
+    }
+
+    .logo {
+        width: 32px;
+        height: 32px;
+    }
+
+    .tabs {
+        margin-bottom: var(--space-3);
+    }
+
+    #settingsTabContainer > .queue-header {
+        position: static;
+    }
+
+    .settings-floating-bar {
+        padding: var(--space-1-5) var(--space-4);
+    }
+
+    #settingsFloatingBar .settings-floating-bar-inner > :is(.btn, .donation-link) {
+        min-height: 40px;
+        padding-top: var(--space-1);
+        padding-bottom: var(--space-1);
+    }
+}
+
+/* The smaller phones on their side still have the bottom bar: icon beside the
+   name rather than above it, so it needs less of the height. */
+@media (max-height: 500px) and (max-width: 768px) and (pointer: coarse) {
+    :root {
+        --bottom-bar-height: 49px;
+    }
+
+    .tabs {
+        margin-bottom: 0;
+    }
+
+    .tabs .tab {
+        flex-direction: row;
+        gap: var(--space-2);
+        height: 40px;
+    }
+
+    .settings-floating-bar-inner {
+        gap: var(--space-2);
+    }
+
+    #settingsFloatingBar .settings-floating-bar-inner > :is(.btn, .donation-link) {
+        padding-left: var(--space-2);
+        padding-right: var(--space-2);
+        white-space: nowrap;
     }
 }

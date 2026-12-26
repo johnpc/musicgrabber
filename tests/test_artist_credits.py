@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import metadata
+from package_view import metadata
 
 
 @pytest.fixture
@@ -103,5 +103,3 @@ def test_untyped_remix_is_still_discovered(fetch_singles):
 
 def test_no_release_appearances_does_not_browse_track_guests(fetch_singles):
     assert fetch_singles([]) == []
-
-# lightening-scan-98

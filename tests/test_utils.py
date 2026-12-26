@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def test_sanitize_playlist_name_uses_url_fallback_when_name_sanitizes_empty():
-    from utils import sanitize_playlist_name
+    from core.utils import sanitize_playlist_name
 
     assert (
         sanitize_playlist_name("///", "https://monochrome.tf/playlist/0dfc3b10-fbdb-4419-bf54-11b90051fa6c")
@@ -16,19 +16,19 @@ def test_sanitize_playlist_name_uses_url_fallback_when_name_sanitizes_empty():
 
 
 def test_sanitize_playlist_name_keeps_extended_characters_and_removes_path_separators():
-    from utils import sanitize_playlist_name
+    from core.utils import sanitize_playlist_name
 
     assert sanitize_playlist_name("Beyoncé / Café ☕") == "Beyoncé Café ☕"
 
 
 def test_sanitize_playlist_name_never_returns_empty():
-    from utils import sanitize_playlist_name
+    from core.utils import sanitize_playlist_name
 
     assert sanitize_playlist_name("///") == "Playlist"
 
 
 def test_cap_filename_stem_keeps_short_names_untouched():
-    from utils import cap_filename_stem
+    from core.utils import cap_filename_stem
 
     stem = "Daft Punk - Get Lucky"
     assert cap_filename_stem(stem) == stem
@@ -37,8 +37,8 @@ def test_cap_filename_stem_keeps_short_names_untouched():
 def test_cap_filename_stem_fits_within_name_max_with_extension():
     # The real-world crasher: a 30-artist remix that combined to 257 bytes and
     # blew up with [Errno 36] mid-download, stalling the rest of the playlist.
-    from utils import cap_filename_stem, sanitize_filename
-    from constants import MAX_FILENAME_BYTES
+    from core.utils import cap_filename_stem, sanitize_filename
+    from core.constants import MAX_FILENAME_BYTES
 
     artist = ("Krept & Konan, Abra Cadabra, BackRoad Gee, French Montana, Clavish, "
               "Beenie Man, Pa Salieu, Bandokay, Double Lz, DoRoad")
@@ -53,7 +53,7 @@ def test_cap_filename_stem_fits_within_name_max_with_extension():
 
 
 def test_truncate_to_bytes_never_splits_a_multibyte_glyph():
-    from utils import truncate_to_bytes
+    from core.utils import truncate_to_bytes
 
     # Each emoji is 4 UTF-8 bytes; truncating to 10 must drop to 8 (2 glyphs),
     # never leave a mangled half-character.
@@ -63,8 +63,8 @@ def test_truncate_to_bytes_never_splits_a_multibyte_glyph():
 
 
 def test_sanitize_filename_caps_multibyte_to_byte_budget():
-    from utils import sanitize_filename
-    from constants import MAX_FILENAME_BYTES
+    from core.utils import sanitize_filename
+    from core.constants import MAX_FILENAME_BYTES
 
     # 200 CJK chars is under the char cap but 600 bytes, well over NAME_MAX.
     out = sanitize_filename("あ" * 200)
@@ -75,7 +75,7 @@ def test_sanitize_filename_folds_unicode_dashes_to_ascii_hyphen():
     # Real-world bug (issue #87): MusicBrainz/YouTube titles carry "smart"
     # hyphens that look identical in a terminal but come out as "?" on disk
     # through some SFTP clients and non-UTF-8-locale tools.
-    from utils import sanitize_filename
+    from core.utils import sanitize_filename
 
     assert sanitize_filename("alt‐J") == "alt-J"       # hyphen
     assert sanitize_filename("alt‑J") == "alt-J"       # non-breaking hyphen
@@ -84,7 +84,7 @@ def test_sanitize_filename_folds_unicode_dashes_to_ascii_hyphen():
 
 
 def test_artist_credit_lookup_variants_include_primary_artist():
-    from utils import artist_credit_lookup_variants, artist_credits_match
+    from core.utils import artist_credit_lookup_variants, artist_credits_match
 
     assert artist_credit_lookup_variants("The Chemical Brothers, Q-Tip") == [
         "The Chemical Brothers, Q-Tip",
@@ -98,7 +98,7 @@ def test_artist_credit_lookup_variants_include_primary_artist():
 
 
 def test_check_duplicate_falls_back_to_primary_credited_artist(tmp_path, monkeypatch):
-    import utils
+    from core import utils
 
     singles = tmp_path / "Singles"
     existing = singles / "The Chemical Brothers" / "Go.flac"
@@ -122,7 +122,7 @@ def test_check_duplicate_falls_back_to_primary_credited_artist(tmp_path, monkeyp
 
 def test_check_duplicate_does_not_treat_instrumental_as_original(tmp_path, monkeypatch):
     """A version qualifier must not make a different recording a duplicate."""
-    import utils
+    from core import utils
 
     singles = tmp_path / "Singles"
     instrumental = singles / "Michael Jackson - Thriller (Instrumental).flac"
@@ -151,7 +151,7 @@ def test_check_duplicate_does_not_treat_instrumental_as_original(tmp_path, monke
 ])
 def test_presentation_brackets_still_count_as_the_song(on_disk):
     """Keeping the instrumental out must not cost a second copy of songs you own."""
-    import utils
+    from core import utils
 
     assert utils._normalise_duplicate_stem(on_disk) == utils._normalise_duplicate_stem("Thriller")
 
@@ -165,21 +165,60 @@ def test_presentation_brackets_still_count_as_the_song(on_disk):
     "Thriller (Radio Edit)",
 ])
 def test_version_brackets_are_a_different_recording(on_disk):
-    import utils
+    from core import utils
 
     assert utils._normalise_duplicate_stem(on_disk) != utils._normalise_duplicate_stem("Thriller")
 
 
 def test_live_needs_to_be_a_whole_word():
-    import utils
+    from core import utils
 
     assert utils._normalise_duplicate_stem("Deliver Us (Deliverance)") == "deliver us"
 
 
+@pytest.mark.parametrize("title", ["Fuel (Live at S&M, Official Audio)", "Fuel | Live Session"])
+def test_live_annotation_survives_video_title_cleanup(title):
+    from core.utils import _normalise_duplicate_stem, extract_artist_title
+
+    _, extracted = extract_artist_title(f"Metallica - {title}", "Metallica")
+    assert _normalise_duplicate_stem(extracted) != _normalise_duplicate_stem("Fuel")
+
+
+@pytest.mark.parametrize("channel", ["Two Friends", "Two Friends Big Bootie Mix", "Two Friends Mixes 2"])
+def test_title_dash_uploader_reads_the_uploader_as_artist(channel):
+    """SoundCloud's Two Friends write "Title - Artist". Read the other way, every
+    volume was a song called "Two Friends" and only the first one downloaded."""
+    from core.utils import extract_artist_title
+
+    assert extract_artist_title("2F Big Bootie Mix, Volume 26 - Two Friends", channel) == (
+        "Two Friends", "2F Big Bootie Mix, Volume 26",
+    )
+
+
+@pytest.mark.parametrize("full_title,channel,expected", [
+    ("Metallica - Fuel", "Metallica", ("Metallica", "Fuel")),
+    ("Joji - Lofi", "Lofi Girl", ("Joji", "Lofi")),
+    ("Daft Punk - Around the World", "Daft PunkVEVO", ("Daft Punk", "Around the World")),
+])
+def test_artist_dash_title_stays_the_right_way_round(full_title, channel, expected):
+    from core.utils import extract_artist_title
+
+    assert extract_artist_title(full_title, channel) == expected
+
+
+def test_cyrillic_titles_are_not_all_the_same_song():
+    """An ASCII-only squash turned every Cyrillic stem into "", so "Судно" and
+    "Фильмы" compared equal and the second was refused as a duplicate of the
+    first. They are two different tracks on the same album."""
+    from core import utils
+
+    assert utils._normalise_duplicate_stem("Судно") == "судно"
+    assert utils._normalise_duplicate_stem("Судно") != utils._normalise_duplicate_stem("Фильмы")
+
+
 def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeypatch):
-    import metadata
-    import time
-    import utils
+    from core import utils
+    from library import library_index
 
     music = tmp_path / "Music"
     renamed = music / "Filed Elsewhere" / "001 completely renamed.flac"
@@ -191,57 +230,15 @@ def test_check_duplicate_finds_externally_renamed_file_by_tags(tmp_path, monkeyp
     monkeypatch.setattr(utils, "get_singles_dir", lambda *a, **kw: music / "Singles")
     monkeypatch.setattr(utils, "get_albums_dir", lambda *a, **kw: music / "Albums")
     monkeypatch.setattr(utils, "get_playlists_dir", lambda *a, **kw: music / "Playlists")
-    monkeypatch.setattr(
-        metadata, "read_artist_title",
-        lambda path: ("Blur", "Song 2") if path == renamed else (None, None),
-    )
-    utils._tag_index_cache.clear()
-    utils._tag_index_errors.clear()
-
-    assert utils.check_duplicate("Blur", "Song 2", user_id="alice") is None
-    deadline = time.monotonic() + 2
-    while utils.library_tag_index_in_progress("alice"):
-        assert time.monotonic() < deadline
-        time.sleep(.005)
-    assert utils.check_duplicate("Blur", "Song 2", user_id="alice") == renamed
-
-
-def test_a_stale_tag_index_never_fails_a_lookup(tmp_path, monkeypatch):
-    """Index age alone must never become a failed download.
-
-    A snapshot past its TTL is still the best answer anyone has. The refresh
-    belongs in the background; the caller gets the old answer now and a better
-    one next time. Michael Strong's persistent-library-index branch made the
-    same argument from the other direction, and it is worth a test so nobody
-    reintroduces a raise here in a tidy-up.
-    """
-    import time
-    import utils
-
-    music = tmp_path / "Music"
-    filed = music / "Filed Elsewhere" / "001 renamed.flac"
-    filed.parent.mkdir(parents=True)
-    filed.write_bytes(b"tagged audio")
-
-    monkeypatch.setattr(utils, "get_setting", lambda *a, **kw: str(music))
-    key = ("alice", str(music))
-    stale = time.monotonic() - utils._TAG_INDEX_TTL_SECONDS - 1000
-    monkeypatch.setattr(
-        utils, "_tag_index_cache",
-        {key: (stale, {utils._tag_identity("Blur", "Song 2"): filed})},
-    )
-    monkeypatch.setattr(utils, "_tag_index_running", {})
-    # A scan that failed moments ago, so the retry cooldown is active too.
-    monkeypatch.setattr(utils, "_tag_index_errors", {key: time.monotonic()})
-
-    def never_called(**kwargs):
-        raise AssertionError("a stale lookup must not rebuild in the foreground")
-
-    monkeypatch.setattr(utils, "build_library_tag_index", never_called)
-
-    # An expired hit still answers, and an expired miss is still just a miss.
-    assert utils._tagged_duplicate("Blur", "Song 2", "alice") == filed
-    assert utils._tagged_duplicate("Missing", "Recording", "alice") is None
+    monkeypatch.setattr(library_index, "LIBRARY_INDEX_DB_PATH", tmp_path / "index.db")
+    library_index.reset_for_tests()
+    try:
+        # Not indexed yet: the filename checks are all there is.
+        assert utils.check_duplicate("Blur", "Song 2", user_id="alice") is None
+        library_index.reconcile(music, probe=lambda path: {"artist": "Blur", "title": "Song 2"})
+        assert utils.check_duplicate("Blur", "Song 2", user_id="alice") == renamed
+    finally:
+        library_index.reset_for_tests()
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +250,7 @@ def test_a_stale_tag_index_never_fails_a_lookup(tmp_path, monkeypatch):
 
 
 def test_is_excluded_scan_dir_catches_the_usual_nas_suspects():
-    import utils
+    from core import utils
     for name in (".Trash", ".Trash-1000", ".Trash-1001", ".Trashes",
                  "@Recycle", "@Recycle.bin", "#recycle", "$RECYCLE.BIN",
                  "RECYCLER", "@eaDir", "System Volume Information",
@@ -263,14 +260,14 @@ def test_is_excluded_scan_dir_catches_the_usual_nas_suspects():
 
 def test_is_excluded_scan_dir_leaves_real_band_names_alone():
     """Suede and the New York Dolls both have an album called Trash."""
-    import utils
+    from core import utils
     for name in ("Trash", "Trashcan Sinatras", "Recycle Culture",
                  "The Recycler", "trashy", "", "Recycled J"):
         assert not utils.is_excluded_scan_dir(name), f"{name} should be kept"
 
 
 def test_iter_library_audio_files_skips_nas_bins(tmp_path):
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     (root / "Fatboy Slim").mkdir(parents=True)
     keeper = root / "Fatboy Slim" / "Praise You.flac"
@@ -290,7 +287,7 @@ def test_iter_library_audio_files_skips_nas_bins(tmp_path):
 
 
 def test_iter_library_audio_files_ignores_non_audio_and_missing_roots(tmp_path):
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     root.mkdir()
     (root / "cover.jpg").write_bytes(b"art")
@@ -304,7 +301,7 @@ def test_iter_library_audio_files_ignores_non_audio_and_missing_roots(tmp_path):
 
 def test_iter_library_audio_files_refuses_to_follow_symlinks_out(tmp_path):
     """A helpful symlink must not turn a library scan into a whole-NAS scan."""
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     root.mkdir()
     (root / "Real.flac").write_bytes(b"audio")
@@ -325,7 +322,7 @@ def test_iter_library_audio_files_refuses_to_follow_symlinks_out(tmp_path):
 
 def test_iter_library_audio_files_hands_back_the_stat_it_took(tmp_path):
     """The whole point of Phase 1: nobody should have to stat the file again."""
-    import utils
+    from core import utils
     root = tmp_path / "Singles"
     root.mkdir()
     track = root / "Praise You.flac"
@@ -341,7 +338,7 @@ def test_iter_library_audio_files_hands_back_the_stat_it_took(tmp_path):
 
 def test_iter_library_audio_files_steps_over_an_unreadable_directory(tmp_path):
     """One sulking directory is not a reason to abandon the whole library."""
-    import utils
+    from core import utils
     import pytest
     root = tmp_path / "Singles"
     (root / "Fatboy Slim").mkdir(parents=True)
@@ -363,8 +360,41 @@ def test_iter_library_audio_files_steps_over_an_unreadable_directory(tmp_path):
         os.chmod(locked, 0o755)
 
 
+def test_a_folder_that_vanishes_mid_walk_is_empty_not_a_failed_scan(tmp_path):
+    """A download tidied away while the index walks is not the library leaving."""
+    from core import utils
+    import shutil
+    root = tmp_path / "music"
+    (root / "Singles" / "Doomed").mkdir(parents=True)
+    (root / "Singles" / "Doomed" / "Gone.flac").write_bytes(b"audio")
+    (root / "Singles" / "Kept").mkdir()
+    (root / "Singles" / "Kept" / "Here.flac").write_bytes(b"audio")
+    (root / "Singles" / "First.flac").write_bytes(b"audio")
+
+    found = []
+    for entry in utils.iter_library_audio_files(root, strict=True):
+        found.append(entry.path.name)
+        # Singles has been listed, so Doomed is queued; it goes before its turn.
+        shutil.rmtree(root / "Singles" / "Doomed", ignore_errors=True)
+    assert sorted(found) == ["First.flac", "Here.flac"]
+
+
+def test_a_library_that_leaves_mid_walk_still_fails_a_strict_scan(tmp_path):
+    from core import utils
+    import pytest
+    import shutil
+    root = tmp_path / "music"
+    (root / "Singles" / "Artist").mkdir(parents=True)
+    (root / "Singles" / "Artist" / "Song.flac").write_bytes(b"audio")
+    (root / "Singles" / "First.flac").write_bytes(b"audio")
+
+    with pytest.raises(OSError):
+        for _entry in utils.iter_library_audio_files(root, strict=True):
+            shutil.rmtree(root / "Singles", ignore_errors=True)  # parent and all
+
+
 def test_path_has_excluded_scan_dir_respects_root(tmp_path):
-    import utils
+    from core import utils
     from pathlib import Path
     assert utils.path_has_excluded_scan_dir(Path("/music/Singles/@Recycle/x.flac"))
     assert not utils.path_has_excluded_scan_dir(Path("/music/Singles/Suede/Trash.flac"))
@@ -373,5 +403,3 @@ def test_path_has_excluded_scan_dir_respects_root(tmp_path):
         Path("/volume1/#recycle/Music/Suede/Trash.flac"),
         root=Path("/volume1/#recycle/Music"),
     )
-
-# lightening-scan-103

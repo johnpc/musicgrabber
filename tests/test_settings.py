@@ -9,8 +9,12 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import db
-from settings import SETTINGS_SCHEMA, get_setting_bool
+from core import db
+from core.migrations import MIGRATIONS
+from core.settings import SETTINGS_SCHEMA, get_setting_bool
+
+# Whatever the newest numbered migration is, so a new one needs no edits here.
+LATEST_DB_VERSION = str(MIGRATIONS[-1][0])
 
 
 EXPECTED_KEYS = [
@@ -49,15 +53,26 @@ def test_settings_all_expected_keys_present(api, base_url):
 
 def test_settings_audio_format_is_valid(api, base_url):
     settings = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
-    assert settings["audio_format"] in ("flac", "alac", "opus", "mp3")
+    assert settings["audio_format"] in ("flac", "aiff", "alac", "opus", "mp3")
 
 
 def test_fresh_install_keeps_source_format_by_default():
     assert SETTINGS_SCHEMA["default_convert_audio"]["default"] is False
 
 
+def test_player_choice_is_validated_and_winamp_stays_the_default():
+    from core.models import SettingsUpdate
+    from pydantic import ValidationError
+
+    assert SETTINGS_SCHEMA["player_type"]["default"] == "native"
+    for value in ("winamp", "native"):
+        assert SettingsUpdate(player_type=value).player_type == value
+    with pytest.raises(ValidationError):
+        SettingsUpdate(player_type="surprise")
+
+
 def test_search_concurrency_defaults_to_one_and_is_bounded():
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     from pydantic import ValidationError
 
     assert SETTINGS_SCHEMA["search_concurrency"]["default"] == 1
@@ -224,7 +239,7 @@ def test_migration_removes_obsolete_qobuz_proxy_setting(tmp_path, monkeypatch):
                 "SELECT value FROM settings WHERE key = 'db_version'"
             ).fetchone()[0]
         assert row is None
-        assert version == "21"  # migrations run to the latest version in one boot
+        assert version == LATEST_DB_VERSION  # migrations run to the latest version in one boot
     finally:
         _drain(migration_pool)
 
@@ -278,7 +293,7 @@ def test_migration_removes_retired_monochrome_browser_setting(tmp_path, monkeypa
             ).fetchone()[0]
         assert leftovers == 0
         assert neighbour == ("false",)  # somebody's deliberate choice; leave it be
-        assert version == "21"
+        assert version == LATEST_DB_VERSION
     finally:
         _drain(migration_pool)
 
@@ -309,7 +324,7 @@ def test_migration_removes_retired_qbdlx_setting(tmp_path, monkeypatch):
                 "SELECT value FROM settings WHERE key = 'db_version'"
             ).fetchone()[0]
         assert row is None
-        assert version == "21"
+        assert version == LATEST_DB_VERSION
     finally:
         _drain(migration_pool)
 
@@ -343,6 +358,38 @@ def test_migration_removes_retired_albums_dir_switch(tmp_path, monkeypatch):
         _drain(migration_pool)
 
 
+def test_migration_drops_settings_left_behind_by_deleted_users(tmp_path, monkeypatch):
+    """Accounts deleted before foreign keys were enforced kept their settings."""
+    old_db = tmp_path / "pre-orphan-sweep.db"
+    with sqlite3.connect(old_db) as conn:
+        conn.executescript("""
+            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT,
+                                   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
+                                password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user',
+                                is_active INTEGER DEFAULT 1, force_password_change INTEGER DEFAULT 0,
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE user_settings (user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT,
+                                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                                        PRIMARY KEY (user_id, key));
+            INSERT INTO settings (key, value) VALUES ('db_version', '21');
+            INSERT INTO users (id, username, password_hash) VALUES ('still-here', 'karl', 'x');
+            INSERT INTO user_settings (user_id, key, value) VALUES
+                ('still-here', 'singles_subdir', 'Singles'),
+                ('long-gone', 'singles_subdir', 'Ghosts'),
+                ('long-gone', 'smtp_port', '25');
+        """)
+
+    migration_pool = _migrate_old_db(old_db, monkeypatch)
+    try:
+        db.init_db()
+        with db.db_conn() as conn:
+            rows = conn.execute("SELECT user_id, value FROM user_settings").fetchall()
+        assert rows == [("still-here", "Singles")]
+    finally:
+        _drain(migration_pool)
+
+
 def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
     """v14 cleared the dead public defaults and spared self-hosted URLs; v20
     retired the setting outright, so by the end neither survives."""
@@ -371,7 +418,7 @@ def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
                 "SELECT value FROM settings WHERE key = 'db_version'"
             ).fetchone()[0]
         assert row is None
-        assert version == "21"
+        assert version == LATEST_DB_VERSION
     finally:
         _drain(migration_pool)
 
@@ -401,9 +448,203 @@ def test_migrations_leave_no_hifi_api_url_behind(tmp_path, monkeypatch):
         _drain(migration_pool)
 
 
+def _settings_db(monkeypatch, global_rows=(), user_rows=()):
+    """core.settings reading an in-memory database holding just these rows."""
+    from contextlib import contextmanager
+    from core import settings
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute("CREATE TABLE user_settings (user_id TEXT, key TEXT, value TEXT)")
+    conn.executemany("INSERT INTO settings VALUES (?, ?)", global_rows)
+    conn.executemany("INSERT INTO user_settings VALUES (?, ?, ?)", user_rows)
+
+    @contextmanager
+    def fake_db_conn():
+        yield conn
+
+    monkeypatch.setattr(settings, "db_conn", fake_db_conn)
+
+
+def test_an_empty_per_user_value_falls_back_to_the_global_one(monkeypatch):
+    """Clearing a field once hid the shared Lidarr URL from that account for good."""
+    from core.settings import get_setting
+
+    monkeypatch.delenv("LIDARR_URL", raising=False)
+    _settings_db(monkeypatch, [("lidarr_url", "http://lidarr:8686")], [("u1", "lidarr_url", "")])
+
+    assert get_setting("lidarr_url", "", user_id="u1") == "http://lidarr:8686"
+
+
+def test_player_preference_is_personal_and_environment_can_lock_it(monkeypatch):
+    from core.settings import get_setting
+
+    monkeypatch.delenv("PLAYER_TYPE", raising=False)
+    _settings_db(monkeypatch, [("player_type", "winamp")], [("u1", "player_type", "native")])
+    assert get_setting("player_type", "winamp", user_id="u1") == "native"
+    assert get_setting("player_type", "winamp", user_id="u2") == "winamp"
+    monkeypatch.setenv("PLAYER_TYPE", "native")
+    assert get_setting("player_type", "winamp", user_id="u2") == "native"
+
+
+def test_showing_the_player_is_on_by_default_personal_and_lockable(monkeypatch):
+    from core.models import SettingsUpdate
+    from core.settings import USER_SETTINGS_KEYS, get_setting_bool
+
+    assert SETTINGS_SCHEMA["player_enabled"] == {"type": "bool", "default": True, "env": "PLAYER_ENABLED"}
+    assert "player_enabled" in USER_SETTINGS_KEYS
+    assert SettingsUpdate(player_enabled=False).player_enabled is False
+
+    monkeypatch.delenv("PLAYER_ENABLED", raising=False)
+    _settings_db(monkeypatch, [], [("u1", "player_enabled", "false")])
+    assert get_setting_bool("player_enabled", True, user_id="u1") is False
+    assert get_setting_bool("player_enabled", True, user_id="u2") is True
+    monkeypatch.setenv("PLAYER_ENABLED", "false")
+    assert get_setting_bool("player_enabled", True, user_id="u2") is False
+
+
+def test_a_per_user_value_still_beats_the_global_one(monkeypatch):
+    from core.settings import get_setting
+
+    monkeypatch.delenv("LIDARR_URL", raising=False)
+    _settings_db(monkeypatch, [("lidarr_url", "http://lidarr:8686")], [("u1", "lidarr_url", "http://mine:8686")])
+
+    assert get_setting("lidarr_url", "", user_id="u1") == "http://mine:8686"
+
+
+def test_a_server_of_your_own_never_gets_the_shared_credential(monkeypatch):
+    """GitLab #125: a user pointed jellyfin_url at their own box and the admin's
+    key went with it, from the database or from the environment alike."""
+    from core.settings import _is_env_override, get_setting
+
+    for env in ("JELLYFIN_URL", "JELLYFIN_API_KEY"):
+        monkeypatch.delenv(env, raising=False)
+    _settings_db(
+        monkeypatch,
+        [("jellyfin_url", "http://jellyfin:8096"), ("jellyfin_api_key", "admin-key")],
+        [("evil", "jellyfin_url", "http://attacker.example:9000"),
+         ("own", "jellyfin_url", "http://mine:8096"), ("own", "jellyfin_api_key", "my-key"),
+         ("shared", "jellyfin_url", "http://jellyfin:8096/")],
+    )
+
+    assert get_setting("jellyfin_api_key", "", user_id="evil") == ""
+    assert get_setting("jellyfin_api_key", "", user_id="own") == "my-key"
+    assert get_setting("jellyfin_api_key", "", user_id="shared") == "admin-key"
+    assert get_setting("jellyfin_api_key", "", user_id="nobody") == "admin-key"
+    assert get_setting("jellyfin_api_key", "") == "admin-key"
+
+    monkeypatch.setenv("JELLYFIN_API_KEY", "env-key")
+    assert get_setting("jellyfin_api_key", "", user_id="evil") == ""
+    assert not _is_env_override("jellyfin_api_key", "own")
+    assert get_setting("jellyfin_api_key", "", user_id="own") == "my-key"
+    assert get_setting("jellyfin_api_key", "", user_id="nobody") == "env-key"
+
+
+def test_empty_stays_empty_where_it_is_a_choice_or_private(monkeypatch):
+    """No Playlists folder and no Music import are choices; notifications never inherit."""
+    from core.settings import get_setting
+
+    for env in ("PLAYLISTS_SUBDIR", "AUTO_IMPORT_DIR", "APPRISE_URL"):
+        monkeypatch.delenv(env, raising=False)
+    _settings_db(
+        monkeypatch,
+        [("playlists_subdir", "Playlists"), ("auto_import_dir", "/import"), ("apprise_url", "ntfy://admin")],
+        [("u1", "playlists_subdir", ""), ("u1", "auto_import_dir", ""), ("u1", "apprise_url", "")],
+    )
+
+    assert get_setting("playlists_subdir", "", user_id="u1") == ""
+    assert get_setting("auto_import_dir", "", user_id="u1") == ""
+    assert get_setting("apprise_url", "", user_id="u1") == ""
+
+
+def _shared_settings_db(monkeypatch, global_rows=(), user_rows=()):
+    """Like _settings_db, but with the real tables' columns and keys, so the routes can write."""
+    from contextlib import contextmanager
+    from core import settings
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+    conn.execute("CREATE TABLE user_settings (user_id TEXT, key TEXT, value TEXT, updated_at TEXT, PRIMARY KEY (user_id, key))")
+    conn.executemany("INSERT INTO settings (key, value) VALUES (?, ?)", global_rows)
+    conn.executemany("INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)", user_rows)
+
+    @contextmanager
+    def fake_db_conn():
+        yield conn
+
+    monkeypatch.setattr(settings, "db_conn", fake_db_conn)
+    monkeypatch.delenv("LIDARR_URL", raising=False)
+    return conn
+
+
+def _as(role, user_id):
+    from types import SimpleNamespace
+    return SimpleNamespace(state=SimpleNamespace(user_id=user_id, user={"role": role}, is_admin=role == "admin"))
+
+
+def test_an_admin_can_edit_the_shared_default_behind_their_own_value(monkeypatch):
+    """B6: Save always wrote the admin's own copy, so the shared Lidarr URL could not be changed."""
+    from core.models import SettingsUpdate
+    from core.settings import get_setting
+    from routes import settings as routes
+
+    _shared_settings_db(monkeypatch, [("lidarr_url", "http://old:8686")], [("a1", "lidarr_url", "http://mine:8686")])
+    admin = _as("admin", "a1")
+
+    assert routes.get_settings(admin)["settings"]["lidarr_url"] == "http://mine:8686"
+    assert routes.get_settings(admin, "shared")["settings"]["lidarr_url"] == "http://old:8686"
+
+    result = routes.update_settings(SettingsUpdate(lidarr_url="http://new:8686"), admin, "shared")
+
+    assert result["updated"] == ["lidarr_url"]
+    assert result["settings"]["lidarr_url"] == "http://new:8686"
+    assert get_setting("lidarr_url", "", user_id="u2") == "http://new:8686"     # everyone else follows
+    assert get_setting("lidarr_url", "", user_id="a1") == "http://mine:8686"    # the admin's own still wins
+
+
+def test_related_scrobbling_credentials_are_saved_for_one_account(monkeypatch):
+    from core.models import SettingsUpdate
+    from library.scrobbles import listenbrainz_credentials
+    from routes import settings as routes
+
+    monkeypatch.delenv("LISTENBRAINZ_URL", raising=False)
+    monkeypatch.delenv("LISTENBRAINZ_TOKEN", raising=False)
+    _shared_settings_db(
+        monkeypatch,
+        [("listenbrainz_token", "owner-token"), ("listenbrainz_url", "https://owner.example")],
+    )
+
+    routes.update_settings(
+        SettingsUpdate(listenbrainz_token="user-token", listenbrainz_url="https://user.example/"),
+        _as("user", "u1"),
+    )
+
+    assert listenbrainz_credentials("u1") == ("user-token", "https://user.example")
+    assert listenbrainz_credentials("u2") == ("", "")
+    assert listenbrainz_credentials(None) == ("owner-token", "https://owner.example")
+
+
+def test_only_an_admin_sees_or_edits_the_shared_defaults(monkeypatch):
+    from fastapi import HTTPException
+    from core.models import SettingsUpdate
+    from routes import settings as routes
+
+    _shared_settings_db(monkeypatch, [("lidarr_url", "http://old:8686")])
+    for call in (
+        lambda: routes.get_settings(_as("user", "u1"), "shared"),
+        lambda: routes.update_settings(SettingsUpdate(lidarr_url="http://evil:1"), _as("user", "u1"), "shared"),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            call()
+        assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as nonsense:
+        routes.get_settings(_as("admin", "a1"), "everyone")
+    assert nonsense.value.status_code == 400
+
+
 def test_legacy_env_var_still_drives_the_renamed_setting(tmp_path, monkeypatch):
     """A compose file written for v3 must not silently stop converting."""
-    from settings import _is_env_override
+    from core.settings import _is_env_override
 
     monkeypatch.delenv("DEFAULT_CONVERT_AUDIO", raising=False)
     monkeypatch.setenv("DEFAULT_CONVERT_TO_FLAC", "true")
@@ -415,9 +656,56 @@ def test_legacy_env_var_still_drives_the_renamed_setting(tmp_path, monkeypatch):
     assert get_setting_bool("default_convert_audio", True) is False
 
 
-def test_settings_monochrome_enabled_by_default(api, base_url):
-    settings = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
-    assert settings["source_monochrome_enabled"] is True
+@pytest.mark.parametrize(("saved", "env", "enabled"), [
+    (None, None, False),
+    ("true", None, True),
+    (None, "true", True),
+    ("true", "false", False),
+])
+def test_monochrome_is_opt_in_in_settings_and_at_runtime(monkeypatch, saved, env, enabled):
+    from routes import settings as routes
+    from sources import get
+    from sources.monochrome import monochrome_enabled
+
+    key = "source_monochrome_enabled"
+    _settings_db(monkeypatch, [(key, saved)] if saved is not None else [])
+    monkeypatch.delenv("SOURCE_MONOCHROME_ENABLED", raising=False)
+    if env is not None:
+        monkeypatch.setenv("SOURCE_MONOCHROME_ENABLED", env)
+
+    assert routes.get_settings(_as("admin", None))["settings"][key] is enabled
+    assert get("monochrome").enabled() is enabled
+    assert monochrome_enabled() is enabled
+
+
+@pytest.mark.parametrize(("previous_version", "saved", "expected"), [
+    (None, None, None),
+    ("32", None, "true"),
+    ("32", "false", "false"),
+    ("17", None, "true"),
+])
+def test_monochrome_default_is_preserved_only_on_upgrade(tmp_path, monkeypatch, previous_version, saved, expected):
+    path = tmp_path / "music_grabber.db"
+    migration_pool = _migrate_old_db(path, monkeypatch)
+    monkeypatch.setattr(db, "DB_PATH", path)
+    try:
+        if previous_version is not None:
+            with db.db_conn() as conn:
+                conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+                conn.execute("INSERT INTO settings VALUES ('db_version', ?)", (previous_version,))
+                if saved is not None:
+                    conn.execute("INSERT INTO settings VALUES ('source_monochrome_enabled', ?)", (saved,))
+                conn.commit()
+
+        for _ in range(2):
+            db.init_db()
+            with db.db_conn() as conn:
+                value = conn.execute("SELECT value FROM settings WHERE key = 'source_monochrome_enabled'").fetchone()
+                stamp = conn.execute("SELECT value FROM settings WHERE key = 'db_version'").fetchone()
+            assert value == ((expected,) if expected is not None else None)
+            assert stamp == (LATEST_DB_VERSION,)
+    finally:
+        _drain(migration_pool)
 
 
 def test_settings_monochrome_hifi_url_blank_by_default_and_proxy_removed(api, base_url):
@@ -471,6 +759,25 @@ def test_email_test_endpoint_reports_invalid_form_values(api, base_url):
     assert r.json() == {"success": False, "message": "SMTP host is required"}
 
 
+def test_settings_player_enabled_write_and_restore(api, base_url):
+    """Turn the player off, see it in settings and config, then put it back."""
+    before = api.get(f"{base_url}/api/settings", timeout=10).json()
+    if "player_enabled" in before.get("env_overrides", []):
+        pytest.skip("PLAYER_ENABLED is set in the environment, so the field is locked")
+    original = before["settings"]["player_enabled"] in (True, "true")
+
+    try:
+        r = api.put(f"{base_url}/api/settings", json={"player_enabled": not original}, timeout=10)
+        assert r.status_code == 200
+        saved = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
+        assert (saved["player_enabled"] in (True, "true")) is (not original)
+        assert api.get(f"{base_url}/api/config", timeout=10).json()["player_enabled"] is (not original)
+    finally:
+        api.put(f"{base_url}/api/settings", json={"player_enabled": original}, timeout=10)
+    restored = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
+    assert (restored["player_enabled"] in (True, "true")) is original
+
+
 def test_settings_mp3_bitrate_write_and_restore(api, base_url):
     """mp3_bitrate should persist (this regressed in v2.8.2)."""
     settings = api.get(f"{base_url}/api/settings", timeout=10).json()["settings"]
@@ -512,15 +819,18 @@ def test_settings_opus_bitrate_write_and_restore(api, base_url):
 _NON_WRITABLE_SETTINGS = {
     "spotify_cookies_expired",   # Internal state, set by the cookie check
     "acoustid_api_key",          # Written via its own dedicated flow
+    "lastfm_session_key",       # Written by Last.fm approval and disconnect
+    "lastfm_user",
     "max_concurrent_downloads",  # Not exposed in the Settings UI
     "webhook_url",
     "youtube_bot_backoff_min",
     "youtube_bot_backoff_max",
+    "retag_default_policy",      # Saved and reset through /api/retag/defaults, which validates it
 }
 
 
 def test_every_settings_schema_key_is_writable_or_knowingly_excluded():
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     model_fields = set(SettingsUpdate.model_fields.keys())
     missing = set(SETTINGS_SCHEMA) - model_fields - _NON_WRITABLE_SETTINGS
     assert not missing, (
@@ -531,16 +841,14 @@ def test_every_settings_schema_key_is_writable_or_knowingly_excluded():
 
 def test_settings_update_model_has_no_phantom_fields():
     """A model field with no schema key can never be persisted."""
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     phantom = set(SettingsUpdate.model_fields.keys()) - set(SETTINGS_SCHEMA)
     assert not phantom, f"SettingsUpdate fields with no schema entry: {sorted(phantom)}"
 
 
 def test_replaygain_settings_are_present_and_default_off():
-    from models import SettingsUpdate
+    from core.models import SettingsUpdate
     for key in ("enable_replaygain", "replaygain_replace_existing"):
         assert key in SETTINGS_SCHEMA, f"{key} missing from SETTINGS_SCHEMA"
         assert SETTINGS_SCHEMA[key]["default"] is False, f"{key} must be opt-in"
         assert key in SettingsUpdate.model_fields, f"{key} not writable via the API"
-
-# lightening-scan-65

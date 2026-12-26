@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from slskd import parse_slskd_path, extract_track_info_from_path
+from toolkit.slskd import parse_slskd_path, extract_track_info_from_path
 
 
 # The five that came back top of a real search, with what each one is really about.
@@ -145,6 +145,25 @@ def test_a_disc_prefixed_track_number_does_not_end_up_in_the_title():
 
     assert parsed["title"] == "Ignorance"
     assert parsed["track_number"] == 2
+
+
+def test_a_track_number_after_the_artist_does_not_end_up_in_the_title():
+    # Real, from a "Red Hot Chili Peppers - Otherside" search: the number comes
+    # after the artist, so stripping it from the front found nothing to strip.
+    parsed = parse_slskd_path(r"@@peer\Music\Red Hot Chili Peppers - 04 - Otherside.flac",
+                              query_artist="Red Hot Chili Peppers")
+
+    assert parsed["title"] == "Otherside"
+    assert parsed["track_number"] == 4
+    assert parsed["artist"] == "Red Hot Chili Peppers"
+
+
+@pytest.mark.parametrize("artist,title", [("Lukas Graham", "7 Years"), ("Taylor Swift", "22"), ("Logic", "1-800-273-8255")])
+def test_a_song_named_with_a_number_keeps_it(artist, title):
+    parsed = parse_slskd_path(rf"@@peer\Music\{artist} - {title}.flac", query_artist=artist)
+
+    assert parsed["title"] == title
+    assert parsed["track_number"] is None
 
 
 def test_a_bracketed_edition_keeps_its_closing_bracket():
@@ -296,4 +315,108 @@ def test_nonsense_in_gives_nothing_out_rather_than_an_exception():
     assert parse_slskd_path("")["artist"] == ""
     assert parse_slskd_path("\\\\\\")["artist"] == ""
 
-# lightening-scan-78
+
+# ---------------------------------------------------------------------------
+# Vinyl sides and run-together disc numbers (#10)
+# ---------------------------------------------------------------------------
+
+RHCP = "Red Hot Chili Peppers"
+
+
+@pytest.mark.parametrize("basename,track_number", [
+    ("A4. Otherside", None),        # side A, track 4, as a vinyl rip numbers it
+    ("a4.Otherside", None),
+    ("B12. Otherside", None),
+    ("A4. - Otherside", None),
+    ("0104 Otherside", 4),          # disc 1, track 4, run together
+    ("0104 - Otherside", 4),
+    ("0104. Otherside", 4),
+    ("0212_Otherside", 12),
+])
+def test_a_vinyl_side_or_run_together_disc_number_comes_off_the_title(basename, track_number):
+    """Both seen 2026-11-03 on a "Red Hot Chili Peppers - Otherside" search, as results titled
+    "A4. Otherside" and "0104 Otherside". A side gives no track number: B1 is not track 1."""
+    parsed = parse_slskd_path(rf"@@peer\Music\{RHCP}\Californication\{basename}.flac", query_artist=RHCP)
+
+    assert parsed["title"] == "Otherside"
+    assert parsed["track_number"] == track_number
+    assert (parsed["artist"], parsed["album"]) == (RHCP, "Californication")
+
+
+@pytest.mark.parametrize("basename,track_number", [
+    (f"{RHCP} - A4. Otherside", None),
+    (f"{RHCP} - 0104 Otherside", 4),
+    (f"A4. {RHCP} - Otherside", None),
+    (f"Californication - A4. Otherside", None),  # the album stamped on the front
+])
+def test_a_position_behind_an_artist_or_album_comes_off_too(basename, track_number):
+    parsed = parse_slskd_path(rf"@@peer\Music\{RHCP}\Californication\{basename}.flac", query_artist=RHCP)
+
+    assert parsed["title"] == "Otherside"
+    assert parsed["track_number"] == track_number
+
+
+@pytest.mark.parametrize("artist,title", [
+    ("Mrs Mills", "A1 Sauce"),           # a letter and a number with no full stop is a name
+    ("Some Band", "B4 Midnight"),
+    ("Prince", "1999 (Remastered)"),     # four digits, no leading zero: a title
+    ("Smashing Pumpkins", "1979"),
+    ("Rush", "2112 Overture"),
+    ("Some Band", "0800 Number"),        # track 00 is nobody's track
+    ("Some Band", "0104"),               # nothing left behind it, so it is the title
+    ("Some Band", "A4."),
+])
+def test_a_title_that_merely_looks_like_a_position_keeps_it(artist, title):
+    parsed = parse_slskd_path(rf"@@peer\Music\{artist}\Greatest Hits\{title}.flac", query_artist=artist)
+
+    assert parsed["title"] == title
+    assert parsed["track_number"] is None
+
+
+@pytest.mark.parametrize("artist,title", [
+    ("A1", "Caught in the Middle"),
+    ("U2", "One"),
+    ("M83", "Midnight City"),
+    ("D12", "Purple Pills"),
+    ("E17", "Stay Another Day"),
+    ("UB40", "Red Red Wine"),
+])
+def test_a_band_named_like_a_vinyl_side_is_still_the_band(artist, title):
+    parsed = parse_slskd_path(rf"@@peer\Music\{artist} - {title}.flac", query_artist=artist)
+
+    assert (parsed["artist"], parsed["title"]) == (artist, title)
+
+
+# ---------------------------------------------------------------------------
+# Numbers that belong to the song (B9)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("basename,wanted,title,track_number", [
+    ("7 Years", "7 Years", "7 Years", None),
+    ("99 Problems", "99 Problems", "99 Problems", None),
+    ("01 - 7 Years", None, "7 Years", 1),           # the padded number is the position
+    ("01 - 7 Years", "7 Years", "7 Years", 1),
+    ("1-02 Ignorance", None, "Ignorance", 2),       # disc and track, joined tightly
+    ("7 Lithium", "Lithium", "Lithium", 7),         # an unpadded rip still numbers its tracks
+    ("7 Lithium", None, "Lithium", 7),
+    ("07 Years", "7 Years", "Years", 7),            # padding says position, whatever was asked
+    ("7 - Years", "7 Years", "Years", 7),           # and so does punctuation
+])
+def test_a_number_at_the_front_is_a_title_only_when_the_search_says_so(basename, wanted, title, track_number):
+    """Seen 2026-11-06: bare "7 Years.flac" and "99 Problems.flac" lost their numbers."""
+    parsed = parse_slskd_path(rf"@@peer\Music\Somebody\Hits\{basename}.flac", query_title=wanted)
+
+    assert (parsed["title"], parsed["track_number"]) == (title, track_number)
+
+
+def test_an_album_track_list_counts_as_asking_for_the_number():
+    from toolkit.slskd import _match_album_folder
+
+    folder = {"files": [
+        {"filename": rf"@@peer\Music\Lukas Graham\Lukas Graham (Blue Album)\{name}.flac", "size": 1}
+        for name in ("1 Mama Said", "2 Take the World by Storm", "3 7 Years")
+    ], "response": {}, "username": "peer"}
+    found = _match_album_folder(folder, "Lukas Graham", "Lukas Graham (Blue Album)",
+                                ["Mama Said", "Take the World by Storm", "7 Years"])
+
+    assert [found["results"][i]["title"] for i in range(3)] == ["Mama Said", "Take the World by Storm", "7 Years"]

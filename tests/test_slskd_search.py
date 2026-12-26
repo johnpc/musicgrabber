@@ -27,12 +27,14 @@ exactly like an honest "no matches".
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import slskd
+from toolkit import slskd
 
 
 class _FakeResponse:
@@ -243,7 +245,7 @@ def test_the_uploader_name_is_never_accepted_as_the_artist(monkeypatch):
     Passing the peer's username in as the artist must not survive; the path
     knows better and should win.
     """
-    import downloads
+    from package_view import downloads
 
     seen = {}
     monkeypatch.setattr(downloads, "_job_was_cancelled", lambda _j: False)
@@ -276,7 +278,7 @@ def test_the_uploader_name_is_never_accepted_as_the_artist(monkeypatch):
 @pytest.mark.parametrize("path_guess", ["Music (FLAC)", "complete", "Musique", "P"])
 def test_embedded_artist_beats_common_soulseek_container_folders(monkeypatch, path_guess):
     """The four wrong live-search guesses that exposed this bug."""
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(downloads, "read_artist_title", lambda _path: ("Paramore", "Ignorance"))
 
@@ -287,7 +289,7 @@ def test_embedded_artist_beats_common_soulseek_container_folders(monkeypatch, pa
 
 @pytest.mark.parametrize("embedded", [None, "", "  ", "Unknown", "Unknown Artist"])
 def test_unusable_embedded_artist_keeps_the_path_fallback(monkeypatch, embedded):
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(downloads, "read_artist_title", lambda _path: (embedded, "Ignorance"))
 
@@ -297,7 +299,7 @@ def test_unusable_embedded_artist_keeps_the_path_fallback(monkeypatch, embedded)
 
 
 def test_embedded_artist_is_cleaned_before_it_reaches_tags_or_paths(monkeypatch):
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(
         downloads,
@@ -312,7 +314,7 @@ def test_embedded_artist_is_cleaned_before_it_reaches_tags_or_paths(monkeypatch)
 
 def test_real_flac_artist_tag_is_read_before_path_fallback(tmp_path):
     """Do not let a mocked tag reader make the central promise circular."""
-    import downloads
+    from package_view import downloads
     from mutagen.flac import FLAC
 
     audio_path = tmp_path / "Ignorance.flac"
@@ -335,7 +337,7 @@ def test_real_flac_artist_tag_is_read_before_path_fallback(tmp_path):
 
 def test_slskd_stages_file_then_routes_with_embedded_artist(monkeypatch, tmp_path):
     """A weak preflight miss is retried after embedded tags identify the artist."""
-    import downloads
+    from package_view import downloads
 
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -360,7 +362,7 @@ def test_slskd_stages_file_then_routes_with_embedded_artist(monkeypatch, tmp_pat
     monkeypatch.setattr(downloads, "_playlist_album_tags", lambda *a, **k: (None, None, False))
     monkeypatch.setattr(downloads, "_make_staging_dir", lambda *a, **k: staging)
     monkeypatch.setattr(downloads, "_clear_staging_dir", lambda path: seen.update(cleaned=path))
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p: (True, "", 219))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p, **_: (True, "", 219))
     monkeypatch.setattr(downloads, "read_artist_title", lambda _p: ("Paramore", "Ignorance"))
     monkeypatch.setattr(downloads, "send_notification", lambda **_k: None)
 
@@ -398,7 +400,7 @@ def test_slskd_stages_file_then_routes_with_embedded_artist(monkeypatch, tmp_pat
 
 def test_slskd_known_duplicate_is_skipped_before_transfer(monkeypatch, tmp_path):
     """Known playlist metadata must stop Soulseek before any peer transfer."""
-    import downloads
+    from package_view import downloads
 
     existing = tmp_path / "PinkPantheress - Stateside.opus"
     existing.write_bytes(b"already here")
@@ -451,7 +453,7 @@ def test_slskd_known_duplicate_is_skipped_before_transfer(monkeypatch, tmp_path)
 
 def test_album_mode_bypasses_soulseek_duplicate_checks(monkeypatch, tmp_path):
     """Album imports must not turn a fetched file into an ordinary-library dupe."""
-    import downloads
+    from package_view import downloads
 
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -491,7 +493,7 @@ def test_album_mode_bypasses_soulseek_duplicate_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(downloads, "_make_staging_dir", lambda *_a, **_k: staging)
     monkeypatch.setattr(downloads, "_clear_staging_dir", lambda *_a, **_k: None)
     monkeypatch.setattr(downloads, "download_from_slskd", lambda *_a, **_k: raw_file)
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p: (True, "", 180))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda _p, **_: (True, "", 180))
     monkeypatch.setattr(downloads, "_prefer_slskd_embedded_artist", lambda _p, artist: artist)
     monkeypatch.setattr(downloads, "_update_job", lambda *_a, **_k: None)
     monkeypatch.setattr(downloads, "send_notification", lambda **_k: None)
@@ -518,7 +520,7 @@ def test_album_mode_bypasses_soulseek_duplicate_checks(monkeypatch, tmp_path):
 
 def test_album_mode_bypasses_preflight_album_duplicate_check(monkeypatch):
     """The common non-Soulseek path must honour the same album bypass."""
-    import downloads
+    from package_view import downloads
 
     monkeypatch.setattr(downloads, "_job_was_cancelled", lambda _j: False)
     monkeypatch.setattr(
@@ -550,4 +552,117 @@ def test_album_mode_bypasses_preflight_album_duplicate_check(monkeypatch):
             skip_dupe_check=True,
         )
 
-# lightening-scan-99
+
+# ---------------------------------------------------------------------------
+# GitLab #104: slskd files a search's responses only when the search finishes,
+# and a sparse search finishes 15s after its last answer, not 15s after it
+# starts. One still running at the deadline was deleted, responses and all.
+# Seen on the VM: 3 peers answered inside 4s and /responses stayed empty until
+# 19s; stopping the search instead had them filed within a second.
+# ---------------------------------------------------------------------------
+
+class _SparseSlskd(_FakeClient):
+    """Peers have answered, but the search runs on until somebody stops it."""
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.calls = []
+        self.stopped = False
+
+    def put(self, url, **_kwargs):
+        self.calls.append("stop")
+        self.stopped = True
+        return _FakeResponse({})
+
+    def get(self, url, **_kwargs):
+        if url.endswith("/responses"):
+            return _FakeResponse(self._responses if self.stopped else [])
+        return _FakeResponse({"fileCount": len(self._responses), "responseCount": len(self._responses),
+                              "isComplete": self.stopped})
+
+    def delete(self, url, **_kwargs):
+        self.calls.append("delete")
+        return _FakeResponse({})
+
+
+@pytest.fixture
+def sparse_slskd(slskd_ready, monkeypatch):
+    """A slow search, and a clock that only moves when slskd.py sleeps."""
+    now = [0.0]
+
+    def sleep(secs):
+        now[0] += secs
+
+    monkeypatch.setattr(slskd, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
+
+    def _install(responses):
+        fake = _SparseSlskd(responses)
+        monkeypatch.setattr(slskd.httpx, "Client", lambda **_kw: fake)
+        return fake
+
+    return _install, now
+
+
+def test_a_search_still_running_at_the_deadline_is_stopped_not_thrown_away(sparse_slskd):
+    install, clock = sparse_slskd
+    fake = install([_flac_hit()])
+
+    assert slskd._run_slskd_search("Fleetwood Mac - Dreams", 12) == [_flac_hit()]
+    assert fake.calls == ["stop", "delete"]
+    # It used to sit out another twelve seconds hoping /responses would fill.
+    assert clock[0] < 14
+
+
+def test_a_search_nobody_answers_comes_back_at_the_deadline(sparse_slskd):
+    install, clock = sparse_slskd
+    fake = install([])
+
+    assert slskd._run_slskd_search("Nobody - Has This", 12) == []
+    assert fake.calls == ["stop", "delete"]
+    assert clock[0] < 14
+
+
+# slskd makes up a new signing key each time it starts, so a restart voids the
+# token we cached. The VM's VPN watchdog restarted it overnight, and every
+# search after that came back 401 for want of a fresh login.
+
+def _slskd_that_restarted(request):
+    if request.url.path == "/api/v0/session":
+        return httpx.Response(200, json={"token": "fresh", "expires": 9_999_999_999})
+    if request.headers.get("Authorization") != "Bearer fresh":
+        return httpx.Response(401)
+    if request.method == "POST":
+        return httpx.Response(200, json={"id": "search-1"})
+    if request.url.path.endswith("/responses"):
+        return httpx.Response(200, json=[_flac_hit()])
+    return httpx.Response(200, json={"fileCount": 1, "responseCount": 1, "isComplete": True})
+
+
+@pytest.fixture
+def restarted_slskd(monkeypatch):
+    """A real httpx client, talking to an slskd that has forgotten our token."""
+    monkeypatch.setattr(slskd, "get_setting", lambda *a, **k: "http://slskd.test")
+    monkeypatch.setattr(slskd.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(slskd, "_slskd_token_cache",
+                        {("http://slskd.test", "http://slskd.test"): ("stale", 9_999_999_999)})
+    real_client = httpx.Client
+    monkeypatch.setattr(slskd.httpx, "Client", lambda **kw: real_client(
+        transport=httpx.MockTransport(_slskd_that_restarted), **kw))
+
+
+def test_a_token_slskd_has_forgotten_is_swapped_for_a_fresh_one(restarted_slskd):
+    assert slskd._run_slskd_search("Coal Chamber - Coal Chamber", 5) == [_flac_hit()]
+    assert slskd.get_slskd_token() == "fresh"
+
+
+def test_a_failed_fresh_login_leaves_no_stale_token_behind(monkeypatch):
+    """Or the health check, which only asks for a token, stays green on a dead one."""
+    monkeypatch.setattr(slskd, "get_setting", lambda *a, **k: "http://slskd.test")
+    monkeypatch.setattr(slskd, "_slskd_token_cache",
+                        {("http://slskd.test", "http://slskd.test"): ("stale", 9_999_999_999)})
+    real_client = httpx.Client
+    monkeypatch.setattr(slskd.httpx, "Client", lambda **kw: real_client(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(401)), **kw))
+
+    assert slskd.get_slskd_token(fresh=True) is None
+    assert slskd.get_slskd_token() is None

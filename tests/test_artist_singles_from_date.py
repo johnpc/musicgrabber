@@ -25,7 +25,7 @@ _LATER_DATE = "2099-06-30"
 
 def _import_models_or_skip():
     try:
-        import models
+        from core import models
     except ModuleNotFoundError as exc:
         pytest.skip(f"models dependencies unavailable: {exc.name}")
     return models
@@ -159,5 +159,3 @@ def test_the_api_refuses_a_nonsense_date_rather_than_storing_it(api, base_url):
         assert mine["from_date"] == _SAFE_DATE, "a refused update still changed the row"
     finally:
         api.delete(f"{base_url}/api/watched-artists/{artist_id}", timeout=10)
-
-# lightening-scan-59

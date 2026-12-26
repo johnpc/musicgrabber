@@ -17,9 +17,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import library_index
-import library_scans
-import utils
+from library import library_index
+from library import library_scans
+from core import utils
 
 
 @pytest.fixture
@@ -45,9 +45,6 @@ def duplicate_library(index, library, monkeypatch):
     monkeypatch.setattr(utils, "get_singles_dir", lambda *a, **kw: library / "Singles")
     monkeypatch.setattr(utils, "get_albums_dir", lambda *a, **kw: library / "Albums")
     monkeypatch.setattr(utils, "get_playlists_dir", lambda *a, **kw: None)
-    monkeypatch.setattr(utils, "_tag_index_cache", {})
-    monkeypatch.setattr(utils, "_tag_index_running", {})
-    monkeypatch.setattr(utils, "_tag_index_errors", {})
     return library
 
 
@@ -55,13 +52,8 @@ def test_duplicate_reads_persisted_tags_after_restart_without_scanning(index, du
     track = _track(duplicate_library, "001 renamed.flac")
     index.reconcile(duplicate_library, probe=Probe(returns={"artist": "Fatboy Slim", "title": "Praise You"}))
     index.reset_for_tests()
-    scans = []
-    monkeypatch.setattr(utils, "build_library_tag_index", lambda **kw: scans.append(1) or {})
     assert utils.check_duplicate("Fatboy Slim", "Praise You", "alice") == track
     assert utils.check_duplicate("Fatboy Slim", "Missing", "alice") is None
-    assert scans == []
-    assert utils._tag_index_cache == {}
-    assert utils._tag_index_running == {}
 
 
 def test_artist_variants_use_one_query_and_keep_credit_preference(index, duplicate_library, monkeypatch):
@@ -99,23 +91,6 @@ def test_stale_persistent_index_answers_during_refresh(index, duplicate_library,
     index._scans_running.add(str(duplicate_library))
     assert utils._tagged_duplicate("Fatboy Slim", "Praise You", "alice") == track
     assert utils._tagged_duplicate("Missing", "Recording", "alice") is None
-    assert utils._tag_index_running == {}
-
-
-def test_first_build_in_progress_declines_the_legacy_fallback_walk(index, duplicate_library, monkeypatch):
-    """Regression for #93: on a not-yet-indexed root, the legacy tag crawl used
-    to start right alongside the persistent index's own first walk, and the two
-    starved each other over disk I/O badly enough that the first build never
-    completed. While a reconciliation owns the root, the fallback must decline
-    rather than pile on."""
-    scans = []
-    monkeypatch.setattr(utils, "build_library_tag_index", lambda **kw: scans.append(1) or {})
-    assert index.reconcile_in_progress(duplicate_library) is False
-    index._scans_running.add(str(duplicate_library))
-    assert index.reconcile_in_progress(duplicate_library) is True
-    assert utils._tagged_duplicate("Fatboy Slim", "Praise You", "alice") is None
-    assert scans == []
-    assert utils._tag_index_running == {}
 
 
 @pytest.mark.parametrize("invalid", ["missing", "symlink", "outside", "excluded"])
@@ -153,7 +128,14 @@ def test_duplicate_scopes_candidates_to_user_root(index, duplicate_library, tmp_
 
 
 @pytest.mark.parametrize("state", ["cold", "partial", "corrupt", "locked"])
-def test_unavailable_tag_index_uses_existing_nonblocking_fallback(index, duplicate_library, monkeypatch, state):
+def test_an_unavailable_index_is_a_miss_not_a_library_crawl(index, duplicate_library, monkeypatch, state):
+    """Until the index can answer, the filename checks are the whole answer.
+
+    There used to be an in-memory crawl of every tag in the library for this
+    window, and on a big library it fought the index's own first walk for the
+    disk until neither finished (#93). A miss here costs, at worst, a download
+    that turns out to be a second copy.
+    """
     index.init_index()
     held = None
     if state == "partial":
@@ -169,15 +151,12 @@ def test_unavailable_tag_index_uses_existing_nonblocking_fallback(index, duplica
         held = sqlite3.connect(index.LIBRARY_INDEX_DB_PATH)
         held.execute("PRAGMA journal_mode=DELETE")
         held.execute("BEGIN EXCLUSIVE")
-    # A previous complete fallback snapshot may still answer immediately.
-    fallback = _track(duplicate_library, "fallback.flac")
-    import time
-    utils._tag_index_cache[("alice", str(duplicate_library))] = (
-        time.monotonic(), {utils._tag_identity("Blur", "Song 2"): fallback},
-    )
+    walked = []
+    monkeypatch.setattr(utils, "iter_library_audio_files", lambda *a, **kw: walked.append(1) or iter(()))
     try:
-        assert index.find_by_tags(duplicate_library, ["Blur"], "Song 2") is None
-        assert utils._tagged_duplicate("Blur", "Song 2", "alice") == fallback
+        assert index.find_by_tags(duplicate_library, ["Fatboy Slim"], "Praise You") is None
+        assert utils._tagged_duplicate("Fatboy Slim", "Praise You", "alice") is None
+        assert walked == []
     finally:
         if held:
             held.close()
@@ -203,6 +182,72 @@ def test_filename_match_does_not_query_index(index, duplicate_library, monkeypat
         pytest.fail("filename matches must not need the tag index")
     monkeypatch.setattr(index, "find_by_tags", unexpected)
     assert utils.check_duplicate("Fatboy Slim", "Praise You", "alice") == track
+
+
+# --- near-misses, which an import asks a human about (GitLab #109) -----------
+
+def test_a_version_of_the_track_is_a_near_miss_not_a_duplicate(index, duplicate_library):
+    live = _track(duplicate_library, "Praise You (Live).flac")
+    _track(duplicate_library, "Right Here, Right Now.flac")
+    index.reconcile(duplicate_library, probe=Probe())
+
+    assert utils.check_duplicate("Fatboy Slim", "Praise You", "alice") is None
+    assert utils.check_near_miss("Fatboy Slim", "Praise You", "alice") == {
+        "path": live, "artist": "Fatboy Slim", "title": "Praise You (Live)", "album": "Better Living",
+    }
+
+
+def test_a_near_miss_needs_the_same_artist_and_the_same_bare_title(index, duplicate_library):
+    _track(duplicate_library, "Praise You (Live).flac")
+    index.reconcile(duplicate_library, probe=Probe())
+
+    assert index.find_near_misses(duplicate_library, ["Fatboy Slim"], "Praise Me") == []
+    assert index.find_near_misses(duplicate_library, ["Norman Cook"], "Praise You") == []
+    assert len(index.find_near_misses(duplicate_library, ["Fatboy Slim"], "Praise You - 2011 Remaster")) == 1
+
+
+def test_a_title_that_is_all_brackets_asks_nobody_anything(index, duplicate_library):
+    """Coal Chamber's "[silence]" is a track; it is not a near-miss of every bracket."""
+    _track(duplicate_library, "[silence].flac")
+    index.reconcile(duplicate_library, probe=Probe())
+
+    assert index.find_near_misses(duplicate_library, ["Fatboy Slim"], "[silence]") == []
+
+
+def test_an_index_that_is_not_ready_finds_no_near_miss(index, duplicate_library):
+    _track(duplicate_library, "Praise You (Live).flac")
+
+    assert index.find_near_misses(duplicate_library, ["Fatboy Slim"], "Praise You") is None
+    assert utils.check_near_miss("Fatboy Slim", "Praise You", "alice") is None
+
+
+def test_titles_by_credit_finds_the_artist_inside_a_shared_credit(index, library):
+    """Made for you asks about "CamelPhat"; the shelf says "CamelPhat & Elderbrook"."""
+    credits = {
+        "cola": ("CamelPhat & Elderbrook", "Cola (Dark Matter edit)"),
+        "choose": ("PF Project feat. Ewan McGregor", "Choose Life"),
+        "panic": ("CamelPhat", "Panic Room"),
+        "decoy": ("CamelPhatty", "Not Theirs"),
+    }
+    for stem in credits:
+        _track(library, f"{stem}.flac")
+
+    def probe(path):
+        artist, title = credits[Path(path).stem]
+        return {**Probe()(path), "artist": artist, "title": title}
+
+    index.reconcile(library, probe=probe)
+
+    assert sorted(index.titles_by_credit(library, "CAMELPHAT")) == ["Cola (Dark Matter edit)", "Panic Room"]
+    assert index.titles_by_credit(library, "PF Project") == ["Choose Life"]
+    assert index.titles_by_credit(library, "Elderbrook") == ["Cola (Dark Matter edit)"]
+    assert index.titles_by_credit(library, "Nobody") == []
+
+
+def test_titles_by_credit_says_none_before_the_first_scan(index, library):
+    _track(library, "Praise You.flac")
+
+    assert index.titles_by_credit(library, "Fatboy Slim") is None
 
 
 def _track(root, name, payload=b"audio", artist="Fatboy Slim"):
@@ -245,6 +290,21 @@ def test_cold_scan_opens_every_file_once(index, library):
     assert len(probe.calls) == 2
     assert index.file_count(library) == 2
     assert index.is_ready(library)
+
+
+@pytest.mark.parametrize("name", [
+    "Praise You.wav", "Praise You.wma", "Praise You.ape", "Praise You.wv",
+    "Praise You.aac", "Praise You.mp4", "Praise You.oga",
+])
+def test_formats_musicgrabber_never_writes_are_indexed_too(index, library, name):
+    # A library also holds what its owner put there by hand.
+    _track(library, name)
+    _track(library, "cover.jpg")
+
+    summary = index.reconcile(library, probe=Probe())
+
+    assert summary["walked"] == 1
+    assert index.file_count(library) == 1
 
 
 def test_unchanged_files_are_never_opened_again(index, library):
@@ -465,7 +525,7 @@ def test_one_root_shared_by_many_users_is_indexed_once(index, library, monkeypat
     def fake_db_conn():
         yield FakeConn()
 
-    import db
+    from core import db
     monkeypatch.setattr(db, "db_conn", fake_db_conn)
 
     assert index.configured_roots() == [str(library)]
@@ -701,7 +761,7 @@ def test_unsigned_cifs_inodes_do_not_take_down_the_whole_scan(index, library, mo
     _track(library, "Let It Be.flac")
     _track(library, "Jolene.flac")
 
-    from utils import LibraryFile
+    from core.utils import LibraryFile
 
     real = os.stat_result
 
@@ -886,4 +946,166 @@ def test_paths_under_declines_for_a_directory_outside_the_index(index, library, 
 
     assert index.paths_under(tmp_path / "somewhere-else") is None
 
-# lightening-scan-115
+
+# --- why the player is waiting -------------------------------------------------
+
+class _SyncThread:
+    """threading.Thread, minus the thread: start() runs the target there and then."""
+
+    def __init__(self, target, args=(), **_kw):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+@pytest.fixture
+def sync_first_scans(index, monkeypatch):
+    import types
+    monkeypatch.setattr(index, "threading", types.SimpleNamespace(Thread=_SyncThread))
+    return index
+
+
+def test_player_root_state_names_each_reason_the_index_cannot_answer(index, library, tmp_path, monkeypatch):
+    assert index.player_root_state(library) == {"state": "waiting", "files": 0}
+    assert not index.is_ready(library)
+
+    _track(library, "Praise You.flac")
+    index.reconcile(library, probe=Probe())
+    assert index.player_root_state(library) == {"state": "ready", "files": 1}
+    assert index.is_ready(library)
+
+    gone = tmp_path / "gone"
+    index._record_failure(str(gone), "root is not a directory")
+    assert index.player_root_state(gone)["state"] == "failed"
+
+    monkeypatch.setattr(index, "reconcile_in_progress", lambda root: str(root) == str(gone))
+    assert index.player_root_state(gone)["state"] == "building", "a running scan beats an old failure"
+
+
+def test_player_root_state_counts_rows_while_a_first_scan_is_still_going(index, library, monkeypatch):
+    for name in ("Praise You.flac", "Right Here.flac"):
+        _track(library, name)
+    seen = {}
+
+    def walker(root, strict=True):
+        for entry in utils.iter_library_audio_files(root, extensions=(".flac",), strict=strict):
+            yield entry
+        # Every row is written by now, and nothing is published yet.
+        seen.update(index.player_root_state(library))
+
+    monkeypatch.setattr(index, "LIBRARY_INDEX_WRITE_BATCH", 1)
+    index.reconcile(library, walker=walker, probe=Probe())
+    assert seen == {"state": "building", "files": 2}
+
+
+def test_player_root_state_is_unavailable_when_the_index_is(index, library, monkeypatch):
+    monkeypatch.setattr(index, "init_index", lambda: False)
+    assert index.player_root_state(library) == {"state": "unavailable", "files": 0}
+
+
+def test_a_root_nobody_has_scanned_gets_scanned_when_someone_waits_on_it(sync_first_scans, library):
+    index = sync_first_scans
+    _track(library, "Praise You.flac")
+
+    assert index.start_first_scan(library) is True
+    assert index.player_root_state(library) == {"state": "ready", "files": 1}
+    assert index.start_first_scan(library) is False, "ready roots are left to the daily pass"
+
+
+def test_a_root_that_cannot_be_scanned_says_failed_rather_than_waiting_for_ever(sync_first_scans, tmp_path):
+    index = sync_first_scans
+    gone = tmp_path / "not-mounted"
+
+    assert index.start_first_scan(gone) is True
+    assert index.player_root_state(gone)["state"] == "failed"
+    assert index.start_first_scan(gone) is False
+
+
+def test_a_first_scan_is_asked_for_at_most_every_ten_minutes(sync_first_scans, library, monkeypatch):
+    import types
+    index = sync_first_scans
+    scans = []
+    monkeypatch.setattr(index, "reconcile", lambda root: scans.append(root) or {"error": None, "ran": False})
+    clock = [1000.0]
+    monkeypatch.setattr(index, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+
+    assert index.start_first_scan(library) is True
+    assert index.start_first_scan(library) is False
+    clock[0] += 599
+    assert index.start_first_scan(library) is False
+    clock[0] += 2
+    assert index.start_first_scan(library) is True
+    assert scans == [str(library), str(library)]
+
+
+def test_a_root_already_being_scanned_is_not_scanned_twice(sync_first_scans, library, monkeypatch):
+    index = sync_first_scans
+    monkeypatch.setattr(index, "reconcile", lambda root: pytest.fail("a second scan was started"))
+    with index._scan_state_lock:
+        index._scans_running.add(str(library))
+    assert index.start_first_scan(library) is False
+
+
+def test_player_search_can_wait_for_a_busy_index(index, library, monkeypatch):
+    _track(library, "Praise You.flac")
+    index.reconcile(library, probe=Probe())
+    loads = []
+    real = index.index_conn
+
+    def spy(**kwargs):
+        loads.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(index, "index_conn", spy)
+    assert [row["path"] for row in index.search_tracks(library, "praise")] == ["Fatboy Slim/Praise You.flac"]
+    assert loads == [{"read_only": True, "wait_ms": index.PLAYER_WAIT_MS}]
+    loads.clear()
+    assert index.search_files(library, "praise")[0]["path"] == str(library / "Fatboy Slim/Praise You.flac")
+    assert loads == [{"read_only": True, "wait_ms": 0}]
+
+
+def test_player_search_ignores_the_dash_between_artist_and_title(index, library):
+    """'Fatboy Slim - Praise You' is how people type it; a lone dash is not a word to match."""
+    _track(library, "Praise You.flac")
+    _track(library, "!!!.flac")  # a title that is all punctuation, as the band !!! is
+    index.reconcile(library, probe=Probe())
+    for query in ("Fatboy Slim - Praise You", "fatboy slim \u2013 praise", "Fatboy \u2014 Praise"):
+        assert [row["path"] for row in index.search_tracks(library, query)] == ["Fatboy Slim/Praise You.flac"], query
+    assert index.search_tracks(library, " - ") == []
+    assert [row["path"] for row in index.search_tracks(library, "!!!")] == ["Fatboy Slim/!!!.flac"]
+
+
+# --- playlist files ----------------------------------------------------------
+
+def test_the_walk_notes_playlist_files_wherever_they_are_filed(index, library):
+    _track(library, "Praise You.flac")
+    (library / "Fatboy Slim" / "Album.m3u").write_text("#EXTM3U\nPraise You.flac\n")
+    (library / "Mixes" / "Deep").mkdir(parents=True)
+    (library / "Mixes" / "Deep" / "Night.M3U8").write_text("#EXTM3U\n")
+    (library / "@Recycle").mkdir()
+    (library / "@Recycle" / "Old.m3u").write_text("#EXTM3U\n")
+
+    summary = index.reconcile(library, probe=Probe())
+
+    # Playlists are noted, not counted as tracks or probed.
+    assert summary["walked"] == 1
+    assert index.playlist_paths(library) == ["Fatboy Slim/Album.m3u", "Mixes/Deep/Night.M3U8"]
+
+
+def test_playlist_files_follow_the_disk_on_the_next_pass(index, library):
+    _track(library, "Praise You.flac")
+    m3u = library / "Fatboy Slim" / "Album.m3u"
+    m3u.write_text("#EXTM3U\n")
+    index.reconcile(library, probe=Probe())
+    m3u.unlink()
+    (library / "Fresh.m3u").write_text("#EXTM3U\n")
+
+    index.reconcile(library, probe=Probe())
+
+    assert index.playlist_paths(library) == ["Fresh.m3u"]
+
+
+def test_playlist_paths_without_an_index_is_empty(index, library, monkeypatch):
+    monkeypatch.setattr(index, "init_index", lambda: False)
+    assert index.playlist_paths(library) == []

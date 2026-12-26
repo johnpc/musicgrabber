@@ -1,22 +1,20 @@
-"""Tests for the deliberately conservative, read-only provenance audit."""
+"""The provenance verdicts: deliberately conservative, and never promoted by appearance.
 
-import contextlib
+The scan that feeds them, and the report it publishes, are tests/test_library_health.py.
+"""
+
 import hashlib
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
-import threading
-import time
-from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import audio_provenance as audit
-from audio_probe import probe_file
+from library import audio_provenance as audit
+from library.audio_probe import probe_file
 
 
 def _info(codec, **extra):
@@ -61,6 +59,12 @@ def _info(codec, **extra):
             _info("flac", source_codec="flac"),
             "recorded_lossless",
             "recorded_lossless",
+        ),
+        (
+            # The lossless check's name for an MDCT-1024 lattice it cannot split.
+            _info("flac", source_codec="vorbis/aac"),
+            "known_lossy_transcode",
+            "lossy_unknown",
         ),
         (
             _info("flac", source=None),
@@ -137,191 +141,23 @@ def test_probe_is_byte_for_byte_read_only(tmp_path):
     assert path.stat().st_mtime_ns == before_mtime
 
 
-def test_interactive_library_read_pauses_audit_probe(monkeypatch, tmp_path):
-    priority_started = threading.Event()
-    release_priority = threading.Event()
-    probe_finished = threading.Event()
-
-    @audit.prioritise_over_audio_audit
-    def interactive_read():
-        priority_started.set()
-        release_priority.wait(timeout=2)
-
-    interactive_thread = threading.Thread(target=interactive_read)
-    interactive_thread.start()
-    assert priority_started.wait(timeout=1)
-
-    monkeypatch.setattr(audit, "probe_file", lambda path: {"codec": "flac"})
-    monkeypatch.setattr(audit, "PROBE_YIELD_SECONDS", 0)
-
-    def probe():
-        audit._polite_probe(tmp_path / "track.flac")
-        probe_finished.set()
-
-    probe_thread = threading.Thread(target=probe)
-    probe_thread.start()
-    time.sleep(0.05)
-    assert not probe_finished.is_set()
-
-    release_priority.set()
-    interactive_thread.join(timeout=1)
-    probe_thread.join(timeout=1)
-    assert probe_finished.is_set()
+def test_an_index_row_is_classified_like_the_probe_it_came_from():
+    row = {"relative_path": "Singles/a.flac", "size_bytes": 1234, **_info("flac", source_codec="mp3", source_bitrate_kbps=128)}
+    assert audit.classify_indexed(row)["classification"] == "known_lossy_transcode"
 
 
-_AUDIT_SCHEMA = """
-CREATE TABLE audio_audit_runs (
-    id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT '', music_root TEXT NOT NULL,
-    criteria_version TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running',
-    is_current INTEGER NOT NULL DEFAULT 0, total_files INTEGER NOT NULL DEFAULT 0,
-    scanned_files INTEGER NOT NULL DEFAULT 0, classified_files INTEGER NOT NULL DEFAULT 0,
-    unreadable_files INTEGER NOT NULL DEFAULT 0, excluded_paths INTEGER NOT NULL DEFAULT 0,
-    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completed_at TIMESTAMP, error TEXT
-);
-CREATE TABLE audio_audit_files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
-    user_id TEXT NOT NULL DEFAULT '', path TEXT NOT NULL, filename TEXT NOT NULL,
-    file_size INTEGER, mtime REAL, container TEXT, codec TEXT, bitrate_kbps INTEGER,
-    duration REAL, sample_rate_hz INTEGER, bits_per_sample INTEGER, channels INTEGER,
-    source TEXT, source_quality TEXT, source_codec TEXT, source_bitrate_kbps INTEGER,
-    file_id TEXT, artist TEXT, title TEXT, stored_quality TEXT NOT NULL,
-    effective_quality TEXT NOT NULL, effective_tier INTEGER, classification TEXT NOT NULL,
-    classification_label TEXT NOT NULL, evidence_json TEXT NOT NULL DEFAULT '[]',
-    caveats_json TEXT NOT NULL DEFAULT '[]', read_error TEXT,
-    UNIQUE(run_id, path)
-);
-"""
+def test_a_row_mutagen_could_not_read_is_unreadable():
+    row = {"relative_path": "broken.flac", "size_bytes": 1234, "codec": None}
+    result = audit.classify_indexed(row)
+    assert result["classification"] == "unreadable"
+    assert result["effective_tier"] is None
 
 
-@pytest.fixture
-def audit_db(tmp_path, monkeypatch):
-    db_path = tmp_path / "audit.db"
-    conn = sqlite3.connect(db_path)
-    conn.executescript(_AUDIT_SCHEMA)
-    conn.commit()
-    conn.close()
-
-    @contextlib.contextmanager
-    def connection():
-        test_conn = sqlite3.connect(db_path)
-        try:
-            yield test_conn
-            if test_conn.in_transaction:
-                test_conn.rollback()
-        finally:
-            test_conn.close()
-
-    monkeypatch.setattr(audit, "db_conn", connection)
-    monkeypatch.setattr(audit, "PROBE_YIELD_SECONDS", 0)
-    return db_path
-
-
-def test_scan_publishes_atomically_and_filters_results(
-    tmp_path, monkeypatch, audit_db
-):
-    music = tmp_path / "music"
-    music.mkdir()
-    (music / "recorded.flac").write_bytes(b"one")
-    (music / "transcode.flac").write_bytes(b"two")
-    outside = tmp_path / "outside.mp3"
-    outside.write_bytes(b"three")
-    try:
-        (music / "outside-link.mp3").symlink_to(outside)
-    except OSError:
-        pass
-
-    with sqlite3.connect(audit_db) as conn:
-        conn.execute(
-            """
-            INSERT INTO audio_audit_runs
-                (id,user_id,music_root,criteria_version,status,is_current)
-            VALUES ('old','','/old','1','completed',1)
-            """
-        )
-        conn.commit()
-
-    observed_current = []
-
-    def fake_probe(path):
-        with sqlite3.connect(audit_db) as conn:
-            row = conn.execute(
-                "SELECT id FROM audio_audit_runs WHERE is_current=1"
-            ).fetchone()
-            observed_current.append(row[0])
-        if path.name == "transcode.flac":
-            return _info("flac", source_codec="mp3", source_bitrate_kbps=128)
-        return _info("flac", source_codec="flac")
-
-    monkeypatch.setattr(
-        audit,
-        "get_setting",
-        lambda key, default="", user_id=None: (
-            str(music) if key == "music_dir" else default
-        ),
-    )
-    monkeypatch.setattr(audit, "get_trash_dir", lambda user_id=None: tmp_path / "trash")
-    monkeypatch.setattr(audit, "probe_file", fake_probe)
-
-    status = audit.run_audit_scan(None, "new")
-    assert observed_current == ["old", "old"]
-    assert status["current"]["id"] == "new"
-    assert status["summary"]["counts"]["recorded_lossless"] == 1
-    assert status["summary"]["counts"]["known_lossy_transcode"] == 1
-    assert status["current"]["excluded_paths"] in (0, 1)
-
-    filtered = audit.get_audit_files(
-        None, {"classification": "known_lossy_transcode"}
-    )
-    assert filtered["total"] == 1
-    assert filtered["items"][0]["path"] == "transcode.flac"
-    assert filtered["items"][0]["evidence"]
-
-    recorded = audit.get_audit_files(None, {"lossless_only": "recorded"})
-    assert recorded["total"] == 1
-    assert recorded["items"][0]["path"] == "recorded.flac"
-
-
-def test_failed_scan_does_not_replace_current(tmp_path, monkeypatch, audit_db):
-    with sqlite3.connect(audit_db) as conn:
-        conn.execute(
-            """
-            INSERT INTO audio_audit_runs
-                (id,user_id,music_root,criteria_version,status,is_current)
-            VALUES ('trusted','','/old','1','completed',1)
-            """
-        )
-        conn.commit()
-
-    missing = tmp_path / "missing"
-    monkeypatch.setattr(
-        audit,
-        "get_setting",
-        lambda key, default="", user_id=None: (
-            str(missing) if key == "music_dir" else default
-        ),
-    )
-
-    status = audit.run_audit_scan(None, "failed")
-    assert status["current"]["id"] == "trusted"
-    assert status["last_failed"]["id"] == "failed"
-    assert "not available" in status["last_failed"]["error"]
-
-
-def test_interrupted_running_scan_is_recovered(tmp_path, monkeypatch, audit_db):
-    with sqlite3.connect(audit_db) as conn:
-        conn.execute(
-            """
-            INSERT INTO audio_audit_runs
-                (id,user_id,music_root,criteria_version,status)
-            VALUES ('interrupted','','/music','1','running')
-            """
-        )
-        conn.commit()
-
-    audit._active_users.discard("")
-    status = audit.get_audit_status(None)
-    assert status["running"] is None
-    assert status["last_failed"]["id"] == "interrupted"
-    assert "interrupted" in status["last_failed"]["error"].lower()
-
-# lightening-scan-136
+def test_an_empty_file_says_so_and_says_what_was_done_about_it():
+    row = {"relative_path": "never-finished.m4a", "size_bytes": 0, "codec": None}
+    result = audit.classify_indexed(row, "Moved to the bin")
+    assert result["classification"] == "empty"
+    assert result["evidence"][0]["value"] == "0 bytes"
+    assert result["evidence"][1]["value"] == "Moved to the bin"
+    # No verdict yet, no action line: an empty file the scan never got to.
+    assert len(audit.classify_indexed(row)["evidence"]) == 1

@@ -8,8 +8,9 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import search
-from models import SearchResult
+from search import engine as search
+from core.models import SearchResult
+from source_fakes import fake_source, like
 
 
 @pytest.fixture(autouse=True)
@@ -66,67 +67,64 @@ def test_source_search_slot_rejects_overlap_and_recovers(monkeypatch):
         release.wait(timeout=5)
         return []
 
-    cfg = {"search_fn": slow_search}
+    unit = fake_source("unit", slow_search)
     worker = threading.Thread(
         target=search._run_source_search,
-        args=("unit", cfg, "query", 5),
+        args=(unit, "query", 5),
     )
     worker.start()
     assert started.wait(timeout=2)
 
     with pytest.raises(search.SourceSearchBusy):
-        search._run_source_search("unit", cfg, "second query", 5)
+        search._run_source_search(unit, "second query", 5)
 
     release.set()
     worker.join(timeout=2)
     assert not worker.is_alive()
-    assert search._run_source_search("unit", {"search_fn": lambda q, n: [q]}, "third", 5) == ["third"]
+    assert search._run_source_search(fake_source("unit", lambda q, n: [q]), "third", 5) == ["third"]
 
 
-def test_soulseek_empty_retry_can_be_disabled(monkeypatch):
+def test_a_moody_source_gets_one_more_go_only_when_searching_alone(monkeypatch):
+    """Soulseek can come back empty when the files plainly exist; a fresh search
+    reaches different peers. Worth one retry alone, not with a page filling."""
     calls = []
-    monkeypatch.setattr(search, "slskd_enabled", lambda: True)
-    monkeypatch.setattr(search, "search_slskd", lambda *args, **kwargs: calls.append(1) or [])
     monkeypatch.setattr(search.time, "sleep", lambda _seconds: None)
+    moody = fake_source("moody", lambda q, n: calls.append(1) or [], retry_empty_after=3.0)
 
-    assert search.search_soulseek("Artist - Track", retry_empty=False) == []
+    assert search._run_source_search(moody, "Artist - Track", 5, alone=False) == []
     assert len(calls) == 1
 
-    assert search.search_soulseek("Artist - Track", retry_empty=True) == []
+    assert search._run_source_search(moody, "Artist - Track", 5, alone=True) == []
     assert len(calls) == 3
 
 
-def test_multi_source_run_disables_soulseek_empty_retry(monkeypatch):
+def test_a_source_that_never_asked_is_never_retried(monkeypatch):
     calls = []
+    monkeypatch.setattr(search.time, "sleep", lambda _seconds: pytest.fail("should not wait"))
+    plain = fake_source("plain", lambda q, n: calls.append(1) or [])
 
-    def fake_soulseek(_query, _limit, retry_empty=True):
-        calls.append(retry_empty)
-        return []
+    assert search._run_source_search(plain, "Artist - Track", 5, alone=True) == []
+    assert len(calls) == 1
 
-    monkeypatch.setattr(search, "search_soulseek", fake_soulseek)
-    search._run_source_search(
-        "soulseek",
-        {"search_fn": fake_soulseek},
-        "Artist - Track",
-        5,
-        retry_empty_soulseek=False,
-    )
 
-    assert calls == [False]
+def test_soulseek_asks_for_its_retry():
+    import sources
+    assert sources.get("soulseek").retry_empty_after > 0
+    assert sources.get("soulseek").quick is False
 
 
 def test_single_source_can_fill_requested_result_page():
-    assert search._per_source_result_cap("youtube", 15, 1) == 15
+    assert search._per_source_result_cap(like("youtube"), 15, 1) == 15
 
 
 def test_two_sources_split_requested_result_page():
-    assert search._per_source_result_cap("youtube", 15, 2) == 8
-    assert search._per_source_result_cap("soundcloud", 15, 2) == 8
+    assert search._per_source_result_cap(like("youtube"), 15, 2) == 8
+    assert search._per_source_result_cap(like("soundcloud"), 15, 2) == 8
 
 
 def test_normal_multi_source_caps_are_preserved():
-    assert search._per_source_result_cap("youtube", 15, 4) == 6
-    assert search._per_source_result_cap("soundcloud", 15, 4) == 4
+    assert search._per_source_result_cap(like("youtube"), 15, 4) == 6
+    assert search._per_source_result_cap(like("soundcloud"), 15, 4) == 4
 
 
 def test_event_stream_uses_expanded_cap_for_sparse_sources(monkeypatch):
@@ -139,10 +137,10 @@ def test_event_stream_uses_expanded_cap_for_sparse_sources(monkeypatch):
         return search_source
 
     active = {
-        "youtube": {"search_fn": results_for("youtube")},
-        "soundcloud": {"search_fn": results_for("soundcloud")},
+        "youtube": like("youtube", search=results_for("youtube")),
+        "soundcloud": like("soundcloud", search=results_for("soundcloud")),
     }
-    monkeypatch.setattr(search, "_enabled_sources", lambda include_soulseek=False: active)
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: active)
     monkeypatch.setattr(search, "_apply_blacklist_filter", lambda items, source=None: items)
     monkeypatch.setattr(search, "_mb_duration_lookup", lambda query: None)
     monkeypatch.setattr(search, "_mb_album_lookup", lambda query: None)
@@ -151,7 +149,7 @@ def test_event_stream_uses_expanded_cap_for_sparse_sources(monkeypatch):
     events = list(search._search_all_events(
         "Artist - Track",
         15,
-        include_soulseek=True,
+        include_slow=True,
         enforce_availability=False,
     ))
     batches = [event for event in events if event.get("status") == "done"]
@@ -228,7 +226,7 @@ def _race_setup(monkeypatch, mb_delay):
         time.sleep(mb_delay)
         return 355.0
 
-    monkeypatch.setattr(search, "_enabled_sources", lambda include_soulseek=False: {"jiosaavn": {"search_fn": quick}})
+    monkeypatch.setattr(search, "_enabled_sources", lambda include_slow=False: {"jiosaavn": like("jiosaavn", search=quick)})
     monkeypatch.setattr(search, "_apply_blacklist_filter", lambda items, source=None: items)
     monkeypatch.setattr(search, "_mb_duration_lookup", slow_mb)
     monkeypatch.setattr(search, "_mb_album_lookup", lambda query: None)
@@ -252,5 +250,3 @@ def test_blocking_search_ranks_by_the_late_duration_score(monkeypatch):
     monkeypatch.setattr(search.servicecheck, "is_source_available", lambda name: True)
     results, _ = search.search_all("Queen - Bohemian Rhapsody", 10)
     assert [r["video_id"] for r in results] == ["right-length", "wrong-length"]
-
-# lightening-scan-90

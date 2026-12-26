@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def _import_album_urls_or_skip():
     try:
-        import album_urls
+        from ingest import album_urls
     except ModuleNotFoundError as exc:
         pytest.skip(f"album_urls module dependencies unavailable: {exc.name}")
     return album_urls
@@ -29,9 +29,9 @@ def _import_album_urls_or_skip():
 
 def test_spotify_album_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import watched_playlists
+    from platforms import spotify
     monkeypatch.setattr(
-        watched_playlists, "_fetch_spotify_playlist_embed",
+        spotify, "_fetch_spotify_playlist_embed",
         lambda url, **kw: {
             "playlist_name": "Discovery",
             "tracks": ["Daft Punk - One More Time", "Daft Punk - Aerodynamic"],
@@ -60,8 +60,9 @@ def test_spotify_track_url_is_not_recognised_as_an_album():
 
 def test_apple_music_album_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
+    from platforms import apple
     monkeypatch.setattr(
-        album_urls, "fetch_apple_music_playlist",
+        apple, "fetch_apple_music_playlist",
         lambda url, **kw: {
             "playlist_name": "OK Computer",
             "tracks": ["Radiohead - Airbag", "Radiohead - Paranoid Android"],
@@ -80,8 +81,9 @@ def test_apple_music_album_url_is_recognised(monkeypatch):
 
 def test_apple_music_album_url_with_track_deeplink_still_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
+    from platforms import apple
     monkeypatch.setattr(
-        album_urls, "fetch_apple_music_playlist",
+        apple, "fetch_apple_music_playlist",
         lambda url, **kw: {"playlist_name": "OK Computer", "tracks": ["Radiohead - Airbag"], "count": 1},
     )
     parsed = album_urls.parse_album_url("https://music.apple.com/gb/album/ok-computer/1097864980?i=1097865010")
@@ -123,11 +125,13 @@ def test_out_of_scope_and_junk_urls_are_not_recognised(url):
     ("https://monochrome.st/album/t/77646169", "77646169", "tidal"),
     ("https://monochrome.st/album/77646169", "77646169", "tidal"),
     ("https://monochrome.tf/album/77646169", "77646169", "tidal"),
+    ("https://indiachrome.pages.dev/album/77646169", "77646169", "tidal"),
+    ("https://indiachrome.pages.dev/album/t:77646169", "77646169", "tidal"),
 ])
 def test_monochrome_album_urls_route_to_the_right_catalogue(url, expected_id, expected_route, monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import monochrome_tracks
-    import tidal
+    from toolkit import monochrome_tracks
+    from platforms import tidal
     asked = []
     monkeypatch.setattr(
         monochrome_tracks, "fetch_release_info",
@@ -146,7 +150,7 @@ def test_monochrome_album_urls_route_to_the_right_catalogue(url, expected_id, ex
 
 def test_monochrome_release_survives_a_failed_lookup(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import monochrome_tracks
+    from toolkit import monochrome_tracks
 
     def boom(rid):
         raise RuntimeError("404")
@@ -181,7 +185,7 @@ def test_monochrome_playlist_url_is_not_an_album():
 ])
 def test_amazon_album_urls_are_recognised(url, asin, monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import amazon
+    from platforms import amazon
     monkeypatch.setattr(
         amazon, "fetch_amazon_album_info",
         lambda u: {"artist": "Olivia Dean", "album": "The Art of Loving"},
@@ -211,7 +215,7 @@ def test_amazon_album_survives_a_failed_scrape(monkeypatch):
     and must not depend on the network call working.
     """
     album_urls = _import_album_urls_or_skip()
-    import amazon
+    from platforms import amazon
 
     def boom(url):
         raise RuntimeError("Amazon did not name this album")
@@ -242,7 +246,7 @@ def test_amazon_album_survives_a_failed_scrape(monkeypatch):
     ("", (None, None)),
 ])
 def test_amazon_album_title_parsing(title, expected):
-    amazonalbum = pytest.importorskip("amazonalbum")
+    amazonalbum = pytest.importorskip("platforms.amazonalbum")
     assert amazonalbum.parse_album_title(title) == expected
 
 
@@ -257,9 +261,10 @@ def test_amazon_album_title_parsing(title, expected):
 ])
 def test_youtube_music_album_playlists_are_recognised(monkeypatch, url):
     album_urls = _import_album_urls_or_skip()
+    from platforms import youtube
     monkeypatch.setattr(
-        album_urls, "_parse_youtube_album",
-        lambda pid: {"service": "youtube", "id": pid, "artist": "Radiohead", "album": "OK Computer"},
+        youtube, "_name_album",
+        lambda pid: {"id": pid, "artist": "Radiohead", "album": "OK Computer"},
     )
     parsed = album_urls.parse_album_url(url)
     assert parsed["service"] == "youtube"
@@ -281,8 +286,8 @@ def test_non_album_youtube_playlists_are_not_recognised(url):
 def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
     """The playlist title is the album; the first entry's uploader is the artist,
     with YouTube's "- Topic" plumbing stripped off."""
-    album_urls = _import_album_urls_or_skip()
-    import youtube
+    _import_album_urls_or_skip()
+    from platforms import youtube
 
     class _Result:
         returncode = 0
@@ -294,25 +299,24 @@ def test_youtube_album_reads_title_and_artist_from_ytdlp(monkeypatch):
     monkeypatch.setattr(youtube, "_ytdlp_base_args", lambda *a, **kw: [])
     monkeypatch.setattr(youtube, "run_ytdlp_with_retries", lambda *a, **kw: (_Result(), False))
 
-    parsed = album_urls._parse_youtube_album("OLAK5uy_abc")
-    assert parsed == {"service": "youtube", "id": "OLAK5uy_abc",
-                      "artist": "Radiohead", "album": "OK Computer"}
+    parsed = youtube._name_album("OLAK5uy_abc")
+    assert parsed == {"id": "OLAK5uy_abc", "artist": "Radiohead", "album": "OK Computer"}
 
 
 def test_youtube_album_lookup_failure_still_recognises_the_url(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import youtube
+    from platforms import youtube
 
     monkeypatch.setattr(youtube, "_ytdlp_base_args", lambda *a, **kw: [])
     monkeypatch.setattr(youtube, "run_ytdlp_with_retries", lambda *a, **kw: (None, True))
 
-    parsed = album_urls._parse_youtube_album("OLAK5uy_abc")
+    parsed = album_urls.parse_album_url("https://music.youtube.com/playlist?list=OLAK5uy_abc")
     assert parsed == {"service": "youtube", "id": "OLAK5uy_abc", "artist": None, "album": None}
 
 
 def test_beatport_release_url_is_recognised(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import beatport
+    from platforms import beatport
     monkeypatch.setattr(
         beatport, "fetch_beatport_release_info",
         lambda url: {"artist": "Ultra Nate", "album": "Movin' To The Sun"},
@@ -342,7 +346,7 @@ def test_tidal_and_monochrome_albums_are_recognised(monkeypatch, url, service):
     """A Monochrome album share is a Tidal album id on a different host, so both
     resolve through the same embed."""
     album_urls = _import_album_urls_or_skip()
-    import tidal
+    from platforms import tidal
     monkeypatch.setattr(
         tidal, "fetch_tidal_album_info",
         lambda album_id: {"artist": "U2", "album": "Achtung Baby"},
@@ -364,7 +368,7 @@ def test_tidal_and_monochrome_playlists_are_not_albums(url):
 
 def test_tidal_album_scrape_failure_still_recognises_the_url(monkeypatch):
     album_urls = _import_album_urls_or_skip()
-    import tidal
+    from platforms import tidal
 
     def _boom(album_id):
         raise RuntimeError("Tidal had a moment")
@@ -378,12 +382,12 @@ def test_spotify_album_scrape_failure_still_recognises_the_url(monkeypatch):
     """A dead link or service hiccup shouldn't make a genuine album url look
     unrecognised; it just comes back with no artist/album scraped."""
     album_urls = _import_album_urls_or_skip()
-    import watched_playlists
+    from platforms import spotify
 
     def _boom(url, **kw):
         raise RuntimeError("Spotify had a moment")
 
-    monkeypatch.setattr(watched_playlists, "_fetch_spotify_playlist_embed", _boom)
+    monkeypatch.setattr(spotify, "_fetch_spotify_playlist_embed", _boom)
 
     parsed = album_urls.parse_album_url("https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc")
     assert parsed == {"service": "spotify", "id": "2noRn2Aes5aoNVsU6iWThc", "artist": None, "album": None}
@@ -464,4 +468,15 @@ def test_resolve_album_url_scrape_failure_skips_matching(monkeypatch):
     assert result["confident"] is False
     assert called == []
 
-# lightening-scan-76
+
+def test_indiachrome_deezer_album_uses_deezer_metadata(monkeypatch):
+    album_urls = _import_album_urls_or_skip()
+    from toolkit import deezer
+    asked = []
+    monkeypatch.setattr(deezer, "album", lambda album_id: asked.append(album_id) or {
+        "title": "Pablo Honey", "artist": {"name": "Radiohead"},
+    })
+    assert album_urls.parse_album_url("https://indiachrome.pages.dev/album/d:14880711") == {
+        "service": "monochrome", "id": "d:14880711", "artist": "Radiohead", "album": "Pablo Honey",
+    }
+    assert asked == ["14880711"]

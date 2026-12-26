@@ -1,0 +1,38 @@
+# MusicGrabber's own Python dependencies, read by both the Dockerfile and
+# tests/run_tests.sh, so the suite tests what ships. Bump a pin here and the
+# test venv reinstalls on its next run. The side runtimes (SoundCloud DRM,
+# sound analyser) keep their own pins in the Dockerfile, on purpose.
+
+fastapi~=0.165.2
+uvicorn[standard]~=0.56.0
+httpx~=0.29.0
+pydantic~=2.14.4
+mutagen~=1.48.1
+ytmusicapi==1.12.4
+playwright~=1.65.3
+apprise>=2.4,<3
+pycryptodome~=4.7.0
+PyJWT[crypto]~=2.15.1
+
+# 5.x refuses passwords over 72 bytes outright, where 4.x quietly used the
+# first 72. core/auth.py does that cut itself now, so long passwords set under
+# 4.x still log in.
+bcrypt~=5.1.0
+
+# A floor, because a CA bundle that still trusts revoked roots is the one thing
+# here worth refusing to cache.
+certifi>=2026.11.20
+
+# Kept beside Playwright rather than replacing the working Spotify/Amazon
+# playlist scrapers: its undetected mode is what gets an Amazon Music album
+# page to name itself (amazonalbum.py); Playwright cannot. It floats within 4.x
+# on purpose: Chrome is whatever is current at build time, and SeleniumBase is
+# where the fixes for Chrome's changes arrive. A pin only froze the half that
+# does not break. test_amazon_album_names_itself (slow) is the safety net; <5
+# keeps out a major rewrite.
+seleniumbase>=4.60,<5
+
+# Optional channel connection uses the documented Telegram client.
+Telethon>=1.45,<2
+qrcode>=8,<9
+pypng>=0.20220715.0

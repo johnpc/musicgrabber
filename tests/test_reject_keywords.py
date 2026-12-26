@@ -13,8 +13,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import downloads
-import metadata
+from package_view import downloads
+from package_view import metadata
 
 
 # ---------------------------------------------------------------------------
@@ -170,5 +170,3 @@ def test_nothing_configured_means_nothing_happens(monkeypatch):
     binned = _stub_rejection_plumbing(monkeypatch, "")
     assert _reject() is None
     assert binned == []
-
-# lightening-scan-109

@@ -17,14 +17,18 @@ import sqlite3
 import subprocess
 import sys
 import threading
-import uuid
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import artist_match as am  # noqa: E402
-from acquisition import rank_automatic_candidates  # noqa: E402
+from metadata import artist_match as am  # noqa: E402
+from core import db  # noqa: E402
+from downloads.artist_gate import RequestedTrack, requested_track  # noqa: E402
+from ingest.acquisition import (  # noqa: E402
+    attach_job_to_acquisition, begin_acquisition_cycle, ensure_acquisition_target, rank_automatic_candidates,
+)
+from package_view import downloads  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Normalisation
@@ -294,22 +298,15 @@ def test_ranking_without_keywords_keeps_the_old_behaviour():
 
 
 # ---------------------------------------------------------------------------
-# Tags come from the request. End to end through the real YouTube worker, with
-# yt-dlp, MusicBrainz and the network stubbed out.
+# End to end through the real yt-dlp worker, with yt-dlp, MusicBrainz and the
+# network stubbed out.
 # ---------------------------------------------------------------------------
 
-def _import_worker_or_skip():
-    try:
-        import db
-        import downloads
-    except ModuleNotFoundError as exc:  # pragma: no cover - env guard
-        pytest.skip(f"worker dependencies unavailable: {exc.name}")
-    return db, downloads
+VIDEO = "abcdefghijk"
 
 
 @pytest.fixture
-def worker_env(monkeypatch, tmp_path):
-    db, downloads = _import_worker_or_skip()
+def music(monkeypatch, tmp_path):
     if not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg unavailable")
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "strict.db")
@@ -317,172 +314,122 @@ def worker_env(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "_db_pool_created", 0)
     monkeypatch.setattr(db, "_db_pool_lock", threading.Lock())
     db.init_db()
-    music = tmp_path / "music"
-    music.mkdir()
-    monkeypatch.setenv("MUSIC_DIR", str(music))
-    monkeypatch.setenv("ENABLE_DEEZER_METADATA", "false")
-    import settings
-    monkeypatch.setattr(settings, "TRASH_ROOT", tmp_path / "trash")
-    monkeypatch.setattr(downloads, "get_album_art_context", lambda *args, **kwargs: (None, None))
-    monkeypatch.setattr(downloads, "fetch_cover_art", lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads, "fetch_lyrics", lambda *args, **kwargs: None)
-    for name in ("trigger_navidrome_scan", "trigger_jellyfin_scan", "trigger_plex_scan",
-                 "send_notification", "_apply_replaygain", "_apply_album_replaygain",
+    library = tmp_path / "music"
+    library.mkdir()
+    monkeypatch.setenv("MUSIC_DIR", str(library))
+    from core import settings
+    monkeypatch.setattr(settings, "TRASH_ROOT", tmp_path / "trash", raising=False)
+    monkeypatch.setattr(downloads, "_wait_for_library", lambda *a, **k: True)
+    for name in ("fetch_cover_art", "fetch_lyrics", "check_duplicate", "check_navidrome_duplicate",
+                 "check_lidarr_duplicate", "trigger_navidrome_scan", "trigger_jellyfin_scan",
+                 "trigger_plex_scan", "send_notification", "_apply_replaygain", "_apply_album_replaygain",
                  "_copy_to_auto_import", "_normalise_loudness"):
-        monkeypatch.setattr(downloads, name, lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads, "check_duplicate", lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads, "check_navidrome_duplicate", lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads, "check_lidarr_duplicate", lambda *args, **kwargs: None)
-    monkeypatch.setattr(downloads.library_index, "index_file", lambda *args, **kwargs: None)
+        monkeypatch.setattr(downloads, name, lambda *a, **k: None)
+    monkeypatch.setattr(downloads, "get_album_art_context", lambda *a, **k: (None, None))
+    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda *a, **k: (True, "", 178.0))
 
-    source = tmp_path / "source.flac"
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=2", "-y", str(source)],
+    tone = tmp_path / "source.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=2", "-y", str(tone)],
                    check=True, capture_output=True)
 
-    def download_bytes(cmd, *args, **kwargs):
-        output = cmd[cmd.index("-o") + 1].replace("%(ext)s", "flac")
-        shutil.copyfile(source, output)
+    def fetch(cmd, *args, **kwargs):
+        shutil.copyfile(tone, cmd[cmd.index("-o") + 1].replace("%(ext)s", "flac"))
         return subprocess.CompletedProcess(cmd, 0, "", ""), False
 
-    monkeypatch.setattr(downloads, "_run_ytdlp_with_retries", download_bytes)
-    return db, downloads, music
+    monkeypatch.setattr(downloads, "_run_ytdlp_with_retries", fetch)
+    return library
 
 
-def _queue_automatic_job(db, artist, title, album_dir=None):
-    """A bulk-import style job: the request states artist and title up front."""
-    from acquisition import (
-        attach_job_to_acquisition,
-        begin_acquisition_cycle,
-        ensure_acquisition_target,
-    )
-    job_id = str(uuid.uuid4())[:8]
+def _queue(artist, title, *, automatic=True, **columns):
+    row = {"id": "job-1", "video_id": VIDEO, "title": title, "artist": artist, "status": "queued",
+           "download_type": "single", "source": "youtube", "convert_audio": 0, **columns}
     with db.db_conn() as conn:
-        conn.execute(
-            "INSERT INTO jobs (id, video_id, title, artist, status, download_type, source, convert_audio, override_dir)"
-            " VALUES (?, 'abcdefghijk', ?, ?, 'queued', 'single', 'youtube', 0, ?)",
-            (job_id, title, artist, str(album_dir) if album_dir else None),
-        )
+        conn.execute(f"INSERT INTO jobs ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
         conn.commit()
     target = ensure_acquisition_target(
-        owner_type="bulk_import", owner_key=f"test:{job_id}", mode="automatic",
-        artist=artist, title=title, user_id=None,
+        owner_type="bulk_import" if automatic else "manual", owner_key="job-1",
+        mode="automatic" if automatic else "manual", artist=artist, title=title, user_id=None,
     )
-    cycle = begin_acquisition_cycle(target)
-    attach_job_to_acquisition(job_id, target, cycle)
-    return job_id
+    attach_job_to_acquisition("job-1", target, begin_acquisition_cycle(target))
 
 
-def _stub_ytdlp_info(monkeypatch, downloads, info):
-    monkeypatch.setattr(
-        downloads, "run_ytdlp_with_retries",
-        lambda cmd, *args, **kwargs: (subprocess.CompletedProcess(cmd, 0, json.dumps(info), ""), False),
-    )
-
-
-def _job(db, job_id):
-    with db.db_conn() as conn:
-        conn.row_factory = sqlite3.Row
-        return dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
-
-
-def test_verified_download_is_tagged_from_the_request_not_the_uploader(worker_env, monkeypatch):
-    from mutagen import File as MutagenFile
-    db, downloads, music = worker_env
-    job_id = _queue_automatic_job(db, "Ben E. King", "Stand By Me")
-    _stub_ytdlp_info(monkeypatch, downloads, {"title": '"Stand By Me"', "channel": "TJ DW"})
-    # MusicBrainz, anchored on the request: a text match with the expected length (the
-    # 2-second test file has no real duration, so we stub the integrity probe too).
-    monkeypatch.setattr(downloads, "lookup_metadata", lambda *a, **k: {
-        "artist": "Ben E. King", "title": "Stand by Me", "album": "Don't Play That Song!",
-        "year": "1962", "expected_duration_secs": 178.0, "metadata_source": "musicbrainz_text",
-    })
-    monkeypatch.setattr(downloads, "_validate_audio_integrity", lambda path: (True, "", 178.0))
-    # The only agreement comes from the fingerprint, stubbed to the right artist.
-    monkeypatch.setattr(downloads, "_artist_gate", lambda *a, **k: None)
-
-    downloads.process_download(job_id, "abcdefghijk", convert_audio=False)
-
-    job = _job(db, job_id)
-    assert job["status"] == "completed", job["error"]
-    tags = MutagenFile(job["final_path"], easy=True)
-    assert tags["artist"] == ["Ben E. King"]
-    assert tags["title"] == ["Stand By Me"]
-    assert job["artist"] == "Ben E. King" and job["title"] == "Stand By Me"
-    assert job["uploader"] == "TJ DW"
-
-
-def test_unverified_download_is_trashed_logged_and_failed(worker_env, monkeypatch):
-    db, downloads, music = worker_env
-    album = music / "Albums" / "Ben E. King" / "Don't Play That Song!"
-    album.mkdir(parents=True)
-    job_id = _queue_automatic_job(db, "Ben E. King", "Stand By Me", album_dir=album)
-    _stub_ytdlp_info(monkeypatch, downloads, {"title": '"Stand By Me"', "channel": "TJ DW"})
-    monkeypatch.setattr(downloads, "lookup_metadata", lambda *a, **k: None)
-
-    downloads.process_download(job_id, "abcdefghijk", convert_audio=False, override_dir=str(album))
-
-    job = _job(db, job_id)
-    assert job["status"] == "failed"
-    assert job["error"].startswith("Artist unverified")
-    assert not list(album.glob("*.flac")), "nothing may land in the album folder"
-    with db.db_conn() as conn:
-        rows = conn.execute("SELECT expected_artist, actual_artist FROM watched_match_mismatches WHERE job_id = ?",
-                            (job_id,)).fetchall()
-    assert rows == [("Ben E. King", "TJ DW")]
-
-
-def test_fingerprint_contradiction_is_rejected_and_blacklisted(worker_env, monkeypatch):
-    db, downloads, music = worker_env
-    job_id = _queue_automatic_job(db, "Softy", "Undertow")
-    _stub_ytdlp_info(monkeypatch, downloads, {"title": "Undertow", "channel": "Genesis"})
-
-    def lookup(artist, title, path=None, identification=None):
-        if identification is not None:
-            identification.update({"artist": "Genesis", "title": "Undertow", "recording_id": "x",
-                                   "fp_score": 0.97, "match_score": 9, "adopted": False})
-        return None
+def _run(monkeypatch, info, metadata=None, contrary=()):
+    def lookup(artist, title, path=None, acoustid_contrary=None):
+        acoustid_contrary.extend(contrary)
+        return metadata
 
     monkeypatch.setattr(downloads, "lookup_metadata", lookup)
-    downloads.process_download(job_id, "abcdefghijk", convert_audio=False)
+    monkeypatch.setattr(downloads, "run_ytdlp_with_retries", lambda cmd, *a, **k: (
+        subprocess.CompletedProcess(cmd, 0, json.dumps(info), ""), False))
+    downloads.process_download("job-1", VIDEO, convert_audio=False)
+    with db.db_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        return dict(conn.execute("SELECT * FROM jobs WHERE id = 'job-1'").fetchone())
 
-    job = _job(db, job_id)
+
+JUNK_UPLOAD = {"title": '"Stand By Me"', "channel": "TJ DW"}
+
+
+def test_verified_download_is_tagged_from_the_request_not_the_uploader(music, monkeypatch):
+    from mutagen import File
+    _queue("Ben E. King", "Stand By Me")
+
+    job = _run(monkeypatch, {"title": "Ben E King - Stand By Me (HQ)", "channel": "TJ DW"}, metadata={
+        "artist": "Ben E King", "title": "Stand by Me (mono)", "album": "Don't Play That Song!",
+        "expected_duration_secs": 178.0, "metadata_source": "musicbrainz_text",
+    })
+
+    assert job["status"] == "completed", job["error"]
+    tags = File(job["final_path"], easy=True)
+    assert (tags["artist"], tags["title"]) == (["Ben E. King"], ["Stand By Me"])
+    assert (job["artist"], job["title"]) == ("Ben E. King", "Stand By Me")
+
+
+def test_unverified_download_is_binned_and_logged(music, monkeypatch):
+    _queue("Ben E. King", "Stand By Me")
+
+    job = _run(monkeypatch, JUNK_UPLOAD)
+
+    assert job["status"] == "failed"
+    assert job["error"].startswith("Artist unverified")
+    assert not list(music.rglob("*.flac")), "nothing may land in the library"
+    with db.db_conn() as conn:
+        assert [tuple(r) for r in conn.execute("SELECT expected_artist, actual_artist FROM watched_match_mismatches")] == [
+            ("Ben E. King", "TJ DW")]
+        assert conn.execute("SELECT COUNT(*) FROM blacklist").fetchone()[0] == 0, "unproven is not proven wrong"
+
+
+def test_fingerprint_naming_another_artist_is_rejected_and_blacklisted(music, monkeypatch):
+    _queue("Softy", "Undertow")
+
+    job = _run(monkeypatch, {"title": "Softy - Undertow", "channel": "Softy - Topic"}, contrary=[
+        {"fp_score": 0.97, "title": "Undertow", "artists": ["Genesis"], "recording_id": "x"}])
+
     assert job["status"] == "failed"
     assert job["error"].startswith("Artist mismatch") and "Genesis" in job["error"]
     with db.db_conn() as conn:
-        row = conn.execute("SELECT reason FROM blacklist WHERE video_id = 'abcdefghijk'").fetchone()
-    assert row and row[0] == "wrong_artist"
+        assert conn.execute("SELECT reason FROM blacklist WHERE video_id = ?", (VIDEO,)).fetchone()[0] == "wrong_artist"
 
 
-def test_force_accepted_job_bypasses_the_gate(worker_env, monkeypatch):
-    db, downloads, music = worker_env
-    job_id = _queue_automatic_job(db, "Ben E. King", "Stand By Me")
-    with db.db_conn() as conn:
-        conn.execute("UPDATE jobs SET skip_mismatch_check = 1 WHERE id = ?", (job_id,))
-        conn.commit()
-    _stub_ytdlp_info(monkeypatch, downloads, {"title": '"Stand By Me"', "channel": "TJ DW"})
-    monkeypatch.setattr(downloads, "lookup_metadata", lambda *a, **k: None)
+def test_strict_off_keeps_an_unverified_file(music, monkeypatch):
+    monkeypatch.setenv("STRICT_ARTIST_MATCH", "false")
+    _queue("Ben E. King", "Stand By Me")
 
-    downloads.process_download(job_id, "abcdefghijk", convert_audio=False)
-
-    job = _job(db, job_id)
-    assert job["status"] == "completed", job["error"]
-    assert job["artist"] == "Ben E. King"
+    assert _run(monkeypatch, JUNK_UPLOAD)["status"] == "completed"
 
 
-def test_manual_pick_is_never_gated(worker_env, monkeypatch):
-    """The user chose this result by hand; the gate has no opinion."""
-    db, downloads, music = worker_env
-    job_id = str(uuid.uuid4())[:8]
-    with db.db_conn() as conn:
-        conn.execute(
-            "INSERT INTO jobs (id, video_id, title, artist, status, download_type, source, convert_audio)"
-            " VALUES (?, 'abcdefghijk', 'Simple Man', 'Shinedown', 'queued', 'single', 'youtube', 0)",
-            (job_id,),
-        )
-        conn.commit()
-    _stub_ytdlp_info(monkeypatch, downloads, {"title": "Shinedown - Simple Man", "channel": "Shinedown"})
-    monkeypatch.setattr(downloads, "lookup_metadata", lambda *a, **k: None)
+@pytest.mark.parametrize("picked", [
+    {"automatic": False}, {"user_chosen": 1}, {"search_token": "tok"},
+])
+def test_a_result_picked_by_hand_is_never_gated(music, monkeypatch, picked):
+    _queue("Ben E. King", "Stand By Me", **picked)
 
-    downloads.process_download(job_id, "abcdefghijk", convert_audio=False)
+    assert requested_track("job-1", {}) is None
+    assert _run(monkeypatch, JUNK_UPLOAD)["status"] == "completed"
 
-    assert _job(db, job_id)["status"] == "completed"
+
+def test_an_album_track_is_held_to_its_own_performer(music):
+    _queue("Various Artists", "Umbrella")
+
+    assert requested_track("job-1", {"track_artist": "Rihanna", "track_title": "Umbrella"}) == RequestedTrack(
+        "Rihanna", "Umbrella")

@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import slskd
+from toolkit import files, slskd
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def test_move_on_one_filesystem_is_a_rename(move_mode, a_download, monkeypatch):
     original = source.read_bytes()
 
     hashed = []
-    monkeypatch.setattr(slskd, "_sha256_of", lambda p: hashed.append(p) or "nope")
+    monkeypatch.setattr(files, "_sha256_of", lambda p: hashed.append(p) or "nope")
 
     slskd.deliver_slskd_file(source, dest, roots)
 
@@ -189,8 +189,6 @@ def test_verify_copy_agrees_when_the_copy_is_honest(a_download):
     source, dest, _roots = a_download
     shutil.copy2(source, dest)
 
-    verified, reason = slskd.verify_copy(source, dest)
+    verified, reason = files.verify_copy(source, dest)
 
     assert verified, reason
-
-# lightening-scan-108
