@@ -171,6 +171,24 @@ class LongformSplitRequest(BaseModel):
     segments: list[LongformSegmentInput]
 
 
+class StatedAlbum(BaseModel):
+    """The album an importer already knows a track is from, so nothing has to guess it."""
+
+    name: str = Field(min_length=1, max_length=500)
+    artist: Optional[str] = Field(default=None, max_length=500)
+    year: Optional[str] = Field(default=None, pattern=r"^\d{4}$")
+    track_number: Optional[int] = Field(default=None, ge=1, le=999)
+    disc_number: Optional[int] = Field(default=None, ge=1, le=99)
+    artwork_url: Optional[str] = None
+
+    @field_validator("artwork_url", mode="before")
+    @classmethod
+    def _only_apples_image_host(cls, value):
+        """The server fetches this, so anywhere else is dropped; the cover is then looked up as usual."""
+        ok = isinstance(value, str) and re.fullmatch(r"https://[a-z0-9-]+\.mzstatic\.com/[^\s\\]{1,900}", value)
+        return value if ok else None
+
+
 class AsyncBulkImportRequest(BaseModel):
     songs: str  # Multi-line text with "Artist - Song" format
     create_playlist: bool = False
@@ -188,6 +206,8 @@ class AsyncBulkImportRequest(BaseModel):
     # user edits or deletes, or the server skips, cannot shift every length after it.
     playlist_durations: Optional[dict[str, Optional[float]]] = None
     playlist_explicit: Optional[dict[str, bool | None]] = None
+    # The album each line is from, keyed by line text like the rest.
+    track_albums: Optional[dict[str, StatedAlbum]] = None
 
 class WatchedPlaylistRequest(BaseModel):
     url: str  # Spotify, YouTube, Apple Music, Amazon Music, SoundCloud, etc. playlist URL

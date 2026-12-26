@@ -437,6 +437,8 @@ def init_db():
         # a MusicBrainz guess. NULL for anything that did not come with one.
         _add_columns(conn, "bulk_import_tracks", "playlist_seconds REAL")
         _add_columns(conn, "bulk_import_tracks", "playlist_explicit INTEGER")
+        # The album the importer said the track is from (JSON, see StatedAlbum).
+        _add_columns(conn, "bulk_import_tracks", "stated_album TEXT")
         _add_columns(conn, "bulk_import_tracks", "resolved_path TEXT", "resolved_at TIMESTAMP")
 
         # Long-form YouTube splitting: one master video cut into many tracks via

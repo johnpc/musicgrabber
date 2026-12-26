@@ -173,6 +173,24 @@ def _get_job_album_context(job_id: str) -> dict:
         return {}
 
 
+def stated_album_for_job(job_id: str) -> dict:
+    """The album the importer said this job's track is from (see StatedAlbum), or {}.
+
+    Found through the acquisition target, which a retry or rescue job shares.
+    """
+    try:
+        with db_conn() as conn:
+            row = conn.execute(
+                """SELECT t.stated_album FROM jobs j
+                   JOIN bulk_import_tracks t ON t.acquisition_target_id = j.acquisition_target_id
+                   WHERE j.id = ? AND t.stated_album IS NOT NULL LIMIT 1""",
+                (job_id,),
+            ).fetchone()
+    except sqlite3.OperationalError:
+        return {}  # a hand-built or older table without the column
+    return json.loads(row[0]) if row else {}
+
+
 def _get_album_track_tag_context(job_id: str) -> tuple[int | None, int | None]:
     """Return (track_number, track_total) for album-mode bulk-import jobs."""
     if not job_id:

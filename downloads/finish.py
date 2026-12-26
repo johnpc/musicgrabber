@@ -34,7 +34,7 @@ from core.utils import (
     move_to_trash, sanitize_playlist_name,
 )
 from metadata.coverart import (
-    fetch_cover_art, get_album_art_context, ensure_album_cover_files, cache_cover_art,
+    fetch_cover_art, fetch_stated_cover, get_album_art_context, ensure_album_cover_files, cache_cover_art,
     _fetch_caa_cover,
 )
 import sources
@@ -53,7 +53,7 @@ from downloads.checks import (
 )
 from downloads.jobs import (
     _default_metadata_source, _get_album_track_tag_context,
-    _get_job_album_context, _local_final_path, _update_job,
+    _get_job_album_context, _local_final_path, _update_job, stated_album_for_job,
 )
 from downloads.m3u import _append_to_physical_m3u, _refresh_album_m3u_if_present
 from downloads.media_servers import (
@@ -154,6 +154,8 @@ class TrackJob:
     the track; when known, the finished file is held to it instead of MusicBrainz.
     `requested` is who and what an automatic download was asked for: the file is
     verified against it and tagged with it. None for a result picked by hand.
+    `stated_album` is the album the importer says the track is from (see
+    core.models.StatedAlbum). It beats a looked-up one, which may be a compilation.
     """
 
     job_id: str
@@ -181,6 +183,7 @@ class TrackJob:
     reports_progress: bool = True
     playlist_duration_secs: float | None = None
     requested: RequestedTrack | None = None
+    stated_album: dict = field(default_factory=dict)
 
     def names(self, artist: str, title: str) -> tuple[str, str]:
         """What to call the track: as requested, else as the source has it."""
@@ -268,6 +271,7 @@ def _load_track_job(
         mb_title=_mb_track_title(album),
         playlist_duration_secs=job_playlist_duration(job_id),
         requested=requested_track(job_id, album),
+        stated_album={} if override_dir else stated_album_for_job(job_id),
     )
 
 
@@ -654,13 +658,22 @@ def _finish_track(
         tag_album = selected_album
         tag_album_artist = known.get("album_artist")
         year = known.get("year")
+    stated = job.stated_album
+    if stated:
+        tag_album, tag_album_artist = stated["name"], stated.get("artist") or tag_artist
+        year = stated.get("year") or year
+        if mb_metadata and duplicate_album_key(tag_album) != lookup_album_key:
+            # The looked-up release is another record: its IDs, position and cover are not this one's.
+            mb_metadata = {**mb_metadata, "album": tag_album, "album_artist": tag_album_artist, "year": year,
+                           "release_mbid": None, "track_number": None, "track_total": None}
     if not forced_title and (
         selected_album or (_title_has_live_annotation(title) and not _title_has_live_annotation(tag_title))
     ):
         tag_title = title
 
     tag_track_num, tag_track_total = _resolve_track_number(
-        audio_file, job.track_number, job.track_total, mb_metadata, compilation=job.pl_compilation
+        audio_file, stated.get("track_number") or job.track_number, job.track_total, mb_metadata,
+        compilation=job.pl_compilation,
     )
     final_path, album_dir, routed_album_artist = plan_final_path(
         job, audio_file,
@@ -731,6 +744,8 @@ def _finish_track(
     with _download_destination(final_path):
         job.stage("Tagging file")
         art_bytes, art_mime = job.art_bytes, job.art_mime
+        if not art_bytes and stated.get("artwork_url"):
+            art_bytes, art_mime = fetch_stated_cover(stated["artwork_url"]) or (None, None)
         if not art_bytes:
             cover = fetch_cover_art(
                 artist, title,
@@ -743,7 +758,7 @@ def _finish_track(
             audio_file, tag_artist, tag_title,
             job.pl_album or tag_album,
             year,
-            disc_number=job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
+            disc_number=stated.get("disc_number") or job.album.get("disc_number"), disc_total=job.album.get("disc_total"),
             track_number=tag_track_num,
             track_total=tag_track_total,
             album_art_bytes=art_bytes,

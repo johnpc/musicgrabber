@@ -428,8 +428,59 @@ def test_a_result_picked_by_hand_is_never_gated(music, monkeypatch, picked):
     assert _run(monkeypatch, JUNK_UPLOAD)["status"] == "completed"
 
 
+def test_the_importers_album_beats_a_looked_up_compilation(music, monkeypatch):
+    """Queen's "Under Pressure" came back tagged with David Bowie's "Let's Dance"."""
+    from mutagen import File
+    _queue("Queen", "Under Pressure")
+    stated = {"name": "Hot Space", "artist": "Queen", "year": "1982", "track_number": 11, "disc_number": 1,
+              "artwork_url": "https://is1-ssl.mzstatic.com/image/hot-space.jpg"}
+    with db.db_conn() as conn:
+        conn.execute("INSERT INTO bulk_imports (id, status, total_tracks) VALUES ('imp', 'pending', 1)")
+        conn.execute(
+            """INSERT INTO bulk_import_tracks (import_id, line_num, artist, song, stated_album, acquisition_target_id)
+               SELECT 'imp', 1, 'Queen', 'Under Pressure', ?, acquisition_target_id FROM jobs WHERE id = 'job-1'""",
+            (json.dumps(stated),))
+        conn.commit()
+    covers, ids = [], []
+    monkeypatch.setattr(downloads, "fetch_stated_cover", lambda url: covers.append(url))
+    monkeypatch.setattr(downloads, "write_musicbrainz_tags", lambda path, tags, **k: ids.append(tags))
+
+    job = _run(monkeypatch, {"title": "Queen - Under Pressure", "channel": "Queen Official"}, metadata={
+        "artist": "Queen & David Bowie", "title": "Under Pressure", "album": "Let's Dance", "album_artist": "David Bowie",
+        "year": "1983", "track_number": 9, "release_mbid": "11111111-1111-1111-1111-111111111111",
+        "metadata_source": "acoustid_fingerprint",
+    })
+
+    assert job["status"] == "completed", job["error"]
+    tags = File(job["final_path"], easy=True)
+    assert [tags[k][0] for k in ("artist", "album", "albumartist", "date")] == ["Queen", "Hot Space", "Queen", "1982"]
+    assert tags["tracknumber"][0].split("/")[0] == "11"
+    assert covers == [stated["artwork_url"]]
+    assert not any(tag.get("musicbrainz_albumid") for tag in ids), "the other release's ID must not be written"
+
+
+@pytest.mark.parametrize("url", [
+    "http://is1-ssl.mzstatic.com/a.jpg", "https://192.168.1.1/a.jpg", "https://evil.com/x.mzstatic.com/a.jpg",
+    "https://mzstatic.com.evil.com/a.jpg", "https://a@evil.com/.mzstatic.com/",
+])
+def test_a_stated_cover_can_only_come_from_apple(url):
+    from core.models import StatedAlbum
+    assert StatedAlbum(name="Hot Space", artwork_url=url).artwork_url is None
+    good = "https://is1-ssl.mzstatic.com/image/a/1000x1000bb.jpg"
+    assert StatedAlbum(name="Hot Space", artwork_url=good).artwork_url == good
+
+
 def test_an_album_track_is_held_to_its_own_performer(music):
     _queue("Various Artists", "Umbrella")
 
     assert requested_track("job-1", {"track_artist": "Rihanna", "track_title": "Umbrella"}) == RequestedTrack(
         "Rihanna", "Umbrella")
+
+
+@pytest.mark.parametrize("line,cleaned", [
+    ("*NSYNC - Bye Bye Bye", "*NSYNC - Bye Bye Bye"), ("* Blur - Song 2", "Blur - Song 2"),
+    ("- Blur - Song 2", "Blur - Song 2"), ("•Blur - Song 2", "Blur - Song 2"),
+])
+def test_a_bullet_is_not_part_of_a_name(line, cleaned):
+    from ingest.bulk_import import clean_bulk_import_line
+    assert clean_bulk_import_line(line) == cleaned

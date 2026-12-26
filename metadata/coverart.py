@@ -79,6 +79,17 @@ def _fetch_caa_cover(release_mbid: str) -> tuple[bytes, str] | None:
     return None
 
 
+def fetch_stated_cover(url: str) -> tuple[bytes, str] | None:
+    """The cover an importer named for a track's album (Apple's image host only, see StatedAlbum)."""
+    try:
+        response = httpx.get(url, timeout=COVER_ART_TIMEOUT)  # no redirects: the host was vetted, not where it points
+        if response.status_code == 200 and response.content:
+            return response.content, _guess_cover_mime(response.content, response.headers.get("content-type"))
+    except Exception as exc:
+        print(f"Cover art: stated cover failed: {type(exc).__name__}")
+    return None
+
+
 def _fetch_itunes_cover(artist: str, title: str) -> tuple[bytes, str] | None:
     """Try the iTunes Search API for cover art. Free, no auth required.
 
