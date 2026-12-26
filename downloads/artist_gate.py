@@ -97,7 +97,7 @@ def _identified_recording(
     request. One may still credit the right artist, so the closest one speaks.
     """
     found = mb_metadata or {}
-    if found.get("metadata_source") in {"acoustid_fingerprint", "musicbrainz_isrc"}:
+    if found.get("metadata_source") == "acoustid_fingerprint":
         return found.get("artist"), found.get("title")
     credits = [(" & ".join(n for n in rec.get("artists") or [] if n), rec.get("title")) for rec in contrary]
     credits = [credit for credit in credits if credit[0]]
@@ -131,7 +131,9 @@ def artist_gate(
     recording_artist, recording_title = _identified_recording(wanted.artist, mb_metadata, acoustid_contrary)
     verdict = evaluate_artist_match(
         wanted.artist,
+        expected_title=wanted.title,
         recording_artist=recording_artist,
+        recording_title=recording_title,
         provider_artist=claim.provider_artist,
         uploader=claim.uploader,
         video_title=claim.title,

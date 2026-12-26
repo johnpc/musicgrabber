@@ -484,3 +484,37 @@ def test_an_album_track_is_held_to_its_own_performer(music):
 def test_a_bullet_is_not_part_of_a_name(line, cleaned):
     from ingest.bulk_import import clean_bulk_import_line
     assert clean_bulk_import_line(line) == cleaned
+
+
+@pytest.mark.parametrize("asked,heard", [
+    ("Under Pressure", "Killer Queen"), ("Hurt", "Closer"), ("September", "Boogie Wonderland"),
+    ("Mírame", "Tremendo Desastre"), ("Santeria", "What I Got"), ("Hello", "Someone Like You"),
+])
+def test_another_song_by_the_same_artist_is_rejected(asked, heard):
+    verdict = am.evaluate_artist_match(
+        "Queen", expected_title=asked, recording_artist="Queen", recording_title=heard,
+        actual_duration_secs=200, expected_duration_secs=200)
+    assert verdict.decision == "reject"
+    assert heard in verdict.reason
+
+
+@pytest.mark.parametrize("asked,heard", [
+    ("Under Pressure (feat. David Bowie)", "Under Pressure"), ("Work from Home (feat. Ty Dolla $ign)", "Work From Home"),
+    ("The Look of Love, Pt. 1", "The Look of Love (Part One)"), ("Mírame", "Mirame"), ("F**k Authority", "Fuck Authority"),
+    ("She Blinded Me With Science (2009 Remaster)", "She Blinded Me With Science"), ("Am I Okay?", "Am I Okay"),
+    ("MMMBop", "Mmm Bop"), ("Yoru ni Kakeru", "夜に駆ける"), ("Dreams - 2004 Remaster", "Dreams"), ("GMFU", None),
+    ("Pt. 2", "Father Stretch My Hands, Pt. 2"), ("Theme from Shaft", "Shaft (Theme)"),
+])
+def test_a_variant_spelling_of_the_title_is_the_same_song(asked, heard):
+    assert not am.titles_differ(asked, heard)
+
+
+def test_right_artist_wrong_song_never_reaches_the_library(music, monkeypatch):
+    _queue("Queen", "Under Pressure")
+
+    job = _run(monkeypatch, {"title": "Queen - Under Pressure", "channel": "Queen Official"}, metadata={
+        "artist": "Queen", "title": "Killer Queen", "album": "Sheer Heart Attack", "metadata_source": "acoustid_fingerprint"})
+
+    assert job["status"] == "failed"
+    assert "Killer Queen" in job["error"]
+    assert not list(music.rglob("*.flac"))

@@ -35,6 +35,7 @@ mismatch log, next candidate).
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from core.constants import (
@@ -43,7 +44,7 @@ from core.constants import (
     STRICT_DURATION_TOLERANCE_SECS,
 )
 from metadata.versions import parse_reject_keywords, title_has_version_annotation
-from toolkit.matching import clean_artist, is_junk_artist, similarity
+from toolkit.matching import clean_artist, clean_title, is_junk_artist, similarity, words_only
 
 # Applied in strict mode when the user has not written their own list. These
 # are the words that, inside a version annotation, mean "not the recording on
@@ -352,6 +353,29 @@ def duration_string_to_seconds(value) -> float | None:
     return float(secs) if secs > 0 else None
 
 
+def titles_differ(expected: str | None, identified: str | None) -> bool:
+    """True when an identified title is clearly another song, not a variant spelling.
+
+    Generous on purpose: versions, subtitles and guests come and go between
+    catalogues, so sharing half the words of the shorter title, or most of its
+    letters, is the same song. A title in another script ("夜に駆ける" for "Yoru
+    ni Kakeru") cannot be compared, so it proves nothing.
+    """
+    want, got = clean_title(expected or ""), clean_title(identified or "")
+    if _latin(want) != _latin(got):
+        return False
+    want_words, got_words = set(words_only(want).split()), set(words_only(got).split())
+    if not want_words or not got_words:
+        return False
+    shared = len(want_words & got_words) / min(len(want_words), len(got_words))
+    squashed = [re.sub(r"\W+", "", t) for t in (want, got)]
+    return shared < 0.5 and similarity(want, got) < 0.7 and squashed[0] not in squashed[1] and squashed[1] not in squashed[0]
+
+
+def _latin(text: str) -> bool:
+    return all("LATIN" in unicodedata.name(ch, "") for ch in text if ch.isalpha())
+
+
 @dataclass
 class ArtistVerdict:
     """The outcome of `evaluate_artist_match`.
@@ -377,7 +401,9 @@ class ArtistVerdict:
 def evaluate_artist_match(
     expected_artist: str | None,
     *,
+    expected_title: str | None = None,
     recording_artist: str | None = None,
+    recording_title: str | None = None,
     provider_artist: str | None = None,
     uploader: str | None = None,
     video_title: str | None = None,
@@ -387,8 +413,8 @@ def evaluate_artist_match(
 ) -> ArtistVerdict:
     """Decide whether a downloaded file is by the artist that was asked for.
 
-    recording_artist is the artist credit of a confident AcoustID/ISRC
-    identification of the audio (None when there was none). provider_artist is
+    recording_artist and recording_title are what a confident AcoustID
+    fingerprint says the audio is (None when there was none). provider_artist is
     structured metadata from the source (yt-dlp's ``artist`` field, present on
     Topic uploads). uploader and video_title are free text. Durations are in
     seconds; expected comes from MusicBrainz/Deezer for the requested recording.
@@ -406,6 +432,10 @@ def evaluate_artist_match(
     if recording_artist and not is_junk_artist(recording_artist):
         score = artist_match_score(expected_artist, recording_artist)
         evidence.append(f"fingerprint_artist={recording_artist!r} score={score:.2f}")
+        if score >= threshold and titles_differ(expected_title, recording_title):
+            # The right artist, but another of their songs.
+            return ArtistVerdict(
+                "reject", f"fingerprint identifies '{recording_title}', not '{expected_title}'", evidence)
         if score >= threshold:
             return ArtistVerdict("accept", f"fingerprint identifies '{recording_artist}'", evidence)
         return ArtistVerdict(
