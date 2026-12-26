@@ -315,6 +315,27 @@ def test_the_manual_import_route_matches_lengths_and_lyrics_ratings_by_line_text
     assert [tuple(r) for r in rows] == [("Song 2", 121.0, 0), ("Common People", 251.5, 1), ("Live Forever", None, None)]
 
 
+def test_the_import_route_keeps_each_lines_stated_album(fresh_db, monkeypatch):
+    from core.models import AsyncBulkImportRequest
+    from routes import bulk
+
+    monkeypatch.setattr(bulk, "spawn_daemon_thread", lambda *a, **k: None)
+    monkeypatch.setattr(bulk, "_enforce_peon_format", lambda *a, **k: None)
+    body = AsyncBulkImportRequest(
+        songs="# a comment\nQueen - Under Pressure\nBlur - Song 2",
+        track_albums={"Queen - Under Pressure": {"name": "Hot Space", "year": "1982"}},
+    )
+
+    response = bulk.bulk_import_async(body, SimpleNamespace(state=SimpleNamespace(user_id=None, is_admin=True)))
+
+    with fresh_db() as conn:
+        rows = conn.execute(
+            "SELECT song, stated_album FROM bulk_import_tracks WHERE import_id = ? ORDER BY line_num",
+            (response["import_id"],),
+        ).fetchall()
+    assert [tuple(r) for r in rows] == [("Under Pressure", '{"name":"Hot Space","year":"1982"}'), ("Song 2", None)]
+
+
 def test_the_manual_import_route_matches_youtube_ids_by_line_text(fresh_db, monkeypatch):
     """A blank, comment, or unparseable line must not hand a track its neighbour's video id."""
     from core.models import AsyncBulkImportRequest

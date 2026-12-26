@@ -323,8 +323,8 @@ def clean_bulk_import_line(line: str) -> str:
     # Remove common list prefixes: "1. ", "1) ", "01. ", etc.
     line = re.sub(r'^\d+[\.\)]\s*', '', line)
 
-    # Remove bullet points at start
-    line = re.sub(r'^[•\-\*]\s*', '', line)
+    # Remove bullet points at start. "*" and "-" need a space after them, or *NSYNC loses its star.
+    line = re.sub(r'^(?:•\s*|[\-\*]\s+)', '', line)
 
     # Remove common music symbols
     line = re.sub(r'[♫♪🎵🎶]', '', line)
