@@ -10,6 +10,7 @@ from pathlib import Path
 
 from core.notifications import send_notification
 from core.settings import get_setting_bool
+from downloads.artist_gate import SourceClaim
 from downloads.audio import probe_audio_quality
 from downloads.checks import (
     _AUDIO_RECHECK_MAX_ATTEMPTS, _note_blacklist_entry, _validate_audio_integrity,
@@ -57,8 +58,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
         custom_subdir=custom_subdir, override_dir=override_dir,
         skip_dupe_check=skip_dupe_check,
     )
-    artist = artist_hint or "Unknown"
-    title = job.album.get("track_title") or title_hint or "Unknown"
+    artist, title = job.names(artist_hint or "Unknown", title_hint or "Unknown")
     policy = FallbackPolicy(
         attempted_ids=attempted_ids, exclude_sources=fallback_exclude_sources,
         allowed_sources=fallback_allowed_sources, allow_cross_source=allow_cross_source_fallback,
@@ -171,6 +171,7 @@ def _process_direct_mp3_download(job_id: str, download_url: str, artist_hint: st
                 source_tags=registered.tags_of(video_id) if registered and registered.tags_of and video_id else None,
                 stem_fallback=job_id,
                 source_url=download_url,
+                claim=SourceClaim(uploader=artist_hint, title=f"{artist_hint} - {title_hint}".strip(" -")),
             )
         except WrongRecording as wrong:
             if _try_alternate(str(wrong)):

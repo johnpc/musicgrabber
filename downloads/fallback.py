@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from core.constants import SEARCH_SLOT_WAIT_AUTOMATED
 from core.settings import get_setting
 from toolkit.scoring import parse_duration_string, within_length
+from downloads.artist_gate import automatic_reject_keywords
 from downloads.finish import TrackJob
 from downloads.jobs import _normalise_source_allowlist, _update_job
 from ingest.acquisition import rank_automatic_candidates
@@ -72,6 +73,7 @@ def _find_alternate_search_candidate(
     priority_source: str | None = None,
     lyrics_preference: str | None = None,
     expected_seconds: float = 0,
+    reject_keywords: list[str] | None = None,
 ) -> dict | None:
     """Search across sources and return the best untried candidate.
 
@@ -118,6 +120,7 @@ def _find_alternate_search_candidate(
             expected_title or "",
             priority_source=priority_source,
             lyrics_preference=lyrics_preference,
+            reject_keywords=reject_keywords,
         )
         for cand in ranked:
             cand_id = (cand.get("video_id") or "").strip()
@@ -263,6 +266,7 @@ def _try_alternate_candidate(job: TrackJob, policy: FallbackPolicy, *, artist: s
         expected_artist=artist, expected_title=title,
         allowed_sources=policy.allowed_sources,
         lyrics_preference=_lyrics_preference(job),
+        reject_keywords=automatic_reject_keywords(job.user_id) if job.requested else None,
     )
     if not alternate:
         return False

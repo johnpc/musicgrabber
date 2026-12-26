@@ -144,6 +144,7 @@
             'reject_live_versions': 'settingRejectLiveVersions',
             'lyrics_preference': 'settingLyricsPreference',
             'reject_version_keywords': 'settingRejectVersionKeywords',
+            'strict_artist_match': 'settingStrictArtistMatch',
             'reject_wrong_songs': 'settingRejectWrongSongs',
             'playlist_comment_tagging': 'settingPlaylistCommentTagging',
             'redownload_missing_files': 'settingRedownloadMissingFiles',

@@ -22,6 +22,7 @@ from core.constants import (
 from core.db import db_conn
 from core.settings import get_setting
 from core.utils import version_named
+from metadata.artist_match import channel_trust, unwanted_version_keyword
 from toolkit.matching import compute_match_confidence, volume_clash, words_only
 from toolkit.scoring import (
     lyrics_preference_rank, lyrics_search_query, parse_duration_string, version_kinds, within_length,
@@ -355,6 +356,9 @@ def automatic_candidate_sort_key(
 ) -> tuple:
     """Order plausible lengths, preferred lyrics ratings, and then audio quality.
 
+    Inside a quality tier, the artist's own channel (a matching " - Topic" upload,
+    then VEVO/official) comes before a stranger's re-upload of the same song.
+
     With the playlist's own length known, a candidate clearly the wrong length
     sorts after every plausible one whatever its quality: a lossless live
     version is still the wrong song for a playlist that saved the studio cut.
@@ -373,6 +377,7 @@ def automatic_candidate_sort_key(
         lyrics_preference_rank(candidate, lyrics_preference),
         quality_rank,
         preferred,
+        int(candidate.get("_acquisition_channel_trust") or 0),
         float(candidate.get("_acquisition_confidence") or 0),
         float(candidate.get("relevance_score") or 0),
     )
@@ -400,6 +405,7 @@ def rank_automatic_candidates(
     expected_seconds: float | None = None,
     *,
     lyrics_preference: str | None = None,
+    reject_keywords: list[str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Gate identity first, then order eligible candidates by rating and quality.
 
@@ -407,6 +413,8 @@ def rank_automatic_candidates(
     a lossy candidate jump ahead of an allowed, confident lossless result.
     expected_seconds, a playlist's own length for the track, demotes candidates
     clearly the wrong length below the rest; they stay as a last resort.
+    reject_keywords drops any candidate whose title carries one as a version
+    annotation the requested title does not.
     """
     eligible: list[dict] = []
     rejected: list[dict] = []
@@ -428,6 +436,12 @@ def rank_automatic_candidates(
             candidate["_acquisition_match_breakdown"] = ["version_mismatch"]
             rejected.append(candidate)
             continue
+        keyword = unwanted_version_keyword(candidate.get("title"), expected_title, reject_keywords or [])
+        if keyword:
+            candidate["_acquisition_confidence"] = 0.0
+            candidate["_acquisition_match_breakdown"] = [f"reject_keyword={keyword!r}"]
+            rejected.append(candidate)
+            continue
         confidence, breakdown = compute_match_confidence(
             expected_artist,
             expected_title,
@@ -439,6 +453,9 @@ def rank_automatic_candidates(
         )
         candidate["_acquisition_confidence"] = confidence
         candidate["_acquisition_match_breakdown"] = breakdown
+        candidate["_acquisition_channel_trust"] = channel_trust(
+            expected_artist, candidate.get("channel") or candidate.get("uploader")
+        )
         if confidence < FALLBACK_MATCH_CONFIDENCE_FLOOR:
             rejected.append(candidate)
         else:

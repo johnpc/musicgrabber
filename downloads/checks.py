@@ -26,9 +26,8 @@ from core.db import db_conn
 from core.settings import get_setting, get_setting_bool
 from core.utils import duplicate_album_key, move_to_trash
 from downloads.audio import probe_audio_quality
-from metadata.versions import (
-    acoustid_names_another_song, verify_recording, parse_reject_keywords, title_has_version_annotation,
-)
+from metadata.artist_match import effective_reject_keywords, unwanted_version_keyword
+from metadata.versions import acoustid_names_another_song, verify_recording
 from toolkit.audio_length import verify_length
 from toolkit.ffprobe import ProbeError, ffprobe_json
 from toolkit.matching import words_only
@@ -398,6 +397,7 @@ def _unwanted_keyword_verdict(
     mb_metadata: dict,
     requested_title: str,
     user_id: str | None,
+    strict_defaults: bool = False,
 ) -> str | None:
     """Return the user keyword this recording trips, or None.
 
@@ -405,24 +405,14 @@ def _unwanted_keyword_verdict(
     annotation on the AcoustID-identified title. If they asked for the acoustic
     version by name, they get the acoustic version; refusing to deliver what
     somebody explicitly typed would be a special kind of rude.
+
+    strict_defaults (automatic downloads under strict artist matching) falls
+    back to the built-in list when the user has not written one.
     """
-    keywords = parse_reject_keywords(get_setting("reject_version_keywords", "", user_id=user_id))
-    if not keywords:
-        return None
-
-    # Whole words only, same as the annotation matcher. A plain substring test
-    # meant asking for "Demolition Man" quietly switched off "demo", which is
-    # precisely the song the feature promises to protect from it.
-    wanted = (requested_title or "").lower()
-    keywords = [
-        kw for kw in keywords
-        if not re.search(rf'(?<!\w){re.escape(kw)}(?!\w)', wanted)
-    ]
-    if not keywords:
-        return None
-
-    identified_title = (mb_metadata.get("title") or "")
-    return title_has_version_annotation(identified_title, keywords)
+    keywords = effective_reject_keywords(
+        get_setting("reject_version_keywords", "", user_id=user_id), strict=strict_defaults,
+    )
+    return unwanted_version_keyword(mb_metadata.get("title"), requested_title, keywords)
 
 
 def _reject_if_unwanted_version(
@@ -438,6 +428,7 @@ def _reject_if_unwanted_version(
     bin_as: Path | None = None,
     selected_album: str = "",
     acoustid_contrary: list | None = None,
+    strict_defaults: bool = False,
 ) -> str | None:
     """Layer 3 single-flow backstop for unwanted versions.
 
@@ -500,7 +491,7 @@ def _reject_if_unwanted_version(
 
     keyword = None
     if verdict is None:
-        keyword = _unwanted_keyword_verdict(mb_metadata, title, user_id=user_id)
+        keyword = _unwanted_keyword_verdict(mb_metadata, title, user_id=user_id, strict_defaults=strict_defaults)
         if keyword:
             verdict = "reject_keyword"
 

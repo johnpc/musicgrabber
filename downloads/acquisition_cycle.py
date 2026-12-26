@@ -13,6 +13,7 @@ from core.db import db_conn
 from core.notifications import failure_notices_held, send_notification
 from core.settings import get_setting_bool
 from downloads import silence
+from downloads.artist_gate import automatic_reject_keywords
 from downloads.fallback import _find_alternate_search_candidate
 from downloads.jobs import _is_slskd_job, _job_was_cancelled, _update_job, _wait_for_library
 from downloads.worker_slskd import process_slskd_download
@@ -311,6 +312,7 @@ def process_acquisition_cycle(
                 allowed_sources=allowed_sources,
                 priority_source=priority_source,
                 lyrics_preference="none" if override_dir else None,
+                reject_keywords=automatic_reject_keywords(user_id),
             )
         if candidate is None and not requested_video_tried:
             requested_video_tried = True

@@ -187,8 +187,11 @@ enjoy finding out why they were set that way.
 | `MIN_AUDIO_BITRATE` | `0` | Minimum audio bitrate in kbps. Downloads below this are rejected. 0 = disabled. Native lossless audio, including FLAC and AIFF, passes; a converted lossy source is still judged by its original bitrate |
 | `REJECT_LIVE_VERSIONS` | `false` | Reject a confidently identified live recording when the query did not request one |
 | `LYRICS_PREFERENCE` | `none` | Best-effort lyrics preference for search and automatic downloads. Set to `explicit`, `clean`, or `none`. Other editions can still be downloaded |
-| `REJECT_VERSION_KEYWORDS` | - | Comma-separated versions to reject, e.g. `demo, acoustic, radio edit, remix` |
+| `REJECT_VERSION_KEYWORDS` | - | Comma-separated versions to reject, e.g. `demo, acoustic, radio edit, remix`. Unset with strict artist matching on, automatic downloads use a built-in list: `cover, karaoke, tribute, live, acoustic, unplugged, remix, nightcore, slowed, sped up, 8d, instrumental, ai cover, suno` |
 | `REJECT_WRONG_SONGS` | `false` | Reject a download AcoustID is sure is a different song, different artist and different title |
+| `STRICT_ARTIST_MATCH` | `true` | Album, bulk and watched downloads must be confirmed as the requested artist (fingerprint, expected length or source metadata) before they are filed and tagged; unconfirmed files go to the Bin. Manual picks are unaffected. A fingerprint naming a different artist is rejected even when this is `false` |
+| `STRICT_DURATION_TOLERANCE_SECS` | `8` | How far a strictly matched download may differ from the expected length, in seconds. The tighter of this and `STRICT_DURATION_TOLERANCE_FRAC` applies, with a 2 s floor |
+| `STRICT_DURATION_TOLERANCE_FRAC` | `0.05` | The same tolerance as a fraction of the expected length |
 | `NORMALISE_LOSSY_AUDIO` | `false` | Apply two-pass EBU R128 loudness normalisation to lossy web sources; lossless sources are untouched |
 | `ENABLE_REPLAYGAIN` | `false` | Write ReplayGain 2.0 track gain/peak tags on new downloads. Tags only, the audio is never re-encoded. Album gain and peak are added once every track of an album has landed |
 | `REPLAYGAIN_REPLACE_EXISTING` | `false` | Overwrite ReplayGain tags a file already carries. Off by default; existing tags are assumed to be deliberate |

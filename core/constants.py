@@ -606,6 +606,13 @@ MAX_AUDIO_START_OFFSET_SECS = 1.0  # Start offsets above this indicate a preview
 LENGTH_AGREEMENT_SECS = 2.0
 LENGTH_AGREEMENT_RATIO = 0.02
 TIMEOUT_LENGTH_DECODE = 300      # A two-hour mix decodes in about 15 seconds; this is for slow disks
+# Strict artist matching (album, bulk and watched downloads). A candidate whose
+# length disagrees with the requested recording by more than 8 s or 5% (the
+# tighter of the two) is somebody else's version; a name has to score at least
+# the threshold to count as the same act. See metadata/artist_match.py.
+STRICT_DURATION_TOLERANCE_SECS = float(os.getenv("STRICT_DURATION_TOLERANCE_SECS", "8"))
+STRICT_DURATION_TOLERANCE_FRAC = float(os.getenv("STRICT_DURATION_TOLERANCE_FRAC", "0.05"))
+STRICT_ARTIST_MATCH_THRESHOLD = 0.8
 MB_DURATION_TOLERANCE = 0.10     # 10% either side of MusicBrainz expected duration; outside = wrong track
 # Manual picks may intentionally differ from MusicBrainz, but the downloaded
 # bytes should still resemble the duration advertised by the exact result the

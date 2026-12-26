@@ -281,6 +281,11 @@ SETTINGS_SCHEMA = {
     # list such as "demo, acoustic, radio edit, remix". Only matched inside a version
     # annotation, so "Demolition Man" survives the word "demo" (GitLab #96).
     "reject_version_keywords": {"type": "str", "default": "", "env": "REJECT_VERSION_KEYWORDS"},
+    # Album, bulk and watched downloads already know who the track is by. Strict
+    # mode refuses to file one under that artist unless a fingerprint, the expected
+    # length or the source's own metadata confirms it. Manual picks are never
+    # affected. The fingerprint verdict applies even when this is off.
+    "strict_artist_match": {"type": "bool", "default": True, "env": "STRICT_ARTIST_MATCH"},
     # Stricter matching: bin a file AcoustID confidently names as somebody else's song
     # entirely, different artist and different title. Off by default, because a false
     # reject bins a legitimate obscure track whose fingerprint was filed under the wrong

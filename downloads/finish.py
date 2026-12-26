@@ -38,6 +38,9 @@ from metadata.coverart import (
     _fetch_caa_cover,
 )
 import sources
+from downloads.artist_gate import (
+    RequestedTrack, SourceClaim, artist_gate, requested_track, strict_artist_match_enabled,
+)
 from downloads.audio import (
     _FORMAT_CODEC_MAP, _apply_album_replaygain, _apply_replaygain, _cbr_target_kbps,
     _enforce_target_format, _get_lossy_codec_args, _normalise_loudness, _probe_duration_secs,
@@ -115,7 +118,8 @@ def retag_download_destinations(paths: list[Path]):
 
 
 class WrongRecording(Exception):
-    """The bytes are audio, but MusicBrainz says they are the wrong length for it.
+    """The bytes are audio, but the wrong length for the recording, or not shown to be
+    by the artist that was asked for (see downloads.artist_gate).
 
     Already binned (and the exact result blacklisted) when raised. The worker
     decides whether an alternate is worth a go before the job fails.
@@ -148,6 +152,8 @@ class TrackJob:
     stands for a whole playlist and must not wear each track's artist and title.
     `playlist_duration_secs` is the exact length an imported playlist gave for
     the track; when known, the finished file is held to it instead of MusicBrainz.
+    `requested` is who and what an automatic download was asked for: the file is
+    verified against it and tagged with it. None for a result picked by hand.
     """
 
     job_id: str
@@ -174,6 +180,13 @@ class TrackJob:
     pl_compilation: bool = False
     reports_progress: bool = True
     playlist_duration_secs: float | None = None
+    requested: RequestedTrack | None = None
+
+    def names(self, artist: str, title: str) -> tuple[str, str]:
+        """What to call the track: as requested, else as the source has it."""
+        if self.requested:
+            artist, title = self.requested.artist, self.requested.title or title
+        return self.album.get("track_artist") or artist, self.album.get("track_title") or title
 
     def stage(self, text: str) -> None:
         if self.reports_progress:
@@ -254,6 +267,7 @@ def _load_track_job(
         art_bytes=art_bytes, art_mime=art_mime,
         mb_title=_mb_track_title(album),
         playlist_duration_secs=job_playlist_duration(job_id),
+        requested=requested_track(job_id, album),
     )
 
 
@@ -504,6 +518,7 @@ def _finish_track(
     source_url: str = "",
     source_tags: dict | None = None,
     look_up: bool = True,
+    claim: SourceClaim | None = None,
 ) -> FinishedTrack:
     """Everything that happens to a track once its audio is on disk, for every worker.
 
@@ -532,6 +547,7 @@ def _finish_track(
     MusicBrainz tracklist (downloads.silence): AcoustID, a text search and a
     lyrics site have nothing to add to it, and a looked-up length would only be
     another recording's length to wrongly hold it to.
+    *claim* is what the source itself called the track, for the artist gate.
 
     Raises WrongRecording or UnwantedVersion (see each), or a plain Exception
     for anything else that sinks the track.
@@ -610,11 +626,14 @@ def _finish_track(
     tag_lead_artist = None
     known = source_tags or {}
     if mb_metadata:
-        tag_artist = job.album.get("track_artist") or mb_metadata.get("artist") or artist
+        # A request names its own artist and title. A text search can land on a
+        # neighbouring recording, whose names must not end up on this file.
+        wanted_artist, wanted_title = (job.requested.artist, job.requested.title) if job.requested else (None, None)
+        tag_artist = job.album.get("track_artist") or wanted_artist or mb_metadata.get("artist") or artist
         # MusicBrainz lists a credit's artists one by one, so its first is the lead.
         if tag_artist == mb_metadata.get("artist"):
             tag_lead_artist = mb_metadata.get("lead_artist")
-        tag_title = forced_title or mb_metadata.get("title") or title
+        tag_title = forced_title or wanted_title or mb_metadata.get("title") or title
         tag_album = job.album.get("album_name") or mb_metadata.get("album") or known.get("album") or fallback_album
         tag_album_artist = tag_album_artist or mb_metadata.get("album_artist")
         year = job.album.get("year") or mb_metadata.get("year") or known.get("year")
@@ -677,6 +696,21 @@ def _finish_track(
         print(dur_reason)
         raise WrongRecording(dur_reason)
 
+    # An automatic download has to be by who was asked for. A track out of a whole
+    # release was matched as part of its set, a posted file is what it says it is,
+    # and one we made ourselves (look_up False) needs no telling.
+    if job.requested and look_up and not (owner and owner.pinned_only) and not sources.whole_release_of(source, source_url):
+        gate_reason = artist_gate(
+            job_id, audio_file, job.requested, claim or SourceClaim(uploader=uploader, title=f"{artist} - {title}"),
+            source=source, result_id=result_id,
+            mb_metadata=mb_metadata, acoustid_contrary=acoustid_contrary,
+            duration_secs=duration_secs,
+            expected_duration_secs=job.playlist_duration_secs or (mb_metadata or {}).get("expected_duration_secs"),
+            user_id=user_id, bin_as=final_path,
+        )
+        if gate_reason:
+            raise WrongRecording(gate_reason)
+
     # Layer 3 backstop: a confident AcoustID fingerprint says this is a live
     # take, a version on the reject list, or (stricter matching) somebody else's
     # song altogether, that nobody asked for. It is held
@@ -689,6 +723,7 @@ def _finish_track(
         video_id=result_id, source=source, user_id=user_id, bin_as=final_path,
         **({"selected_album": selected_album} if selected_album else {}),
         **({"acoustid_contrary": acoustid_contrary} if acoustid_contrary else {}),
+        **({"strict_defaults": strict_artist_match_enabled(user_id)} if job.requested else {}),
     )
     if rejection:
         raise UnwantedVersion(rejection, final_path)

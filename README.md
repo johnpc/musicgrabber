@@ -1,3 +1,5 @@
+> **Fork notice:** this is [johnpc/musicgrabber](https://github.com/johnpc/musicgrabber), [MusicGrabber](https://gitlab.com/g33kphr33k/musicgrabber) plus strict artist matching for album, bulk and watched downloads (**Strict Artist Match** in Settings, see [Audio quality and metadata](guide/audio-quality-and-metadata.md)). Docker image: `mrorbitman/musicgrabber` (`:latest`, `:johnpc`, `:sha-<short>`). Everything else is upstream.
+
 # Music Grabber
 **v4.8.0 (2026-12-24)**
 

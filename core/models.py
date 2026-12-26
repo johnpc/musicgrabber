@@ -245,6 +245,7 @@ class SettingsUpdate(BaseModel):
     reject_live_versions: Optional[bool] = None
     lyrics_preference: Optional[Literal["none", "explicit", "clean"]] = None
     reject_version_keywords: Optional[str] = None
+    strict_artist_match: Optional[bool] = None
     reject_wrong_songs: Optional[bool] = None
     playlist_comment_tagging: Optional[bool] = None
     redownload_missing_files: Optional[bool] = None

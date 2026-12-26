@@ -26,6 +26,7 @@ from core.constants import (
 from core.db import db_conn, upsert_album_track_lock
 from downloads import silence
 from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.artist_gate import automatic_reject_keywords
 from downloads.finish import find_owned_copy
 from downloads.jobs import insert_job, new_job_id
 from downloads.m3u import _tag_track_comment, create_bulk_playlist, rebuild_watched_playlist_m3u
@@ -1287,6 +1288,7 @@ def process_bulk_import_worker(import_id: str):
                         priority_source=priority_source,
                         expected_seconds=playlist_seconds,
                         lyrics_preference=track_preference,
+                        reject_keywords=automatic_reject_keywords(user_id),
                     )
 
                     log_ranked_results(f"Bulk import {import_id}", search_query, search_results)

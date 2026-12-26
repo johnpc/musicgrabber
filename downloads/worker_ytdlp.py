@@ -18,6 +18,7 @@ from core.db import db_conn
 from core.notifications import send_notification
 from core.settings import get_setting_bool
 from core.utils import extract_artist_title, is_valid_youtube_id
+from downloads.artist_gate import SourceClaim
 from downloads.checks import (
     _AUDIO_RECHECK_MAX_ATTEMPTS, _find_downloaded_audio_or_raise, _note_blacklist_entry,
     _picked_by_hand, _validate_audio_integrity,
@@ -217,8 +218,7 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
         full_title = info.get("title", "Unknown")
         channel = info.get("uploader", info.get("channel", "Unknown")) if is_url_source else info.get("channel", info.get("uploader", "Unknown"))
         artist, title = extract_artist_title(full_title, channel)
-        artist = job.album.get("track_artist") or artist
-        title = job.album.get("track_title") or title
+        artist, title = job.names(artist, title)
 
         # Update job with extracted info (store raw uploader for blacklist reporting)
         _update_job(job_id, title=title, artist=artist, uploader=channel)
@@ -355,6 +355,10 @@ def process_download(job_id: str, video_id: str, convert_audio: bool = True, sou
                 # yt-dlp did the encode itself when conversion is on.
                 encoded_upstream=True,
                 stem_fallback=video_id,
+                claim=SourceClaim(
+                    uploader=channel, title=full_title,
+                    provider_artist=info.get("artist") or ", ".join(info.get("artists") or []) or None,
+                ),
             )
         except WrongRecording as wrong:
             if _try_alternate(str(wrong)):

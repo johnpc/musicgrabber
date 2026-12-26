@@ -11,6 +11,7 @@ from pathlib import Path
 
 from core.constants import SLSKD_MAX_RETRIES, TIMEOUT_SLSKD_SEARCH
 from core.notifications import send_notification
+from downloads.artist_gate import SourceClaim
 from downloads.audio import probe_audio_quality
 from downloads.checks import _note_blacklist_entry, _validate_audio_integrity
 from downloads.finish import (
@@ -67,7 +68,6 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
         custom_subdir=custom_subdir, override_dir=override_dir,
         skip_dupe_check=skip_dupe_check,
     )
-    forced_track_title = job.album.get("track_title")
     if not skip_dupe_check and _complete_if_existing_album_track(
         job_id, job.album, user_id=user_id
     ):
@@ -85,12 +85,12 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
         # else that gets this wrong) would otherwise still tag Paramore's back
         # catalogue as being by "2jqll9htuy62asp1wu" and file it accordingly.
         if artist and username and artist.strip().casefold() == username.strip().casefold():
-            path_artist, _path_title = extract_track_info_from_path(filename)
-            if path_artist and path_artist != "Unknown":
-                print(f"slskd: ignoring uploader name as artist, using '{path_artist}' from the path")
-                artist = path_artist
-        if forced_track_title:
-            title = forced_track_title
+            from_path, _title = extract_track_info_from_path(filename)
+            if from_path and from_path != "Unknown":
+                print(f"slskd: ignoring uploader name as artist, using '{from_path}' from the path")
+                artist = from_path
+        path_artist, path_title = artist, title
+        artist, title = job.names(artist, title)
 
         # Update job with extracted info (store slskd peer as uploader for blacklist)
         _update_job(job_id, title=title, artist=artist, uploader=username)
@@ -199,7 +199,10 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
         # lookup, tagging, or library placement. AcoustID/MusicBrainz can still
         # canonicalise it later; untagged files retain the path fallback.
         guessed_artist = artist
-        artist = _prefer_slskd_embedded_artist(downloaded_file, guessed_artist)
+        embedded_artist = _prefer_slskd_embedded_artist(downloaded_file, guessed_artist)
+        # An automatic download keeps the requested artist; the file's own tag is
+        # evidence for the artist gate, not a correction.
+        artist = guessed_artist if job.requested else embedded_artist
         if artist != guessed_artist:
             print(
                 f"slskd: embedded ARTIST tag corrected path guess "
@@ -236,6 +239,10 @@ def process_slskd_download(job_id: str, username: str, filename: str, artist: st
                 duration_secs=raw_duration_secs,
                 source_format_info=source_format_info,
                 stem_fallback=stem_fallback,
+                claim=SourceClaim(
+                    uploader=embedded_artist if embedded_artist != guessed_artist else None,
+                    title=f"{path_artist} - {path_title}".strip(" -"),
+                ),
             )
         except UnwantedVersion as unwanted:
             _fail_job(job_id, str(unwanted), final_path=unwanted.path)

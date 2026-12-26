@@ -18,6 +18,7 @@ from core.db import db_conn, save_search_decision
 from core.models import QueueRescueCandidateRequest, ResolveUnsureRequest
 from core.utils import hash_track, spawn_daemon_thread
 from downloads.acquisition_cycle import process_acquisition_cycle
+from downloads.artist_gate import automatic_reject_keywords
 from downloads.jobs import insert_job, new_job_id as mint_job_id
 from downloads.m3u import create_bulk_playlist
 from downloads.naming import _display_path
@@ -295,6 +296,7 @@ def _run_rescue_cycle(
             candidate_pool, _rejected = rank_automatic_candidates(
                 candidate_pool, artist, title, priority_source=priority_source,
                 lyrics_preference="none" if job.get("target_isrc") or job.get("override_dir") else None,
+                reject_keywords=automatic_reject_keywords(job.get("user_id")),
             )
         if not candidate_pool:
             failure = locals().get("failure", "No suitable rescue candidates found")
